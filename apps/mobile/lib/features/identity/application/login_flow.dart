@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/driver_application_models.dart';
@@ -50,8 +52,10 @@ class LoginFlow extends ChangeNotifier {
       pendingApplication == null;
   /// Founder, 16 December 2026: approved although details of the car were missing. The driver fills in the empty ones
   /// (no request reaches him without his number of seats); what was declared stays as examined.
-  bool get canCompleteVehicle =>
-      application?.state == 'approved' && application!.missing.isNotEmpty && applicationGateway != null &&
+  bool get canCompleteVehicle => application?.state == 'approved' && _canFillVehicle;
+  /// K94: the same while the team examines the file; what is only asked after the sending is added then.
+  bool get canAddToVehicle => application?.state == 'submitted' && _canFillVehicle;
+  bool get _canFillVehicle => application!.missing.isNotEmpty && applicationGateway != null &&
       !applicationNeedsReview && pendingApplication == null;
   LoginSnapshot? _snapshot;
   bool busy = false, ready = false, sessionSaved = true;
@@ -485,7 +489,7 @@ class LoginFlow extends ChangeNotifier {
 
   Future<void> saveVehicle(VehicleData input) => _run(() async {
     final vehicle = input.normalized();
-    if (!(canEditVehicle || canCompleteVehicle) || !vehicle.acceptable) throw const ApplicationProblem(ApplicationFailure.invalid);
+    if (!(canEditVehicle || canCompleteVehicle || canAddToVehicle) || !vehicle.acceptable) throw const ApplicationProblem(ApplicationFailure.invalid);
     // Simulation of 5 December 2026: an empty form must never erase the vehicle already declared.
     if (vehicle.isEmpty && !application!.vehicle.isEmpty) throw const ApplicationProblem(ApplicationFailure.vehicleEmpty);
     // A registration already declared is corrected, never emptied (the server refuses it: 422 REGISTRATION_CLEARED).
@@ -611,6 +615,20 @@ class LoginFlow extends ChangeNotifier {
     notice = alreadyInvalid
         ? tr('La session est refusée par le serveur. Les données de connexion locales ont été effacées.')
         : tr('Déconnexion confirmée.');
+  }
+
+  /// Once nothing is being read or sent: while the file is read again it is absent for a moment, and what depends on it
+  /// (an image just taken) waits instead of being refused.
+  Future<void> whenIdle() {
+    if (!busy || _closed) return Future.value();
+    final done = Completer<void>();
+    void look() {
+      if (busy && !_closed) return;
+      removeListener(look);
+      done.complete();
+    }
+    addListener(look);
+    return done.future;
   }
 
   Future<void> _run(Future<void> Function() operation) async {

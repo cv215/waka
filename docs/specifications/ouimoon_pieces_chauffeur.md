@@ -31,6 +31,7 @@ L'enregistrement communal des taxis à Yaoundé (QR code, numéro de portière) 
 - La pièce dérogée reste « à fournir » pour le chauffeur et ne bloque pas son accès.
 - Depuis le 16 décembre 2026, il l'envoie après son approbation depuis « Mes pièces », un examinateur la regarde, et il roule pendant ce temps (K58).
 - Le candidat peut donc envoyer son dossier avec seulement son identité, son permis, les huit champs et les six photos. Une pièce que l'agent a demandé de corriger doit toutefois être remplacée avant le nouvel envoi.
+- Depuis le 25 décembre 2026, l'envoi demande encore moins : l'identité, le permis, cinq informations de la voiture et la photo de l'avant. Le fondateur règle cette liste (K94). Les règles d'approbation ne changent pas.
 
 **Risques signalés au fondateur** (ils ne changent pas sa décision) :
 - Ces exigences reposent sur des sources secondaires.
@@ -66,7 +67,7 @@ Une **personne** a des pièces réutilisables d'un dossier à l'autre (identité
 
 Ne sont **pas** demandés, faute de nécessité établie : casier judiciaire, photos d'identité, justificatif de domicile, carte professionnelle de chauffeur, enregistrement communal (QR code et numéro de portière à Yaoundé [S6][S12]). Ce dernier est un point à étudier pour un lancement à Yaoundé ; il n'est pas ajouté au dossier.
 
-Les informations du véhicule (huit champs C03) et ses six photos PH01–PH06 restent exigées pour les deux parcours, comme déjà réalisé.
+Les informations du véhicule (huit champs C03) et ses six photos PH01–PH06 restent celles d'un dossier complet pour les deux parcours ; une partie seulement est demandée avant l'envoi (K94).
 
 ## Règles du parcours
 

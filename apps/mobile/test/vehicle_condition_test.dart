@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_hub_page.dart';
@@ -63,6 +64,7 @@ ConditionHubFixture _approved(LoginSession s) => ConditionHubFixture(s)
   ..fileCategory = 'taxi'..fileState = 'approved'..access = 'active'..accessCategory = 'taxi';
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   test('lecture stricte de l’état : huit champs, niveaux 1 à 3, paires complètes, motifs connus', () {
     final view = VehicleConditionView.parse(conditionJson(validated: 2, pending: 3, left: 4));
     expect((view.validatedLevel, view.pendingLevel, view.refusedLevel, view.declarationsLeft), (2, 3, null, 4));

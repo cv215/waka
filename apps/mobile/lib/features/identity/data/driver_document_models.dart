@@ -118,8 +118,11 @@ class DocumentUpload {
 
 /// One reviewed element (photo view or document) of a decision.
 class ReviewItem {
-  const ReviewItem(this.label, this.toCorrect, this.reasonCode);
+  const ReviewItem(this.label, this.toCorrect, this.reasonCode, {required this.code, this.fileId});
   final String label;
+  /// The view (PH01) or the document (INSURANCE), and the file that was examined: another one sent since answers it.
+  final String code;
+  final String? fileId;
   final bool toCorrect;
   final String? reasonCode;
 }
@@ -154,12 +157,12 @@ class DecisionView {
         for (final review in m['photoReviews'] as List) {
           final r = exactObject(review, {'view', 'fileId', 'result', 'reasonCode'});
           if (!vehiclePhotoViews.contains(r['view'])) throw const FormatException();
-          reviews.add(_review('${r['view']} – ${vehiclePhotoLabels[r['view']]}', r));
+          reviews.add(_review('${r['view']} – ${vehiclePhotoLabels[r['view']]}', r, r['view'] as String, r['fileId']));
         }
         for (final review in m['documentReviews'] as List) {
           final r = exactObject(review, {'documentId', 'documentType', 'result', 'reasonCode'});
           if (r['documentType'] is! String || !_code.hasMatch(r['documentType'] as String)) throw const FormatException();
-          reviews.add(_review(r['documentType'] as String, r));
+          reviews.add(_review(r['documentType'] as String, r, r['documentType'] as String, r['documentId']));
         }
         return DecisionView(m['action'] as String, m['reasonCode'] as String, m['details'] as String?,
             utcDate(m['decidedAt']), List.unmodifiable(reviews));
@@ -173,13 +176,13 @@ class DecisionView {
     }
   }
 
-  static ReviewItem _review(String label, Map<String, dynamic> r) {
+  static ReviewItem _review(String label, Map<String, dynamic> r, String code, Object? fileId) {
     final toCorrect = r['result'] == 'to_correct';
     if ((!toCorrect && r['result'] != 'acceptable') || (toCorrect && r['reasonCode'] is! String) ||
         (r['reasonCode'] != null && (r['reasonCode'] is! String || !_code.hasMatch(r['reasonCode'] as String)))) {
       throw const FormatException();
     }
-    return ReviewItem(label, toCorrect, r['reasonCode'] as String?);
+    return ReviewItem(label, toCorrect, r['reasonCode'] as String?, code: code, fileId: fileId is String ? fileId : null);
   }
 }
 

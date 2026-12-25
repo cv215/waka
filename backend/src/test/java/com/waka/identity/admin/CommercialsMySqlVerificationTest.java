@@ -1,5 +1,6 @@
 package com.waka.identity.admin;
 
+import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
@@ -192,7 +193,7 @@ class CommercialsMySqlVerificationTest {
         var emile = create("Emile Mbarga", "YAOUNDE");
         UUID file = draft(paul, "CE 3187 TX");
         assertTrue(commercials.welcome(paul.token, client).codeOpen(), "a file being filled in is not sent");
-        applications.submit(paul.token, client, file, UUID.randomUUID(), 2);
+        applications.submit(paul.token, client, file, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         assertFalse(commercials.welcome(paul.token, client).codeOpen());
         assertReferral(ReferralException.Code.WINDOW_CLOSED, () -> commercials.attach(paul.token, client, emile.code()));
         clock.advance(61);
@@ -244,7 +245,7 @@ class CommercialsMySqlVerificationTest {
         commercials.attach(amina.token, client, emile.code());
         commercials.answer(amina.token, client, "COMMERCIAL");
         UUID file = draft(paul, "CE 3187 TX");
-        applications.submit(paul.token, client, file, UUID.randomUUID(), 2);
+        applications.submit(paul.token, client, file, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         assertCounts(view(emile.id()), 2, 1, 0, 2, 1, 0);
 
         // 31 December, 23:30 UTC: already January in Douala.
@@ -260,7 +261,7 @@ class CommercialsMySqlVerificationTest {
         clock.advance(61);
         UUID change = applications.create(paul.token, client, UUID.randomUUID(), "private").applicationId();
         applications.updateVehicle(paul.token, client, change, UUID.randomUUID(), 1, car("CE 4410 BC"));
-        applications.submit(paul.token, client, change, UUID.randomUUID(), 2);
+        applications.submit(paul.token, client, change, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         clock.advance(61);
         approve(change);
         assertCounts(view(emile.id()), 0, 0, 1, 2, 1, 1);
@@ -281,7 +282,7 @@ class CommercialsMySqlVerificationTest {
         var emile = create("Emile Mbarga", "YAOUNDE");
         commercials.attach(paul.token, client, emile.code());
         UUID file = draft(paul, "CE 3187 TX");
-        applications.submit(paul.token, client, file, UUID.randomUUID(), 2);
+        applications.submit(paul.token, client, file, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         clock.advance(61);
         approve(file);
         assertEquals(0, view(emile.id()).toCheck());
@@ -291,7 +292,7 @@ class CommercialsMySqlVerificationTest {
         // The same plate on another account, written otherwise and never signed up by anyone: a draft says nothing yet.
         UUID copy = draft(amina, "ce3187tx");
         assertEquals(0, view(emile.id()).toCheck());
-        applications.submit(amina.token, client, copy, UUID.randomUUID(), 2);
+        applications.submit(amina.token, client, copy, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         assertEquals(1, view(emile.id()).toCheck());
         assertTrue(only(emile).sameCar());
         assertEquals(1, view(emile.id()).approved());
@@ -319,7 +320,7 @@ class CommercialsMySqlVerificationTest {
                     try { commercials.attach(driver.token, client, emile.code()); return "kept"; }
                     catch (ReferralException refused) { return refused.code().name(); }
                 });
-                var sent = pool.submit(() -> { start.await(10, TimeUnit.SECONDS); return applications.submit(driver.token, client, file, UUID.randomUUID(), 2); });
+                var sent = pool.submit(() -> { start.await(10, TimeUnit.SECONDS); return applications.submit(driver.token, client, file, UUID.randomUUID(), 2, FileAnswers.NOT_NOW); });
                 start.countDown();
                 answer = code.get(30, TimeUnit.SECONDS);
                 sent.get(30, TimeUnit.SECONDS);

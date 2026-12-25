@@ -1,5 +1,6 @@
 package com.waka.identity.admin;
 
+import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionException;
 import com.waka.identity.admission.AdmissionReviewService;
@@ -180,7 +181,7 @@ class AdmissionReviewMySqlVerificationTest {
         var statuses = v1.applications.requirements(candidate.token, client, taxi);
         assertTrue(statuses.stream().filter(s -> "to_confirm".equals(s.status())).noneMatch(RequirementStatus::requiredForSubmission));
         assertTrue(statuses.stream().noneMatch(RequirementStatus::satisfied), "received is never accepted");
-        // Since 4 December 2026 a file is never refused as incomplete: the candidate says what he lacks, the agent decides.
+        // Since 4 December 2026 the candidate says what he lacks and the agent decides.
         var sent = v1.applications.submit(candidate.token, client, taxi, UUID.randomUUID(), 2, List.of(
                 new PersistentDriverApplicationService.Declaration("DRIVING_LICENCE", "absent"),
                 new PersistentDriverApplicationService.Declaration("INSURANCE", "unable"),
@@ -212,15 +213,22 @@ class AdmissionReviewMySqlVerificationTest {
         assertAdmission(AdmissionException.Code.INVALID_REQUEST, () -> established.applications.submit(candidate.token, client, app,
                 UUID.randomUUID(), 1, List.of(new PersistentDriverApplicationService.Declaration("<b>", "absent"))));
         assertEquals("draft", established.applications.read(candidate.token, client, app).state());
-        // Nothing filled, no photo, no document: the file is sent all the same.
+        // K94: the essentials are given or answered; one of them forgotten, nothing is sent nor written.
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> established.applications.submit(candidate.token, client, app, UUID.randomUUID(), 1));
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> established.applications.submit(candidate.token, client, app,
+                UUID.randomUUID(), 1, FileAnswers.NOT_NOW.stream().filter(d -> !d.item().equals("IDENTITY")).toList()));
+        assertEquals("draft", established.applications.read(candidate.token, client, app).state());
+        assertEquals(List.of(), declared(app));
+        // Nothing filled, no photo, no document: the file is sent all the same, each essential answered.
         UUID key = UUID.randomUUID();
-        var answers = List.of(new PersistentDriverApplicationService.Declaration("registration", "absent"),
-                new PersistentDriverApplicationService.Declaration("PH05", "unable"),
-                new PersistentDriverApplicationService.Declaration("IDENTITY", "unable"));
+        var answers = new java.util.ArrayList<>(FileAnswers.NOT_NOW);
+        answers.add(new PersistentDriverApplicationService.Declaration("PH05", "absent"));
         var sent = established.applications.submit(candidate.token, client, app, key, 1, answers);
         assertEquals("submitted", sent.state());
         assertEquals(8, sent.missingVehicleFields().size());
-        assertEquals(List.of("IDENTITY:unable", "PH05:unable", "registration:absent"), declared(app));
+        assertEquals(List.of("brand:unable", "color:unable", "DRIVING_LICENCE:unable", "IDENTITY:unable", "model:unable",
+                "offeredPassengerSeats:unable", "PH01:unable", "PH05:absent", "registration:unable"),
+                declared(app).stream().sorted(String.CASE_INSENSITIVE_ORDER).toList());
         // The same request is found again; the same key with other answers is refused.
         assertTrue(established.applications.submit(candidate.token, client, app, key, 1, answers).idempotentReplay());
         assertAdmission(AdmissionException.Code.IDEMPOTENCY_KEY_REUSED, () -> established.applications.submit(candidate.token, client, app,
@@ -231,8 +239,10 @@ class AdmissionReviewMySqlVerificationTest {
         Login agent = login(agentPhone);
         char[] adminToken = adminSession(agent);
         var detail = established.reviews.detail(agent.token, client, adminToken, app);
-        assertEquals(List.of("IDENTITY:unable", "PH05:unable", "registration:absent"),
-                detail.declarations().stream().map(d -> d.item() + ":" + d.answer()).toList(), "the agent sees what the candidate said");
+        assertEquals(List.of("brand:unable", "color:unable", "DRIVING_LICENCE:unable", "IDENTITY:unable", "model:unable",
+                "offeredPassengerSeats:unable", "PH01:unable", "PH05:absent", "registration:unable"),
+                detail.declarations().stream().map(d -> d.item() + ":" + d.answer()).sorted(String.CASE_INSENSITIVE_ORDER).toList(),
+                "the agent sees what the candidate said");
         assertAdmission(AdmissionException.Code.INCOMPLETE, () -> established.reviews.decide(agent.token, client, adminToken, app,
                 UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET", null, List.of(), List.of()),
                 "approval still needs the vehicle, the six photos and the identity documents");
@@ -327,7 +337,7 @@ class AdmissionReviewMySqlVerificationTest {
                 "every other piece stays accepted");
         long version = established.applications.readCurrent(candidate.token, client).version();
         UUID newInsurance = upload(established, candidate, app, "INSURANCE").documentId();
-        long resubmitted = established.applications.submit(candidate.token, client, app, UUID.randomUUID(), version).version();
+        long resubmitted = established.applications.submit(candidate.token, client, app, UUID.randomUUID(), version, FileAnswers.NOT_NOW).version();
 
         var access = new com.waka.drivers.DriverAccessService(sessions, established.applications);
         assertEquals("none", access.access(candidate.token, client).access(), "submitted is not approved");
@@ -1806,7 +1816,7 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(List.of(new Told(candidate.account, "request_correction")), told, "told once, even when the examiner's request is sent again");
         assertNull(current.reviews.candidateRefusal(candidate.token, client), "a correction is read in the file itself");
 
-        long corrected = current.applications.submit(candidate.token, client, app, UUID.randomUUID(), current.applications.readCurrent(candidate.token, client).version()).version();
+        long corrected = current.applications.submit(candidate.token, client, app, UUID.randomUUID(), current.applications.readCurrent(candidate.token, client).version(), FileAnswers.NOT_NOW).version();
         clock.advance(61);
         current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), corrected, "refuse", "VEHICLE_NOT_ELIGIBLE", "Le véhicule a plus de quinze ans.",
                 List.of(), List.of());
@@ -1833,7 +1843,7 @@ class AdmissionReviewMySqlVerificationTest {
             if (requirement.requiredForSubmission() && requirement.documentId() == null) upload(current, owner, app, requirement.code());
         }
         IdentityVideoFixtures.accepted(jdbc, gate, owner.account, clock.instant());
-        current.applications.submit(owner.token, client, app, UUID.randomUUID(), 2);
+        current.applications.submit(owner.token, client, app, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         return app;
     }
 
@@ -1899,7 +1909,7 @@ class AdmissionReviewMySqlVerificationTest {
     @Test void theFounderAloneApprovesAnEmptyFileAndDecidesHisOwn() {
         Login founder = login(agentPhone);
         UUID own = current.applications.create(founder.token, client, UUID.randomUUID(), "private").applicationId();
-        current.applications.submit(founder.token, client, own, UUID.randomUUID(), 1);
+        current.applications.submit(founder.token, client, own, UUID.randomUUID(), 1, FileAnswers.NOT_NOW);
         admin.bootstrapFounder(founder.account, Set.of(AdminFunction.ADMISSION, AdminFunction.HABILITATIONS));
         char[] founderToken = openSession(founder);
         assertEquals(List.of(own), current.reviews.workItems(founder.token, client, founderToken).stream().map(AdmissionReviewService.WorkItem::applicationId).toList());
@@ -1997,7 +2007,7 @@ class AdmissionReviewMySqlVerificationTest {
         Login driver = login(candidatePhone);
         UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "private").applicationId();
         UUID identity = upload(current, driver, app, "IDENTITY").documentId();
-        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 1);
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 1, FileAnswers.NOT_NOW);
         clock.advance(61);
         Login founder = login(agentPhone);
         admin.bootstrapFounder(founder.account, Set.of(AdminFunction.ADMISSION, AdminFunction.HABILITATIONS));
@@ -2021,7 +2031,7 @@ class AdmissionReviewMySqlVerificationTest {
         Login driver = login(candidatePhone);
         UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "private").applicationId();
         upload(current, driver, app, "IDENTITY");
-        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 1);
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 1, FileAnswers.NOT_NOW);
         clock.advance(61);
         Login agent = login(agentPhone);
         char[] adminToken = adminSession(agent);
@@ -2044,7 +2054,7 @@ class AdmissionReviewMySqlVerificationTest {
         current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(),
                 "request_correction", "MISSING_ITEMS", "Il manque ton permis.", List.of(), List.of());
         upload(current, driver, app, "DRIVING_LICENCE");
-        current.applications.submit(driver.token, client, app, UUID.randomUUID(), current.applications.readCurrent(driver.token, client).version());
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), current.applications.readCurrent(driver.token, client).version(), FileAnswers.NOT_NOW);
 
         // An ordinary examiner still needs everything, or a traced waiver.
         post(agent, "EXAMINATEUR", "MEMBRE");
@@ -2072,7 +2082,7 @@ class AdmissionReviewMySqlVerificationTest {
     @Test void aPostRaisedByHandInTheDatabaseRaisesNothing() {
         Login driver = login(candidatePhone);
         UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "private").applicationId();
-        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 1);
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 1, FileAnswers.NOT_NOW);
         clock.advance(61);
         Login agent = login(agentPhone);
         char[] adminToken = adminSession(agent);
@@ -2408,7 +2418,7 @@ class AdmissionReviewMySqlVerificationTest {
             if (allPieces || requirement.requiredForSubmission()) upload(stack, owner, app, requirement.code());
         }
         IdentityVideoFixtures.accepted(jdbc, gate, owner.account, clock.instant());
-        stack.applications.submit(owner.token, client, app, UUID.randomUUID(), 2);
+        stack.applications.submit(owner.token, client, app, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         return app;
     }
     private DriverDocumentService.DocumentView upload(Stack stack, Login owner, UUID app, String code) {

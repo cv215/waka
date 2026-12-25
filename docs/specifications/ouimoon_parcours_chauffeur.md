@@ -60,6 +60,10 @@ Un véhicule autorisé pour cinq occupants au total propose au maximum quatre pa
 
 Une vue manquante, floue, incohérente ou provenant d’un autre véhicule est signalée et corrigée ou refusée avec motif. Six fichiers présents ne suffisent pas à approuver le véhicule. Les photos ne prouvent ni état mécanique ni capacité légale ; documents et examen humain les complètent. Formats, tailles, protection et contrôles de fichiers seront fixés aux points prévus, sans valeurs arbitraires ajoutées ici.
 
+**Dossier court (fondateur, 25 décembre 2026, K94).** Les huit champs et les six vues restent ceux du dossier, mais ils ne sont plus demandés d'un coup. Avant l'envoi : marque, modèle, couleur, immatriculation, places proposées, la photo de l'avant avec la plaque, la carte d'identité et le permis. Le reste s'ajoute après, pendant l'examen ou une fois validé. Le fondateur déplace chaque élément avant ou après l'envoi depuis l'administration ; la carte d'identité et le permis restent toujours avant.
+
+Dans l'application : une petite chose par écran, quatre étapes annoncées avec une barre d'avancée, « Plus tard » à chaque écran. Ce qui est écrit est gardé en quittant, et le dossier se rouvre à la première étape pas finie. Une photo part pendant qu'il continue ; si le réseau coupe, elle reste sur l'écran avec « Réessayer l'envoi ». Une pièce absente se dit en un geste (« Je n'en ai pas », « Je l'enverrai plus tard »). La date de fin n'est demandée que pour les papiers de la voiture ; pour la carte d'identité et le permis, l'agent la lit (K59).
+
 ## C04 - Parcours commun d’admission
 
 | Point | Chauffeur candidat | Agent habilité | Serveur Ouimoon et résultat attendu |

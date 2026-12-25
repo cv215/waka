@@ -1099,6 +1099,28 @@ class AdminApi {
   }
   static const _keyFilePieces = '/api/v1/admin/settings/key-file-pieces';
 
+  /// K94 (founder, 25 December 2026): what a driver gives before sending his file (ADMISSION to read, founder to change).
+  Future<DriverFileSteps> driverFileSteps(ClientSession session, String clientRef, AdminSession admin) async =>
+      DriverFileSteps.parse(await _json('GET', _driverFileSteps, 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// The whole list; [key] stays the same after a lost answer. The server puts it back in the order of the path.
+  Future<DriverFileSteps> setDriverFileSteps(ClientSession session, String clientRef, AdminSession admin, String key, List<String> before) async {
+    if (!uuidPattern.hasMatch(key) || !DriverFileSteps.valid(before)) throw const ApiProblem(400, null);
+    final response = await _send('PUT', _driverFileSteps, session: session, clientRef: clientRef, admin: admin, key: key, body: {'before': before});
+    final value = _accepted(response, {200});
+    final DriverFileSteps settings;
+    try {
+      settings = DriverFileSteps.parse(value);
+    } on ResponseShapeError {
+      throw const ApiProblem(0, null);
+    }
+    if (settings.before.join(',') != DriverFileSteps.complete(before, settings.known).join(',')) {
+      throw ApiProblem(response.statusCode, settingChanged);
+    }
+    return settings;
+  }
+  static const _driverFileSteps = '/api/v1/admin/settings/driver-file-steps';
+
   static const settingChanged = 'SETTING_CHANGED';
   static const _activitySettings = '/api/v1/admin/settings/activity-notifications';
   static const _disputeWindow = '/api/v1/admin/settings/payment-dispute-window';

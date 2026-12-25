@@ -1,23 +1,28 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/presentation/ask_before.dart';
+import '../../../core/presentation/language_choice.dart';
+import '../../../core/presentation/preference_store.dart';
 import '../../../core/presentation/waka_page.dart';
-import '../../identity/application/identity_video_flow.dart';
+import '../../../core/presentation/waka_theme.dart';
 import '../../identity/application/login_flow.dart';
-import '../../identity/data/identity_video_models.dart';
 import '../../identity/data/driver_application_models.dart';
-import '../../identity/data/login_client.dart';
-import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/driver_document_models.dart';
-import '../../identity/presentation/invitation_code.dart';
+import '../../identity/data/login_client.dart';
+import '../../identity/data/profile_models.dart' show isAcceptableProfileName;
+import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/presentation/identity_camera.dart';
 import '../../identity/presentation/identity_video_page.dart';
-import '../application/driver_document_flow.dart';
-import '../application/vehicle_photo_flow.dart';
+import '../../identity/presentation/invitation_code.dart';
+import '../application/driver_file.dart';
+import '../application/driver_file_plan.dart';
 import 'decision_reasons.dart';
-import '../../../core/presentation/language_choice.dart';
+import 'driver_file_parts.dart';
 
 /// Returns the chosen photo's bytes, or null when the person cancels.
 typedef PhotoPicker = Future<List<int>?> Function({required bool camera});
@@ -34,230 +39,253 @@ Future<DateTime?> pickValidity(BuildContext context) {
   );
 }
 
-/// Bounded on the phone to keep uploads small; the server still checks and re-encodes everything.
+/// Bounded on the phone to keep uploads small; the server keeps 2 000 pixels at most, so more would only cost the driver
+/// time and data (K94). It still checks and re-encodes everything.
 Future<List<int>?> pickWithDevice({required bool camera}) async {
   final file = await ImagePicker().pickImage(
     source: camera ? ImageSource.camera : ImageSource.gallery,
-    maxWidth: 3000,
-    maxHeight: 3000,
+    maxWidth: 2000,
+    maxHeight: 2000,
     imageQuality: 85,
   );
   return file?.readAsBytes();
 }
 
-/// The owner's candidature (step 4 of the redesign): while it can be edited, a guided path of four steps · vehicle,
-/// six photos, documents, sending · with a progress bar; once sent, where it stands and the last decision. It shows no
-/// admission, no driver role and no access by itself. No step ever blocks (founder's decision of 4 December 2026):
-/// whatever is missing is listed on the last step, where the candidate says for each piece that he does not have it
-/// or cannot provide it now; the team decides, and only then is he told he will be contacted.
+/// Android may close the app while its camera is open, on phones with little memory: the photo taken is still there at
+/// the next opening. Null anywhere else, or when there is none.
+Future<List<int>?> recoverLostPhoto() async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+  try {
+    return await (await ImagePicker().retrieveLostData()).file?.readAsBytes();
+  } on Exception {
+    return null;
+  }
+}
+
+/// The owner's candidature. K94 (founder, 25 December 2026: « diminue la longueur des document à remplir […] que ca ne
+/// donnes pas l'impression d'etre interminable »): a few short steps, one thing per screen, only what is asked before the
+/// sending; everything is kept as it goes and the path opens again where the driver stopped. Once sent, where the file
+/// stands, the last decision, and what may still be added while the team examines it. No step ever blocks (founder's
+/// decision of 4 December 2026): a piece he does not have gets an answer instead, and the team decides. The page grants
+/// nothing: no admission, no driver role and no access.
 class DriverApplicationPage extends StatefulWidget {
   const DriverApplicationPage({super.key, required this.flow, this.pickPhoto = pickWithDevice,
-      this.pickDate = pickValidity, this.initialStep = 0, this.camera = deviceIdentityCamera});
+      this.pickDate = pickValidity, this.initialStep, this.camera = deviceIdentityCamera, this.lostPhoto = recoverLostPhoto});
   final LoginFlow flow;
   /// The front camera of the identity video (founder, 6 December 2026).
   final IdentityCameraFactory camera;
-  /// The step shown first (0 vehicle, 1 photos, 2 documents, 3 sending).
-  final int initialStep;
+  /// The step shown first (0 vehicle, 1 photos, 2 documents, 3 sending); null: where the driver stopped.
+  final int? initialStep;
   final PhotoPicker pickPhoto;
   final ValidityPicker pickDate;
+  final Future<List<int>?> Function() lostPhoto;
 
   @override
   State<DriverApplicationPage> createState() => _DriverApplicationPageState();
 }
 
-class _DriverApplicationPageState extends State<DriverApplicationPage> {
+/// Which piece the camera was opened for, in case the phone closes the app meanwhile.
+const _shootingKey = 'waka.dossier-chauffeur.photo';
+/// How long the phone's own store may take before the page goes on without it.
+const _storePatience = Duration(seconds: 2);
+
+class _DriverApplicationPageState extends State<DriverApplicationPage> with WidgetsBindingObserver {
   LoginFlow get _flow => widget.flow;
+  late final DriverFile _file = DriverFile(widget.flow);
   final _brand = TextEditingController(), _model = TextEditingController(), _year = TextEditingController();
   final _color = TextEditingController(), _plate = TextEditingController();
   final _total = TextEditingController(), _seats = TextEditingController();
+  late final _controllers = {'brand': _brand, 'model': _model, 'year': _year, 'color': _color, 'registration': _plate,
+      'authorizedTotalCapacity': _total, 'offeredPassengerSeats': _seats};
   String? _usageRight;
   int? _shownVersion;
-  /// The candidate's answer for each missing piece: 'absent' (he does not have it) or 'unable' (not now).
-  final Map<String, String> _answers = {};
-  /// Set when « Envoyer » was tapped with a missing piece left without an answer: those are shown in red.
-  bool _askAnswers = false;
-  /// The step shown while the file can be edited: 0 vehicle, 1 photos, 2 documents, 3 sending.
-  late int _step = widget.initialStep.clamp(0, 3);
+  final _scroll = ScrollController();
   final _commercial = GlobalKey<CommercialCodeCardState>();
-  static List<String> get _steps => [tr('Ton véhicule'), tr('Photos du véhicule'), tr('Tes pièces'), tr('Envoi')];
-  late final VehiclePhotoFlow? _photos =
-      _flow.gateway is VehiclePhotoGateway ? VehiclePhotoFlow(_flow, _flow.gateway as VehiclePhotoGateway) : null;
-  late final DriverDocumentFlow? _documents =
-      _flow.gateway is DriverDocumentGateway ? DriverDocumentFlow(_flow, _flow.gateway as DriverDocumentGateway) : null;
-  /// The identity video belongs to the file: missing while none is waiting for an examiner or accepted.
-  late final IdentityVideoFlow? _video =
-      _flow.gateway is IdentityVideoGateway ? IdentityVideoFlow(_flow, _flow.gateway as IdentityVideoGateway) : null;
+
+  /// The step shown; null: the last screen before the sending, or where the sent file stands.
+  FileTask? _task;
+  /// The screens behind this one, for the way back.
+  final List<FileTask?> _trail = [];
+  /// The first screen was chosen; it waits for the whole reading.
+  bool _ready = false, _placed = false, _reading = false;
+  /// The file was still his to send, the last time it was read.
+  bool _open = false;
+  bool _submitting = false;
+  /// What a step holds when it is opened after the sending: only what was missing then.
+  List<String> _added = const [];
+  /// The photos taken on this screen, to be seen; the server alone keeps them.
+  final Map<String, Uint8List> _shots = {};
+  /// What is wrong or empty in the car's fields, shown after « Continuer » and followed on every change.
+  Map<String, String> _fieldErrors = const {};
 
   @override
   void initState() {
     super.initState();
-    if (_flow.application == null && !_flow.noApplication) {
-      _reload();
-    } else if (_flow.application != null) {
-      // Already read by the previous page (simulation of 5 December 2026): its vehicle fills the form at once, so
-      // « Continuer » sends it back unchanged instead of an empty one.
-      _copy();
-      _refreshParts();
-    }
+    WidgetsBinding.instance.addObserver(this);
+    _file.addListener(_place);
+    unawaited(_start());
   }
 
   @override
   void dispose() {
-    for (final c in [_brand, _model, _year, _color, _plate, _total, _seats]) {
+    WidgetsBinding.instance.removeObserver(this);
+    _file.removeListener(_place);
+    _file.dispose();
+    for (final c in _controllers.values) {
       c.dispose();
     }
-    _photos?.dispose();
-    _documents?.dispose();
-    _video?.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// What the driver typed is kept as soon as he leaves the app, and a request left without an answer leaves again by
+  /// itself when he comes back.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) unawaited(_keepTyped());
+    if (state == AppLifecycleState.resumed && (_flow.pendingApplication is VehicleApplicationCommand || _file.holdsCar)) unawaited(_comeBack());
+  }
+
+  Future<void> _comeBack() async {
+    await _resume();
+    // Opened without a network, the page had read nothing yet.
+    if (mounted && !_ready && !_reading) await _readFile();
+  }
+
+  Future<void> _start() async {
+    // Already read by the previous page (simulation of 5 December 2026): shown at once.
+    if (_flow.application == null && !_flow.noApplication) await _flow.refreshApplication();
+    if (!mounted) return;
+    if (_flow.pendingApplication != null) await _resume();
+    if (!mounted) return;
+    await _readFile();
+    if (mounted) await _recover();
+  }
+
+  Future<void> _readFile() async {
+    _copy();
+    if (_flow.application == null) return;
+    _reading = true;
+    await Future.wait([_file.refresh(), _file.readAnswers().timeout(_storePatience, onTimeout: () {})]);
+    _reading = false;
+    if (!mounted) return;
+    if (_file.holdsCar) {
+      _copy();
+      unawaited(_resume());
+    }
+    _ready = true;
+    _place();
   }
 
   Future<void> _reload() async {
     await _flow.refreshApplication();
-    if (mounted) _fill();
-    if (mounted && _flow.application != null) await _refreshParts();
+    if (mounted) await _readFile();
   }
 
-  /// Photos, applicable documents and decisions follow the file state (category, use right, version).
-  Future<void> _refreshParts() async {
-    await _photos?.refresh();
-    if (mounted) await _documents?.refresh();
-    if (mounted) await _video?.refresh();
+  /// The same request again, never a second one: the server then gives its first answer.
+  Future<void> _resume() async {
+    if (_flow.pendingApplication != null) await _flow.resumeApplication();
+    await _file.sendHeld();
+    if (mounted) setState(_adopt);
   }
 
-  Future<void> _openVideo() async {
-    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-        builder: (_) => IdentityVideoPage(login: _flow, camera: widget.camera, forDriver: true)));
-    if (mounted) await _video?.refresh();
-  }
-
-  Future<void> _pickDocument(String code, {required bool camera}) async {
-    final bytes = await widget.pickPhoto(camera: camera);
-    if (bytes == null || !mounted) return;
-    final validUntil = await widget.pickDate(context);
-    if (!mounted) return;
-    // Leaving the calendar is not a yes: the wrong photo may have been chosen.
-    if (validUntil == null && !await askBefore(context, title: tr('Envoyer sans date de validité ?'),
-        text: tr('Ta pièce porte une date de fin ? Touche « Ne pas envoyer », puis recommence et choisis cette date. Elle n’en porte pas ? Envoie-la ainsi.'),
-        keep: tr('Ne pas envoyer'), act: tr('Envoyer sans date'))) { return; }
-    if (mounted) await _documents?.upload(code, bytes, validUntil);
-  }
-
-  Future<void> _submit(Map<String, String> declarations) async {
-    // A commercial's code typed and not yet kept: afterwards it would be too late (founder, 24 December 2026).
-    if (await _commercial.currentState?.keepTyped() == false || !mounted) return;
-    await _flow.submitApplication(declarations: declarations);
-    // Sent: no code can follow any more from this phone.
-    if (_flow.application != null && _flow.application!.state != 'draft') forgetScannedCode();
-    if (mounted) {
-      _fill();
-      await _documents?.refresh();
+  /// The first screen, once the file is known: where the driver stopped, or the step asked for. A file sent back opens on
+  /// the reason and the list of what to do again.
+  void _place() {
+    final file = _file.application, plan = _file.plan;
+    if (file != null && mounted) {
+      final sent = _open && !file.editable;
+      _open = file.editable;
+      // Sent: the steps behind are over, the arrow leaves the page.
+      if (sent) {
+        _trail.clear();
+        _turnTo(null);
+      }
     }
+    if (_placed || !mounted || !_ready || file == null || !file.editable || plan == null) return;
+    _placed = true;
+    final documents = [for (final t in plan.tasks) if (t == FileTask.identity || t == FileTask.licence || t == FileTask.papers) t];
+    final first = switch (widget.initialStep) {
+      0 => FileTask.car,
+      1 => FileTask.photos,
+      2 => documents.where((t) => !_file.settled(t)).firstOrNull ?? documents.firstOrNull,
+      null when file.state == 'draft' => _file.next,
+      _ => null,
+    };
+    setState(() {
+      _task = first != null && plan.tasks.contains(first) ? first : null;
+      _trail.clear();
+      // The arrow goes back through the steps already done, as if he had never left.
+      if (_task != null && widget.initialStep == null) _trail.addAll(plan.tasks.takeWhile((t) => t != _task));
+    });
   }
 
-  Future<void> _pick(String view, {required bool camera}) async {
-    final bytes = await widget.pickPhoto(camera: camera);
-    if (bytes != null && mounted) await _photos?.upload(view, bytes);
+  /// A photo taken just before the phone closed the app goes to the piece it was taken for.
+  Future<void> _recover() async {
+    final file = _flow.application;
+    if (file == null) return;
+    final kept = await readPreference(_shootingKey);
+    if (kept == null || kept.isEmpty || !mounted) return;
+    unawaited(writePreference(_shootingKey, ''));
+    final [id, ...rest] = kept.split('|');
+    if (id != file.applicationId || rest.length != 1) return;
+    final bytes = await widget.lostPhoto(), code = rest.single;
+    // A dated paper needs its date: it is photographed again.
+    if (bytes == null || !mounted || FileTask.of(code) == FileTask.papers) return;
+    if (file.editable && (_file.plan?.tasks.contains(FileTask.of(code)) ?? false)) _show(FileTask.of(code));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Ta photo a été retrouvée : elle part maintenant.'))));
+    await _upload(code, bytes, null);
   }
 
-  /// Beside the photo or the document concerned, in red: at the end of a long list, nobody saw it.
-  Widget _refused(String reason) => Padding(padding: const EdgeInsets.only(top: 4), child: Semantics(liveRegion: true,
-      child: Text(reason, style: TextStyle(color: Theme.of(context).colorScheme.error))));
+  // The way through the screens.
 
-  String? get _photoError => switch (_photos?.failure) {
-    PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
-    PhotoFailure.notFound => tr('Ce dossier n’est pas accessible.'),
-    PhotoFailure.rejectedFile => tr('Cette photo a été refusée : utilise une photo JPEG ou PNG nette, d’au moins 320 × 240 pixels.'),
-    PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Choisis la photo à nouveau.'),
-    PhotoFailure.notEditable => tr('Le dossier ne peut plus être modifié.'),
-    PhotoFailure.tooLarge => tr('La photo dépasse 10 Mo. Choisis une photo plus légère.'),
-    PhotoFailure.unsupported => tr('Format non accepté : seules les photos JPEG ou PNG sont possibles.'),
-    PhotoFailure.unavailable => tr('L’envoi des photos est momentanément indisponible. Réessaie plus tard.'),
-    PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie le même envoi pour connaître son résultat.'),
-    PhotoFailure.invalidResponse => tr('La réponse n’a pas pu être vérifiée. Réessaie ou relis l’état des photos.'),
-    PhotoFailure.invalid => tr('Cette action n’est pas possible maintenant.'),
-    PhotoFailure.notApplicable => tr('Cette pièce n’est pas demandée pour ta situation.'),
-    PhotoFailure.registrationRequired => tr('Renseigne d’abord l’immatriculation du véhicule.'),
-    PhotoFailure.expired => tr('La date de fin de validité est déjà passée : il faut une pièce en cours de validité.'),
-    PhotoFailure.selfReferral || PhotoFailure.codeNotRecognized || PhotoFailure.referrerAlreadySet ||
-    PhotoFailure.driverNotAllowed || PhotoFailure.notEnoughSeats || PhotoFailure.ownVoyage || PhotoFailure.departed ||
-    PhotoFailure.tooManySeats || PhotoFailure.wrongCode || PhotoFailure.notPaid || PhotoFailure.boardingLocked ||
-    PhotoFailure.mutualReferral || PhotoFailure.referralWindowClosed || PhotoFailure.tooManyAttempts || PhotoFailure.tooEarly ||
-    PhotoFailure.notPayable || PhotoFailure.insufficientCredit || PhotoFailure.creditLimit || PhotoFailure.withdrawalsPaused || PhotoFailure.withdrawalsSoon || PhotoFailure.phoneNotAccount ||
-    PhotoFailure.servicePaused || PhotoFailure.notOnSale || PhotoFailure.routeUnavailable || PhotoFailure.unknownPlace ||
-    PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar || PhotoFailure.tooFarFromReport =>
-      tr('Cette action n’est pas possible maintenant.'),
-    null => null,
-  };
-
-  List<Widget> _photoSection() {
-    final photos = _photos;
-    if (photos == null) return const [];
-    return [
-      Text(tr('Six vues du même véhicule : avant, arrière avec la plaque, les deux côtés, l’intérieur.')),
-      const SizedBox(height: 8),
-      AnimatedBuilder(
-        animation: photos,
-        builder: (context, _) {
-          final views = photos.views;
-          if (views == null) {
-            return OutlinedButton(onPressed: photos.busy ? null : photos.refresh, child: Text(tr('Relire l’état des photos')));
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final status in views)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(status.received ? Icons.check_circle_outline : Icons.radio_button_unchecked),
-                  title: Text('${status.view} – ${vehiclePhotoLabels[status.view]}'),
-                  subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(photos.busyView == status.view
-                        ? tr('Envoi en cours…')
-                        : status.received ? tr('Reçue, non examinée') : tr('Manquante')),
-                    if (photos.failedView == status.view && _photoError != null) _refused(_photoError!),
-                  ]),
-                  trailing: Wrap(spacing: 4, children: [
-                    if (photos.hasPending(status.view))
-                      IconButton(
-                        tooltip: tr('Réessayer l’envoi'),
-                        onPressed: photos.busy ? null : () => photos.retry(status.view),
-                        icon: const Icon(Icons.refresh),
-                      ),
-                    if (_flow.application?.editable ?? false) ...[
-                      IconButton(
-                        tooltip: tr('Prendre une photo'),
-                        onPressed: photos.busy ? null : () => _pick(status.view, camera: true),
-                        icon: const Icon(Icons.photo_camera_outlined),
-                      ),
-                      IconButton(
-                        tooltip: tr('Choisir dans la galerie'),
-                        onPressed: photos.busy ? null : () => _pick(status.view, camera: false),
-                        icon: const Icon(Icons.photo_library_outlined),
-                      ),
-                    ],
-                  ]),
-                ),
-              if (_photoError != null && !views.any((v) => v.view == photos.failedView)) _refused(_photoError!),
-            ],
-          );
-        },
-      ),
-    ];
+  void _show(FileTask? task) {
+    if (task == _task) return;
+    _trail.add(_task);
+    _turnTo(task);
   }
 
-  /// Copies the server state into the form only when a new version is shown.
-  void _fill() {
-    if (!_copy()) return;
-    setState(() {});
-    if (_photos?.views == null) _photos?.refresh();
+  void _turnTo(FileTask? task) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _task = task;
+      _fieldErrors = const {};
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  /// The vehicle of the version read, into the fields; false when that version is already shown.
-  bool _copy() {
-    final current = _flow.application;
-    if (current == null || current.version == _shownVersion) return false;
-    final v = current.vehicle;
+  void _back() {
+    unawaited(_keepTyped());
+    _turnTo(_trail.removeLast());
+  }
+
+  /// The next thing to do after this step, or the last screen.
+  void _onward() {
+    final plan = _file.plan, here = _task;
+    if (plan == null || here == null) return;
+    if (!(_file.application?.editable ?? false)) {
+      _trail.clear();
+      return _turnTo(null);
+    }
+    bool toDo(FileTask t) => t != here && !_file.settled(t) && !_file.sendingIn(t);
+    final after = plan.tasks.skip(plan.tasks.indexOf(here) + 1).where(toDo).firstOrNull;
+    _show(after ?? plan.tasks.where(toDo).firstOrNull);
+  }
+
+  /// « Plus tard », or the way out of the first screen.
+  Future<void> _leave() async {
+    if (_file.sending && !await askBefore(context, title: tr('Une photo est encore en cours d’envoi'),
+        text: tr('Si tu quittes maintenant, il faudra peut-être la reprendre. Quelques secondes suffisent.'),
+        keep: tr('Attendre'), act: tr('Quitter quand même'))) { return; }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  // The car.
+
+  /// The car of the version read, into the fields.
+  void _copy() {
+    final v = _file.vehicle;
+    if (v == null) return;
     _brand.text = v.brand ?? '';
     _model.text = v.model ?? '';
     _year.text = v.year?.toString() ?? '';
@@ -266,51 +294,22 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     _total.text = v.authorizedTotalCapacity?.toString() ?? '';
     _seats.text = v.offeredPassengerSeats?.toString() ?? '';
     _usageRight = v.usageRight;
-    _shownVersion = current.version;
-    return true;
+    _shownVersion = _flow.application?.version;
   }
 
-  /// What is wrong in each vehicle field, checked on « Continuer » and again on every change once shown. Same limits
-  /// as the server (VehicleFields): a refusal there would only say « invalid » for the whole form.
-  Map<String, String> _fieldErrors = const {};
-
-  Map<String, String> _check() {
-    final errors = <String, String>{};
-    final now = DateTime.now().year;
-    int? value(TextEditingController c) => int.tryParse(c.text.trim());
-    final year = value(_year), total = value(_total), seats = value(_seats);
-    if (_year.text.trim().isNotEmpty && (year == null || year < 1900 || year > now + 1)) {
-      errors['year'] = tr('L’année s’écrit en 4 chiffres, entre 1900 et {v1} (par exemple 2015).', {'v1': now + 1});
-    }
-    if (_total.text.trim().isNotEmpty && (total == null || total < 2 || total > 99)) {
-      errors['total'] = tr('Nombre de personnes autorisées, chauffeur compris : entre 2 et 99 (souvent 5 pour une berline).');
-    }
-    if (_seats.text.trim().isNotEmpty) {
-      if (seats == null || seats < 1 || seats > 5) {
-        errors['seats'] = tr('Entre 1 et 5 places. En ville, une course prend 4 passagers au plus.');
-      } else if (total != null && errors['total'] == null && seats > total - 1) {
-        errors['seats'] = tr('Au plus {v1} : la capacité de {total} compte déjà le chauffeur.', {'v1': total - 1, 'total': total});
-      }
-    }
-    final plate = _plate.text.trim().toUpperCase();
-    if (plate.isNotEmpty && !RegExp(r'^[A-Z0-9][A-Z0-9 -]{0,14}[A-Z0-9]$').hasMatch(plate)) {
-      errors['plate'] = tr('Lettres et chiffres, avec espaces ou tirets au milieu, au moins 2 caractères (par exemple CE 123 AB).');
-    }
-    return errors;
+  /// After a request: what the driver is typing stays, unless the file had changed elsewhere (another phone).
+  void _adopt() {
+    final now = _flow.application;
+    if (now == null || now.version == _shownVersion) return;
+    if (_flow.applicationFailure == ApplicationFailure.versionConflict || _shownVersion == null) return _copy();
+    _shownVersion = now.version;
   }
 
-  void _recheck() {
-    if (_fieldErrors.isEmpty) return;
-    // Keeps « À remplir » on fields still empty; a filled one loses it.
-    final controllers = {'brand': _brand, 'model': _model, 'year': _year, 'color': _color, 'plate': _plate, 'total': _total, 'seats': _seats};
-    setState(() => _fieldErrors = {
-      for (final e in _fieldErrors.entries)
-        if (e.value == tr('À remplir.') && (e.key == 'usage' ? _usageRight == null : controllers[e.key]!.text.trim().isEmpty)) e.key: e.value,
-      ..._check(),
-    });
+  /// Without the invisible characters that a pasted text can bring.
+  String? _text(TextEditingController c) {
+    final text = c.text.replaceAll(RegExp(r'[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]', unicode: true), '').trim();
+    return text.isEmpty ? null : text;
   }
-
-  String? _text(TextEditingController c) => c.text.trim().isEmpty ? null : c.text;
   int? _number(TextEditingController c) => c.text.trim().isEmpty ? null : int.tryParse(c.text.trim()) ?? -1;
 
   VehicleData get _typed => VehicleData(
@@ -324,252 +323,692 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     usageRight: _usageRight,
   );
 
-  /// An empty form over a vehicle already declared, or an emptied registration, is refused by the flow (it would erase
-  /// what was declared): its message shows and nothing is sent.
-  Future<void> _save(VehicleData vehicle) async {
-    await _flow.saveVehicle(vehicle);
-    if (mounted) _fill();
+  /// What was typed and can be kept: a field left empty or half written keeps what the file already holds.
+  VehicleData? _keepable() {
+    final stored = _file.vehicle;
+    if (stored == null) return null;
+    final wrong = _check(), typed = _typed;
+    T? pick<T>(String field, T? now, T? before) => now == null || wrong.containsKey(field) ? before : now;
+    final kept = VehicleData(
+      brand: pick('brand', typed.brand, stored.brand),
+      model: pick('model', typed.model, stored.model),
+      year: pick('year', typed.year, stored.year),
+      color: pick('color', typed.color, stored.color),
+      registration: pick('registration', typed.registration, stored.registration),
+      authorizedTotalCapacity: pick('authorizedTotalCapacity', typed.authorizedTotalCapacity, stored.authorizedTotalCapacity),
+      offeredPassengerSeats: pick('offeredPassengerSeats', typed.offeredPassengerSeats, stored.offeredPassengerSeats),
+      usageRight: typed.usageRight ?? stored.usageRight,
+    ).normalized();
+    return kept.acceptable ? kept : null;
   }
 
-  String? get _error => applicationMessage(_flow.applicationFailure);
+  /// Kept without a word when the driver leaves the step, the page or the app. Never on a file already sent: there, a
+  /// field once filled can no longer be changed, and half a plate must not be kept.
+  Future<void> _keepTyped() async {
+    if (_task != FileTask.car || !(_file.application?.editable ?? false)) return;
+    final kept = _keepable();
+    if (kept == null || kept == _file.vehicle?.normalized()) return;
+    if (_flow.busy) await _flow.whenIdle();
+    if (_flow.pendingApplication is VehicleApplicationCommand) return _file.hold(kept);
+    if (_flow.pendingApplication != null || !_flow.canEditVehicle) return;
+    await _flow.saveVehicle(kept);
+    if (mounted) setState(_adopt);
+  }
+
+  /// True when the car is kept: by the server, or on this phone until the network is back.
+  Future<bool> _save(VehicleData input) async {
+    final vehicle = input.normalized();
+    if (_flow.pendingApplication != null) await _flow.resumeApplication();
+    if (!mounted) return false;
+    // Still no network: what he has just typed waits behind the request already on its way.
+    if (_flow.pendingApplication case final VehicleApplicationCommand waiting) {
+      await _file.hold(waiting.vehicle == vehicle ? null : vehicle);
+      return mounted;
+    }
+    if (_flow.pendingApplication == null) {
+      if (vehicle != _flow.application?.vehicle) {
+        await _flow.saveVehicle(vehicle);
+        if (!mounted) return false;
+      } else {
+        await _file.hold(null);
+        if (!mounted) return false;
+        setState(_adopt);
+        return true;
+      }
+      if (_flow.applicationFailure != ApplicationFailure.storage) await _file.hold(null);
+      if (!mounted) return false;
+    }
+    setState(_adopt);
+    final waiting = _flow.pendingApplication;
+    return waiting is VehicleApplicationCommand ? waiting.vehicle == vehicle : _flow.applicationFailure == null;
+  }
+
+  /// What is wrong in each field typed. Same limits as the server (VehicleFields): a refusal there would only say
+  /// « invalid » for the whole form.
+  Map<String, String> _check() {
+    final errors = <String, String>{};
+    final now = DateTime.now().year;
+    int? value(TextEditingController c) => int.tryParse(c.text.trim());
+    final year = value(_year), total = value(_total), seats = value(_seats);
+    if (_year.text.trim().isNotEmpty && (year == null || year < 1900 || year > now + 1)) {
+      errors['year'] = tr('L’année s’écrit en 4 chiffres, entre 1900 et {v1} (par exemple 2015).', {'v1': now + 1});
+    }
+    if (_total.text.trim().isNotEmpty && (total == null || total < 2 || total > 99)) {
+      errors['authorizedTotalCapacity'] = tr('Nombre de personnes autorisées, chauffeur compris : entre 2 et 99 (souvent 5 pour une berline).');
+    }
+    if (seats != null && total != null && !errors.containsKey('authorizedTotalCapacity') && seats > total - 1) {
+      // Seats already kept by the server no longer change once the file is sent: the capacity is what must be right.
+      if (!(_file.application?.editable ?? true) && _file.vehicle?.offeredPassengerSeats != null) {
+        errors['authorizedTotalCapacity'] = tr('Au moins {v1} : tes {seats} places et le chauffeur.', {'v1': seats + 1, 'seats': seats});
+      } else {
+        errors['offeredPassengerSeats'] = tr('Au plus {v1} : la capacité de {total} compte déjà le chauffeur.', {'v1': total - 1, 'total': total});
+      }
+    }
+    for (final (field, c) in [('brand', _brand), ('model', _model), ('color', _color)]) {
+      final text = _text(c);
+      if (text != null && (!isAcceptableProfileName(text) || text.runes.length > 40)) {
+        errors[field] = tr('Écris-le avec des lettres et des chiffres, 40 caractères au plus.');
+      }
+    }
+    final plate = _plate.text.trim().toUpperCase();
+    if (plate.isNotEmpty && !RegExp(r'^[A-Z0-9][A-Z0-9 -]{0,14}[A-Z0-9]$').hasMatch(plate)) {
+      errors['registration'] = tr('Lettres et chiffres, avec espaces ou tirets au milieu, au moins 2 caractères (par exemple CE 123 AB).');
+    }
+    return errors;
+  }
+
+  bool _empty(String field) => field == 'usageRight' ? _usageRight == null : _controllers[field]!.text.trim().isEmpty;
+
+  void _changed() => setState(() {
+    if (_fieldErrors.isEmpty) return;
+    // « À remplir » goes as soon as the field holds something; a wrong value keeps its message until it is right.
+    _fieldErrors = {
+      for (final e in _fieldErrors.entries) if (e.value == tr('À remplir.') && _empty(e.key)) e.key: e.value,
+      ..._check(),
+    };
+  });
+
+  /// The fields this screen asks for.
+  List<String> _fieldNames(DriverApplicationSnapshot current) {
+    final names = current.state == 'approved' ? current.missing
+        : !current.editable ? _added
+        : [for (final f in vehicleFieldNames) if (_file.plan?.before.contains(f) ?? false) f];
+    // An older file may hold a capacity too small for the seats chosen: it is shown, to be put right.
+    final clash = _fieldErrors.containsKey('offeredPassengerSeats') && _total.text.isNotEmpty && current.editable;
+    return clash && !names.contains('authorizedTotalCapacity') ? [...names, 'authorizedTotalCapacity'] : names;
+  }
+
+  /// « Continuer »: an empty field is shown, with the way to go on without it; a wrong value says how to write it.
+  Future<void> _continueCar(DriverApplicationSnapshot current, {bool without = false}) async {
+    final empty = [for (final f in _fieldNames(current)) if (_empty(f)) f], wrong = _check();
+    setState(() => _fieldErrors = {if (!without) for (final f in empty) f: tr('À remplir.'), ...wrong});
+    if (_fieldErrors.isNotEmpty) return;
+    final vehicle = _keepable();
+    if (vehicle == null) return _tellInvalid();
+    if (!vehicle.isEmpty && !await _save(vehicle)) return;
+    final missing = _file.vehicle?.missing ?? const [];
+    if (without) await _file.answer([for (final f in empty) if (missing.contains(f)) f], 'unable');
+    if (mounted) _onward();
+  }
+
+  /// Details added once the file is sent or approved: only what is still empty, and nothing already declared changes.
+  Future<void> _completeCar(DriverApplicationSnapshot current) async {
+    final errors = _check();
+    setState(() => _fieldErrors = errors);
+    if (errors.isNotEmpty) return;
+    final vehicle = _keepable();
+    if (vehicle == null) return _tellInvalid();
+    if (vehicle == current.vehicle.normalized()) {
+      ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(
+          content: Text(tr('Rien de nouveau à enregistrer : remplis d’abord un champ vide.'))));
+      return;
+    }
+    if (await _save(vehicle) && mounted && !current.editable && current.state != 'approved') _onward();
+  }
+
+  void _tellInvalid() => ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(
+      content: Text(applicationMessage(ApplicationFailure.invalid)!)));
+
+  List<Widget> _carFields(List<String> names) {
+    final digits = [FilteringTextInputFormatter.digitsOnly];
+    InputDecoration label(String field, {String? text, String? rule}) => InputDecoration(labelText: text ?? vehicleFieldLabels[field],
+        helperText: rule, helperMaxLines: 3, errorText: _fieldErrors[field], errorMaxLines: 3, counterText: '');
+    void changed(String _) => _changed();
+    final brand = names.contains('brand') ? SuggestedField(controller: _brand, options: () => carMakes.keys.toList(),
+        onChanged: _changed, decoration: label('brand')) : null;
+    final model = names.contains('model') ? SuggestedField(controller: _model,
+        options: () => carMakes.entries.where((e) => e.key.toLowerCase() == _brand.text.trim().toLowerCase()).firstOrNull?.value ?? const [],
+        onChanged: _changed, decoration: label('model')) : null;
+    // Side by side where both words stay readable.
+    final wide = MediaQuery.sizeOf(context).width >= 340 && MediaQuery.textScalerOf(context).scale(16) <= 19;
+    final parts = <Widget>[
+      if (brand != null && model != null && wide)
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: brand), const SizedBox(width: 10), Expanded(child: model),
+        ])
+      else ...[?brand, ?model],
+      if (names.contains('color')) ColorChoice(controller: _color, onChanged: _changed, error: _fieldErrors['color']),
+      if (names.contains('registration')) TextField(controller: _plate, maxLength: 16, autocorrect: false, enableSuggestions: false,
+          textCapitalization: TextCapitalization.characters, onChanged: changed,
+          decoration: label('registration', rule: tr('Comme sur la plaque, par exemple CE 123 AB.'))),
+      if (names.contains('offeredPassengerSeats'))
+        SeatsChoice(controller: _seats, onChanged: _changed, error: _fieldErrors['offeredPassengerSeats']),
+      if (names.contains('year')) TextField(controller: _year, keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 4,
+          onChanged: changed, decoration: label('year', rule: tr('4 chiffres, par exemple 2015.'))),
+      if (names.contains('authorizedTotalCapacity')) TextField(controller: _total, keyboardType: TextInputType.number, inputFormatters: digits,
+          maxLength: 2, onChanged: changed, decoration: label('authorizedTotalCapacity', text: tr('Capacité totale autorisée'),
+              rule: tr('Nombre de personnes inscrit sur la carte grise, chauffeur compris : de 2 à 99.'))),
+      if (names.contains('usageRight')) DropdownButtonFormField<String>(
+        initialValue: _usageRight,
+        isExpanded: true,
+        decoration: label('usageRight', rule: tr('Titulaire : la carte grise est à ton nom. Sinon, le titulaire t’autorise à l’utiliser.')),
+        items: [
+          DropdownMenuItem(value: 'holder', child: Text(tr('Je suis titulaire'))),
+          DropdownMenuItem(value: 'authorized_use', child: Text(tr('J’ai un droit d’utilisation'))),
+        ],
+        onChanged: (value) { _usageRight = value; _changed(); },
+      ),
+    ];
+    return [for (final (i, part) in parts.indexed) ...[if (i > 0) const SizedBox(height: 16), part]];
+  }
+
+  // The photos and the papers.
+
+  /// The pieces of this step: those asked before the sending, or, afterwards, those that were missing when it was opened.
+  List<String> _pieces(FileTask task) {
+    final plan = _file.plan;
+    if (plan == null) return const [];
+    if (!(_file.application?.editable ?? false)) return _added;
+    return switch (task) {
+      FileTask.photos => plan.viewsBefore,
+      FileTask.papers => [for (final r in plan.papersBefore) r.code],
+      FileTask.identity => const ['IDENTITY'],
+      FileTask.licence => const ['DRIVING_LICENCE'],
+      _ => const [],
+    };
+  }
+
+  PieceState _state(String code) {
+    if (_file.isSending(code)) return PieceState.sending;
+    if (_file.failureOf(code) != null) return PieceState.failed;
+    final item = _file.plan?.missing.where((i) => i.code == code).firstOrNull;
+    return item == null ? PieceState.received : item.toCorrect ? PieceState.toCorrect : PieceState.missing;
+  }
+
+  bool _todo(String code) => switch (_state(code)) {
+    PieceState.received || PieceState.sending => false,
+    _ => true,
+  };
+
+  RequirementView? _requirement(String code) => _file.documents?.requirements?.where((r) => r.code == code).firstOrNull;
+
+  /// An accepted paper still valid, or anything on a file already sent, is not replaced.
+  bool _mayRedo(String code) => (_file.application?.editable ?? false) && !_file.isSending(code) &&
+      !(_requirement(code)?.reviewState == 'accepted' && !_requirement(code)!.needsUpload);
+
+  Future<void> _shoot(String code, {required bool camera}) async {
+    final file = _file.application;
+    if (file == null) return;
+    // Only Android closes an app behind its camera; elsewhere the camera must open at once, on the touch itself.
+    final noted = camera && !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    if (noted) await writePreference(_shootingKey, '${file.applicationId}|$code').timeout(_storePatience, onTimeout: () {});
+    List<int>? bytes;
+    try {
+      bytes = await widget.pickPhoto(camera: camera);
+    } on PlatformException {
+      if (mounted) {
+        ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(camera
+            ? tr('L’appareil photo ne s’ouvre pas. Autorise-le dans les réglages du téléphone, ou choisis une photo dans la galerie.')
+            : tr('La galerie ne s’ouvre pas. Autorise-la dans les réglages du téléphone, ou prends la photo.'))));
+      }
+    }
+    if (noted) unawaited(writePreference(_shootingKey, ''));
+    if (bytes == null || !mounted) return;
+    DateTime? validUntil;
+    // The agent reads the end date of the identity card and the licence himself (K59): no calendar there.
+    if (FileTask.of(code) == FileTask.papers) {
+      validUntil = await widget.pickDate(context);
+      if (!mounted) return;
+      // Leaving the calendar is not a yes: the wrong photo may have been chosen.
+      if (validUntil == null && !await askBefore(context, title: tr('Envoyer sans date de validité ?'),
+          text: tr('Ta pièce porte une date de fin ? Touche « Ne pas envoyer », puis recommence et choisis cette date. Elle n’en porte pas ? Envoie-la ainsi.'),
+          keep: tr('Ne pas envoyer'), act: tr('Envoyer sans date'))) { return; }
+    }
+    if (mounted) await _upload(code, bytes, validUntil);
+  }
+
+  Future<void> _upload(String code, List<int> bytes, DateTime? validUntil) {
+    setState(() => _shots[code] = Uint8List.fromList(bytes));
+    return vehiclePhotoViews.contains(code) ? _file.uploadPhoto(code, bytes) : _file.uploadDocument(code, bytes, validUntil);
+  }
+
+  Future<void> _source(String code) => showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true,
+      builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.photo_camera_outlined), title: Text(tr('Prendre une photo')),
+            onTap: () { Navigator.pop(sheet); unawaited(_shoot(code, camera: true)); }),
+        ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(tr('Choisir dans la galerie')),
+            onTap: () { Navigator.pop(sheet); unawaited(_shoot(code, camera: false)); }),
+        const SizedBox(height: 8),
+      ])));
+
+  /// « Pas maintenant »: for a paper, whether he has it at all; the file can leave either way.
+  Future<void> _notNow(FileTask task, List<String> codes) async {
+    final paper = task != FileTask.photos && task != FileTask.video;
+    final answer = !paper ? 'unable' : await showModalBottomSheet<String>(context: context, showDragHandle: true, isScrollControlled: true,
+        builder: (sheet) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: FileTitle(tr('Pas de souci'),
+              text: tr('Ton dossier peut partir quand même. L’équipe décidera si elle peut attendre cette pièce.'))),
+          ListTile(leading: const Icon(Icons.schedule), title: Text(tr('Je l’enverrai plus tard')), onTap: () => Navigator.pop(sheet, 'unable')),
+          ListTile(leading: const Icon(Icons.block), title: Text(tr('Je n’en ai pas')), onTap: () => Navigator.pop(sheet, 'absent')),
+          const SizedBox(height: 8),
+        ]))));
+    if (answer == null || !mounted) return;
+    await _file.answer(codes, answer);
+    if (mounted) _onward();
+  }
+
+  Future<void> _openVideo() async {
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => IdentityVideoPage(login: _flow, camera: widget.camera, forDriver: true)));
+    if (mounted) await _file.video?.refresh();
+  }
+
+  static String _hint(String code) => switch (code) {
+    'PH01' => tr('L’avant, avec la plaque'),
+    'PH02' => tr('L’arrière, avec la plaque'),
+    'IDENTITY' => tr('Le côté avec ta photo'),
+    'DRIVING_LICENCE' => tr('Le côté avec ta photo'),
+    _ => vehiclePhotoLabels[code] ?? code,
+  };
+
+  static IconData _icon(String code) => switch (code) {
+    'IDENTITY' => Icons.badge_outlined,
+    'DRIVING_LICENCE' => Icons.contact_page_outlined,
+    'PH05' || 'PH06' => Icons.airline_seat_recline_normal_outlined,
+    _ => Icons.directions_car_outlined,
+  };
+
+  String? _why(String code) {
+    final failure = _file.failureOf(code);
+    if (failure != null) return pieceRefusal(failure, document: !vehiclePhotoViews.contains(code));
+    final item = _file.plan?.missing.where((i) => i.code == code && i.toCorrect).firstOrNull;
+    if (item == null) return null;
+    return item.reasonCode == null ? tr('À refaire') : tr('À refaire : {reason}', {'reason': decisionReasonLabel(item.reasonCode!)});
+  }
+
+  List<Widget> _pieceBody(FileTask task, List<String> codes) {
+    final theme = Theme.of(context);
+    if (task == FileTask.papers) {
+      return [for (final code in codes) if (_requirement(code) case final r?) Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(r.document, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(switch (_state(code)) {
+              PieceState.received => tr('Reçue'),
+              PieceState.sending => tr('Envoi en cours…'),
+              _ => r.explanation,
+            }, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            if (_why(code) case final why?) FieldError(why),
+            Wrap(spacing: 4, children: [
+              if (_file.hasPending(code) && !_file.isSending(code))
+                TextButton.icon(onPressed: () => _file.retry(code), icon: const Icon(Icons.refresh), label: Text(tr('Réessayer'))),
+              if (_todo(code) || _mayRedo(code)) ...[
+                TextButton.icon(onPressed: () => _shoot(code, camera: true), icon: const Icon(Icons.photo_camera_outlined),
+                    label: Text(tr('Photographier'))),
+                TextButton.icon(onPressed: () => _shoot(code, camera: false), icon: const Icon(Icons.photo_library_outlined),
+                    label: Text(tr('Galerie'))),
+              ],
+            ]),
+          ],
+        ))),
+      )];
+    }
+    VoidCallback? touch(String code, void Function() act) => _todo(code) || _mayRedo(code) ? act : null;
+    if (codes.length == 1) {
+      final code = codes.single;
+      return [
+        PieceFrame(key: ValueKey('piece-$code'), icon: _icon(code), hint: _hint(code), state: _state(code), shot: _shots[code],
+            onTap: touch(code, () => _shoot(code, camera: true))),
+        if (_why(code) case final why?) ...[
+          const SizedBox(height: 12),
+          // The button at the bottom already sends it again; here only when that button does something else.
+          FileAlert(why, action: _file.hasPending(code) && !_todo(code) ? tr('Réessayer l’envoi') : null, onAction: () => _file.retry(code)),
+        ],
+      ];
+    }
+    return [LayoutBuilder(builder: (context, box) {
+      final width = (box.maxWidth - 10) / 2;
+      return Wrap(spacing: 10, runSpacing: 10, children: [
+        for (final code in codes) SizedBox(width: width, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          PieceFrame(key: ValueKey('piece-$code'), small: true, icon: _icon(code), hint: _hint(code), state: _state(code), shot: _shots[code],
+              onTap: touch(code, () => _file.hasPending(code) && !_file.isSending(code) ? _file.retry(code) : _source(code))),
+          if (_why(code) case final why?) FieldError(why),
+        ])),
+      ]);
+    })];
+  }
+
+  // The sending.
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      // A commercial's code typed and not yet kept: afterwards it would be too late (founder, 24 December 2026).
+      if (await _commercial.currentState?.keepTyped() == false || !mounted) return;
+      await _file.imagesSettled();
+      if (!mounted) return;
+      if (_flow.pendingApplication != null || _file.holdsCar) await _resume();
+      if (!mounted || _file.holdsCar || _flow.pendingApplication != null || !_flow.canEditVehicle) return;
+      final plan = _file.plan;
+      // An image that did not go through is told on this screen, on its own line.
+      if (plan == null || _file.next != null) return;
+      await _flow.submitApplication(declarations: {for (final i in plan.asked) i.code: ?_file.answerOf(i.code)});
+      if (!mounted) return;
+      _adopt();
+      // The founder changed what is asked meanwhile: the new list shows at once.
+      if (_flow.applicationFailure == ApplicationFailure.incomplete || !(_flow.application?.editable ?? true)) await _file.refresh();
+    } finally {
+      // Sent: no code can follow any more from this phone.
+      if (_flow.application != null && _flow.application!.state != 'draft') forgetScannedCode();
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  /// One line of the last screen: what the step holds, or what is missing and what he answered.
+  Widget _row(FileTask task, {bool open = true}) {
+    final plan = _file.plan!, vehicle = _file.vehicle!;
+    final asked = plan.askedIn(task), wrong = asked.any((i) => i.toCorrect || _file.failureOf(i.code) != null);
+    final sending = _file.sendingIn(task), done = plan.done(task);
+    final answers = {for (final i in asked) _file.answerOf(i.code)};
+    final String text;
+    if (plan.unread(task)) {
+      text = tr('Pas encore lu');
+    } else if (sending) {
+      text = tr('Envoi en cours…');
+    } else if (wrong) {
+      final first = asked.firstWhere((i) => i.toCorrect || _file.failureOf(i.code) != null);
+      text = _why(first.code) ?? (first.reasonCode == null ? tr('À refaire')
+          : tr('À refaire : {reason}', {'reason': decisionReasonLabel(first.reasonCode!)}));
+    } else if (task == FileTask.car && (done || !vehicle.isEmpty)) {
+      final seats = vehicle.offeredPassengerSeats;
+      final known = [
+        [vehicle.brand, vehicle.model].nonNulls.join(' '),
+        vehicle.color ?? '',
+        vehicle.registration ?? '',
+        if (seats != null) seats == 1 ? tr('1 place') : tr('{v1} places', {'v1': seats}),
+      ].where((s) => s.isNotEmpty).join(' · ');
+      text = done ? known : '$known\n${tr('Il manque : {v1}', {'v1': asked.map((i) => i.label.toLowerCase()).join(', ')})}';
+    } else if (done) {
+      text = tr('Reçu');
+    } else if (answers.length == 1 && answers.single == 'absent') {
+      text = tr('Tu as dit que tu n’en as pas');
+    } else if (!answers.contains(null)) {
+      text = tr('Tu l’enverras plus tard');
+    } else {
+      text = tr('À faire');
+    }
+    return FileRow(key: ValueKey('etape-${task.name}'), title: task.title, text: text, done: done, wrong: wrong, busy: sending,
+        onTap: open && !_submitting ? () => _show(task) : null);
+  }
+
+  // The screens.
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    // The photos and documents are listened to as well: « Continuer » and « Envoyer » follow what was just received.
-    animation: Listenable.merge([_flow, ?_photos, ?_documents, ?_video]),
-    builder: (context, _) {
-      final current = _flow.application;
-      final busy = _flow.busy;
-      return WakaPage(
-        busy: busy,
-        title: current == null ? tr('Candidature chauffeur')
-            : 'Chauffeur ${current.requestedCategory == 'taxi' ? 'taxi' : 'particulier'}',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (!_flow.confirmedNow)
-              Text(tr('Ta connexion doit d’abord être confirmée sur la page de connexion.'))
-            else ...[
-              if (_flow.pendingApplication != null) ...[
-                Text(tr('Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute autre modification.')),
-                FilledButton(
-                  onPressed: busy ? null : () async { await _flow.resumeApplication(); if (mounted) _fill(); },
-                  child: Text(tr('Reprendre la demande')),
-                ),
-              ],
-              if (current == null && !_flow.noApplication)
-                OutlinedButton(onPressed: busy ? null : _reload, child: Text(tr('Relire mon dossier'))),
-              if (_flow.noApplication && _flow.pendingApplication == null) ...[
-                Text(tr('Aucun dossier ouvert. Choisis la catégorie demandée :')),
-                const SizedBox(height: 8),
-                FilledButton(
-                  onPressed: busy || !_flow.canStartApplication ? null : () async { await _flow.startApplication('taxi'); if (mounted) _fill(); },
-                  child: Text(tr('Commencer un dossier taxi')),
-                ),
-                OutlinedButton(
-                  onPressed: busy || !_flow.canStartApplication ? null : () async { await _flow.startApplication('private'); if (mounted) _fill(); },
-                  child: Text(tr('Commencer un dossier particulier')),
-                ),
-              ],
-              if (current != null && current.editable) ..._wizard(current, busy),
-              if (current != null && !current.editable) ..._status(current, busy),
-            ],
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Semantics(liveRegion: true, child: Text(_error!)),
-              ),
-          ],
-        ),
-      );
-    },
-  );
-
-  /// The step header: « Étape n sur 4 », a four-part bar, the step title.
-  List<Widget> _header() {
-    final theme = Theme.of(context);
-    return [
-      Text(tr('Étape {v1} sur 4', {'v1': _step + 1}), style: theme.textTheme.bodySmall),
-      const SizedBox(height: 6),
-      Row(children: [
-        for (var i = 0; i < 4; i++) ...[
-          if (i > 0) const SizedBox(width: 4),
-          Expanded(child: Container(height: 5, decoration: BoxDecoration(borderRadius: BorderRadius.circular(3),
-              color: i <= _step ? theme.colorScheme.primary : theme.colorScheme.outlineVariant))),
-        ],
-      ]),
-      const SizedBox(height: 14),
-      Semantics(header: true, child: Text(_steps[_step],
-          style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700))),
-      const SizedBox(height: 12),
-    ];
-  }
-
-  Widget _nav({required VoidCallback? next, String? label}) => Padding(
-    padding: const EdgeInsets.only(top: 20),
-    child: Row(children: [
-      if (_step > 0) ...[
-        Expanded(child: OutlinedButton(onPressed: () => setState(() => _step--), child: Text(tr('Retour')))),
-        const SizedBox(width: 10),
-      ],
-      Expanded(flex: 2, child: FilledButton(onPressed: next, child: Text(label ?? tr('Continuer')))),
-    ]),
-  );
-
-  List<Widget> _wizard(DriverApplicationSnapshot current, bool busy) {
-    final photosMissing = (_photos?.views ?? const []).where((v) => !v.received).length;
-    final hint = Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
-    return [
-      ..._header(),
-      if (current.state == 'correction_requested') ...[
-        Text(tr('Un agent demande une correction : {reason}', {'reason': _lastDecision() ?? tr('voir les pièces')}),
-            style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        const SizedBox(height: 12),
-      ],
-      ...switch (_step) {
-        0 => [..._vehicle(current, busy), _nav(next: busy || !_flow.canEditVehicle ? null : () async {
-            // Only a wrong value stops here (its red message says how to write it); an empty field never does.
-            final errors = _check();
-            setState(() => _fieldErrors = errors);
-            if (errors.isNotEmpty) return;
-            final vehicle = _typed;
-            // Nothing typed and nothing declared yet: nothing to send, the step never blocks.
-            if (vehicle.isEmpty && current.vehicle.isEmpty) {
-              setState(() => _step = 1);
-              return;
-            }
-            await _save(vehicle);
-            if (mounted && _flow.applicationFailure == null) setState(() => _step = 1);
-          })],
-        1 => [..._photoSection(),
-            if (photosMissing > 0) Padding(padding: const EdgeInsets.only(top: 12), child: Text(
-                tr('Tu n’as pas toutes les photos ? Continue : à la dernière étape, tu indiqueras celles qui manquent.'), style: hint)),
-            _nav(next: () => setState(() => _step = 2))],
-        2 => [..._documentSection(current), _nav(next: () => setState(() => _step = 3))],
-        _ => [..._sending(current),
-            if (_flow.gateway is WelcomeGateway) CommercialCodeCard(key: _commercial, login: _flow),
-            _sendNav(current)],
+  Widget build(BuildContext context) => AnimatedBuilder(animation: _file, builder: (context, _) {
+    final current = _file.application;
+    final (body, bar) = _screen(current);
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final failure = applicationMessage(_flow.applicationFailure);
+    // A request kept on this phone is not a failure: the driver goes on.
+    final waiting = _flow.pendingApplication is VehicleApplicationCommand && !_flow.busy;
+    final notice = waiting ? null : failure;
+    final onStep = current != null && current.editable && _task != null;
+    return PopScope(
+      canPop: _trail.isEmpty && !_file.sending,
+      onPopInvokedWithResult: (left, _) {
+        if (left) {
+          unawaited(_keepTyped());
+        } else if (_trail.isNotEmpty) {
+          _back();
+        } else {
+          unawaited(_leave());
+        }
       },
-    ];
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(current == null ? tr('Candidature chauffeur')
+              : tr('Chauffeur {v1}', {'v1': current.requestedCategory == 'taxi' ? tr('taxi') : tr('particulier')})),
+          actions: [
+            if (onStep) TextButton(onPressed: _leave, child: Text(tr('Plus tard'))),
+            const SizedBox(width: 8),
+          ],
+          bottom: _flow.busy || _submitting
+              ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3)) : null,
+        ),
+        body: SafeArea(child: Align(alignment: Alignment.topCenter, child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: SingleChildScrollView(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                BusyNotice(busy: _flow.busy, bar: false),
+                ...body,
+              ]),
+            )),
+            if (bar.isNotEmpty || notice != null || waiting) Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                if (notice != null) Padding(padding: const EdgeInsets.only(bottom: 10),
+                    child: Semantics(liveRegion: true, child: Text(notice, style: TextStyle(color: Theme.of(context).colorScheme.error)))),
+                if (waiting && !typing) Padding(padding: const EdgeInsets.only(bottom: 10), child: Semantics(liveRegion: true, child: Text(
+                    tr('Pas de réseau : ta voiture est gardée sur ce téléphone et partira toute seule. Continue.'),
+                    style: Theme.of(context).textTheme.bodyMedium))),
+                // While he types, only the main button stays above the keyboard.
+                ...typing ? bar.take(1) : bar,
+              ]),
+            ),
+          ]),
+        ))),
+      ),
+    );
+  });
+
+  /// What the screen shows, and the buttons kept at the bottom, the main one first.
+  (List<Widget>, List<Widget>) _screen(DriverApplicationSnapshot? current) {
+    final busy = _flow.busy || _submitting;
+    if (!_flow.confirmedNow) return ([Text(tr('Ta connexion doit d’abord être confirmée sur la page de connexion.'))], const []);
+    if (current == null) {
+      if (_flow.pendingApplication != null) {
+        return ([Text(tr('Ta dernière demande n’a pas reçu de réponse. Reprends-la pour continuer.'))],
+            [FilledButton(onPressed: busy ? null : () async { await _resume(); if (mounted) await _reload(); }, child: Text(tr('Reprendre ma demande')))]);
+      }
+      if (!_flow.noApplication) {
+        return ([if (_flow.busy) const WakaLoading()],
+            [OutlinedButton(onPressed: busy ? null : _reload, child: Text(tr('Relire mon dossier')))]);
+      }
+      Future<void> start(String category) async {
+        await _flow.startApplication(category);
+        if (mounted) await _readFile();
+      }
+      return ([FileTitle(tr('Quel chauffeur es-tu ?'), text: tr('Aucun dossier ouvert. Choisis la catégorie demandée :'))], [
+        FilledButton(onPressed: busy || !_flow.canStartApplication ? null : () => start('taxi'), child: Text(tr('Commencer un dossier taxi'))),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: busy || !_flow.canStartApplication ? null : () => start('private'),
+            child: Text(tr('Commencer un dossier particulier'))),
+      ]);
+    }
+    if (current.editable && !_placed) {
+      return _reading || busy ? (const [WakaLoading()], const [])
+          : (const [], [OutlinedButton(onPressed: _reload, child: Text(tr('Relire mon dossier')))]);
+    }
+    final task = _task;
+    if (task != null && (current.editable || current.state == 'submitted')) return _step(current, task, busy);
+    return current.editable ? _summary(current, busy) : _status(current, busy);
   }
 
-  String? _lastDecision() {
-    final decisions = _documents?.decisions ?? const <DecisionView>[];
-    if (decisions.isEmpty) return null;
-    return correctionSummary(decisions.last);
-  }
-
-  static Map<String, String> get _fieldLabels => {'brand': tr('Marque'), 'model': tr('Modèle'), 'year': tr('Année'), 'color': tr('Couleur'),
-      'registration': tr('Immatriculation'), 'authorizedTotalCapacity': tr('Capacité totale autorisée'),
-      'offeredPassengerSeats': tr('Places passagers proposées'), 'usageRight': tr('Droit d’utiliser le véhicule')};
-
-  /// What is still missing, in the order of the steps: (code for the server, label, step where it is added). A document
-  /// Ouimoon is still confirming is optional and never asked about.
-  List<(String, String, int)> _missingItems(DriverApplicationSnapshot current) => [
-    for (final name in current.missing) (name, _fieldLabels[name] ?? name, 0),
-    for (final v in _photos?.views ?? const <PhotoViewStatus>[])
-      if (!v.received) (v.view, '${v.view} – ${vehiclePhotoLabels[v.view]}', 1),
-    for (final r in _documents?.requirements ?? const <RequirementView>[])
-      if ((r.established || r.documentId != null) && (r.documentId == null || r.expired || r.reviewState == 'to_correct'))
-        (r.code, r.document, 2),
-    if (_video?.status case final video? when !video.provided) (identityVideoItem, tr('Vidéo avec ta carte d’identité'), 2),
+  /// The photos or the papers could not be read: said where they are asked, with the button that reads them again.
+  List<Widget> _unread() => (_file.plan?.known ?? true) || !_file.read ||
+          (_file.photos?.busy ?? false) || (_file.documents?.busy ?? false) || (_file.video?.busy ?? false) ? const [] : [
+    FileAlert(tr('L’état des photos ou des pièces n’a pas pu être lu.')),
+    const SizedBox(height: 16),
   ];
 
-  /// Sending: what is still missing, each with « Je ne l’ai pas » or « Je ne peux pas maintenant », then the button.
-  List<Widget> _sending(DriverApplicationSnapshot current) {
-    final theme = Theme.of(context);
-    final items = _missingItems(current);
-    final unanswered = items.where((i) => !_answers.containsKey(i.$1)).length;
-    return [
-      if ((_photos != null && _photos.views == null) || (_documents != null && _documents.requirements == null)) ...[
-        Text(tr('L’état des photos ou des pièces n’a pas pu être lu.')),
-        Align(alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: _flow.busy ? null : _refreshParts, child: Text(tr('Relire mon dossier')))),
+  (List<Widget>, List<Widget>) _step(DriverApplicationSnapshot current, FileTask task, bool busy) {
+    final plan = _file.plan;
+    final before = current.editable;
+    final codes = _pieces(task);
+    final several = codes.length > 1;
+    final head = <Widget>[
+      if (before && current.state == 'draft' && plan != null) ...[
+        FileProgress(count: plan.tasks.length, step: plan.tasks.indexOf(task)),
+        const SizedBox(height: 18),
       ],
-      if (items.isEmpty)
-        Text(tr('Ton dossier est complet. Il ne reste qu’à l’envoyer.'))
-      else ...[
-        Text(items.length == 1
-            ? tr('Il manque un élément. Ce n’est pas grave : dis-nous si tu ne l’as pas ou si tu ne peux pas le fournir maintenant.')
-            : tr('Il manque {length} éléments. Ce n’est pas grave : dis-nous pour chacun si tu ne l’as pas ou si tu ne peux pas le fournir maintenant.', {'length': items.length})),
-        for (final (code, label, step) in items) _missingRow(code, label, step),
-        if (_askAnswers && unanswered > 0)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Semantics(liveRegion: true, child: Text(
-                unanswered == 1 ? tr('Choisis une réponse pour l’élément en rouge.') : tr('Choisis une réponse pour les {unanswered} éléments en rouge.', {'unanswered': unanswered}),
-                style: TextStyle(color: theme.colorScheme.error))),
-          ),
-      ],
+      ..._unread(),
+      FileTitle(task == FileTask.photos && several ? tr('Photos de ta voiture') : task.title, text: switch (task) {
+        FileTask.car => before ? tr('Ce que tes clients verront.') : tr('Remplis ce que tu sais. Ce qui est enregistré ne change plus.'),
+        FileTask.photos => several ? tr('Touche une photo pour la prendre ou la choisir.')
+            : tr('La voiture en entier, de jour. La plaque doit se lire.'),
+        FileTask.identity => tr('En entier et bien lisible. Un passeport convient aussi.'),
+        FileTask.licence => tr('En entier et bien lisible.'),
+        FileTask.papers => tr('Seuls ceux de ta situation sont demandés.'),
+        FileTask.video => tr('Filme-toi en tenant ta carte nationale d’identité, bien lisible (4 à 20 secondes).'),
+      }),
+      const SizedBox(height: 18),
     ];
+    if (task == FileTask.car) {
+      final names = _fieldNames(current);
+      final empties = _fieldErrors.values.any((e) => e == tr('À remplir.'));
+      return ([...head, ..._carFields(names)], before ? [
+        FilledButton(onPressed: busy ? null : () => _continueCar(current), child: Text(tr('Continuer'))),
+        if (empties) TextButton(onPressed: busy ? null : () => _continueCar(current, without: true),
+            child: Text(tr('Continuer sans tout remplir'), textAlign: TextAlign.center)),
+      ] : [FilledButton(onPressed: busy ? null : () => _completeCar(current), child: Text(tr('Enregistrer')))]);
+    }
+    final next = FilledButton(onPressed: _onward, child: Text(before ? tr('Continuer') : tr('Terminé')));
+    if (plan?.unread(task) ?? true) {
+      return (head, [OutlinedButton(onPressed: busy ? null : _file.refresh, child: Text(tr('Relire mon dossier')))]);
+    }
+    if (task == FileTask.video) {
+      final video = _file.video, status = video?.status;
+      final given = status?.provided ?? false;
+      return ([
+        ...head,
+        if (status?.refused ?? false) FileAlert(tr('À refaire : {reason}', {'reason': status!.reason ?? tr('l’équipe n’a pas pu vérifier ton identité.')}))
+        else if (given) FileRow(title: task.title, text: status!.accepted ? tr('Vérifiée par l’équipe.') : tr('Envoyée. L’équipe va la regarder.'), done: true),
+      ], given ? [next] : [
+        FilledButton(onPressed: busy ? null : _openVideo, child: Text(status?.refused ?? false ? tr('Refaire la vidéo') : tr('Faire la vidéo'))),
+        if (before) TextButton(onPressed: () => _notNow(task, [for (final i in plan!.askedIn(task)) i.code]), child: Text(tr('Pas maintenant'))),
+      ]);
+    }
+    final left = [for (final c in codes) if (_todo(c)) c];
+    final body = [...head, ..._pieceBody(task, codes)];
+    if (left.isEmpty) {
+      final only = several ? null : codes.firstOrNull;
+      return (body, [next, if (only != null && _mayRedo(only))
+        TextButton(onPressed: () => _source(only), child: Text(tr('Reprendre la photo')))]);
+    }
+    final code = left.first;
+    final retry = !several && _file.hasPending(code);
+    return (body, [
+      // Several papers: each has its own buttons, « the next one » would not say which.
+      if (task != FileTask.papers || !several) FilledButton.icon(
+        onPressed: retry ? () => _file.retry(code) : () => _shoot(code, camera: true),
+        icon: Icon(retry ? Icons.refresh : Icons.photo_camera_outlined),
+        label: Text(retry ? tr('Réessayer l’envoi') : several ? tr('Photo suivante') : tr('Prendre la photo')),
+      ),
+      if (!several) TextButton(onPressed: () => _shoot(code, camera: false), child: Text(tr('Choisir dans la galerie'))),
+      if (before && left.any((c) => _file.answerOf(c) == null))
+        TextButton(onPressed: () => _notNow(task, [for (final c in left) if (_file.answerOf(c) == null) c]), child: Text(tr('Pas maintenant')))
+      else
+        TextButton(onPressed: _onward, child: Text(before ? tr('Continuer') : tr('Plus tard'))),
+    ]);
   }
 
-  Widget _missingRow(String code, String label, int step) {
+  (List<Widget>, List<Widget>) _summary(DriverApplicationSnapshot current, bool busy) {
+    final plan = _file.plan;
+    final reread = OutlinedButton(onPressed: busy ? null : _file.refresh, child: Text(tr('Relire mon dossier')));
+    if (plan == null) return (_unread(), [reread]);
     final theme = Theme.of(context);
-    final answer = _answers[code];
-    final red = _askAnswers && answer == null;
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Expanded(child: Text(label, style: theme.textTheme.titleSmall?.copyWith(color: red ? theme.colorScheme.error : null))),
-          TextButton(onPressed: _flow.busy ? null : () => setState(() => _step = step), child: Text(tr('Ajouter'))),
-        ]),
-        Wrap(spacing: 8, runSpacing: 6, children: [
-          for (final (value, text) in [('absent', tr('Je ne l’ai pas')), ('unable', tr('Je ne peux pas maintenant'))])
-            ChoiceChip(
-              label: Text(text),
-              selected: answer == value,
-              onSelected: _flow.busy ? null : (on) => setState(() {
-                if (on) {
-                  _answers[code] = value;
-                } else {
-                  _answers.remove(code);
-                }
-              }),
-            ),
-        ]),
-      ]),
-    );
+    final next = _file.next, left = _file.left;
+    final back = current.state == 'correction_requested';
+    final reason = back && (_file.documents?.decisions?.isNotEmpty ?? false) ? correctionSummary(_file.documents!.decisions!.last) : null;
+    final resend = _flow.pendingApplication is SubmitApplicationCommand;
+    return ([
+      if (!back) ...[FileProgress(count: plan.tasks.length), const SizedBox(height: 18)],
+      ..._unread(),
+      if (back) ...[
+        FileTitle(tr('Une correction est demandée')),
+        const SizedBox(height: 12),
+        FileAlert(tr('Un agent demande une correction : {reason}', {'reason': reason ?? tr('voir les pièces')})),
+      ] else if (next == null)
+        FileTitle(tr('Tout est prêt'), text: tr('Un dernier coup d’œil, puis envoie ton dossier.'))
+      else
+        FileTitle(tr('Presque fini'), text: left == 1 ? tr('Il reste une étape.') : tr('Il reste {v1} étapes.', {'v1': left})),
+      const SizedBox(height: 10),
+      for (final task in plan.tasks) _row(task),
+      // Before the last sentence: on a small phone its title must show, the code is lost once the file has left.
+      if (_flow.gateway is WelcomeGateway) Padding(padding: const EdgeInsets.only(top: 16),
+          child: CommercialCodeCard(key: _commercial, login: _flow)),
+      if (plan.later.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 16), child: Text(
+          tr('Les autres photos et papiers se donnent après l’envoi, quand tu veux.'),
+          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
+    ], [
+      if (resend) FilledButton(onPressed: busy ? null : () async { await _resume(); if (mounted) await _file.refresh(); },
+          child: Text(tr('Réessayer l’envoi')))
+      else if (!plan.known) reread
+      else if (next != null) FilledButton(onPressed: busy ? null : () => _show(next),
+          child: Text(back ? tr('Commencer la correction') : tr('Ajouter ce qui manque')))
+      else FilledButton(onPressed: busy ? null : _submit,
+          child: Text(_submitting && _file.sending ? tr('Tes photos partent…') : tr('Envoyer mon dossier'))),
+    ]);
   }
 
-  Widget _sendNav(DriverApplicationSnapshot current) => _nav(
-    next: _flow.busy || !_flow.canEditVehicle ? null : () {
-      final items = _missingItems(current);
-      if (items.any((i) => !_answers.containsKey(i.$1))) {
-        setState(() => _askAnswers = true);
-        return;
-      }
-      _submit({for (final (code, _, _) in items) code: _answers[code]!});
-    },
-    label: tr('Envoyer mon dossier'),
-  );
-
-  /// Once sent: where the file stands and the last decision.
-  List<Widget> _status(DriverApplicationSnapshot current, bool busy) {
+  /// Once sent: where the file stands, the last decision, and what may still be added while the team examines it.
+  (List<Widget>, List<Widget>) _status(DriverApplicationSnapshot current, bool busy) {
     final theme = Theme.of(context);
-    final decisions = _documents?.decisions ?? const <DecisionView>[];
-    return [
-      Text(switch (current.state) {
+    final decisions = _file.documents?.decisions ?? const <DecisionView>[];
+    final missing = current.state == 'submitted' ? _file.plan?.missing ?? const <FileItem>[] : const <FileItem>[];
+    final completing = current.state == 'approved' && current.missing.isNotEmpty;
+    return ([
+      if (current.state == 'submitted') Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.only(top: 8, bottom: 12),
+          child: Icon(Icons.check_circle, size: 48, color: successColor(theme.colorScheme)))),
+      FileTitle(switch (current.state) {
         'submitted' => tr('Dossier envoyé'),
         'approved' => tr('Dossier approuvé'),
         'refused' => tr('Dossier refusé'),
         'replaced' => tr('Dossier remplacé'),
-        _ => _stateLabel(current.state),
-      }, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 8),
-      Text(switch (current.state) {
+        _ => current.state,
+      }, text: switch (current.state) {
         'submitted' => tr('Merci, ton dossier est bien envoyé. L’équipe Ouimoon va l’étudier et te recontactera.'),
         'approved' => tr('Tu peux passer en mode chauffeur. L’accès dépend aussi de la validité de tes pièces et, pour un particulier, de l’abonnement.'),
         'refused' => tr('Ton dossier n’a pas été accepté. Tu peux en commencer un nouveau dans Compte, « Devenir chauffeur ».'),
         'replaced' => tr('Un dossier plus récent a pris sa place.'),
         _ => tr('Ce dossier est fermé. Compte, « Devenir chauffeur », montre la suite.'),
       }),
-      if (decisions.isNotEmpty) ...[
+      if (decisions.isNotEmpty && current.state != 'submitted') ...[
         const SizedBox(height: 16),
         LastDecision(decisions.last),
       ],
-      if (current.state == 'approved' && current.missing.isNotEmpty) ...[
+      if (missing.isNotEmpty) ...[
+        const SizedBox(height: 28),
+        Semantics(header: true, child: Text(tr('Prends de l’avance'), style: theme.textTheme.titleLarge)),
+        const SizedBox(height: 4),
+        Text(tr('Quand tu veux : l’équipe regarde ce que tu ajoutes avec ton dossier.'),
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        const SizedBox(height: 6),
+        for (final task in FileTask.values)
+          if ([for (final i in missing) if (i.task == task) i] case final items when items.isNotEmpty)
+            FileRow(key: ValueKey('suite-${task.name}'), done: false,
+                title: task == FileTask.car ? tr('Détails de la voiture') : task == FileTask.photos && items.length > 1 ? tr('Photos de ta voiture') : task.title,
+                text: items.length == 1 ? items.single.label : task == FileTask.photos ? tr('{v1} photos', {'v1': items.length})
+                    : task == FileTask.papers ? tr('{v1} papiers', {'v1': items.length}) : items.map((i) => i.label).join(', '),
+                onTap: busy ? null : () { _added = [for (final i in items) i.code]; _show(task); }),
+      ],
+      if (completing) ...[
         const SizedBox(height: 24),
         Text(tr('Complète ta voiture'), style: theme.textTheme.titleLarge),
         const SizedBox(height: 6),
@@ -577,228 +1016,13 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
             ? tr('Sans ton nombre de places, aucune demande ne peut t’arriver. Remplis ce qui manque ; ce qui est déjà enregistré ne change plus.')
             : tr('Remplis ce qui manque ; ce qui est déjà enregistré ne change plus.')),
         const SizedBox(height: 16),
-        ..._vehicle(current, busy),
-        const SizedBox(height: 20),
-        FilledButton(
-          key: const Key('complete-vehicle'),
-          onPressed: busy || !_flow.canCompleteVehicle ? null : () async {
-            final errors = _check(), vehicle = _typed;
-            setState(() => _fieldErrors = errors);
-            if (errors.isNotEmpty) return;
-            // Nothing new typed: nothing to send.
-            if (vehicle.normalized() == current.vehicle) {
-              ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(
-                  content: Text(tr('Rien de nouveau à enregistrer : remplis d’abord un champ vide.'))));
-              return;
-            }
-            await _save(vehicle);
-          },
-          child: Text(tr('Enregistrer ma voiture')),
-        ),
+        ..._carFields(current.missing),
       ],
-    ];
-  }
-
-  List<Widget> _vehicle(DriverApplicationSnapshot current, bool busy) {
-    final completing = !busy && _flow.canCompleteVehicle;
-    // After the approval, only what is still empty opens.
-    bool open(Object? known) => (!busy && _flow.canEditVehicle) || (completing && known == null);
-    final v = current.vehicle;
-    // Each field shows its rule underneath at all times (grey); a wrong value turns it into the red message.
-    // The character counters are hidden: the length limits stay, the rule says what matters.
-    InputDecoration label(String text, String field, String rule) => InputDecoration(labelText: text,
-        helperText: rule, helperMaxLines: 3, errorText: _fieldErrors[field], errorMaxLines: 3, counterText: '');
-    Widget gap() => const SizedBox(height: 14);
-    final digits = [FilteringTextInputFormatter.digitsOnly];
-    void changed(String _) => _recheck();
-    final nextYear = DateTime.now().year + 1;
-    return [
-      TextField(controller: _brand, readOnly: !open(v.brand), maxLength: 40, onChanged: changed,
-          decoration: label(tr('Marque'), 'brand', tr('Le fabricant, par exemple Toyota.'))),
-      gap(),
-      TextField(controller: _model, readOnly: !open(v.model), maxLength: 40, onChanged: changed,
-          decoration: label(tr('Modèle'), 'model', tr('Par exemple Corolla.'))),
-      gap(),
-      TextField(controller: _year, readOnly: !open(v.year), keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 4,
-          onChanged: changed, decoration: label(tr('Année'), 'year', tr('4 chiffres, entre 1900 et {nextYear}.', {'nextYear': nextYear}))),
-      gap(),
-      TextField(controller: _color, readOnly: !open(v.color), maxLength: 40, onChanged: changed,
-          decoration: label(tr('Couleur'), 'color', tr('Celle que le client verra, par exemple blanc.'))),
-      gap(),
-      TextField(controller: _plate, readOnly: !open(v.registration), maxLength: 16, textCapitalization: TextCapitalization.characters,
-          onChanged: changed, decoration: label(tr('Immatriculation'), 'plate',
-              tr('Lettres et chiffres, espaces ou tirets au milieu, 2 à 16 caractères (par exemple CE 123 AB).'))),
-      gap(),
-      TextField(controller: _total, readOnly: !open(v.authorizedTotalCapacity), keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 2,
-          onChanged: changed, decoration: label(tr('Capacité totale autorisée (chauffeur compris)'), 'total',
-              tr('Nombre de personnes inscrit sur la carte grise, chauffeur compris : de 2 à 99.'))),
-      gap(),
-      TextField(controller: _seats, readOnly: !open(v.offeredPassengerSeats), keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 1,
-          onChanged: changed, decoration: label(tr('Places passagers proposées (5 au maximum)'), 'seats',
-              tr('De 1 à 5, et pas plus que la capacité moins le chauffeur. En ville, une course prend 4 passagers au plus.'))),
-      gap(),
-      DropdownButtonFormField<String>(
-        initialValue: _usageRight,
-        isExpanded: true,
-        decoration: label(tr('Droit d’utiliser le véhicule'), 'usage',
-            tr('Titulaire : la carte grise est à ton nom. Sinon, le titulaire t’autorise à l’utiliser.')),
-        items: [
-          DropdownMenuItem(value: 'holder', child: Text(tr('Je suis titulaire'))),
-          DropdownMenuItem(value: 'authorized_use', child: Text(tr('J’ai un droit d’utilisation'))),
-        ],
-        onChanged: open(v.usageRight) ? (value) { setState(() => _usageRight = value); _recheck(); } : null,
-      ),
-      gap(),
-      Text(tr('Une déclaration : la capacité et le droit réels sont vérifiés avec les pièces.')),
-      if (_fieldErrors.isNotEmpty) Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Semantics(liveRegion: true, child: Text(
-            _fieldErrors.length == 1 ? tr('Un champ est à corriger : regarde les messages en rouge.')
-                : tr('{count} champs sont à corriger : regarde les messages en rouge.', {'count': _fieldErrors.length}),
-            style: TextStyle(color: Theme.of(context).colorScheme.error))),
-      ),
-    ];
-  }
-
-  static String _stateLabel(String state) => switch (state) {
-    'draft' => tr('brouillon, non envoyé'),
-    'submitted' => tr('envoyé, en attente d’examen'),
-    'correction_requested' => tr('correction demandée'),
-    'refused' => tr('refusé'),
-    'approved' => tr('approuvé'),
-    _ => state,
-  };
-
-  static String _reviewLabel(RequirementView r) {
-    if (!r.established && r.documentId == null) return tr('En cours de confirmation par Ouimoon : facultatif pour l’instant');
-    if (r.documentId == null) return tr('À fournir');
-    if (r.expired) return tr('Expirée : à fournir de nouveau');
-    final state = switch (r.reviewState) {
-      'accepted' => tr('Acceptée'),
-      'to_correct' => tr('À corriger : dépose une nouvelle pièce'),
-      _ => tr('Reçue, en attente d’examen'),
-    };
-    final until = r.validUntil == null ? '' : tr(' (valable jusqu’au {day})', {'day': dayText(r.validUntil!)});
-    return r.established ? '$state$until' : tr('{state}{until} – exigence en cours de confirmation par Ouimoon', {'state': state, 'until': until});
-  }
-
-  String? get _documentError {
-    final failure = _documents?.failure;
-    if (failure == null) return null;
-    return switch (failure) {
-      PhotoFailure.rejectedFile => tr('Cette image a été refusée : photographie le document en entier, net et lisible (JPEG ou PNG).'),
-      PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie le même envoi pour connaître son résultat.'),
-      _ => _photoErrorFor(failure),
-    };
-  }
-
-  String? _photoErrorFor(PhotoFailure failure) => switch (failure) {
-    PhotoFailure.notApplicable => tr('Cette pièce n’est pas demandée pour ta situation.'),
-    PhotoFailure.registrationRequired => tr('Cette pièce se rattache à l’immatriculation : ajoute-la à l’étape 1, ou continue et indique à la dernière étape que tu ne peux pas la fournir.'),
-    PhotoFailure.expired => tr('La date de fin de validité est déjà passée : il faut une pièce en cours de validité.'),
-    PhotoFailure.selfReferral || PhotoFailure.codeNotRecognized || PhotoFailure.referrerAlreadySet ||
-    PhotoFailure.driverNotAllowed || PhotoFailure.notEnoughSeats || PhotoFailure.ownVoyage || PhotoFailure.departed ||
-    PhotoFailure.tooManySeats || PhotoFailure.wrongCode || PhotoFailure.notPaid || PhotoFailure.boardingLocked ||
-    PhotoFailure.mutualReferral || PhotoFailure.referralWindowClosed || PhotoFailure.tooManyAttempts || PhotoFailure.tooEarly ||
-    PhotoFailure.notPayable || PhotoFailure.insufficientCredit || PhotoFailure.creditLimit || PhotoFailure.withdrawalsPaused || PhotoFailure.withdrawalsSoon || PhotoFailure.phoneNotAccount ||
-    PhotoFailure.servicePaused || PhotoFailure.notOnSale || PhotoFailure.routeUnavailable || PhotoFailure.unknownPlace ||
-    PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar || PhotoFailure.tooFarFromReport =>
-      tr('Cette action n’est pas possible maintenant.'),
-    PhotoFailure.tooLarge => tr('L’image dépasse 10 Mo. Choisis une image plus légère.'),
-    PhotoFailure.unsupported => tr('Format non accepté : seules les images JPEG ou PNG sont possibles.'),
-    PhotoFailure.notEditable => tr('Cette pièce ne peut pas être changée maintenant : elle est déjà acceptée et valable, un agent la regarde, ou le dossier est fermé.'),
-    PhotoFailure.unavailable => tr('Les pièces sont momentanément indisponibles. Réessaie plus tard.'),
-    _ => tr('Cette action n’a pas abouti. Relis l’état des pièces.'),
-  };
-
-  /// First piece of the file: the video where the candidate holds his identity card, filmed in the app.
-  Widget _videoCard(IdentityVideoFlow video) => AnimatedBuilder(animation: video, builder: (context, _) {
-    final theme = Theme.of(context);
-    final status = video.status;
-    final text = switch (status?.state) {
-      null => video.busy ? tr('Lecture…') : tr('L’état de ta vidéo n’a pas pu être lu.'),
-      'accepted' => tr('Vérifiée par l’équipe.'),
-      'received' => tr('Envoyée. L’équipe va la regarder.'),
-      'refused' => tr('À refaire : {reason}', {'reason': status!.reason ?? tr('l’équipe n’a pas pu vérifier ton identité.')}),
-      _ => tr('Filme-toi en tenant ta carte nationale d’identité, bien lisible (4 à 20 secondes).'),
-    };
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(tr('Vidéo d’identité'), style: theme.textTheme.titleSmall),
-          const SizedBox(height: 2),
-          Text(text, style: status?.refused == true ? TextStyle(color: theme.colorScheme.error) : null),
-          if (status == null && !video.busy)
-            Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: video.refresh, child: Text(tr('Relire')))),
-          if (status != null && !status.accepted)
-            Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-              onPressed: _flow.busy ? null : _openVideo,
-              icon: const Icon(Icons.videocam_outlined),
-              label: Text(status.state == 'none' ? tr('Faire la vidéo') : status.refused ? tr('Refaire la vidéo') : tr('Voir ou refaire')),
-            )),
-        ]),
-      ),
-    );
-  });
-
-  List<Widget> _documentSection(DriverApplicationSnapshot current) {
-    final documents = _documents;
-    if (documents == null) return const [];
-    return [
-      if (_video != null) _videoCard(_video),
-      Text(tr('Seules les pièces de ta situation sont demandées. Une pièce déjà acceptée et encore valide est réutilisée. Il te manque une pièce ? Continue : tu l’indiqueras à la dernière étape.')),
-      const SizedBox(height: 8),
-      AnimatedBuilder(
-        animation: documents,
-        builder: (context, _) {
-          final requirements = documents.requirements;
-          if (requirements == null) {
-            return OutlinedButton(onPressed: documents.busy ? null : documents.refresh, child: Text(tr('Relire mes pièces')));
-          }
-          final editable = current.editable && !_flow.busy;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final r in requirements)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(r.document, style: Theme.of(context).textTheme.titleSmall),
-                        Text(r.explanation),
-                        const SizedBox(height: 4),
-                        Text(documents.busyCode == r.code ? tr('Envoi en cours…') : _reviewLabel(r)),
-                        if (documents.failedCode == r.code && _documentError != null) _refused(_documentError!),
-                        if (editable && (r.needsUpload || r.reviewState == 'received'))
-                          Wrap(spacing: 4, children: [
-                            if (documents.hasPending(r.code))
-                              TextButton.icon(
-                                onPressed: documents.busy ? null : () => documents.retry(r.code),
-                                icon: const Icon(Icons.refresh), label: Text(tr('Réessayer')),
-                              ),
-                            TextButton.icon(
-                              onPressed: documents.busy ? null : () => _pickDocument(r.code, camera: true),
-                              icon: const Icon(Icons.photo_camera_outlined), label: Text(tr('Photographier')),
-                            ),
-                            TextButton.icon(
-                              onPressed: documents.busy ? null : () => _pickDocument(r.code, camera: false),
-                              icon: const Icon(Icons.photo_library_outlined), label: Text(tr('Choisir une image')),
-                            ),
-                          ]),
-                      ],
-                    ),
-                  ),
-                ),
-              if (_documentError != null && !requirements.any((r) => r.code == documents.failedCode)) _refused(_documentError!),
-            ],
-          );
-        },
-      ),
-    ];
+    ], [
+      if (completing) FilledButton(key: const Key('complete-vehicle'), onPressed: busy ? null : () => _completeCar(current),
+          child: Text(tr('Enregistrer ma voiture')))
+      else if (current.state == 'submitted') OutlinedButton(onPressed: () => Navigator.of(context).maybePop(), child: Text(tr('Fermer'))),
+    ]);
   }
 }
 

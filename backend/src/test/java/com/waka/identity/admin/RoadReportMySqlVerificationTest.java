@@ -1,6 +1,7 @@
 package com.waka.identity.admin;
 
 import com.waka.geo.GeoPoint;
+import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
@@ -347,7 +348,7 @@ class RoadReportMySqlVerificationTest {
             }
         }
         IdentityVideoFixtures.accepted(jdbc, gate, driver.account, clock.instant());
-        applications.submit(driver.token, client, app, UUID.randomUUID(), 2);
+        applications.submit(driver.token, client, app, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         clock.advance(61);
         var detail = reviews.detail(agent.token, client, adminToken, app);
         var waivers = new ArrayList<AdmissionReviewService.Waiver>();

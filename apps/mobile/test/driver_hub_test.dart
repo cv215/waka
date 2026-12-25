@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/language_choice.dart';
 import 'package:waka_mobile/features/drivers/presentation/application_refused.dart';
@@ -119,6 +120,7 @@ Future<(LoginFlow, HubFixture, List<String>)> _open(WidgetTester tester, void Fu
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets('sans dossier : deux cartes, Taxi ou Particulier ; un choix ouvre la candidature guidée', (tester) async {
     final (_, server, opened) = await _open(tester, (_) {});
     expect(find.text('Taxi'), findsOneWidget);
@@ -322,16 +324,16 @@ void main() {
     tester.view.physicalSize = const Size(360, 3000);
     await tester.pumpWidget(MaterialApp(home: DriverApplicationPage(flow: login)));
     await settle(tester);
-    TextField field(String label) => tester.widget<TextField>(find.widgetWithText(TextField, label));
-    expect(field('Immatriculation').readOnly, isTrue, reason: 'déclarée avant la validation : elle ne change plus');
-    expect(field('Marque').readOnly, isFalse);
-    await tester.enterText(find.widgetWithText(TextField, 'Capacité totale autorisée (chauffeur compris)'), '5');
-    await tester.enterText(find.widgetWithText(TextField, 'Places passagers proposées (5 au maximum)'), '4');
+    expect(find.widgetWithText(TextField, 'Immatriculation'), findsNothing, reason: 'déclarée avant la validation : elle ne change plus');
+    expect(find.widgetWithText(TextField, 'Marque'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Capacité totale autorisée'), '5');
+    await tester.tap(find.byKey(const Key('places-4')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('complete-vehicle')));
     await settle(tester);
     expect(server.saved.single.offeredPassengerSeats, 4);
     expect(server.saved.single.registration, 'AB 12');
-    expect(field('Places passagers proposées (5 au maximum)').readOnly, isTrue);
+    expect(find.byKey(const Key('places-4')), findsNothing, reason: 'enregistré : plus demandé');
     expect(find.textContaining('Sans ton nombre de places'), findsNothing);
     expect(find.text('Complète ta voiture'), findsOneWidget, reason: 'la marque manque encore');
     expect(tester.takeException(), isNull);

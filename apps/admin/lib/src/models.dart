@@ -1461,6 +1461,44 @@ class KeyFilePieces {
   }
 }
 
+/// K94 (founder, 25 December 2026): what a driver gives before sending his file; the rest is asked afterwards. [known]:
+/// everything that can be placed, in the order of the path; [locked]: always before; [mayChange]: the founder alone.
+class DriverFileSteps {
+  const DriverFileSteps(this.before, this.known, this.locked, this.mayChange, this.updatedAt, this.updatedBy);
+  final List<String> before, known, locked;
+  final bool mayChange;
+  final DateTime? updatedAt;
+  final String? updatedBy;
+
+  static final _code = RegExp(r'^[A-Za-z][A-Za-z0-9_]{2,39}$');
+  static bool valid(List<String> items) => items.length <= 60 && items.every(_code.hasMatch) && items.toSet().length == items.length;
+
+  /// What the server adds by itself: the plate with a paper of the car, whose car it is with the owner's authorisation.
+  static List<String> complete(Iterable<String> before, List<String> known) {
+    final all = {...before};
+    if (all.any(vehiclePapers.contains)) all.add('registration');
+    if (all.contains('USE_AUTHORIZATION')) all.add('usageRight');
+    return [for (final item in known) if (all.contains(item)) item];
+  }
+  static const vehiclePapers = {'REGISTRATION_CERTIFICATE', 'INSURANCE', 'TECHNICAL_INSPECTION', 'USE_AUTHORIZATION', 'TRANSPORT_LICENCE',
+    'PUBLIC_TRANSPORT_CARD'};
+
+  factory DriverFileSteps.parse(Object? value) {
+    final m = exact(value, {'before', 'known', 'locked', 'mayChange', 'updatedAt', 'updatedBy'});
+    final at = optionalInstant(m['updatedAt']), by = m['updatedBy'];
+    List<String> codes(Object? list) {
+      if (list is! List || list.any((c) => c is! String) || !valid(list.cast<String>())) throw const ResponseShapeError();
+      return List.unmodifiable(list.cast<String>());
+    }
+    final before = codes(m['before']), known = codes(m['known']), locked = codes(m['locked']);
+    if (!known.toSet().containsAll(before) || !before.toSet().containsAll(locked) || m['mayChange'] is! bool ||
+        (at == null) != (by == null) || (by != null && !_postLabel(by))) {
+      throw const ResponseShapeError();
+    }
+    return DriverFileSteps(before, known, locked, m['mayChange'] as bool, at, by as String?);
+  }
+}
+
 /// The contract's bounds (13 December 2026): nothing outside them is sent or accepted.
 const activityMaxPerDay = 10, activityEarliestHour = 7, activityLatestHour = 21;
 

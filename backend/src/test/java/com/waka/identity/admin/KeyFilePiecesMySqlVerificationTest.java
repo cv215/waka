@@ -1,7 +1,9 @@
 package com.waka.identity.admin;
 
+import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.DocumentCatalog;
+import com.waka.identity.admission.DriverFileSteps;
 import com.waka.identity.admission.KeyFilePieces;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
@@ -125,8 +127,8 @@ class KeyFilePiecesMySqlVerificationTest {
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=?", String.class, gate));
                 refs.addAll(jdbc.queryForList("SELECT id FROM key_file_piece_setting_change WHERE gate_hash=?", String.class, gate));
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-                for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "key_file_piece_setting", "key_file_piece_setting_change", "admission_photo_review", "admission_decision", "driver_document",
-                        "vehicle_photo", "identity_video", "driver_application_command", "driver_application", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
+                for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "key_file_piece_setting", "key_file_piece_setting_change", "driver_file_step_setting", "admission_photo_review", "admission_decision", "driver_document",
+                        "vehicle_photo", "identity_video", "admission_declaration", "driver_application_command", "driver_application", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                         "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session",
                         "connection_city", "connection_city_day", "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -204,7 +206,11 @@ class KeyFilePiecesMySqlVerificationTest {
         Person jean = signUp("jean.abega@gmail.com"), rose = signUp("rose.ngo@gmail.com");
         assertEquals(List.of(), keyPieces.toSend(jean.account, clock.instant()), "no file at all");
         UUID taxi = file(jean, "taxi", "holder"), own = file(rose, "private", "authorized_use");
-        // The starting list.
+        // The starting list; K94: the video is asked after the sending, so the reminder does not name it.
+        assertEquals(List.of("IDENTITY", "DRIVING_LICENCE"), keyPieces.toSend(jean.account, clock.instant()));
+        // Once the founder asks for everything before the sending, everything may be named again.
+        jdbc.update("INSERT INTO driver_file_step_setting (gate_hash,before_items,updated_at,updated_by) VALUES (?,?,?,?)", gate,
+                String.join(",", DriverFileSteps.KNOWN), sql(clock.instant()), founder.person.account.toString());
         assertEquals(List.of("IDENTITY", "DRIVING_LICENCE", "IDENTITY_VIDEO"), keyPieces.toSend(jean.account, clock.instant()));
 
         // Everything chosen, the last first: each one hears only of what his situation asks for, in that order.
@@ -230,8 +236,13 @@ class KeyFilePiecesMySqlVerificationTest {
         assertTrue(keyPieces.toSend(jean.account, clock.instant()).contains("VEHICLE_PHOTOS"), "one was sent back");
         assertEquals(7, keyPieces.toSend(rose.account, clock.instant()).size(), "Jean's pieces change nothing for Rose");
 
+        // Back to the essentials: only what is asked before, and what the team sent back.
+        jdbc.update("UPDATE driver_file_step_setting SET before_items='IDENTITY,DRIVING_LICENCE' WHERE gate_hash=?", gate);
+        assertEquals(List.of("VEHICLE_PHOTOS", "DRIVING_LICENCE"), keyPieces.toSend(jean.account, clock.instant()), "a photo and a licence sent back");
+        assertEquals(List.of("DRIVING_LICENCE", "IDENTITY"), keyPieces.toSend(rose.account, clock.instant()));
+
         // Once sent, nothing; an empty list names nothing.
-        applications.submit(jean.token, client, taxi, UUID.randomUUID(), 2);
+        applications.submit(jean.token, client, taxi, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         assertEquals(List.of(), keyPieces.toSend(jean.account, clock.instant()));
         expect(mvc(), put(founder, UUID.randomUUID(), "{\"pieces\":[]}"), 200, null);
         assertEquals(List.of(), keyPieces.toSend(rose.account, clock.instant()));

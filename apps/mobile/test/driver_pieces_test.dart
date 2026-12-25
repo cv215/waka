@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
 import 'package:waka_mobile/core/presentation/language_choice.dart';
@@ -113,6 +114,7 @@ Widget _page(LoginFlow login, PiecesFixture gateway, {List<int>? bytes, DateTime
     pickDate: (_) async => until));
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   tearDown(() => appLanguage.value = AppLanguage.fr);
   final id = randomLoginId();
 

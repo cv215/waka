@@ -198,15 +198,16 @@ public final class PersistentDriverApplicationService {
             if (replay != null) return replay;
             Row row = owned(account, applicationId);
             if (row == null) return new Outcome(null, AdmissionException.Code.NOT_FOUND);
-            boolean approved = "approved".equals(row.state);
-            if (!EDITABLE.contains(row.state) && !approved) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
+            // K94: a file sent with the essentials is completed while the team examines it, like an approved one.
+            boolean completing = "approved".equals(row.state) || "submitted".equals(row.state);
+            if (!EDITABLE.contains(row.state) && !completing) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
             if (expectedVersion != row.version || row.version == MAX_VERSION) {
                 return new Outcome(null, AdmissionException.Code.VERSION_CONFLICT);
             }
             VehicleFields stored = current(account, row, now).vehicleFields();
             // Founder, 16 December 2026: a file approved without its car details gets no request before the number of seats
             // is known. The approved driver may fill in what is empty, never change what was declared and examined.
-            if (approved && !stored.completedBy(fields)) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
+            if (completing && !stored.completedBy(fields)) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
             if (fields.equals(VehicleFields.EMPTY) && !stored.equals(VehicleFields.EMPTY)) {
                 return new Outcome(null, AdmissionException.Code.VEHICLE_EMPTY);
             }
@@ -272,17 +273,18 @@ public final class PersistentDriverApplicationService {
         }));
     }
 
-    /** A29 without any answer about missing pieces. */
+    /** A29 without any answer: nothing asked before the sending may be missing. */
     public ApplicationView submit(char[] token, String client, UUID applicationId, UUID key, long expectedVersion) {
         return submit(token, client, applicationId, key, expectedVersion, List.of());
     }
 
     /**
-     * A29: sends a draft (or corrected file) to examination, whatever is still missing (founder's decision of
-     * 4 December 2026: the candidate is never blocked, the agent decides). For each missing piece the candidate
-     * may say he does not have it ("absent") or cannot provide it now ("unable"); only answers about pieces that
-     * are really missing at that moment are kept, and they replace those of an earlier sending. Never an
-     * approval or an access: approval keeps its own conditions.
+     * A29: sends a draft (or corrected file) to examination (founder's decision of 4 December 2026: the candidate is never
+     * blocked, the agent decides). For each missing piece the candidate may say he does not have it ("absent") or cannot
+     * provide it now ("unable"); only answers about pieces that are really missing at that moment are kept, and they
+     * replace those of an earlier sending. K94: what {@link DriverFileSteps} asks before the sending must be given or
+     * answered (INCOMPLETE otherwise, nothing changes); the rest needs no answer, it is asked afterwards. Never an approval
+     * or an access: approval keeps its own conditions.
      */
     public ApplicationView submit(char[] token, String client, UUID applicationId, UUID key, long expectedVersion,
             List<Declaration> declarationList) {
@@ -307,6 +309,10 @@ public final class PersistentDriverApplicationService {
             if (expectedVersion != row.version || row.version == MAX_VERSION) return new Outcome(null, AdmissionException.Code.VERSION_CONFLICT);
             VehicleFields fields = current(account, row, now).vehicleFields();
             Set<String> missing = missing(account, row, fields, now);
+            Set<String> answered = declarations.stream().map(Declaration::item).collect(java.util.stream.Collectors.toSet());
+            if (asked(account, row, fields, now).stream().anyMatch(item -> missing.contains(item) && !answered.contains(item))) {
+                return new Outcome(null, AdmissionException.Code.INCOMPLETE);
+            }
             jdbc.update("DELETE FROM admission_declaration WHERE gate_hash=? AND application_id=?", gate, applicationId.toString());
             for (Declaration declaration : declarations) {
                 if (!missing.contains(declaration.item())) continue;
@@ -340,16 +346,26 @@ public final class PersistentDriverApplicationService {
         return missing;
     }
 
+    /** K94: what must be given or answered before the sending: the founder's list, and any document the team sent back to be corrected. */
+    private Set<String> asked(UUID account, Row row, VehicleFields fields, Instant now) {
+        Set<String> asked = new HashSet<>(DriverFileSteps.before(jdbc, gate));
+        for (RequirementStatus status : statuses(account, row.category, fields, now)) if ("to_correct".equals(status.reviewState())) asked.add(status.code());
+        return asked;
+    }
+
     /**
      * K90: the pieces the person has still to send for the open file, only those their situation asks for, a photo sent
-     * back included; the six photos count as {@link KeyFilePieces#VEHICLE_PHOTOS}. Empty without a file to finish.
+     * back included; the photos count as {@link KeyFilePieces#VEHICLE_PHOTOS}. K94: what is only asked after the sending is
+     * not named, unless the team sent it back to be corrected. Empty without a file to finish.
      */
     Set<String> piecesToSend(UUID candidate, Instant now) {
         requireTransaction();
         Row row = single(jdbc.query("SELECT id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at FROM driver_application "
                 + "WHERE gate_hash=? AND account_id=? AND open_marker=1", (rs, n) -> row(rs), gate, candidate.toString()));
         if (row == null || !EDITABLE.contains(row.state)) return Set.of();
-        Set<String> missing = missing(candidate, row, current(candidate, row, now).vehicleFields(), now);
+        VehicleFields fields = current(candidate, row, now).vehicleFields();
+        Set<String> missing = missing(candidate, row, fields, now);
+        missing.retainAll(asked(candidate, row, fields, now));
         var judged = PieceReviews.photoJudgements(jdbc, gate, row.id);
         boolean photoSentBack = jdbc.queryForList("SELECT id FROM vehicle_photo WHERE gate_hash=? AND application_id=? AND current_marker=1",
                 String.class, gate, row.id.toString()).stream().anyMatch(id -> judged.containsKey(id) && "to_correct".equals(judged.get(id).result()));
@@ -357,10 +373,14 @@ public final class PersistentDriverApplicationService {
         return missing;
     }
 
-    /** The candidate's answers kept with the last sending, for the agent who examines the file. */
-    public List<Declaration> declarationsLocked(UUID applicationId) {
-        return jdbc.query("SELECT item_code,answer FROM admission_declaration WHERE gate_hash=? AND application_id=? ORDER BY item_code",
+    /** The candidate's answers kept with the last sending, for the agent who examines the file; not about what was sent since. */
+    public List<Declaration> declarationsLocked(UUID candidate, UUID applicationId, Instant now) {
+        var kept = jdbc.query("SELECT item_code,answer FROM admission_declaration WHERE gate_hash=? AND application_id=? ORDER BY item_code",
                 (rs, n) -> new Declaration(rs.getString(1), rs.getString(2)), gate, applicationId.toString());
+        Row row = kept.isEmpty() ? null : owned(candidate, applicationId);
+        if (row == null) return List.of();
+        Set<String> missing = missing(candidate, row, current(candidate, row, now).vehicleFields(), now);
+        return kept.stream().filter(declaration -> missing.contains(declaration.item())).toList();
     }
 
     private static List<Declaration> declarations(List<Declaration> input) {

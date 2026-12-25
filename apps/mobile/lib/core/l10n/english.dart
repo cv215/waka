@@ -2,6 +2,106 @@
 // missing here stays in French: test/language_test.dart fails for any tr('…') of lib/ without its English entry.
 // `{name}` parts are kept as they are; the English sentence places them where English needs them.
 const english = <String, String>{
+  // The driver's file in a few short steps (K94, 25 December 2026).
+  '1 place': '1 seat',
+  '4 chiffres, par exemple 2015.': '4 digits, for example 2015.',
+  'Ajouter ce qui manque': 'Add what is missing',
+  'Ajouter les autres pièces': 'Add the other items',
+  'Après l’envoi : carte grise et attestation d’assurance en cours de validité.': 'After sending: registration document and valid insurance certificate.',
+  'Après l’envoi : carte grise, assurance, visite technique, licence de transport de première catégorie et carte bleue du taxi.': 'After sending: registration document, insurance, roadworthiness certificate, first-category transport licence and the taxi’s blue card.',
+  'Après l’envoi : l’arrière, les deux côtés, l’intérieur avant et l’intérieur arrière.': 'After sending: the back, both sides, the front seats and the back seats.',
+  'Après l’envoi, quand tu veux': 'After sending, whenever you like',
+  'Avant l’envoi : ta carte nationale d’identité ou ton passeport, et ton permis de conduire.': 'Before sending: your national identity card or passport, and your driving licence.',
+  'Blanc': 'White',
+  'Bleu': 'Blue',
+  'Ce que tes clients verront.': 'What your passengers will see.',
+  'Cette photo ne peut pas être changée maintenant : un agent la regarde, ou le dossier est fermé.': 'This photo cannot be changed now: an agent is looking at it, or the application is closed.',
+  'Comme sur la plaque, par exemple CE 123 AB.': 'As on the plate, for example CE 123 AB.',
+  'Commencer la correction': 'Start correcting',
+  'Continuer mon dossier': 'Continue my application',
+  'Continuer sans tout remplir': 'Continue without filling everything in',
+  'Dernière vérification': 'Final check',
+  'Détails de la voiture': 'Car details',
+  'En entier et bien lisible.': 'The whole document, easy to read.',
+  'En entier et bien lisible. Un passeport convient aussi.': 'The whole card, easy to read. A passport is fine too.',
+  'Encore 1 étape': '1 step left',
+  'Encore {v1} étapes': '{v1} steps left',
+  'Gris': 'Grey',
+  'Il manque : {v1}': 'Missing: {v1}',
+  'Il reste une étape.': 'One step left.',
+  'Il reste {v1} étapes.': '{v1} steps left.',
+  'Jaune': 'Yellow',
+  'Je l’enverrai plus tard': 'I will send it later',
+  'Je n’en ai pas': 'I do not have one',
+  'La galerie ne s’ouvre pas. Autorise-la dans les réglages du téléphone, ou prends la photo.': 'The gallery will not open. Allow it in your phone settings, or take the photo.',
+  'La voiture en entier, de jour. La plaque doit se lire.': 'The whole car, in daylight. The plate must be readable.',
+  'Le côté avec ta photo': 'The side with your photo',
+  'Le nombre de places pour les clients, sans compter la tienne : 5 au maximum.': 'The number of seats for passengers, not counting yours: 5 at most.',
+  'Le réseau a coupé. Ta photo est gardée ici : réessaie.': 'The connection dropped. Your photo is kept here: try again.',
+  'Les autres photos et papiers se donnent après l’envoi, quand tu veux.': 'The other photos and documents come after sending, whenever you like.',
+  'L’appareil photo ne s’ouvre pas. Autorise-le dans les réglages du téléphone, ou choisis une photo dans la galerie.': 'The camera will not open. Allow it in your phone settings, or choose a photo from the gallery.',
+  'L’arrière, avec la plaque': 'The back, with the plate',
+  'L’avant, avec la plaque': 'The front, with the plate',
+  'Marque, modèle, couleur et plaque.': 'Make, model, colour and plate.',
+  'Noir': 'Black',
+  'Papiers de la voiture': 'Car documents',
+  'Pas de réseau : ta voiture est gardée sur ce téléphone et partira toute seule. Continue.': 'No connection: your car is kept on this phone and will be sent by itself. Carry on.',
+  'Pas de souci': 'No problem',
+  'Pas envoyée': 'Not sent',
+  'Pendant l’examen, ajoute le reste quand tu veux depuis ton dossier.': 'While it is being reviewed, add the rest whenever you like from your application.',
+  'Peu de choses avant l’envoi : ta voiture, une photo, ta carte d’identité et ton permis. Tu peux t’arrêter et reprendre plus tard.': 'Very little before sending: your car, one photo, your identity card and your licence. You can stop and carry on later.',
+  'Photo de ta voiture': 'Photo of your car',
+  'Photo suivante': 'Next photo',
+  'Photographie ta voiture': 'Photograph your car',
+  'Photos de ta voiture': 'Photos of your car',
+  'Places pour les clients, sans compter la tienne': 'Seats for passengers, not counting yours',
+  'Prendre la photo': 'Take the photo',
+  'Prends de l’avance': 'Get ahead',
+  'Presque fini': 'Almost done',
+  'Quand tu veux : l’équipe regarde ce que tu ajoutes avec ton dossier.': 'Whenever you like: the team reviews what you add with your application.',
+  'Quel chauffeur es-tu ?': 'What kind of driver are you?',
+  'Quelle couleur ?': 'Which colour?',
+  'Quelques minutes suffisent : prépare ta carte d’identité et ton permis.': 'It only takes a few minutes: have your identity card and licence ready.',
+  'Quitter quand même': 'Leave anyway',
+  'Remplis ce que tu sais. Ce qui est enregistré ne change plus.': 'Fill in what you know. What is saved can no longer be changed.',
+  'Reprendre la photo': 'Retake the photo',
+  'Reçu': 'Received',
+  'Reçue': 'Received',
+  'Rouge': 'Red',
+  'Seuls ceux de ta situation sont demandés.': 'Only those for your situation are asked for.',
+  'Si tu quittes maintenant, il faudra peut-être la reprendre. Quelques secondes suffisent.': 'If you leave now, you may have to take it again. It only needs a few seconds.',
+  'Ta photo a été retrouvée : elle part maintenant.': 'Your photo was found: it is being sent now.',
+  'Ta vidéo d’identité': 'Your identity video',
+  'Ta voiture': 'Your car',
+  'Terminé': 'Done',
+  'Tes photos partent…': 'Sending your photos…',
+  'Ton dossier peut partir quand même. L’équipe décidera si elle peut attendre cette pièce.': 'Your application can still be sent. The team will decide whether it can wait for this document.',
+  'Ton permis de conduire': 'Your driving licence',
+  'Touche une photo pour la prendre ou la choisir.': 'Tap a photo to take or choose it.',
+  'Touche « Envoyer mon dossier ». Une photo ou une pièce manque ? Touche « Pas maintenant » : ton dossier part quand même.': 'Tap “Send my application”. A photo or document missing? Tap “Not now”: your application is sent all the same.',
+  'Tout est prêt': 'Everything is ready',
+  'Tout est prêt : il reste à l’envoyer.': 'Everything is ready: all that is left is to send it.',
+  'Tu as dit que tu n’en as pas': 'You said you do not have one',
+  'Tu l’enverras plus tard': 'You will send it later',
+  'Un dernier coup d’œil, puis envoie ton dossier.': 'One last look, then send your application.',
+  'Une correction est demandée': 'A correction is needed',
+  'Une photo est encore en cours d’envoi': 'A photo is still being sent',
+  'Une seule photo pour envoyer ton dossier : l’avant, en entier, avec la plaque lisible, de préférence en plein jour.': 'A single photo to send your application: the front, whole car, with a readable plate, preferably in daylight.',
+  'Validé. Le reste se donne après l’envoi.': 'Done. The rest comes after sending.',
+  'Vert': 'Green',
+  'particulier': 'private',
+  'taxi': 'taxi',
+  '{v1} papiers': '{v1} documents',
+  '{v1} photos': '{v1} photos',
+  '{v1} places': '{v1} seats',
+  'À faire': 'To do',
+  'Pas encore lu': 'Not read yet',
+  'Au moins {v1} : tes {seats} places et le chauffeur.': 'At least {v1}: your {seats} seats and the driver.',
+  'Écris-le avec des lettres et des chiffres, 40 caractères au plus.': 'Use letters and digits, 40 characters at most.',
+  'Galerie': 'Gallery',
+  'À photographier': 'To photograph',
+  'Écris d’abord l’immatriculation de ta voiture : cette pièce s’y rattache.': 'First enter your car’s registration number: this document is linked to it.',
+  'Étape {v1} sur {v2}': 'Step {v1} of {v2}',
   // « Comment as-tu connu Ouimoon ? » and the commercial's code (24 December 2026).
   'C’est bien ton commercial ?':
       'Is this your Ouimoon agent?',
@@ -221,8 +321,6 @@ const english = <String, String>{
       'This photo was refused: use a sharp JPEG or PNG photo of at least 320 × 240 pixels.',
   'Cette demande ne correspond plus au serveur. Choisis la photo à nouveau.':
       'This request no longer matches the server. Choose the photo again.',
-  'Le dossier ne peut plus être modifié.':
-      'The application can no longer be changed.',
   'La photo dépasse 10 Mo. Choisis une photo plus légère.':
       'The photo is larger than 10 MB. Choose a lighter photo.',
   'Format non accepté : seules les photos JPEG ou PNG sont possibles.':
@@ -241,12 +339,8 @@ const english = <String, String>{
       'First enter the vehicle’s registration number.',
   'La date de fin de validité est déjà passée : il faut une pièce en cours de validité.':
       'The expiry date has already passed: you need a valid document.',
-  'Relire l’état des photos':
-      'Reload the photos’ status',
   'Envoi en cours…':
       'Sending…',
-  'Reçue, non examinée':
-      'Received, not reviewed',
   'Réessayer l’envoi':
       'Try the upload again',
   'Prendre une photo':
@@ -257,8 +351,6 @@ const english = <String, String>{
       'The year has 4 digits, between 1900 and {v1} (for example 2015).',
   'Nombre de personnes autorisées, chauffeur compris : entre 2 et 99 (souvent 5 pour une berline).':
       'Number of people allowed, driver included: between 2 and 99 (often 5 for a saloon car).',
-  'Entre 1 et 5 places. En ville, une course prend 4 passagers au plus.':
-      'Between 1 and 5 seats. In town, a ride takes 4 passengers at most.',
   'Au plus {v1} : la capacité de {total} compte déjà le chauffeur.':
       'At most {v1}: the capacity of {total} already counts the driver.',
   'Lettres et chiffres, avec espaces ou tirets au milieu, au moins 2 caractères (par exemple CE 123 AB).':
@@ -305,10 +397,6 @@ const english = <String, String>{
       'Start a taxi application',
   'Commencer un dossier particulier':
       'Start a private driver application',
-  'Étape {v1} sur 4':
-      'Step {v1} of 4',
-  'Tu n’as pas toutes les photos ? Continue : à la dernière étape, tu indiqueras celles qui manquent.':
-      'You don’t have all the photos? Go on: at the last step, you will say which ones are missing.',
   'Marque':
       'Make',
   'Modèle':
@@ -327,20 +415,6 @@ const english = <String, String>{
       'Right to use the vehicle',
   'Vidéo avec ta carte d’identité':
       'Video with your ID card',
-  'Il manque un élément. Ce n’est pas grave : dis-nous si tu ne l’as pas ou si tu ne peux pas le fournir maintenant.':
-      'One item is missing. That’s fine: tell us if you don’t have it or can’t provide it now.',
-  'Il manque {length} éléments. Ce n’est pas grave : dis-nous pour chacun si tu ne l’as pas ou si tu ne peux pas le fournir maintenant.':
-      '{length} items are missing. That’s fine: tell us for each one if you don’t have it or can’t provide it now.',
-  'Choisis une réponse pour l’élément en rouge.':
-      'Choose an answer for the item in red.',
-  'Choisis une réponse pour les {unanswered} éléments en rouge.':
-      'Choose an answer for the {unanswered} items in red.',
-  'Ajouter':
-      'Add',
-  'Je ne l’ai pas':
-      'I don’t have it',
-  'Je ne peux pas maintenant':
-      'I can’t now',
   'Envoyer mon dossier':
       'Send my application',
   'Dossier envoyé':
@@ -363,86 +437,34 @@ const english = <String, String>{
       'You can switch to driver mode. Access also depends on the validity of your documents and, for a private driver, on the subscription.',
   'Dernière décision':
       'Latest decision',
-  'Le fabricant, par exemple Toyota.':
-      'The manufacturer, for example Toyota.',
-  'Par exemple Corolla.':
-      'For example Corolla.',
-  '4 chiffres, entre 1900 et {nextYear}.':
-      '4 digits, between 1900 and {nextYear}.',
-  'Celle que le client verra, par exemple blanc.':
-      'The one the client will see, for example white.',
-  'Lettres et chiffres, espaces ou tirets au milieu, 2 à 16 caractères (par exemple CE 123 AB).':
-      'Letters and digits, spaces or hyphens in between, 2 to 16 characters (for example CE 123 AB).',
-  'Capacité totale autorisée (chauffeur compris)':
-      'Total authorised capacity (driver included)',
   'Nombre de personnes inscrit sur la carte grise, chauffeur compris : de 2 à 99.':
       'Number of people written on the registration card, driver included: 2 to 99.',
-  'Places passagers proposées (5 au maximum)':
-      'Passenger seats offered (5 at most)',
-  'De 1 à 5, et pas plus que la capacité moins le chauffeur. En ville, une course prend 4 passagers au plus.':
-      '1 to 5, and no more than the capacity minus the driver. In town, a ride takes 4 passengers at most.',
   'Titulaire : la carte grise est à ton nom. Sinon, le titulaire t’autorise à l’utiliser.':
       'Owner: the registration card is in your name. Otherwise, the owner allows you to use it.',
   'Je suis titulaire':
       'I am the owner',
   'J’ai un droit d’utilisation':
       'I have a right of use',
-  'brouillon, non envoyé':
-      'draft, not sent',
-  'envoyé, en attente d’examen':
-      'sent, waiting for review',
   'correction demandée':
       'correction requested',
-  'refusé':
-      'refused',
-  'approuvé':
-      'approved',
-  'En cours de confirmation par Ouimoon : facultatif pour l’instant':
-      'Being confirmed by Ouimoon: optional for now',
-  'À fournir':
-      'To provide',
-  'Expirée : à fournir de nouveau':
-      'Expired: provide it again',
   'Acceptée':
       'Accepted',
-  'À corriger : dépose une nouvelle pièce':
-      'To correct: upload a new document',
-  'Reçue, en attente d’examen':
-      'Received, waiting for review',
-  '{state}{until} – exigence en cours de confirmation par Ouimoon':
-      '{state}{until} – requirement being confirmed by Ouimoon',
   'Cette image a été refusée : photographie le document en entier, net et lisible (JPEG ou PNG).':
       'This image was refused: photograph the whole document, sharp and readable (JPEG or PNG).',
-  'Cette pièce se rattache à l’immatriculation : ajoute-la à l’étape 1, ou continue et indique à la dernière étape que tu ne peux pas la fournir.':
-      'This document is tied to the registration number: add it at step 1, or go on and say at the last step that you cannot provide it.',
   'L’image dépasse 10 Mo. Choisis une image plus légère.':
       'The image is larger than 10 MB. Choose a lighter image.',
   'Format non accepté : seules les images JPEG ou PNG sont possibles.':
       'Format not accepted: only JPEG or PNG images are possible.',
-  'Les pièces sont momentanément indisponibles. Réessaie plus tard.':
-      'Documents are temporarily unavailable. Try again later.',
-  'Cette action n’a pas abouti. Relis l’état des pièces.':
-      'This action did not go through. Reload the documents’ status.',
-  'L’état de ta vidéo n’a pas pu être lu.':
-      'The status of your video could not be read.',
   'Vérifiée par l’équipe.':
       'Checked by the team.',
   'Envoyée. L’équipe va la regarder.':
       'Sent. The team will watch it.',
   'Filme-toi en tenant ta carte nationale d’identité, bien lisible (4 à 20 secondes).':
       'Film yourself holding your national ID card, clearly readable (4 to 20 seconds).',
-  'Vidéo d’identité':
-      'Identity video',
-  'Relire':
-      'Reload',
   'Faire la vidéo':
       'Record the video',
   'Refaire la vidéo':
       'Record the video again',
-  'Voir ou refaire':
-      'View or record again',
-  'Relire mes pièces':
-      'Reload my documents',
   'Photographier':
       'Photograph',
   'Choisir une image':
@@ -477,20 +499,10 @@ const english = <String, String>{
       'Later, you can change your situation without a new account. Your current profile stays active while the new application is reviewed.',
   'Décris ton véhicule':
       'Describe your vehicle',
-  'Le dossier se fait en 4 étapes : véhicule, photos, pièces, envoi. Tu peux t’arrêter et reprendre plus tard.':
-      'The application takes 4 steps: vehicle, photos, documents, sending. You can stop and resume later.',
   'Indique la marque, le modèle, l’année, la couleur et l’immatriculation.':
       'Enter the make, the model, the year, the colour and the registration number.',
   'Indique la capacité totale autorisée (chauffeur compris) et les places passagers proposées : 5 au maximum.':
       'Enter the total authorised capacity (driver included) and the passenger seats offered: 5 at most.',
-  'Dis si tu es titulaire du véhicule ou si tu as un droit de l’utiliser.':
-      'Say whether you own the vehicle or have a right to use it.',
-  'Prends les six photos':
-      'Take the six photos',
-  'Avant, arrière avec la plaque lisible, côté gauche, côté droit, intérieur avant et intérieur arrière.':
-      'Front, back with the plate readable, left side, right side, front interior and back interior.',
-  'Le même véhicule sur les six photos, en entier, de préférence en plein jour.':
-      'The same vehicle on all six photos, whole, preferably in daylight.',
   'Ajoute tes pièces':
       'Add your documents',
   'Pour tous : carte nationale d’identité ou passeport, permis de conduire de la catégorie du véhicule, carte grise et attestation d’assurance en cours de validité.':
@@ -716,8 +728,6 @@ const english = <String, String>{
       'Offline, a notification when a client is looking near where you stopped, for 12 h. Only the neighbourhood is kept, never your exact location.',
   'Changement de situation':
       'Change of situation',
-  'Complète ton dossier : une étape à la fois.':
-      'Complete your application: one step at a time.',
   'Un agent examine ton dossier.':
       'An agent is reviewing your application.',
   'Guide du chauffeur : toutes les étapes':
@@ -2424,20 +2434,10 @@ const english = <String, String>{
   'Absent':
       'Absent',
   // Every other screen of both apps.
-  'Ton véhicule':
-      'Your vehicle',
-  'Photos du véhicule':
-      'Vehicle photos',
-  'Tes pièces':
-      'Your documents',
-  'Six vues du même véhicule : avant, arrière avec la plaque, les deux côtés, l’intérieur.':
-      'Six views of the same vehicle: front, back with the plate, both sides, the interior.',
   'À remplir.':
       'To fill in.',
   'Ta connexion doit d’abord être confirmée sur la page de connexion.':
       'Your sign-in must first be confirmed on the sign-in page.',
-  'Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute autre modification.':
-      'A saved request is waiting to be resumed. Its result must be known before any other change.',
   'Aucun dossier ouvert. Choisis la catégorie demandée :':
       'No application open. Choose the category you are applying for:',
   'Un agent demande une correction : {reason}':
@@ -2446,26 +2446,12 @@ const english = <String, String>{
       'see the documents',
   'L’état des photos ou des pièces n’a pas pu être lu.':
       'The status of the photos or documents could not be read.',
-  'Ton dossier est complet. Il ne reste qu’à l’envoyer.':
-      'Your application is complete. All that is left is to send it.',
   '{decision} – motif : {reason}':
       '{decision} – reason: {reason}',
-  'Une déclaration : la capacité et le droit réels sont vérifiés avec les pièces.':
-      'A statement: the real capacity and right of use are checked against the documents.',
-  'Un champ est à corriger : regarde les messages en rouge.':
-      'One field needs correcting: look at the messages in red.',
-  '{count} champs sont à corriger : regarde les messages en rouge.':
-      '{count} fields need correcting: look at the messages in red.',
-  ' (valable jusqu’au {day})':
-      ' (valid until {day})',
-  'Lecture…':
-      'Loading…',
   'À refaire : {reason}':
       'To redo: {reason}',
   'l’équipe n’a pas pu vérifier ton identité.':
       'the team could not verify your identity.',
-  'Seules les pièces de ta situation sont demandées. Une pièce déjà acceptée et encore valide est réutilisée. Il te manque une pièce ? Continue : tu l’indiqueras à la dernière étape.':
-      'Only the documents for your situation are asked for. A document already accepted and still valid is reused. Missing a document? Go on: you will say so at the last step.',
   'Un nouveau dossier taxi est examiné par un agent. Ton profil actuel reste actif pendant ce temps.':
       'A new taxi application is being reviewed by an agent. Your current profile stays active meanwhile.',
   'Un nouveau dossier particulier est examiné par un agent. Ton profil actuel reste actif pendant ce temps.':
@@ -2654,12 +2640,10 @@ const english = <String, String>{
       'cancelled',
   'Choisir – départ':
       'Choose – departure',
-  'Envoi': 'Sending',
   'Position actuelle': 'Current location',
   'Clair': 'Light',
   'Sombre': 'Dark',
   'Cameroun': 'Cameroon',
-  'Manquante': 'Missing',
   'Taxi': 'Taxi',
   'Particulier': 'Private driver',
   'Prix': 'Price',
@@ -2673,8 +2657,6 @@ const english = <String, String>{
   'gains': 'earnings',
   'crédit': 'credit',
   // Driver guide: taxi and private guides, progress and direct actions (9 December 2026).
-  '{v1} photos sur 6':
-      '{v1} photos out of 6',
   'Validé':
       'Done',
   'À faire maintenant':
@@ -2733,22 +2715,14 @@ const english = <String, String>{
       'Taxi: no subscription, neither for rides nor for trips.',
   'Ouvre ton dossier particulier':
       'Open your private driver file',
-  'Marque, modèle, année, couleur et immatriculation.':
-      'Make, model, year, colour and registration number.',
-  'Capacité totale autorisée (chauffeur compris) et places passagers proposées : 5 au maximum.':
-      'Total authorised capacity (driver included) and passenger seats offered: 5 at most.',
+  'En ville, une course prend 4 passagers au plus. La cinquième place sert aux voyages.':
+      'In town, a ride takes 4 passengers at most. The fifth seat is for trips between towns.',
   'En ville, une course prend 4 passagers au plus : 3 derrière, 1 devant. Une cinquième place, si ta voiture en a une, sert aux voyages.':
       'In town, a ride takes 4 passengers at most: 3 in the back, 1 in the front. A fifth seat, if your car has one, is for trips between towns.',
-  'Carte nationale d’identité ou passeport, permis de conduire de la catégorie du véhicule, carte grise et attestation d’assurance en cours de validité.':
-      'National identity card or passport, driving licence for the vehicle’s category, registration certificate and a valid insurance certificate.',
-  'Pour ton taxi, en plus : certificat de visite technique, licence de transport de première catégorie et carte bleue du taxi.':
-      'For your taxi, also: roadworthiness certificate, first-category transport licence and the taxi’s blue card.',
   'Entre 4 et 20 secondes : ton visage dans le cadre du haut, le recto de ta carte d’identité dans le cadre du bas, dans un endroit bien éclairé.':
       'Between 4 and 20 seconds: your face in the top frame, the front of your identity card in the bottom frame, in a well-lit place.',
   'Le son n’est pas enregistré. La vidéo est gardée chiffrée et effacée 30 jours après la décision.':
       'No sound is recorded. The video is kept encrypted and deleted 30 days after the decision.',
-  'Touche « Envoyer mon dossier ». Une photo ou une pièce manque ? Choisis « Je ne l’ai pas » ou « Je ne peux pas maintenant ».':
-      'Tap “Send my file”. A photo or a document is missing? Choose “I don’t have it” or “I can’t right now”.',
   'Prise en main':
       'Getting started',
   'Découvre l’application':

@@ -145,11 +145,12 @@ class Gateway implements LoginGateway, DriverApplicationGateway, DriverDocumentG
   void dispose() {}
 }
 
-Future<(LoginFlow, Gateway, DriverDocumentFlow)> ready(String category, String? usageRight) async {
+Future<(LoginFlow, Gateway, DriverDocumentFlow)> ready(String category, String? usageRight,
+    {Gateway Function(LoginSession, String, String?) make = Gateway.new}) async {
   final session = grant();
   final store = MemoryStore();
   await store.write(LoginSnapshot(randomLoginId(), session: session));
-  final gateway = Gateway(session, category, usageRight);
+  final gateway = make(session, category, usageRight);
   final login = LoginFlow(gateway, store);
   await login.initialize();
   await login.refreshApplication();

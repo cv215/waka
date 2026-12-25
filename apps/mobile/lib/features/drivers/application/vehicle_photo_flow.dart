@@ -29,7 +29,15 @@ class VehiclePhotoFlow extends ChangeNotifier {
   Future<void> refresh() => _run(null, () async {
     final (session, client, applicationId) = _context();
     final received = await gateway.listPhotos(session, client, applicationId);
-    if (_stillFor(session, applicationId)) _views = received;
+    if (!_stillFor(session, applicationId)) return;
+    // An answer lost on the way: the photo had arrived all the same, there is nothing to send again.
+    for (final now in received) {
+      if (now.received && hasPending(now.view) && (_views?.any((v) => v.view == now.view && !v.received) ?? false)) {
+        _pending.remove(now.view);
+        _failures.remove(now.view);
+      }
+    }
+    _views = received;
   });
 
   /// A new pick always gets a new key; only a retry of the same bytes reuses one.
@@ -43,7 +51,7 @@ class VehiclePhotoFlow extends ChangeNotifier {
     await _send(view);
   });
 
-  Future<void> retry(String view) => _run(view, () async {
+  Future<void> retry(String view) => isSending(view) ? Future.value() : _run(view, () async {
     if (!_pending.containsKey(view)) throw const PhotoProblem(PhotoFailure.invalid);
     await _send(view);
   });
@@ -55,8 +63,9 @@ class VehiclePhotoFlow extends ChangeNotifier {
       _pending.remove(view);
       throw const PhotoProblem(PhotoFailure.invalid);
     }
+    final PhotoUpload arrived;
     try {
-      await gateway.uploadPhoto(session, client, applicationId, view, pending.key, pending.bytes, pending.type);
+      arrived = await gateway.uploadPhoto(session, client, applicationId, view, pending.key, pending.bytes, pending.type);
     } on PhotoProblem catch (problem) {
       // Unknown outcomes keep the same key and bytes for a retry; every other answer is final.
       if (problem.failure != PhotoFailure.uncertain && problem.failure != PhotoFailure.unavailable) {
@@ -65,9 +74,17 @@ class VehiclePhotoFlow extends ChangeNotifier {
       rethrow;
     }
     _pending.remove(view);
+    // The file may be read again at this very moment (the car just saved): its answer is waited for.
+    await login.whenIdle();
     if (!_stillFor(session, applicationId)) return;
-    final received = await gateway.listPhotos(session, client, applicationId);
-    if (_stillFor(session, applicationId)) _views = received;
+    // Received: known at once, even when the list cannot be read again.
+    _views = _views?.map((v) => v.view == view ? PhotoViewStatus(view, true, arrived.fileId) : v).toList();
+    try {
+      final received = await gateway.listPhotos(session, client, applicationId);
+      if (_stillFor(session, applicationId)) _views = received;
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.denied) rethrow;
+    }
   }
 
   (LoginSession, String, String) _context() {
@@ -81,17 +98,55 @@ class VehiclePhotoFlow extends ChangeNotifier {
   bool _stillFor(LoginSession session, String applicationId) =>
       !_closed && login.confirmedNow && login.session?.id == session.id && login.application?.applicationId == applicationId;
 
-  Future<void> _run(String? view, Future<void> Function() operation) async {
-    if (busyView != null || _closed) return;
+  /// One image at a time leaves the phone; those chosen meanwhile wait their turn (K94: a second one was lost in silence).
+  final List<String> _waiting = [];
+  Future<void> _turn = Future.value();
+  final Map<String, PhotoFailure> _failures = {};
+
+  /// Being sent, or waiting for its turn.
+  bool isSending(String view) => busyView == view || _waiting.contains(view);
+  /// At least one image has not arrived yet.
+  bool get sending => (busyView ?? '').isNotEmpty || _waiting.isNotEmpty;
+  /// Why this one did not go through, until it is tried again.
+  PhotoFailure? failureOf(String view) => _failures[view];
+  /// Every image chosen so far has its answer.
+  Future<void> settled() => _turn;
+
+  Future<void> _run(String? view, Future<void> Function() operation) {
+    if (_closed) return Future.value();
+    final read = view == null;
+    final free = busyView == null && _waiting.isEmpty;
+    // A list already being read, or being read again after an image, is not read twice.
+    if (read && !free) return Future.value();
+    if (free) return _turn = _perform(view, operation);
+    _waiting.add(view!);
+    _failures.remove(view);
+    _changed();
+    // An image never leaves for another account or another file than those it was chosen for.
+    final session = _sessionId, file = login.application?.applicationId;
+    Future<void> mine() async {
+      await login.whenIdle();
+      _waiting.remove(view);
+      if (_closed || session != _sessionId || (file != null && file != login.application?.applicationId)) return _changed();
+      await _perform(view, operation);
+    }
+    return _turn = _turn.then((_) => mine(), onError: (_) => mine());
+  }
+
+  Future<void> _perform(String? view, Future<void> Function() operation) async {
     busyView = view ?? '';
     failure = null;
     failedView = null;
+    _failures.remove(view);
     _changed();
     try {
+      await login.whenIdle();
+      if (_closed) return;
       await operation();
     } on PhotoProblem catch (problem) {
       failure = problem.failure;
       failedView = view;
+      if (view != null) _failures[view] = problem.failure;
       if (problem.failure == PhotoFailure.denied) await login.checkAccount();
     } finally {
       busyView = null;
@@ -108,6 +163,7 @@ class VehiclePhotoFlow extends ChangeNotifier {
     _sessionId = current;
     _views = null;
     _pending.clear();
+    _failures.clear();
     _changed();
   }
 

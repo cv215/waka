@@ -3,6 +3,7 @@ package com.waka.identity.admin;
 import com.waka.finance.Ledger;
 import com.waka.finance.PaymentService;
 import com.waka.geo.GeoPoint;
+import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
@@ -585,7 +586,7 @@ class AccountSuspensionMySqlVerificationTest {
             }
         }
         IdentityVideoFixtures.accepted(jdbc, gate, driver.account, clock.instant());
-        applications.submit(driver.token, driver.client, app, UUID.randomUUID(), 2);
+        applications.submit(driver.token, driver.client, app, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         clock.advance(61);
         var detail = reviews.detail(founder.token, founder.client, founderAdmin, app);
         var waivers = new ArrayList<AdmissionReviewService.Waiver>();

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_hub_page.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -74,6 +75,7 @@ Future<(LoginFlow, T)> _login<T extends fixture.Gateway>(WidgetTester tester, T 
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   test('lecture stricte d’une demande : champs exacts, villes en texte simple, 1 à 5 places', () {
     final id = randomLoginId(), day = DateTime(2026, 12, 12);
     final view = VoyageRequestView.parse(requestJson(id, 'Kribi', 'Douala', day, 3));

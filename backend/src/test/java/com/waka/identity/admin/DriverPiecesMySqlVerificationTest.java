@@ -1,6 +1,7 @@
 package com.waka.identity.admin;
 
 import com.waka.drivers.DriverAccessService;
+import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionException;
 import com.waka.identity.admission.AdmissionReviewService;
@@ -217,15 +218,18 @@ class DriverPiecesMySqlVerificationTest {
         assertEquals(0, stored(), "no file was written");
         assertThrows(SessionException.class, () -> pieces.pieces("W".repeat(43).toCharArray(), client, paulsFile));
 
-        // A draft sends as before and never enters the queue; once sent, nothing more until the answer.
+        // A draft sends as before and never enters the queue; once sent, what is absent is still added (K94), nothing is replaced.
         assertPieces(AdmissionException.Code.NOT_APPROVED, () -> pieces.pieces(amina.token, client, aminasFile));
         send(amina, aminasFile, "document", "IDENTITY");
         send(amina, aminasFile, "document", "IDENTITY");
         send(amina, aminasFile, "photo", "PH01");
         assertEquals(0, count("SELECT COUNT(*) FROM driver_piece_review WHERE gate_hash=?"));
-        applications.submit(amina.token, client, aminasFile, UUID.randomUUID(), 2);
-        assertFile(FileException.Code.NOT_EDITABLE, () -> send(amina, aminasFile, "document", "DRIVING_LICENCE"));
-        assertFile(FileException.Code.NOT_EDITABLE, () -> send(amina, aminasFile, "photo", "PH02"));
+        applications.submit(amina.token, client, aminasFile, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
+        send(amina, aminasFile, "document", "DRIVING_LICENCE");
+        send(amina, aminasFile, "photo", "PH02");
+        assertFile(FileException.Code.PIECE_UNDER_REVIEW, () -> send(amina, aminasFile, "document", "IDENTITY"));
+        assertFile(FileException.Code.PIECE_UNDER_REVIEW, () -> send(amina, aminasFile, "photo", "PH01"));
+        assertEquals(0, count("SELECT COUNT(*) FROM driver_piece_review WHERE gate_hash=?"), "examined with the whole file");
 
         // Withdrawn afterwards: nothing is sent, listed nor decided any more.
         send(paul, paulsFile, "document", "IDENTITY");
@@ -354,7 +358,7 @@ class DriverPiecesMySqlVerificationTest {
         send(amina, file, "document", "IDENTITY");
         UUID licence = send(amina, file, "document", "DRIVING_LICENCE");
         IdentityVideoFixtures.accepted(jdbc, gate, amina.account, clock.instant());
-        applications.submit(amina.token, client, file, UUID.randomUUID(), 2);
+        applications.submit(amina.token, client, file, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         clock.advance(61);
         var detail = reviews.detail(examiner.token, client, examinerToken, file);
         reviews.decide(examiner.token, client, examinerToken, file, UUID.randomUUID(), detail.application().version(), "approve",
@@ -382,7 +386,7 @@ class DriverPiecesMySqlVerificationTest {
         send(amina, file, "document", "INSURANCE");
         send(amina, file, "photo", "PH01");
         send(amina, file, "photo", "PH02");
-        applications.submit(amina.token, client, file, UUID.randomUUID(), 2);
+        applications.submit(amina.token, client, file, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         clock.advance(61);
         var detail = reviews.detail(founder.token, client, founderToken, file);
         var second = detail.photos().stream().filter(p -> p.view().equals("PH02")).findFirst().orElseThrow();
@@ -570,7 +574,7 @@ class DriverPiecesMySqlVerificationTest {
         clock.advance(61);
         UUID change = applications.create(paul.token, client, UUID.randomUUID(), "private").applicationId();
         applications.updateVehicle(paul.token, client, change, UUID.randomUUID(), 1, car("CE 4410 BC"));
-        applications.submit(paul.token, client, change, UUID.randomUUID(), 2);
+        applications.submit(paul.token, client, change, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         clock.advance(2 * 24 * 3600);
         reconnect();
         assertEquals("new_reservations_blocked", driving(paul));
@@ -755,7 +759,7 @@ class DriverPiecesMySqlVerificationTest {
     }
     /** Sent and approved by the founder with nothing in it: every document is set aside (K57). */
     private void approveAsFounder(Login driver, UUID app) {
-        applications.submit(driver.token, client, app, UUID.randomUUID(), 2);
+        applications.submit(driver.token, client, app, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         clock.advance(61);
         var detail = reviews.detail(founder.token, client, founderToken, app);
         reviews.decide(founder.token, client, founderToken, app, UUID.randomUUID(), detail.application().version(), "approve",

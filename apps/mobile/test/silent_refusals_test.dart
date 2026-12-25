@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/boarding_qr.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_application_page.dart';
@@ -115,7 +116,15 @@ class _ClosedHub extends HubFixture {
       throw const ApplicationProblem(ApplicationFailure.unavailable);
 }
 
+/// The insurance asked before the sending (K94): the only pieces that still ask for a date are the papers of the car.
+class _InsuranceFirst extends fixture.Gateway implements DriverFileStepsGateway {
+  _InsuranceFirst(super.session, super.category, super.usageRight);
+  @override
+  Future<List<String>> beforeSending(LoginSession s, String client) async => const ['IDENTITY', 'DRIVING_LICENCE', 'INSURANCE'];
+}
+
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets('passager : la position qui tarde ne bloque plus la page ; elle remplit le départ quand elle arrive', (tester) async {
     final (login, server) = await _login(tester, RideFixture.new);
     final gps = Completer<RidePoint?>();
@@ -229,13 +238,19 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final (login, gateway, documents) =
-        await tester.runAsync(() => fixture.ready('taxi', 'holder')) as (LoginFlow, fixture.Gateway, dynamic);
+        await tester.runAsync(() => fixture.ready('taxi', 'holder', make: _InsuranceFirst.new)) as (LoginFlow, fixture.Gateway, dynamic);
     documents.dispose();
     await tester.pumpWidget(MaterialApp(home: DriverApplicationPage(flow: login, initialStep: 2,
         pickPhoto: ({required bool camera}) async => fixture.jpeg, pickDate: (_) async => null)));
     await settle(tester);
-    final licence = find.ancestor(of: find.text('Document DRIVING_LICENCE'), matching: find.byType(Card));
-    final choose = find.descendant(of: licence, matching: find.text('Choisir une image'));
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Pas maintenant'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Je l’enverrai plus tard'));
+      await settle(tester);
+    }
+    final insurance = find.ancestor(of: find.text('Document INSURANCE'), matching: find.byType(Card));
+    final choose = find.descendant(of: insurance, matching: find.text('Galerie'));
     await tester.tap(choose);
     await tester.pumpAndSettle();
     expect(find.text('Envoyer sans date de validité ?'), findsOneWidget);
@@ -248,7 +263,7 @@ void main() {
     await tester.tap(find.text('Envoyer sans date'));
     await settle(tester);
     expect(gateway.uploads, hasLength(1));
-    expect(find.descendant(of: licence, matching: find.textContaining('10 Mo')), findsOneWidget);
+    expect(find.descendant(of: insurance, matching: find.textContaining('10 Mo')), findsOneWidget);
     expect(find.textContaining('10 Mo'), findsOneWidget, reason: 'said once, on the document itself');
     await tester.pumpWidget(const SizedBox());
     login.dispose();

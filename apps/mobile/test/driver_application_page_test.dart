@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_application_page.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -33,8 +34,9 @@ Future<(LoginFlow, fixture.Gateway)> _preloaded(WidgetTester tester, VehicleData
     return (login, gateway);
   }))!;
   expect(login.application?.vehicle.toJson(), vehicle.toJson(), reason: 'loaded before the page opens');
-  await tester.pumpWidget(MaterialApp(home: DriverApplicationPage(flow: login)));
-  await tester.pump();
+  await tester.pumpWidget(MaterialApp(home: DriverApplicationPage(flow: login, initialStep: 0)));
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+  await tester.pumpAndSettle();
   return (login, gateway);
 }
 
@@ -50,48 +52,48 @@ Future<void> _continue(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('dossier déjà lu : les 7 champs et le droit d’usage sont remplis, « Continuer » renvoie le même véhicule',
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets('dossier déjà lu : ce qui est enregistré est rempli, l’ancien mot de couleur aussi ; « Continuer » ne renvoie rien',
       (tester) async {
     final (login, gateway) = await _preloaded(tester, _corolla);
     expect(_field(tester, 'Marque'), 'Toyota');
     expect(_field(tester, 'Modèle'), 'Corolla');
-    expect(_field(tester, 'Année'), '2018');
-    expect(_field(tester, 'Couleur'), 'Blanche');
     expect(_field(tester, 'Immatriculation'), 'CE 3187 TX');
-    expect(_field(tester, 'Capacité totale autorisée (chauffeur compris)'), '5');
-    expect(_field(tester, 'Places passagers proposées (5 au maximum)'), '4');
-    expect(find.text('Je suis titulaire'), findsOneWidget);
+    // « Blanche », typed before the colours were proposed, stays as it was written.
+    expect(_field(tester, 'Quelle couleur ?'), 'Blanche');
     await _continue(tester);
-    final sent = gateway.sent.whereType<VehicleApplicationCommand>().single;
-    expect(sent.vehicle.toJson(), _corolla.toJson(), reason: 'the same vehicle, never an empty one');
-    expect(sent.expectedVersion, 3);
-    expect(find.text('Étape 2 sur 4'), findsOneWidget);
+    expect(gateway.sent, isEmpty, reason: 'nothing changed: nothing to send');
+    expect(gateway.vehicle.toJson(), _corolla.toJson());
+    expect(find.text('Tout est prêt'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
 
-  testWidgets('tous les champs vidés sur un véhicule déjà déclaré : rien n’est envoyé, un message le dit', (tester) async {
-    const typed = VehicleData(brand: 'Toyota', model: 'Corolla', year: 2018, color: 'Blanche', registration: 'CE 3187 TX',
-        authorizedTotalCapacity: 5, offeredPassengerSeats: 4);
-    final (login, gateway) = await _preloaded(tester, typed);
-    for (final label in ['Marque', 'Modèle', 'Année', 'Couleur', 'Immatriculation',
-        'Capacité totale autorisée (chauffeur compris)', 'Places passagers proposées (5 au maximum)']) {
+  testWidgets('un champ changé : le reste du véhicule part inchangé, même ce que l’écran ne montre plus', (tester) async {
+    final (login, gateway) = await _preloaded(tester, _corolla);
+    await tester.enterText(find.widgetWithText(TextField, 'Modèle'), 'Yaris');
+    await _continue(tester);
+    final sent = gateway.sent.whereType<VehicleApplicationCommand>().single;
+    expect(sent.vehicle.toJson(), {..._corolla.toJson(), 'model': 'Yaris'}, reason: 'year, capacity and right are kept');
+    expect(sent.expectedVersion, 3);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('tous les champs vidés sur un véhicule déjà déclaré : rien n’est effacé', (tester) async {
+    final (login, gateway) = await _preloaded(tester, _corolla);
+    for (final label in ['Marque', 'Modèle', 'Quelle couleur ?', 'Immatriculation']) {
       await tester.enterText(find.widgetWithText(TextField, label), '');
     }
     await _continue(tester);
+    expect(find.text('À remplir.'), findsNWidgets(4));
+    expect(find.text('Étape 1 sur 1'), findsOneWidget);
+    await tester.tap(find.text('Continuer sans tout remplir'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
     expect(gateway.sent, isEmpty, reason: 'an empty vehicle would erase the one declared');
-    expect(find.textContaining('Tous les champs du véhicule sont vides'), findsOneWidget);
-    expect(find.text('Étape 1 sur 4'), findsOneWidget);
-    expect(gateway.vehicle.toJson(), typed.toJson(), reason: 'the stored vehicle is kept');
-    await tester.pumpWidget(const SizedBox());
-    login.dispose();
-  });
-
-  testWidgets('rien de déclaré et rien saisi : l’étape suivante, sans rien envoyer (jamais bloqué)', (tester) async {
-    final (login, gateway) = await _preloaded(tester, VehicleData.empty);
-    await _continue(tester);
-    expect(gateway.sent, isEmpty);
-    expect(find.text('Étape 2 sur 4'), findsOneWidget);
+    expect(gateway.vehicle.toJson(), _corolla.toJson(), reason: 'the stored vehicle is kept');
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -134,19 +136,6 @@ void main() {
     expect(flow.applicationFailure, isNull);
     expect(gateway.sent.single, isA<VehicleApplicationCommand>());
     flow.dispose();
-  });
-
-  testWidgets('immatriculation effacée sur un véhicule déjà déclaré : rien n’est envoyé, un message le dit', (tester) async {
-    final (login, gateway) = await _preloaded(tester, _corolla);
-    await tester.enterText(find.widgetWithText(TextField, 'Immatriculation'), '');
-    await _continue(tester);
-    expect(gateway.sent, isEmpty, reason: 'the declared plate would be erased');
-    expect(find.text('L’immatriculation déjà enregistrée ne peut pas être effacée, seulement corrigée. '
-        'Ton véhicule n’a pas été modifié.'), findsOneWidget);
-    expect(find.text('Étape 1 sur 4'), findsOneWidget);
-    expect(gateway.vehicle.toJson(), _corolla.toJson(), reason: 'the stored vehicle is kept');
-    await tester.pumpWidget(const SizedBox());
-    login.dispose();
   });
 
   test('refus du serveur REGISTRATION_CLEARED : la demande est oubliée et le dossier relu', () async {

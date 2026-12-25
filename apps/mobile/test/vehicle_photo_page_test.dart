@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/features/drivers/application/vehicle_photo_flow.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_application_page.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/driver_application_models.dart';
+import 'package:waka_mobile/features/identity/data/driver_file_steps.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
@@ -33,7 +35,11 @@ class MemoryStore implements LoginStore {
 }
 
 /// Server model for the identity, the draft and the six views.
-class Gateway implements LoginGateway, DriverApplicationGateway, VehiclePhotoGateway {
+class Gateway implements LoginGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverFileStepsGateway {
+  /// The founder asks the six photos before the sending: the longest photo step there can be (K94).
+  @override
+  Future<List<String>> beforeSending(LoginSession s, String client) async => [...defaultBeforeSending, ...vehiclePhotoViews.skip(1)];
+
   Gateway(this.session);
   final LoginSession session;
   final String applicationId = randomLoginId();
@@ -109,6 +115,8 @@ Future<(LoginFlow, Gateway, VehiclePhotoFlow)> ready() async {
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
   testWidgets('L’écran affiche les six vues et envoie la photo choisie', (tester) async {
     final (login, gateway, _) = await tester.runAsync(ready) as (LoginFlow, Gateway, VehiclePhotoFlow);
     await tester.pumpWidget(MaterialApp(home: DriverApplicationPage(
@@ -118,36 +126,36 @@ void main() {
     )));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('PH06 – Habitacle arrière'), 300, scrollable: find.byType(Scrollable).first);
-    expect(find.text('PH06 – Habitacle arrière'), findsOneWidget);
-    expect(find.text('Manquante'), findsNWidgets(6));
-    await tester.ensureVisible(find.byTooltip('Prendre une photo').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Prendre une photo').first);
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await tester.pumpAndSettle();
-    expect(gateway.uploads.single.view, 'PH01');
-    expect(find.text('Reçue, non examinée'), findsOneWidget);
-    expect(find.textContaining('Tu n’as pas toutes les photos'), findsOneWidget);
-    // The founder's dead end of 4 December 2026: six photos received, the step must follow at once.
-    for (var i = 1; i < 6; i++) {
-      final camera = find.byTooltip('Prendre une photo').at(i);
-      await tester.ensureVisible(camera);
-      await tester.pumpAndSettle();
-      await tester.tap(camera);
+    expect(find.text('Photos de ta voiture'), findsOneWidget);
+    for (final view in vehiclePhotoViews) {
+      expect(find.byKey(ValueKey('piece-$view')), findsOneWidget);
+    }
+    expect(find.text('Reçue'), findsNothing);
+    // « Photo suivante » takes them one after the other, without looking for the right button.
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.text('Photo suivante'));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pumpAndSettle();
+      expect(gateway.uploads.last.view, vehiclePhotoViews[i]);
+      expect(find.text('Reçue'), findsNWidgets(i + 1));
     }
-    expect(find.text('Reçue, non examinée'), findsNWidgets(6));
-    expect(find.textContaining('Tu n’as pas toutes les photos'), findsNothing, reason: 'the page follows the photos');
-    final next = find.widgetWithText(FilledButton, 'Continuer');
-    await tester.ensureVisible(next);
+    // Or he touches the one he wants, and may take it from the gallery.
+    final last = find.byKey(const ValueKey('piece-PH06'));
+    await tester.ensureVisible(last);
     await tester.pumpAndSettle();
-    await tester.tap(next);
+    await tester.tap(last);
     await tester.pumpAndSettle();
-    expect(find.text('Étape 3 sur 4'), findsOneWidget);
+    await tester.tap(find.text('Choisir dans la galerie'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(gateway.uploads.last, isA<({String view, String key, String type})>().having((u) => u.type, 'type', 'image/png'));
+    // The founder's dead end of 4 December 2026: six photos received, the step must follow at once.
+    expect(find.text('Photo suivante'), findsNothing, reason: 'the page follows the photos');
+    await tester.tap(find.widgetWithText(FilledButton, 'Continuer'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(find.text('Étape 1 sur 2'), findsOneWidget, reason: 'the car, not described yet');
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
-
 }

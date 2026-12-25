@@ -116,8 +116,9 @@ public final class DriverDocumentService {
     private Outcome<Target> target(UUID account, UUID applicationId, DocumentCatalog.Requirement requirement, Instant now) {
         var context = applications.requirementContextLocked(account, applicationId, now);
         if (context == null) return new Outcome<>(null, FileException.Code.NOT_FOUND);
-        boolean approved = "approved".equals(context.state());
-        if (!approved && !PersistentDriverApplicationService.EDITABLE.contains(context.state())) {
+        // K94: while the team examines the file, what is absent, expired or sent back is added; it waits with the whole file.
+        boolean approved = "approved".equals(context.state()), examined = "submitted".equals(context.state());
+        if (!approved && !examined && !PersistentDriverApplicationService.EDITABLE.contains(context.state())) {
             return new Outcome<>(null, FileException.Code.NOT_EDITABLE);
         }
         // Only what applies to this situation: no taxi title for a personal car, no use
@@ -126,8 +127,9 @@ public final class DriverDocumentService {
         String vehicleKey = requirement.scope() == DocumentCatalog.Scope.PERSON
                 ? PersistentDriverApplicationService.PERSON_KEY : context.vehicleKey();
         if (vehicleKey == null) return new Outcome<>(null, FileException.Code.VEHICLE_REQUIRED);
-        if (approved || PieceReviews.servingFile(jdbc, gate, account)) {
-            var standing = PieceReviews.document(jdbc, gate, account, requirement.code(), vehicleKey, today(now));
+        if (approved || examined || PieceReviews.servingFile(jdbc, gate, account)) {
+            var standing = examined ? PieceReviews.documentWhileExamined(jdbc, gate, account, requirement.code(), vehicleKey, today(now))
+                    : PieceReviews.document(jdbc, gate, account, requirement.code(), vehicleKey, today(now));
             if (standing == PieceReviews.Standing.STILL_VALID) return new Outcome<>(null, FileException.Code.PIECE_STILL_VALID);
             if (standing == PieceReviews.Standing.UNDER_REVIEW) return new Outcome<>(null, FileException.Code.PIECE_UNDER_REVIEW);
         }

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'account_id.dart';
+import 'admin_api.dart' show ApiProblem;
+import 'driver_file_steps_page.dart';
 import 'driver_pieces_page.dart';
 import 'driver_withdrawals.dart';
 import 'end_date.dart';
@@ -394,6 +396,15 @@ class _QueuePageState extends State<QueuePage> {
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverPiecesQueuePage(session: s))),
       )),
+      // Founder, 25 December 2026: he alone chooses what a driver gives before sending his file.
+      Card(child: ListTile(
+        key: const Key('open-file-steps'),
+        leading: const Icon(Icons.format_list_numbered_outlined),
+        title: const Text('Longueur du dossier chauffeur'),
+        subtitle: const Text('Ce qui est demandé avant l’envoi du dossier, et ce qui est demandé après.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverFileStepsPage(session: s))),
+      )),
       // Founder, 24 December 2026: the team chooses the pieces the daily reminder names first.
       Card(child: ListTile(
         key: const Key('open-key-pieces'),
@@ -496,22 +507,34 @@ class _ReviewPageState extends State<ReviewPage> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  /// [keep]: the driver completed his file meanwhile (K94). What was already judged stays, the new pieces come in.
+  Future<void> _load({bool keep = false}) async {
     setState(() { _busy = true; _error = null; });
     try {
       final detail = await s.api.detail(s.client!, s.clientRef, s.admin!, widget.applicationId);
       if (!mounted) return;
       setState(() {
+        final judged = {if (keep) for (final r in _reviews) r.id: r};
         _detail = detail;
         _reviews = [
           for (final view in photoViews)
-            if (detail.photos[view] != null) Review(label: '$view · ${photoLabels[view]}', id: detail.photos[view]!, isPhoto: true, view: view),
+            if (detail.photos[view] != null) judged[detail.photos[view]] ?? Review(label: '$view · ${photoLabels[view]}', id: detail.photos[view]!, isPhoto: true, view: view),
           for (final r in detail.requirements)
-            if (r.documentId != null) Review(label: r.document, id: r.documentId!, isPhoto: false, asksEndDate: endDateCodes.contains(r.code)),
+            if (r.documentId != null) judged[r.documentId] ?? Review(label: r.document, id: r.documentId!, isPhoto: false, asksEndDate: endDateCodes.contains(r.code)),
         ];
+        _decisionKey = null;
+        _decisionBody = null;
+        if (keep) {
+          final ids = {for (final r in _reviews) r.id};
+          _images.removeWhere((id, _) => !ids.contains(id));
+          final open = {for (final r in _uncovered) r.code};
+          _waivers.removeWhere((code, _) => !open.contains(code));
+          _propose();
+          _error = 'Le chauffeur vient de compléter son dossier. Il a été relu et tes avis sont gardés : regarde ce qui a changé, puis enregistre.';
+          return;
+        }
         _images.clear();
         _waivers.clear();
-        _decisionKey = null;
         _action = 'request_correction';
         _actionChosen = false;
         _customReason = false;
@@ -593,7 +616,10 @@ class _ReviewPageState extends State<ReviewPage> {
   void _propose() {
     if (_detail == null) return;
     final items = _judged(), missing = _missing();
-    _proposedAction = proposeAction(items, missing);
+    // K94: a file is sent with the essentials. Whoever may approve it so is not led to send it back for the rest.
+    _proposedAction = _detail!.freeApproval && items.isNotEmpty && items.every((i) => i.fine) && _uncovered.every((r) => r.waivable) &&
+            _detail!.identityVideo?.state != 'refused'
+        ? 'approve' : proposeAction(items, missing);
     // Nothing to propose yet (something left to judge): back to the default rather than a stale approval or refusal.
     if (!_actionChosen) _action = _proposedAction ?? 'request_correction';
     _proposedReason = proposeReason(_action, items, missing, waivers: _waivers.isNotEmpty);
@@ -637,7 +663,8 @@ class _ReviewPageState extends State<ReviewPage> {
   static String _declared(Detail detail, String code) => switch (detail.declarations[code]) {
     'absent' => ' · le candidat dit ne pas l’avoir',
     'unable' => ' · le candidat dit ne pas pouvoir le fournir pour l’instant',
-    _ => '',
+    // K94: not one of the essentials asked before the sending; he adds it while the team examines.
+    _ => detail.state == 'submitted' ? ' · demandé après l’envoi, il peut l’ajouter pendant l’examen' : '',
   };
 
   bool _waivedDocument(Review review) => _action == 'approve' && !_free &&
@@ -700,7 +727,9 @@ class _ReviewPageState extends State<ReviewPage> {
       done == null ? Navigator.of(context).pop() : done();
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
-      if (mounted) setState(() => _error = messageFor(problem));
+      if (!mounted) return;
+      setState(() => _error = messageFor(problem));
+      if (problem is ApiProblem && problem.code == 'VERSION_CONFLICT') await _load(keep: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

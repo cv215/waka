@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/app_variant.dart';
 import 'package:waka_mobile/core/presentation/waka_page.dart';
@@ -111,6 +112,7 @@ Future<T> signedIn<T extends fixture.Gateway>(WidgetTester tester, T Function(Lo
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   group('profil non lu', () {
     for (final (app, own, other) in const [
       (AppVariant.client, ['Course en ville'], ['Mode chauffeur', 'Ma candidature chauffeur', 'Mon accès chauffeur']),

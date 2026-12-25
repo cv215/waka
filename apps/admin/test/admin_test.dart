@@ -678,6 +678,46 @@ void main() {
       ]);
     });
 
+    testWidgets('K94 : l’essentiel est là, le fondateur se voit proposer d’approuver ; pas si la vidéo a été refusée', (tester) async {
+      tall(tester);
+      for (final video in ['received', 'refused']) {
+        final app = id();
+        final detail = {...incomplete(app, 'founder', identity: true),
+          'identityVideo': {'videoId': id(), 'state': video, 'reasonCode': video == 'refused' ? 'PERSON_MISMATCH' : null, 'contentAvailable': true}};
+        await ready(tester, detail, app);
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Acceptable').first);
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Acceptable').last);
+        await tester.pumpAndSettle();
+        expect(action(tester), video == 'refused' ? 'request_correction' : 'approve', reason: video);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('K94 : le chauffeur complète son dossier pendant l’examen ; relu, avis gardés, puis enregistré', (tester) async {
+      tall(tester);
+      final app = id();
+      final detail = complete(app);
+      final (server, _) = await ready(tester, detail, app);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').at(1)); // PH02
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Explication pour le candidat (facultative)'), 'Mon texte à moi.');
+      await tester.pump();
+      server.on('POST /api/v1/admin/driver-applications/$app/decisions', (_) => problem(409, 'VERSION_CONFLICT'));
+      server.routes['GET /api/v1/admin/driver-applications/$app'] = [(_) => json(200,
+          {...detail, 'application': {...(detail['application'] as Map).cast<String, Object?>(), 'version': 4}})];
+      await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer la décision'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('tes avis sont gardés'), findsOneWidget);
+      expect(find.textContaining('version 4'), findsOneWidget);
+      expect(reasonOf(tester, 'Motif'), 'PLATE_UNREADABLE');
+      expect(explanation(tester).text, 'Mon texte à moi.');
+      server.routes.remove('POST /api/v1/admin/driver-applications/$app/decisions');
+      final body = await send(tester, server, app);
+      expect(body['expectedVersion'], 4);
+      expect((body['photoDecisions'] as List).single, containsPair('view', 'PH02'));
+    });
+
     testWidgets('véhicule non éligible : refus proposé d’office, motif et explication suivent le choix de l’examinateur', (tester) async {
       tall(tester);
       final app = id();
