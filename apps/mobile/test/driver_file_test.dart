@@ -1,13 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/language_choice.dart';
+import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/drivers/application/driver_file_plan.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_application_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_hub_page.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
+import 'package:waka_mobile/features/identity/data/commercial_models.dart';
 import 'package:waka_mobile/features/identity/data/driver_application_models.dart';
 import 'package:waka_mobile/features/identity/data/driver_document_models.dart';
 import 'package:waka_mobile/features/identity/data/driver_file_steps.dart';
@@ -120,6 +123,15 @@ class FileServer extends fixture.Gateway
       throw const PhotoProblem(PhotoFailure.unsupported);
 }
 
+/// The same server, with the question « Un commercial Ouimoon t’a aidé ? » still open.
+class _CommercialServer extends FileServer implements WelcomeGateway {
+  _CommercialServer(super.session);
+  @override
+  Future<WelcomeView> welcome(LoginSession session, String client) async => const WelcomeView(ask: false, codeOpen: true);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Phone {
   _Phone(this.login, this.server, this.store);
   LoginFlow login;
@@ -127,22 +139,22 @@ class _Phone {
   final fixture.MemoryStore store;
 }
 
-Future<_Phone> _phone(WidgetTester tester, [void Function(FileServer)? setUp]) async => (await tester.runAsync(() async {
+Future<_Phone> _phone(WidgetTester tester, [void Function(FileServer)? setUp, bool commercial = false]) async => (await tester.runAsync(() async {
   final session = fixture.grant();
   final store = fixture.MemoryStore();
   await store.write(LoginSnapshot(randomLoginId(), session: session));
-  final server = FileServer(session)..id = randomLoginId()..category = 'taxi'..version = 1;
+  final server = (commercial ? _CommercialServer(session) : FileServer(session))..id = randomLoginId()..category = 'taxi'..version = 1;
   setUp?.call(server);
   final login = LoginFlow(server, store);
   await login.initialize();
   return _Phone(login, server, store);
 }))!;
 
-Future<void> _show(WidgetTester tester, _Phone phone, {int? step, Future<List<int>?> Function()? lost, Size size = const Size(390, 844)}) async {
+Future<void> _show(WidgetTester tester, _Phone phone, {int? step, Future<List<int>?> Function()? lost, Size size = const Size(390, 844), ThemeData? theme}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(home: DriverApplicationPage(key: UniqueKey(), flow: phone.login, initialStep: step,
+  await tester.pumpWidget(MaterialApp(theme: theme, home: DriverApplicationPage(key: UniqueKey(), flow: phone.login, initialStep: step,
       pickPhoto: ({required bool camera}) async => _jpeg, pickDate: (_) async => null, lostPhoto: lost ?? () async => null)));
   await settle(tester);
 }
@@ -205,6 +217,24 @@ void main() {
         expect(() => parseBeforeSending(wrong), throwsA(isA<PhotoProblem>()), reason: '$wrong');
       }
     });
+  });
+
+  testWidgets('petit téléphone : le code du commercial s’annonce au-dessus du bouton d’envoi, car après c’est trop tard', (tester) async {
+    final phone = await _phone(tester, (s) {
+      s.vehicle = _car;
+      s.photos['PH01'] = randomLoginId();
+      for (final c in ['IDENTITY', 'DRIVING_LICENCE']) { s.papers[c] = randomLoginId(); }
+    }, true);
+    // Measured with the real font: the one of the tests is much wider.
+    await tester.runAsync(() async {
+      final font = FontLoader('Manrope');
+      for (final weight in [400, 500, 600, 700]) { font.addFont(rootBundle.load('assets/fonts/Manrope-$weight.ttf')); }
+      await font.load();
+    });
+    await _show(tester, phone, size: const Size(360, 640), theme: buildWakaTheme());
+    expect(find.text('Tout est prêt'), findsOneWidget);
+    expect(tester.getRect(find.text('Un commercial Ouimoon t’a aidé ?')).bottom,
+        lessThan(tester.getRect(find.widgetWithText(FilledButton, 'Envoyer mon dossier')).top));
   });
 
   testWidgets('du premier écran à l’envoi : quatre étapes, huit choses, rien d’autre n’est demandé', (tester) async {

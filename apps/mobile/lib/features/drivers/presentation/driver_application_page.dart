@@ -950,11 +950,12 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
         FileTitle(tr('Presque fini'), text: left == 1 ? tr('Il reste une étape.') : tr('Il reste {v1} étapes.', {'v1': left})),
       const SizedBox(height: 10),
       for (final task in plan.tasks) _row(task),
+      // Before the last sentence: on a small phone its title must show, the code is lost once the file has left.
+      if (_flow.gateway is WelcomeGateway) Padding(padding: const EdgeInsets.only(top: 16),
+          child: CommercialCodeCard(key: _commercial, login: _flow)),
       if (plan.later.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 16), child: Text(
           tr('Les autres photos et papiers se donnent après l’envoi, quand tu veux.'),
           style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
-      if (_flow.gateway is WelcomeGateway) Padding(padding: const EdgeInsets.only(top: 16),
-          child: CommercialCodeCard(key: _commercial, login: _flow)),
     ], [
       if (resend) FilledButton(onPressed: busy ? null : () async { await _resume(); if (mounted) await _file.refresh(); },
           child: Text(tr('Réessayer l’envoi')))
