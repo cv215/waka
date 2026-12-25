@@ -527,8 +527,8 @@ class FounderControlsMySqlVerificationTest {
         fund(aminata, 50_000);
         UUID before = boarded(aminata, paul, Mode.SHARED, 1);
         var preview = prices.preview(agent.token, agent.client, adminToken, "launch-v9", 10, 5);
-        assertEquals(List.of(480L, 1050L), List.of(preview.before().get(1).seatXaf(), preview.before().get(1).vipXaf()));
-        assertEquals(List.of(530L, 1100L), List.of(preview.after().get(1).seatXaf(), preview.after().get(1).vipXaf()));
+        assertEquals(List.of(580L, 1260L), List.of(preview.before().get(1).seatXaf(), preview.before().get(1).vipXaf()));
+        assertEquals(List.of(640L, 1320L), List.of(preview.after().get(1).seatXaf(), preview.after().get(1).vipXaf()));
         assertEquals(0, count("SELECT COUNT(*) FROM fare_choice WHERE gate_hash=?"), "a look changes nothing");
         var changed = prices.change(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v9", 10, 5);
         made.add(changed.version());
@@ -540,24 +540,27 @@ class FounderControlsMySqlVerificationTest {
         }
         rides.presence(paul.token, paul.client, true, THERE);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, before, "finish", null).state());
-        assertEquals(408, earnings(paul), "the ride under way keeps its own shares: 85 % of 480 F");
+        assertEquals(493, earnings(paul), "the ride under way keeps its own shares: 85 % of 580 F");
         UUID after = finished(aminata, paul, Mode.SHARED, 1);
-        assertEquals(List.of(530, changed.version()), jdbc.queryForObject("SELECT r.price_xaf,q.fare_version FROM ride_reservation r JOIN ride_search s "
+        assertEquals(List.of(640, changed.version()), jdbc.queryForObject("SELECT r.price_xaf,q.fare_version FROM ride_reservation r JOIN ride_search s "
                 + "ON s.gate_hash=r.gate_hash AND s.reservation_id=r.id JOIN quote q ON q.gate_hash=s.gate_hash AND q.id=s.quote_id WHERE r.gate_hash=? AND r.id=?", (rs, n) -> List.of(rs.getInt(1), rs.getString(2)), gate, after.toString()));
-        assertEquals(408 + 450, earnings(paul), "85 % of 530 F too");
-        assertEquals(1100, quotes.preview(1, CENTRE, THERE).vipXaf());
+        assertEquals(493 + 544, earnings(paul), "85 % of 640 F too");
+        assertEquals(1320, quotes.preview(1, CENTRE, THERE).vipXaf());
 
         refused(AdminException.Code.PRICES_CHANGED, () -> prices.change(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v9", 10, 0));
         refused(AdminException.Code.PRICES_CHANGED, () -> prices.preview(agent.token, agent.client, adminToken, "launch-v9", 10, 0));
         var back = prices.restore(agent.token, agent.client, adminToken, UUID.randomUUID(), changed.version());
         assertEquals(List.of("launch-v9", changed.version()), List.of(back.version(), back.previousVersion()));
-        assertEquals(480, quotes.preview(1, CENTRE, THERE).sharedXaf());
+        assertEquals(580, quotes.preview(1, CENTRE, THERE).sharedXaf());
         // Down, then up to the same price: the driver finds his part again; and the first prices come back in one touch.
-        String low = sell("launch-v9", -30, -30), again = sell(low, 41, 42);
+        String low = sell("launch-v9", -30, -30);
+        assertEquals(List.of(410L, 1000L), List.of(quotes.preview(1, CENTRE, THERE).sharedXaf(), quotes.preview(1, CENTRE, THERE).vipXaf()),
+                "the VIP stops at 1 000 F");
+        String again = sell(low, 41, 26);
         var today = prices.view(agent.token, agent.client, adminToken).trips().get(1);
-        assertEquals(List.of(480L, 408L, 1050L, 892L), List.of(today.seatXaf(), today.seatDriverXaf(), today.vipXaf(), today.vipDriverXaf()));
+        assertEquals(List.of(580L, 493L, 1260L, 1071L), List.of(today.seatXaf(), today.seatDriverXaf(), today.vipXaf(), today.vipDriverXaf()));
         var eight = prices.view(agent.token, agent.client, adminToken).trips().get(2);
-        assertEquals(List.of(1650L, 1416L), List.of(eight.vipXaf(), eight.vipDriverXaf()), "a VIP under the ceiling: its former parts, found again too");
+        assertEquals(List.of(1750L, 1487L), List.of(eight.vipXaf(), eight.vipDriverXaf()), "85 % of a longer VIP too");
         refused(AdminException.Code.PRICES_CHANGED, () -> prices.first(agent.token, agent.client, adminToken, UUID.randomUUID(), low));
         var first = prices.first(agent.token, agent.client, adminToken, UUID.randomUUID(), again);
         assertEquals(List.of("launch-v9", again), List.of(first.version(), first.previousVersion()));
@@ -565,7 +568,7 @@ class FounderControlsMySqlVerificationTest {
         assertEquals(left, prices.first(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v9").changesLeftToday(), "already there: nothing to do");
     }
 
-    /** Never beyond twice, nor under half, of the prices of 25 December 2026, however many times he asks. */
+    /** Never beyond twice, nor under half, of the prices of 26 December 2026, however many times he asks. */
     @Test void thePricesNeverRunAway() {
         founder();
         refused(AdminException.Code.SETTING_OUT_OF_RANGE, () -> prices.change(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v9", 51, 0));

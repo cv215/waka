@@ -114,6 +114,20 @@ class PricesInPercentTest {
         }
     }
 
+    /** Founder, 26 December 2026: « Mets le VIP en question à 1000 francs », « 1 000 F au minimum », whatever he lowers later. */
+    @Test void noVipGoesUnderTheFoundersMinimum() {
+        FareSchedule first = PricingOracle.driverEightyFivePercent();
+        FareSchedule down = first.adjusted("prix-18", -30, -30, first), again = down.adjusted("prix-19", -30, -30, first);
+        for (FareSchedule grid : List.of(down, again)) {
+            assertEquals(1000, grid.bands().stream().mapToInt(FareBand::vipPriceXaf).min().orElseThrow(), grid.version());
+            for (int metres = 0; metres <= 60_000; metres += 500) {
+                FareCalculation fare = engine.vip(grid, BigDecimal.valueOf(metres), true, true);
+                assertTrue(fare.priceXaf() >= 1000 && fare.commissionXaf() <= (fare.priceXaf() * 15 + 50) / 100, grid.version() + " at " + metres);
+            }
+        }
+        assertEquals(1390, engine.vip(down, new BigDecimal("8000"), false, false).priceXaf(), "1 980 F less 30 %, rounded to 10 F");
+    }
+
     @Test void aPercentageOutOfBoundsOrAVipCheaperThanASeatIsRefused() {
         assertThrows(PricingException.class, () -> today.adjusted("prix-7", 51, 0, today));
         assertThrows(PricingException.class, () -> today.adjusted("prix-7", 0, -31, today));

@@ -535,8 +535,8 @@ class QuoteMySqlVerificationTest {
 
     /**
      * Founder, 25 December 2026: « augmenter les prix du transport en commun et aussi restreindre le nombre de place à 4 places
-     * […] 3 places derriere et une devant », « le prix minimal devra monter à 250 », then « +25 % » (V111): 4.5 km, 480 F a seat
-     * instead of 380 F, the VIP still 1 050 F, 250 F for a few hundred metres, four people at most in both modes; a price given
+     * […] 3 places derriere et une devant », « le prix minimal devra monter à 250 », then « +25 % » (V111), and « 420 francs même »
+     * at 3 km, « le VIP à 1000 francs » (V113): 4.5 km, 580 F a seat, the VIP 1 260 F, 300 F and 1 000 F for a few hundred metres, four people at most in both modes; a price given
      * before keeps its grid.
      */
     @Test void sharedSeatsRiseTwentyFivePercentAndACarTakesFourPeople() {
@@ -553,9 +553,9 @@ class QuoteMySqlVerificationTest {
         assertTrue(again.idempotentReplay());
         assertEquals(List.of(760L, "launch-v7"), List.of(again.totalXaf(), again.fareVersion()), "the same order keeps its price");
         var seats = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 4, akwa, bonapriso);
-        assertEquals(List.of(1920L, 480L, "launch-v9", "B06"), List.of(seats.totalXaf(), seats.placePriceXaf(), seats.fareVersion(), seats.bandCode()));
+        assertEquals(List.of(2320L, 580L, "launch-v9", "B06"), List.of(seats.totalXaf(), seats.placePriceXaf(), seats.fareVersion(), seats.bandCode()));
         var car = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 4, akwa, bonapriso);
-        assertEquals(List.of(1050L, "launch-v9"), List.of(car.totalXaf(), car.fareVersion()), "the VIP does not move");
+        assertEquals(List.of(1260L, "launch-v9"), List.of(car.totalXaf(), car.fareVersion()), "the VIP rises too");
         for (var mode : PersistentQuoteService.Mode.values()) {
             for (int people : new int[] { 0, 5, 6 }) {
                 assertFailure(QuoteException.Code.INVALID_REQUEST,
@@ -563,9 +563,10 @@ class QuoteMySqlVerificationTest {
             }
         }
         assertFailure(QuoteException.Code.INVALID_REQUEST, () -> now.preview(5, akwa, bonapriso));
-        assertEquals(List.of(960L, 1050L), List.of(now.preview(2, akwa, bonapriso).sharedXaf(), now.preview(2, akwa, bonapriso).vipXaf()));
+        assertEquals(List.of(1160L, 1260L), List.of(now.preview(2, akwa, bonapriso).sharedXaf(), now.preview(2, akwa, bonapriso).vipXaf()));
         distance.set(new BigDecimal("400"));
-        assertEquals(250, now.preview(1, point("4.0600", "9.7100"), point("4.0630", "9.7120")).sharedXaf(), "the least a seat costs");
+        var near = now.preview(1, point("4.0600", "9.7100"), point("4.0630", "9.7120"));
+        assertEquals(List.of(300L, 1000L), List.of(near.sharedXaf(), near.vipXaf()), "the least a seat and the whole car cost");
     }
 
     /** Founder, 16 December 2026: the whole car close to Yango, 950 F for 4.5 km; a price given before stays as it was. */

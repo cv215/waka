@@ -13,9 +13,9 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Founder, 25 December 2026: « modifie les parts aussi le chauffeur doit prendre plus de pourcentage encore », then in the form
- * « 85 % partout » for the seats and « Au moins comme les places » for the VIP: the client pays the same, Ouimoon keeps 15 % of
- * the price at most, and no driver earns less than before at any distance.
+ * Founder, 25 December 2026: « modifie les parts aussi le chauffeur doit prendre plus de pourcentage encore », then on the 26th
+ * « 420 F et 85 % » at 3 km and « 1 000 F au minimum » for the VIP: every seat and VIP plus 20 %, Ouimoon keeps 15 % of the price,
+ * and every driver earns more than before at any distance.
  */
 class DriverEightyFivePercentTest {
     private final PricingEngine engine = new PricingEngine();
@@ -23,18 +23,38 @@ class DriverEightyFivePercentTest {
     private final FareSchedule before = PricingOracle.sharedSeatsPlusTwentyFive();
 
     @Test void theFoundersExamples() {
-        assertEquals(List.of(480L, 72L, 408L), parts(engine.shared(grid, new BigDecimal("4500"), 1, false, false)), "a seat at 4.5 km");
-        assertEquals(List.of(250L, 38L, 212L), parts(engine.shared(grid, new BigDecimal("500"), 1, false, false)), "the shortest seat");
-        assertEquals(List.of(1_050L, 158L, 892L), parts(engine.vip(grid, new BigDecimal("4500"), false, false)), "a VIP at 4.5 km");
-        assertEquals(List.of(610L, 92L, 518L), parts(engine.vip(grid, new BigDecimal("500"), false, false)), "the shortest VIP");
-        assertEquals(List.of(1_920L, 288L, 1_632L), parts(engine.shared(grid, new BigDecimal("4500"), 4, false, false)), "four seats");
-        assertEquals(List.of(9_570L, 1_067L, 8_503L), parts(engine.vip(grid, new BigDecimal("60000"), false, false)), "a long VIP was already above");
+        assertEquals(List.of(420L, 63L, 357L), parts(engine.shared(grid, new BigDecimal("3000"), 1, false, false)), "« 3 kilomètres »");
+        assertEquals(List.of(1_000L, 150L, 850L), parts(engine.vip(grid, new BigDecimal("3000"), false, false)), "« le VIP à 1000 francs »");
+        assertEquals(List.of(580L, 87L, 493L), parts(engine.shared(grid, new BigDecimal("4500"), 1, false, false)), "a seat at 4.5 km");
+        assertEquals(List.of(300L, 45L, 255L), parts(engine.shared(grid, new BigDecimal("500"), 1, false, false)), "the shortest seat");
+        assertEquals(List.of(1_260L, 189L, 1_071L), parts(engine.vip(grid, new BigDecimal("4500"), false, false)), "a VIP at 4.5 km");
+        assertEquals(List.of(1_000L, 150L, 850L), parts(engine.vip(grid, new BigDecimal("500"), false, false)), "the shortest VIP");
+        assertEquals(List.of(2_320L, 348L, 1_972L), parts(engine.shared(grid, new BigDecimal("4500"), 4, false, false)), "four seats");
+        assertEquals(List.of(11_480L, 1_722L, 9_758L), parts(engine.vip(grid, new BigDecimal("60000"), false, false)), "the longest VIP");
         var referred = engine.shared(grid, new BigDecimal("4500"), 1, true, true);
-        assertEquals(List.of(5L, 2L, 65L), List.of(referred.payerReferrerXaf(), referred.driverReferrerXaf(), referred.wakaBeforeCostsXaf()),
+        assertEquals(List.of(5L, 2L, 80L), List.of(referred.payerReferrerXaf(), referred.driverReferrerXaf(), referred.wakaBeforeCostsXaf()),
                 "the bonuses do not move, they come out of Ouimoon's part");
     }
 
-    @Test void theClientPaysTheSameAndNoDriverEverEarnsLess() {
+    /** Plus 20 % to the nearest 10 F everywhere; the VIP 1 000 F at least, and never less than two seats. */
+    @Test void everySeatAndEveryVipRiseTwentyPercent() {
+        assertEquals(58, grid.bands().size());
+        for (int i = 0; i < grid.bands().size(); i++) {
+            var now = grid.bands().get(i);
+            var old = before.bands().get(i);
+            assertEquals(List.of(old.id(), old.lowerMetres(), old.upperMetres(), old.upperInclusive(), old.baseUnitPriceXaf(), old.baseVipPriceXaf()),
+                    List.of(now.id(), now.lowerMetres(), now.upperMetres(), now.upperInclusive(), now.baseUnitPriceXaf(), now.baseVipPriceXaf()), now.id());
+            assertEquals((120 * old.unitPriceXaf() + 500) / 1000 * 10, now.unitPriceXaf(), now.id() + ": a seat");
+            int car = (120 * old.vipPriceXaf() + 500) / 1000 * 10;
+            assertEquals(Math.max(Math.max(1_000, car), 2 * now.unitPriceXaf()), now.vipPriceXaf(), now.id() + ": the whole car");
+            if (i > 0) {
+                assertTrue(now.unitPriceXaf() >= grid.bands().get(i - 1).unitPriceXaf(), now.id() + ": never cheaper further");
+                assertTrue(now.vipPriceXaf() >= grid.bands().get(i - 1).vipPriceXaf(), now.id() + ": never cheaper further");
+            }
+        }
+    }
+
+    @Test void fifteenPercentToOuimoonAndEveryDriverEarnsMore() {
         for (int metres = 0; metres <= 60_000; metres += 100) {
             var distance = BigDecimal.valueOf(metres);
             for (boolean referred : new boolean[] { false, true }) {
@@ -47,11 +67,9 @@ class DriverEightyFivePercentTest {
                 for (int i = 0; i < now.size(); i++) {
                     var fare = now.get(i);
                     String where = metres + " m, " + fare.mode() + " " + i;
-                    assertEquals(old.get(i).priceXaf(), fare.priceXaf(), where + ": the client");
                     long fifteen = BigDecimal.valueOf(fare.priceXaf()).multiply(new BigDecimal("0.15")).setScale(0, RoundingMode.HALF_UP).longValueExact();
-                    assertEquals(Math.min(fifteen, old.get(i).commissionXaf()), fare.commissionXaf(), where + ": Ouimoon");
-                    assertTrue(fare.driverXaf() >= old.get(i).driverXaf(), where + ": the driver");
-                    if (i > 0) assertTrue(fare.driverXaf() > old.get(i).driverXaf(), where + ": every seat earns him more");
+                    assertEquals(fifteen, fare.commissionXaf(), where + ": Ouimoon");
+                    assertTrue(fare.driverXaf() > old.get(i).driverXaf(), where + ": the driver earns more");
                     assertEquals(List.of(old.get(i).payerReferrerXaf(), old.get(i).driverReferrerXaf()), List.of(fare.payerReferrerXaf(), fare.driverReferrerXaf()), where);
                     // SasPay takes 3.5 % of what the client pays, rounded up: Ouimoon still has something left.
                     assertTrue(fare.wakaBeforeCostsXaf() - (fare.priceXaf() * 35 + 999) / 1000 > 0, where + ": what is left to Ouimoon");

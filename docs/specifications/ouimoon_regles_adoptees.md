@@ -82,16 +82,17 @@ La commission d’une réservation de plusieurs places se calcule sur l’ensemb
 | 4,5 km, partagé 4 places | 1 920 | 485 | 1 435 | 20 | 8 | 457 |
 | 4,5 km, VIP (inchangé) | **1 050** | **173** | **877** | **20** | **10** | **143** |
 
-**Depuis le 25 décembre 2026, plus tard dans la journée (launch-v9)**, le chauffeur reçoit au moins 85 % du prix en ville, places et VIP ; le client paie le même prix (« modifie les parts aussi le chauffeur doit prendre plus de pourcentage encore », puis « 85 % partout (Recommandé) » et, pour le VIP, « Au moins comme les places (Recommandé) »). La commission est la plus petite de deux sommes : celle de launch-v8, et `Arrondi(P × 15 / 100)`. À partir de 6,1 km, le chauffeur d'un VIP recevait déjà plus de 85 % et sa part ne change pas : personne ne reçoit moins qu'avant. Les bonus des parrains ne changent pas et sortent de la part d'Ouimoon.
+**Depuis le 26 décembre 2026 (launch-v9)**, chaque place et chaque VIP montent de 20 %, le VIP coûte au moins 1 000 F, et le chauffeur reçoit 85 % du prix en ville (« modifie les parts aussi le chauffeur doit prendre plus de pourcentage encore », « 420 francs même » pour 3 km, « on va rester 85% », « Mets le VIP en question à 1000 francs »). La commission est la plus petite de deux sommes : celle de la règle d'avant, et `Arrondi(P × 15 / 100)` ; à ces prix, c'est toujours la seconde. À chaque distance, le chauffeur reçoit plus qu'avant. Les bonus des parrains ne changent pas et sortent de la part d'Ouimoon.
 
 | launch-v9, deux parrains éligibles | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
 |---|---:|---:|---:|---:|---:|---:|
-| 500 m (p = 250 F), partagé 1 place, sans parrain | 250 | 38 | 212 | 0 | 0 | 38 |
-| 4,5 km (p = 480 F), partagé 1 place | 480 | 72 | 408 | 5 | 2 | 65 |
-| 4,5 km, partagé 4 places | 1 920 | 288 | 1 632 | 20 | 8 | 260 |
-| 500 m, VIP | 610 | 92 | 518 | 20 | 10 | 62 |
-| 4,5 km, VIP | **1 050** | **158** | **892** | **20** | **10** | **128** |
-| 60 km, VIP (inchangé) | 9 570 | 1 067 | 8 503 | 20 | 10 | 1 037 |
+| 500 m (p = 300 F), partagé 1 place, sans parrain | 300 | 45 | 255 | 0 | 0 | 45 |
+| 3 km (p = 420 F), partagé 1 place | 420 | 63 | 357 | 5 | 2 | 56 |
+| 4,5 km (p = 580 F), partagé 1 place | 580 | 87 | 493 | 5 | 2 | 80 |
+| 4,5 km, partagé 4 places | 2 320 | 348 | 1 972 | 20 | 8 | 320 |
+| 3 km, VIP | 1 000 | 150 | 850 | 20 | 10 | 120 |
+| 4,5 km, VIP | **1 260** | **189** | **1 071** | **20** | **10** | **159** |
+| 60 km, VIP | 11 480 | 1 722 | 9 758 | 20 | 10 | 1 692 |
 
 Exemples de la grille launch-v4, avec les deux parrains éligibles :
 
@@ -127,20 +128,22 @@ Le devis utilise la distance routière de référence du passager, arrondie au m
 - le prix VIP est le plus petit de 3,5 places et de cette référence moins 50 F. La limite de 3,5 places n'est jamais atteinte : le VIP vaut de 2,1 à 2,7 places ;
 - c'est un calcul, pas un devis relevé dans l'application Yango. Sur une route vide à Douala, Yango peut être au même prix ou un peu moins cher. Ses tarifs changent : il faut relire ses pages, et une nouvelle comparaison demande une nouvelle version de grille.
 
-**Prix VIP de launch-v4, en vigueur pour les nouveaux devis.** 16 décembre 2026 : le fondateur demande d'abord 3,8 places, puis « fais en sorte d'etre très proche de yango quand meme », et fixe l'écart par formulaire (« yango plus 100 frs ou meme plus 300 frs max sur certaines courses »). La migration V83 écrit ce prix dans chaque tranche ; les places ne changent pas :
+**Prix VIP de launch-v4, du 16 au 19 décembre 2026.** 16 décembre 2026 : le fondateur demande d'abord 3,8 places, puis « fais en sorte d'etre très proche de yango quand meme », et fixe l'écart par formulaire (« yango plus 100 frs ou meme plus 300 frs max sur certaines courses »). La migration V83 écrit ce prix dans chaque tranche ; les places ne changent pas :
 
 - le prix part de la même référence Yango que launch-v3, au début de la tranche, et ajoute 100 F jusqu'à 7,8 km, 150 F jusqu'à 12,2 km, 200 F jusqu'à 15,6 km, 250 F jusqu'à 19 km, puis 300 F ;
 - dans une tranche, le prix de Yango monte avec la distance : l'écart réel va de 50 F de moins à 300 F de plus ;
 - 3,8 places reste le plafond (il est atteint seulement sous 1 000 m, où le VIP vaut 550 F). Le VIP vaut 2,7 à 3,7 places ;
 - c'est un calcul d'après des tarifs lus le 15 décembre 2026, pas un relevé dans l'application Yango. Ne plus annoncer un VIP moins cher que Yango.
 
-À partir de **trois** places, la voiture entière coûte moins que les places du groupe : à toute distance depuis launch-v8, dès 1 900 m de route avec launch-v4 (quatre places en dessous). L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
+À partir de **trois** places, la voiture entière coûte moins que les places du groupe : dès 1 900 m de route avec launch-v9 comme avec launch-v4 (quatre places en dessous), à toute distance avec launch-v8. L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
 
-**Places de launch-v8, reprises au franc près par launch-v9 (migration V113, parts de R03), en vigueur pour les nouveaux devis.** 25 décembre 2026 (migration V111) : les tranches et les VIP de launch-v7, chaque place à 1,25 fois son prix de launch-v7 arrondi à 10 F près, moitié vers le haut (380 F devient 480 F à 4,5 km), avec deux limites : jamais moins de 250 F, et jamais plus de la moitié du VIP, pour que deux places ne coûtent pas plus que la voiture entière (la tranche de 11 100 m et toutes celles à partir de 32 200 m). Exemples : 250 F jusqu'à 1 900 m, 290 F à 2,5 km, 350 F à 3 km, 480 F à 4,5 km, 760 F à 8 km, 1 300 F à 15 km, 2 460 F à 30 km, 4 780 F à 60 km. Quand le fondateur baisse les prix depuis l'administration, une place ne descend jamais sous 250 F.
+**Places et VIP de launch-v9, en vigueur pour les nouveaux devis.** 26 décembre 2026 (migration V113) : les tranches de launch-v8, chaque place à 1,2 fois son prix arrondi à 10 F près (350 F devient 420 F à 3 km), chaque VIP à 1,2 fois son prix arrondi à 10 F près, jamais sous 1 000 F ni sous le prix de deux places (cette dernière limite joue pour les tranches B44 et B47, de 10 F). Exemples de places : 300 F jusqu'à 1 900 m, 350 F à 2,5 km, 420 F à 3 km, 580 F à 4,5 km, 910 F à 8 km, 2 950 F à 30 km, 5 740 F à 60 km. Exemples de VIP : 1 000 F jusqu'à 3 600 m, 1 060 F à 4 km, 1 260 F à 4,5 km, 1 980 F à 8 km, 5 940 F à 30 km. Quand le fondateur baisse les prix depuis l'administration, une place ne descend jamais sous 300 F, ni un VIP sous 1 000 F. Le VIP est au-dessus de Yango à toute distance : ne pas le présenter comme proche de Yango.
+
+**Places de launch-v8, du 25 au 26 décembre 2026.** 25 décembre 2026 (migration V111) : les tranches et les VIP de launch-v7, chaque place à 1,25 fois son prix de launch-v7 arrondi à 10 F près, moitié vers le haut (380 F devient 480 F à 4,5 km), avec deux limites : jamais moins de 250 F, et jamais plus de la moitié du VIP, pour que deux places ne coûtent pas plus que la voiture entière (la tranche de 11 100 m et toutes celles à partir de 32 200 m). Exemples : 250 F jusqu'à 1 900 m, 290 F à 2,5 km, 350 F à 3 km, 480 F à 4,5 km, 760 F à 8 km, 1 300 F à 15 km, 2 460 F à 30 km, 4 780 F à 60 km. Quand le fondateur baisse les prix depuis l'administration, une place ne descend jamais sous 250 F.
 
 **Places de launch-v6 et launch-v7, du 21 au 25 décembre 2026.** 21 décembre 2026 (migration V96) : les tranches de launch-v5 (jusqu'à 60 km de route, d'une ville à l'autre aussi), chaque place à 1,2 fois son prix arrondi à 10 F près (320 F devient 380 F à 4,5 km), le prix VIP inchangé. Le tableau ci-dessous donne les places de launch-v4 ; pour launch-v6, multiplier par 1,2 puis arrondir à 10 F.
 
-**VIP de launch-v7, en vigueur pour les nouveaux devis.** 21 décembre 2026 (migration V97) : les tranches et les places de launch-v6, chaque prix VIP à 1,1 fois son prix de launch-v6 arrondi à 10 F près, moitié vers le haut (950 F devient 1 050 F à 4,5 km ; 1 750 F devient 1 930 F à 10 km ; 3 150 F devient 3 470 F à 20 km). Le VIP vaut alors 2,4 à 3,4 places. Il est environ 200 F au-dessus du tarif Yango relevé le 15 décembre à 4,5 km, et l'écart grandit avec la distance : ne plus le présenter comme proche de Yango.
+**VIP de launch-v7 et launch-v8, du 21 au 26 décembre 2026.** 21 décembre 2026 (migration V97) : les tranches et les places de launch-v6, chaque prix VIP à 1,1 fois son prix de launch-v6 arrondi à 10 F près, moitié vers le haut (950 F devient 1 050 F à 4,5 km ; 1 750 F devient 1 930 F à 10 km ; 3 150 F devient 3 470 F à 20 km). Le VIP vaut alors 2,4 à 3,4 places. Il est environ 200 F au-dessus du tarif Yango relevé le 15 décembre à 4,5 km, et l'écart grandit avec la distance : ne plus le présenter comme proche de Yango.
 
 Un devis ou une course garde la version de son devis : prix, commission et bonus compris. Les versions launch-v1 à launch-v8 restent dans la base, inchangées.
 
@@ -328,7 +331,7 @@ Sources : dossier §1.2, §3.1–3.4, §5.1–5.3, §6.4, §6.11 et plan objecti
   - La frontière vient de Natural Earth (échelle 1:10 000 000, domaine public), dans `backend/src/main/resources/geo/cameroun-frontiere.txt`.
   - Ce tracé est précis à 1 ou 2 km. Un point à **1,2 km au plus** de la ligne est donc accepté : une ville frontalière comme Kousseri ou Kyé-Ossi n'est jamais refusée, alors que le centre de N'Djamena (environ 1,5 km au-delà du Chari) reste refusé.
   - La grille de prix est la même dans toutes les villes, avec la même limite de 30 km de route par course.
-- La grille **launch-v1** (R04) est celle mise en vente. Depuis le 6 décembre 2026 (grille validée par le fondateur), c'est **launch-v2**, jusqu'à 30 km de route. Le 15 décembre 2026, le fondateur a choisi **launch-v3** : mêmes tranches, prix plus bas (R04). Le 16 décembre 2026, **launch-v4** : mêmes places, VIP proche de Yango, 100 à 300 F de plus au maximum (R04).
+- La grille **launch-v1** (R04) est celle mise en vente. Depuis le 6 décembre 2026 (grille validée par le fondateur), c'est **launch-v2**, jusqu'à 30 km de route. Le 15 décembre 2026, le fondateur a choisi **launch-v3** : mêmes tranches, prix plus bas (R04). Le 16 décembre 2026, **launch-v4** : mêmes places, VIP proche de Yango, 100 à 300 F de plus au maximum (R04). Les grilles suivantes, jusqu'à **launch-v9** du 26 décembre 2026, sont décrites plus haut.
 
 **Voyages entre villes (« Voyage »), dès le lancement.**
 - **Annonce** : un chauffeur approuvé, taxi ou particulier, publie un voyage avec le lieu et la date de départ, ses escales éventuelles et l'arrivée. **Aucun abonnement n'est exigé pour les voyages**, même d'un particulier.

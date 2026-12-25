@@ -49,7 +49,7 @@ void main() {
         '5 au maximum', 'En ville, une course prend 4 passagers au plus : 3 derrière, 1 devant', 'Tu as 30 secondes', '3 minutes pour payer', '5 minutes d’attente', 'de 1 à 10 000 F',
         'Ouimoon garde 10 % du prix', '15 % sont retenus (30 % à moins de 3 h)', 'de 2 000 à 200 000 F',
         'MTN 2,5 % + 100 F, Orange 4,2 % + 50 F', 'retirer 10 000 F par MTN coûte ${10000 - withdrawalReceived('earnings', 'cm.mtn', 10000)} F',
-        'une place à 480 F, ta part est de 408 F', 'un VIP à 1 050 F, elle est de 892 F',
+        'une place à 580 F, ta part est de 493 F', 'un VIP à 1 260 F, elle est de 1 071 F',
         'ton compte s’ouvre tout de suite, sans code', 'Quatre onglets : Conduire', 'Autorise ta position', '« En ligne »',
         'Activer la localisation', 'Signaler un problème', 'Client absent',
       ]) {
