@@ -526,13 +526,13 @@ class FounderControlsMySqlVerificationTest {
         Login paul = driver(phone(10), "CE 101-AB", "taxi"), aminata = login(phone(20));
         fund(aminata, 50_000);
         UUID before = boarded(aminata, paul, Mode.SHARED, 1);
-        var preview = prices.preview(agent.token, agent.client, adminToken, "launch-v7", 10, 5);
-        assertEquals(List.of(380L, 1050L), List.of(preview.before().get(1).seatXaf(), preview.before().get(1).vipXaf()));
-        assertEquals(List.of(420L, 1100L), List.of(preview.after().get(1).seatXaf(), preview.after().get(1).vipXaf()));
+        var preview = prices.preview(agent.token, agent.client, adminToken, "launch-v8", 10, 5);
+        assertEquals(List.of(480L, 1050L), List.of(preview.before().get(1).seatXaf(), preview.before().get(1).vipXaf()));
+        assertEquals(List.of(530L, 1100L), List.of(preview.after().get(1).seatXaf(), preview.after().get(1).vipXaf()));
         assertEquals(0, count("SELECT COUNT(*) FROM fare_choice WHERE gate_hash=?"), "a look changes nothing");
-        var changed = prices.change(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v7", 10, 5);
+        var changed = prices.change(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v8", 10, 5);
         made.add(changed.version());
-        assertEquals("launch-v7", changed.previousVersion());
+        assertEquals("launch-v8", changed.previousVersion());
         assertEquals(preview.after(), changed.trips(), "what he saw is what is sold");
         for (var trip : changed.trips()) {
             assertEquals(trip.seatXaf(), trip.seatDriverXaf() + trip.seatOuimoonXaf());
@@ -540,35 +540,35 @@ class FounderControlsMySqlVerificationTest {
         }
         rides.presence(paul.token, paul.client, true, THERE);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, before, "finish", null).state());
-        assertEquals(309, earnings(paul), "the ride under way keeps its own shares");
+        assertEquals(359, earnings(paul), "the ride under way keeps its own shares");
         UUID after = finished(aminata, paul, Mode.SHARED, 1);
-        assertEquals(List.of(420, changed.version()), jdbc.queryForObject("SELECT r.price_xaf,q.fare_version FROM ride_reservation r JOIN ride_search s "
+        assertEquals(List.of(530, changed.version()), jdbc.queryForObject("SELECT r.price_xaf,q.fare_version FROM ride_reservation r JOIN ride_search s "
                 + "ON s.gate_hash=r.gate_hash AND s.reservation_id=r.id JOIN quote q ON q.gate_hash=s.gate_hash AND q.id=s.quote_id WHERE r.gate_hash=? AND r.id=?", (rs, n) -> List.of(rs.getInt(1), rs.getString(2)), gate, after.toString()));
-        assertEquals(309 + 329, earnings(paul), "half of the 40 F");
+        assertEquals(359 + 384, earnings(paul), "half of the 50 F");
         assertEquals(1100, quotes.preview(1, CENTRE, THERE).vipXaf());
 
-        refused(AdminException.Code.PRICES_CHANGED, () -> prices.change(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v7", 10, 0));
-        refused(AdminException.Code.PRICES_CHANGED, () -> prices.preview(agent.token, agent.client, adminToken, "launch-v7", 10, 0));
+        refused(AdminException.Code.PRICES_CHANGED, () -> prices.change(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v8", 10, 0));
+        refused(AdminException.Code.PRICES_CHANGED, () -> prices.preview(agent.token, agent.client, adminToken, "launch-v8", 10, 0));
         var back = prices.restore(agent.token, agent.client, adminToken, UUID.randomUUID(), changed.version());
-        assertEquals(List.of("launch-v7", changed.version()), List.of(back.version(), back.previousVersion()));
-        assertEquals(380, quotes.preview(1, CENTRE, THERE).sharedXaf());
+        assertEquals(List.of("launch-v8", changed.version()), List.of(back.version(), back.previousVersion()));
+        assertEquals(480, quotes.preview(1, CENTRE, THERE).sharedXaf());
         // Down, then up to the same price: the driver finds his part again; and the first prices come back in one touch.
-        String low = sell("launch-v7", -30, -30), again = sell(low, 41, 42);
+        String low = sell("launch-v8", -30, -30), again = sell(low, 41, 42);
         var today = prices.view(agent.token, agent.client, adminToken).trips().get(1);
-        assertEquals(List.of(380L, 309L, 1050L, 877L), List.of(today.seatXaf(), today.seatDriverXaf(), today.vipXaf(), today.vipDriverXaf()));
+        assertEquals(List.of(480L, 359L, 1050L, 877L), List.of(today.seatXaf(), today.seatDriverXaf(), today.vipXaf(), today.vipDriverXaf()));
         refused(AdminException.Code.PRICES_CHANGED, () -> prices.first(agent.token, agent.client, adminToken, UUID.randomUUID(), low));
         var first = prices.first(agent.token, agent.client, adminToken, UUID.randomUUID(), again);
-        assertEquals(List.of("launch-v7", again), List.of(first.version(), first.previousVersion()));
+        assertEquals(List.of("launch-v8", again), List.of(first.version(), first.previousVersion()));
         int left = first.changesLeftToday();
-        assertEquals(left, prices.first(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v7").changesLeftToday(), "already there: nothing to do");
+        assertEquals(left, prices.first(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v8").changesLeftToday(), "already there: nothing to do");
     }
 
-    /** Never beyond twice, nor under half, of the prices of 21 December 2026, however many times he asks. */
+    /** Never beyond twice, nor under half, of the prices of 25 December 2026, however many times he asks. */
     @Test void thePricesNeverRunAway() {
         founder();
-        refused(AdminException.Code.SETTING_OUT_OF_RANGE, () -> prices.change(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v7", 51, 0));
-        refused(AdminException.Code.SETTING_OUT_OF_RANGE, () -> prices.preview(agent.token, agent.client, adminToken, "launch-v7", 0, -31));
-        String dear = sell("launch-v7", 50, 50);
+        refused(AdminException.Code.SETTING_OUT_OF_RANGE, () -> prices.change(agent.token, agent.client, adminToken, UUID.randomUUID(), "launch-v8", 51, 0));
+        refused(AdminException.Code.SETTING_OUT_OF_RANGE, () -> prices.preview(agent.token, agent.client, adminToken, "launch-v8", 0, -31));
+        String dear = sell("launch-v8", 50, 50);
         refused(AdminException.Code.PRICES_OUT_OF_RANGE, () -> prices.change(agent.token, agent.client, adminToken, UUID.randomUUID(), dear, 50, 50));
         assertEquals(dear, controls.fareVersion());
         assertEquals(39, founder.view(agent.token, agent.client, adminToken).changesLeftToday(), "a refusal costs nothing");
@@ -677,10 +677,10 @@ class FounderControlsMySqlVerificationTest {
         refused(AdminException.Code.NOT_AUTHORIZED, () -> founder.announce(member.token, member.client, opened, UUID.randomUUID(), "Bonjour", null, "everyone", "info", true, true, 1));
         refused(AdminException.Code.NOT_AUTHORIZED, () -> founder.withdraw(member.token, member.client, opened, UUID.randomUUID(), UUID.randomUUID()));
         refused(AdminException.Code.NOT_AUTHORIZED, () -> prices.view(member.token, member.client, opened));
-        refused(AdminException.Code.NOT_AUTHORIZED, () -> prices.preview(member.token, member.client, opened, "launch-v7", 5, 5));
-        refused(AdminException.Code.NOT_AUTHORIZED, () -> prices.change(member.token, member.client, opened, UUID.randomUUID(), "launch-v7", 5, 5));
-        refused(AdminException.Code.NOT_AUTHORIZED, () -> prices.restore(member.token, member.client, opened, UUID.randomUUID(), "launch-v7"));
-        refused(AdminException.Code.NOT_AUTHORIZED, () -> prices.first(member.token, member.client, opened, UUID.randomUUID(), "launch-v7"));
+        refused(AdminException.Code.NOT_AUTHORIZED, () -> prices.preview(member.token, member.client, opened, "launch-v8", 5, 5));
+        refused(AdminException.Code.NOT_AUTHORIZED, () -> prices.change(member.token, member.client, opened, UUID.randomUUID(), "launch-v8", 5, 5));
+        refused(AdminException.Code.NOT_AUTHORIZED, () -> prices.restore(member.token, member.client, opened, UUID.randomUUID(), "launch-v8"));
+        refused(AdminException.Code.NOT_AUTHORIZED, () -> prices.first(member.token, member.client, opened, UUID.randomUUID(), "launch-v8"));
         assertEquals(0, count("SELECT COUNT(*) FROM founder_control_change WHERE gate_hash=?"));
 
         UUID key = UUID.randomUUID();
@@ -722,10 +722,10 @@ class FounderControlsMySqlVerificationTest {
         assertEquals("200", route(mvc, "PUT", root + "/android/client", "{\"minimum\":1,\"latest\":2}"));
         assertEquals("200", route(mvc, "POST", root + "/messages",
                 "{\"fr\":\"Bonjour à tous\",\"en\":null,\"audience\":\"everyone\",\"tone\":\"info\",\"shown\":true,\"push\":false,\"days\":2}"));
-        assertEquals("200", route(mvc, "POST", root + "/prices/preview", "{\"from\":\"launch-v7\",\"seatPercent\":5,\"vipPercent\":-5}"));
+        assertEquals("200", route(mvc, "POST", root + "/prices/preview", "{\"from\":\"launch-v8\",\"seatPercent\":5,\"vipPercent\":-5}"));
         assertEquals("422 SETTING_OUT_OF_RANGE", route(mvc, "PUT", root + "/subscription", "{\"active\":true,\"priceXaf\":1,\"trialDays\":7,\"startsAt\":null}"));
         assertEquals("422 SETTING_OUT_OF_RANGE", route(mvc, "PUT", root + "/android/driver", "{\"minimum\":3,\"latest\":2}"));
-        assertEquals("200", route(mvc, "PUT", root + "/prices/first", "{\"from\":\"launch-v7\"}"));
+        assertEquals("200", route(mvc, "PUT", root + "/prices/first", "{\"from\":\"launch-v8\"}"));
         assertEquals("409 PRICES_CHANGED", route(mvc, "PUT", root + "/prices/first", "{\"from\":\"launch-v6\"}"));
         assertEquals("409 PRICES_CHANGED", route(mvc, "PUT", root + "/prices", "{\"from\":\"launch-v6\",\"seatPercent\":5,\"vipPercent\":5}"));
         for (String[] wrong : new String[][] {
@@ -738,8 +738,8 @@ class FounderControlsMySqlVerificationTest {
                 { "PUT", "/android/ios", "{\"minimum\":1,\"latest\":2}" }, { "PUT", "/messages/1", "{\"withdrawn\":true}" },
                 { "PUT", "/messages/" + UUID.randomUUID(), "{\"withdrawn\":false}" },
                 { "POST", "/messages", "{\"fr\":\"Bonjour\",\"en\":null,\"audience\":\"founders\",\"tone\":\"info\",\"shown\":true,\"push\":false,\"days\":2}" },
-                { "PUT", "/prices/first", "{}" }, { "PUT", "/prices/first", "{\"from\":\"launch-v7\",\"to\":\"launch-v1\"}" },
-                { "PUT", "/prices", "{\"from\":\"launch-v7\",\"seatPercent\":1e1,\"vipPercent\":5}" } }) {
+                { "PUT", "/prices/first", "{}" }, { "PUT", "/prices/first", "{\"from\":\"launch-v8\",\"to\":\"launch-v1\"}" },
+                { "PUT", "/prices", "{\"from\":\"launch-v8\",\"seatPercent\":1e1,\"vipPercent\":5}" } }) {
             assertEquals("400 INVALID_REQUEST", route(mvc, wrong[0], root + wrong[1], wrong[2]), wrong[1] + " " + wrong[2]);
         }
         assertEquals("413", route(mvc, "PUT", root + "/services/vip", "{\"paused\":true" + " ".repeat(300) + "}").substring(0, 3));
@@ -747,10 +747,10 @@ class FounderControlsMySqlVerificationTest {
 
     /** Before any choice, and when the database cannot be read: everything open, at the prices of today. */
     @Test void withoutAChoiceEverythingIsOpen() {
-        assertEquals(new AppControls.View(Set.of(), Map.of(), List.of(), SubscriptionPolicy.OFF, "launch-v7"), controls.view());
+        assertEquals(new AppControls.View(Set.of(), Map.of(), List.of(), SubscriptionPolicy.OFF, "launch-v8"), controls.view());
         var lost = new DriverManagerDataSource("jdbc:mysql://127.0.0.1:1/absente?connectTimeout=200", "personne", "rien");
         var blind = new AppControls(new JdbcTemplate(lost), gate, clock);
-        assertEquals("launch-v7", blind.fareVersion());
+        assertEquals("launch-v8", blind.fareVersion());
         assertDoesNotThrow(() -> blind.require(AppService.RIDES));
     }
 

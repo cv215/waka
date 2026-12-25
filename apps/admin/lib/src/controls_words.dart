@@ -55,7 +55,7 @@ String controlsMessage(Object error) {
       'ACTION_NOT_ALLOWED' => 'Seul le super administrateur peut voir et changer ces réglages.',
       'SETTING_OUT_OF_RANGE' => 'Une valeur sort des limites permises. Corrige-la, puis recommence.',
       'PRICES_CHANGED' => 'Les prix ont changé entre-temps. Regarde les prix affichés avant de recommencer.',
-      'PRICES_OUT_OF_RANGE' => 'Ces prix sont trop loin de ceux du 21 décembre 2026 : entre la moitié et le double, et le VIP toujours '
+      'PRICES_OUT_OF_RANGE' => 'Ces prix sont trop loin de ceux du 25 décembre 2026 : entre la moitié et le double, et le VIP toujours '
           'plus cher qu’une place.',
       'IDEMPOTENCY_KEY_REUSED' => 'Ce changement ne correspond plus à la tentative précédente. Vérifie l’état affiché, puis confirme à nouveau.',
       'RESOURCE_NOT_FOUND' => 'Ce message n’existe plus. Actualise la page.',
@@ -94,7 +94,8 @@ String changeWords(ControlLine line) {
     case 'prices':
       final seats = parts.length >= 4 ? int.tryParse(parts[1]) : null, vip = parts.length >= 4 ? int.tryParse(parts[3]) : null;
       return seats != null && vip != null ? 'Prix : places ${percentLabel(seats)}, VIP ${percentLabel(vip)}'
-          : parts.last == firstPricesVersion ? 'Retour aux prix du 21 décembre' : 'Retour aux prix d’avant';
+          : parts.last == firstPricesVersion ? 'Retour aux prix du 25 décembre'
+          : parts.last == 'launch-v7' ? 'Retour aux prix du 21 décembre' : 'Retour aux prix d’avant';
   }
   return 'Changement enregistré';
 }

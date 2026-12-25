@@ -69,14 +69,17 @@ public record FareSchedule(String version, String currency, List<FareBand> bands
     /**
      * Une nouvelle grille, sous un nouveau nom : les places et le VIP montes ou baisses de ces pourcentages. Celle-ci ne
      * change pas, un devis ou une course deja faits gardent leur prix. Refusee hors des bornes, sans prix VIP ecrit, ou si le
-     * VIP deviendrait moins cher qu'une place. {@code first} : la grille de depart, dont les bases partagent chaque prix.
+     * VIP deviendrait moins cher qu'une place. {@code first} : la grille de depart, dont les bases partagent chaque prix, et
+     * dont la place la moins chere est un minimum (fondateur, 25 decembre 2026 : « le prix minimal devra monter a 250 meme
+     * pour une courte distance ») : une baisse ne descend jamais une place dessous.
      */
     public FareSchedule adjusted(String newVersion, int seatPercent, int vipPercent, FareSchedule first) {
         if (seatPercent < MIN_PERCENT || seatPercent > MAX_PERCENT || vipPercent < MIN_PERCENT || vipPercent > MAX_PERCENT
                 || version.equals(newVersion) || bands.getFirst().vipPriceXaf() == null) {
             throw invalid();
         }
-        return new FareSchedule(newVersion, currency, bands.stream().map(band -> band.adjusted(seatPercent, vipPercent, first.bands.stream()
+        int leastSeat = first.bands.stream().mapToInt(FareBand::unitPriceXaf).min().orElseThrow(FareSchedule::invalid);
+        return new FareSchedule(newVersion, currency, bands.stream().map(band -> band.adjusted(seatPercent, vipPercent, leastSeat, first.bands.stream()
                 .filter(known -> known.id().equals(band.id()) && known.vipPriceXaf() != null).findFirst().orElseThrow(FareSchedule::invalid))).toList(),
                 vipReferralUnits, seatPayerReferralXaf, seatDriverReferralXaf);
     }

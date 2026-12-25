@@ -13,7 +13,9 @@ que `launch-v3`, bonus de 5 F et 2 F par place partagee (`fare_schedule.seat_pay
 trajets), jamais plus de 3,8 places. La migration V96 (21 decembre 2026) ajoute `launch-v6` : chaque place
 partagee plus 20 %, la base `base_unit_price_xaf` garde l'ancien prix de place, moitie de la hausse a Ouimoon. La
 migration V97 (21 decembre 2026) ajoute `launch-v7` : chaque VIP plus 10 %, la base `base_vip_price_xaf` garde
-l'ancien prix VIP, moitie de la hausse a Ouimoon. La version en vente est `launch-v7` (`LocalAppAssembly`) ; les
+l'ancien prix VIP, moitie de la hausse a Ouimoon. La migration V111 (25 decembre 2026) ajoute `launch-v8` : chaque place
+partagee plus 25 %, 250 F au moins, et jamais deux places plus cheres que le VIP ; memes bases, donc moitie de la hausse a
+Ouimoon et VIP inchange. La version en vente est `launch-v8` (`AppControls.DEFAULT_FARES`) ; les
 precedentes restent inchangees pour les devis deja faits.
 La migration V2 ne modifie pas V1,
 ne fixe aucune date de vente et ne cree aucun compte, course, paiement ou bonus acquis.
@@ -37,7 +39,8 @@ la derniere qui inclut 17 900 m (`launch-v1`) ou 30 000 m (depuis `launch-v2`), 
 ecrit le prix VIP de toutes ses tranches ou d'aucune. Le schema applique les contraintes locales ; le
 constructeur controle la coherence de toute la grille a chaque lecture.
 
-`PricingEngine.shared` prend de une a cinq places payees ; verifier la capacite
+`PricingEngine.shared` prend de une a cinq places payees (une course a cinq commandee avant le 25 decembre 2026 doit
+pouvoir finir ; le devis n'en accepte plus que quatre) ; verifier la capacite
 legale et disponible reste une obligation du futur parcours de reservation.
 `vip` ne prend aucun nombre d'occupants. Avec un prix VIP ecrit V, le coefficient exact est V/p :
 le client paie V et la commission vaut V x (p + 300) / (15 x p). Sans prix ecrit, il vaut 25/2.

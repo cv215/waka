@@ -99,7 +99,8 @@ class PricingMySqlVerificationTest {
         datasource.setUsername(required("WAKA_DB_USER"));
         datasource.setPassword(required("WAKA_DB_PASSWORD"));
         var repository = new JdbcFareScheduleRepository(new JdbcTemplate(datasource));
-        assertEquals(PricingOracle.vipPlusTen(), repository.findByVersion("launch-v7"), "V97, 21 December 2026");
+        assertEquals(PricingOracle.sharedSeatsPlusTwentyFive(), repository.findByVersion("launch-v8"), "V111, 25 December 2026");
+        assertEquals(PricingOracle.vipPlusTen(), repository.findByVersion("launch-v7"), "launch-v7 is unchanged");
         assertEquals(PricingOracle.sharedSeatsPlusTwenty(), repository.findByVersion("launch-v6"), "launch-v6 is unchanged");
         assertEquals(PricingOracle.cityBeyondThirtyKm(), repository.findByVersion("launch-v5"), "launch-v5 is unchanged");
         assertEquals(PricingOracle.vipCloseToYango(), repository.findByVersion("launch-v4"), "launch-v4 is unchanged");

@@ -651,8 +651,8 @@ const english = <String, String>{
       '+ {xaf} F kept safe',
   'Espèces demandées':
       'Cash requested',
-  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 380 F, ta part est de 309 F ; pour un VIP à 1 050 F, elle est de 877 F.':
-      'Your share is shown before you accept. For example: for a 380 F seat, your share is 309 F; for a 1,050 F VIP ride, it is 877 F.',
+  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 480 F, ta part est de 359 F ; pour un VIP à 1 050 F, elle est de 877 F.':
+      'Your share is shown before you accept. For example: for a 480 F seat, your share is 359 F; for a 1,050 F VIP ride, it is 877 F.',
   'Taxi et particulier ont les mêmes prix et la même commission.':
       'Taxi and private drivers have the same prices and the same commission.',
   'Retire ton argent':
@@ -2715,6 +2715,10 @@ const english = <String, String>{
       'Taxi: no subscription, neither for rides nor for trips.',
   'Ouvre ton dossier particulier':
       'Open your private driver file',
+  'En ville, une course prend 4 passagers au plus. La cinquième place sert aux voyages.':
+      'In town, a ride takes 4 passengers at most. The fifth seat is for trips between towns.',
+  'En ville, une course prend 4 passagers au plus : 3 derrière, 1 devant. Une cinquième place, si ta voiture en a une, sert aux voyages.':
+      'In town, a ride takes 4 passengers at most: 3 in the back, 1 in the front. A fifth seat, if your car has one, is for trips between towns.',
   'Entre 4 et 20 secondes : ton visage dans le cadre du haut, le recto de ta carte d’identité dans le cadre du bas, dans un endroit bien éclairé.':
       'Between 4 and 20 seconds: your face in the top frame, the front of your identity card in the bottom frame, in a well-lit place.',
   'Le son n’est pas enregistré. La vidéo est gardée chiffrée et effacée 30 jours après la décision.':

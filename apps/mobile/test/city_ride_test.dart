@@ -865,6 +865,9 @@ void main() {
       expect(find.text('840 F'), findsOneWidget);
       expect(find.text('Moins cher pour ton groupe'), findsOneWidget);
       expect(find.text('Commander · 840 F'), findsOneWidget, reason: 'advice only: the client keeps his choice');
+      // Founder, 25 December 2026: four people at most, three behind and one in front.
+      expect(find.byKey(const ValueKey('personnes-4')), findsOneWidget);
+      expect(find.byKey(const ValueKey('personnes-5')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

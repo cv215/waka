@@ -46,7 +46,7 @@ Map<String, Object?> _controls({Set<String> paused = const {}, Map<String, Objec
 Map<String, Object?> _trip(String km, int seat, int vip, {int left = 20}) => {'kilometres': km, 'seatXaf': seat, 'seatDriverXaf': seat - 60,
   'seatOuimoonXaf': 60, 'seatLeftXaf': left, 'vipXaf': vip, 'vipDriverXaf': vip - 150, 'vipOuimoonXaf': 150, 'vipLeftXaf': 90, 'vipInSeats': 2.7};
 
-Map<String, Object?> _prices({String version = 'launch-v7', String? previous, String? at, int seat = 380, int vip = 1050}) =>
+Map<String, Object?> _prices({String version = 'launch-v8', String? previous, String? at, int seat = 480, int vip = 1050}) =>
     {'version': version, 'previousVersion': previous, 'changedAt': at, 'trips': [_trip('1.5', 250, 700), _trip('4.5', seat, vip)],
       'minPercent': -30, 'maxPercent': 50, 'changesLeftToday': 40};
 
@@ -124,7 +124,8 @@ void main() {
     expect(words('announcement', 'drivers:info:shown:push:2d'), 'Message envoyé : chauffeurs');
     expect(words('announcement', 'withdrawn:$_messageId'), 'Message retiré');
     expect(words('prices', 'seats:10:vip:-5:prix-1'), 'Prix : places +10 %, VIP -5 %');
-    expect(words('prices', 'restored:launch-v7'), 'Retour aux prix du 21 décembre');
+    expect(words('prices', 'restored:launch-v8'), 'Retour aux prix du 25 décembre');
+    expect(words('prices', 'restored:launch-v7'), 'Retour aux prix du 21 décembre', reason: 'an older line keeps its date');
     expect(words('prices', 'restored:prix-1'), 'Retour aux prix d’avant');
     expect(doualaMidnight(DateTime(2027, 1, 1)), DateTime.utc(2026, 12, 31, 23));
   });
@@ -255,14 +256,15 @@ void main() {
 
   testWidgets('les prix se voient avant d’être vendus, une perte est dite, et l’on revient aux prix d’avant', (tester) async {
     final (server, s) = await _ready(tester);
-    final before = _prices()['trips'], after = [_trip('1.5', 230, 700, left: -4), _trip('4.5', 340, 1050)];
+    final before = _prices()['trips'], after = [_trip('1.5', 250, 700, left: -4), _trip('4.5', 430, 1050)];
     server.on('POST $_path/prices/preview', (r) => g.json(200, {...jsonDecode(r.body) as Map<String, Object?>, 'before': before, 'after': after}));
-    server.on('PUT $_path/prices', (_) => g.json(200, _prices(version: 'prix-20261221-1', previous: 'launch-v7', at: '2026-12-21T12:00:00Z',
-        seat: 340)));
+    server.on('PUT $_path/prices', (_) => g.json(200, _prices(version: 'prix-20261221-1', previous: 'launch-v8', at: '2026-12-21T12:00:00Z',
+        seat: 430)));
     server.on('PUT $_path/prices/previous', (_) => g.json(200, _prices()));
     await _open(tester, s);
     await _tap(tester, _button('Changer les prix'));
     expect(tester.widget<FilledButton>(_button('Voir les nouveaux prix')).onPressed, isNull, reason: 'aucun pourcentage choisi');
+    expect(find.textContaining('jamais sous 250 F'), findsOneWidget, reason: 'the founder’s minimum of 25 December 2026');
     for (var i = 0; i < 10; i++) {
       await tester.tap(find.byKey(const ValueKey('seats-less')));
       await tester.pump();
@@ -270,7 +272,7 @@ void main() {
     expect(find.text('-10 %'), findsOneWidget);
     await _tap(tester, _button('Voir les nouveaux prix'));
     await settle(tester);
-    expect(find.text('avant ${francs(380)}'.replaceFirst(' F', '\u00a0F')), findsOneWidget);
+    expect(find.text('avant ${francs(480)}'.replaceFirst(' F', '\u00a0F')), findsOneWidget);
     expect(find.textContaining('Ouimoon perd de l’argent sur 1,5 km'), findsOneWidget);
     // Another percentage makes the preview old: it goes.
     await _tap(tester, find.byKey(const ValueKey('vip-more')));
@@ -279,17 +281,17 @@ void main() {
     await _tap(tester, _button('Voir les nouveaux prix'));
     await settle(tester);
     await _tap(tester, _button('Mettre ces prix en vente'));
-    expect(find.textContaining('la place passe de ${francs(380)} à ${francs(340)}'), findsOneWidget);
+    expect(find.textContaining('la place passe de ${francs(480)} à ${francs(430)}'), findsOneWidget);
     await _tap(tester, _button('Mettre en vente'));
     await settle(tester);
     final sold = _sent(server).last;
     expect((sold.method, sold.url.path), ('PUT', '$_path/prices'));
-    expect(jsonDecode(sold.body), {'from': 'launch-v7', 'seatPercent': -10, 'vipPercent': 0});
+    expect(jsonDecode(sold.body), {'from': 'launch-v8', 'seatPercent': -10, 'vipPercent': 0});
     expect(find.text('Nouveaux prix en vente.'), findsOneWidget);
   });
 
   testWidgets('revenir aux prix d’avant ; des prix changés entre-temps se relisent', (tester) async {
-    final (server, s) = await _ready(tester, prices: _prices(version: 'prix-1', previous: 'launch-v7', at: '2026-12-21T12:00:00Z'));
+    final (server, s) = await _ready(tester, prices: _prices(version: 'prix-1', previous: 'launch-v8', at: '2026-12-21T12:00:00Z'));
     server.on('PUT $_path/prices/previous', (_) => g.problem(409, 'PRICES_CHANGED'));
     await _open(tester, s);
     await _tap(tester, find.widgetWithText(OutlinedButton, 'Revenir aux prix d’avant'));
@@ -301,19 +303,19 @@ void main() {
     expect(server.requests.where((r) => r.method == 'GET' && r.url.path == '$_path/prices'), hasLength(2));
   });
 
-  testWidgets('après plusieurs changements, les prix du 21 décembre reviennent d’un geste', (tester) async {
+  testWidgets('après plusieurs changements, les prix du 25 décembre reviennent d’un geste', (tester) async {
     final (server, s) = await _ready(tester, prices: _prices(version: 'prix-2', previous: 'prix-1', at: '2026-12-21T12:00:00Z'));
     for (final route in const ['PUT $_path/prices/first', 'GET $_path/prices']) {
       server.on(route, (_) => g.json(200, _prices(previous: 'prix-2', at: '2026-12-22T12:00:00Z')));
     }
     await _open(tester, s);
-    await _tap(tester, find.widgetWithText(OutlinedButton, 'Prix du 21 décembre'));
-    expect(find.textContaining('380 F la place'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Prix du 25 décembre'));
+    expect(find.textContaining('480 F la place'), findsOneWidget);
     await _tap(tester, _button('Revenir'));
     await settle(tester);
     expect(jsonDecode(_sent(server).single.body), {'from': 'prix-2'});
-    expect(find.text('Les prix du 21 décembre sont de nouveau en vente.'), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, 'Prix du 21 décembre'), findsNothing);
+    expect(find.text('Les prix du 25 décembre sont de nouveau en vente.'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Prix du 25 décembre'), findsNothing);
   });
 
   testWidgets('une durée d’essai changée après coup dit seulement ce qui bouge', (tester) async {
@@ -426,7 +428,7 @@ void main() {
   for (final width in const [320.0, 360.0, 880.0]) {
     testWidgets('chaque formulaire tient sur un écran de $width', (tester) async {
       final (_, s) = await _ready(tester, controls: _controls(paused: {...controlServices}, messages: [_message()]),
-          prices: _prices(version: 'prix-1', previous: 'launch-v7', at: '2026-12-21T12:00:00Z', seat: 12340, vip: 45670));
+          prices: _prices(version: 'prix-1', previous: 'launch-v8', at: '2026-12-21T12:00:00Z', seat: 12340, vip: 45670));
       await _open(tester, s, width: width);
       for (final open in ['Allumer l’abonnement', 'Changer les prix', 'Écrire un message']) {
         await _tap(tester, _button(open));

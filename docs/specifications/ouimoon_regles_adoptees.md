@@ -7,8 +7,8 @@ Les messages du fondateur priment. Cette fiche rassemble les règles existantes 
 ## R01 - Modes, capacité et exclusivité
 
 - Partagé et VIP sont présents dès le premier lancement réel. Aucune gamme de confort ni majoration liée au confort.
-- Une réservation partagée achète de une à cinq places, dans la capacité disponible sur les segments concernés.
-- Le maximum est **cinq passagers hors chauffeur** (en ville ; pour les voyages entre villes, voir R11 : jusqu'à 30 places fixées par un examinateur). La capacité offerte vaut le minimum entre cinq et les places passagers autorisées du véhicule. Un véhicule autorisé pour cinq occupants au total peut accueillir au maximum quatre passagers avec son chauffeur.
+- En ville, une réservation partagée achète de une à quatre places, dans la capacité disponible.
+- Le maximum en ville est **quatre passagers hors chauffeur**, en partagé comme en VIP (fondateur, 25 décembre 2026 : « restreindre le nombre de place à 4 places de ce fait 3 places derriere et une devant », puis « En ville » ; c'était cinq avant). Les voyages entre villes ne changent pas : cinq places au plus sur le dossier du véhicule, et voir R11, jusqu'à 30 places fixées par un examinateur. La capacité offerte en ville vaut le minimum entre quatre et les places passagers autorisées du véhicule. Un véhicule autorisé pour cinq occupants au total peut accueillir au maximum quatre passagers avec son chauffeur.
 - Le VIP réserve le véhicule entier pour le parcours exclusif. Le nombre de passagers doit respecter sa capacité autorisée. Le prix est indépendant du nombre d’occupants effectivement présents.
 - Au pilote, la disponibilité VIP exige l’absence de réservation partagée active et de retenue concurrente engageant le véhicule. Une demande VIP ne retire aucune réservation partagée engagée. Aucun passager supplémentaire issu d’une autre réservation n’est ajouté pendant le parcours exclusif ; les engagements successifs compatibles restent une évolution ultérieure.
 
@@ -29,7 +29,7 @@ Sources : dossier §1.1 et §3.1–3.3. Le parcours détaillé d’admission ser
 | Symbole | Sens |
 |---|---|
 | p | Prix d’une place partagé, choisi dans la grille R04 |
-| n | Nombre de places payées dans une réservation partagée, de 1 à 5 dans la capacité disponible |
+| n | Nombre de places payées dans une réservation partagée, de 1 à 4 dans la capacité disponible (1 à 5 avant le 25 décembre 2026) |
 | m | Coefficient de prix et de commission : n en partagé ; en VIP, prix VIP de la tranche divisé par p (12,5 jusqu’à launch-v2) |
 | r | Coefficient des bonus : n en partagé ; en VIP, 2 (10 jusqu’à launch-v2) |
 | b1 / b2 | Bonus d’une unité : en partagé, 5 F et 2 F depuis launch-v4 (10 F et 5 F avant) ; en VIP, toujours 10 F et 5 F |
@@ -73,6 +73,15 @@ La commission d’une réservation de plusieurs places se calcule sur l’ensemb
 | 4,5 km, partagé 1 place (inchangé) | 380 | 71 | 309 | 5 | 2 | 64 |
 | 4,5 km, VIP (V = 1 050 F, Vb = 950 F) | **1 050** | **173** | **877** | **20** | **10** | **143** |
 
+**Depuis le 25 décembre 2026 (launch-v8)**, chaque place partagée monte encore de 25 %, sans descendre sous 250 F, le VIP ne change pas (« il faut encore augmenter les prix du transport en commun […] le prix minimal devra monter à 250 meme pour une courte distance », puis « +25 % (Recommandé) »). La base b de chaque tranche reste celle de launch-v6 : la formule est la même, donc la hausse nouvelle se partage aussi moitié-moitié.
+
+| launch-v8, deux parrains éligibles | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
+|---|---:|---:|---:|---:|---:|---:|
+| 500 m (p = 250 F), partagé 1 place, sans parrain | 250 | 80 | 170 | 0 | 0 | 80 |
+| 4,5 km (p = 480 F, b = 320 F), partagé 1 place | 480 | 121 | 359 | 5 | 2 | 114 |
+| 4,5 km, partagé 4 places | 1 920 | 485 | 1 435 | 20 | 8 | 457 |
+| 4,5 km, VIP (inchangé) | **1 050** | **173** | **877** | **20** | **10** | **143** |
+
 Exemples de la grille launch-v4, avec les deux parrains éligibles :
 
 | Trajet et réservation | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
@@ -114,13 +123,15 @@ Le devis utilise la distance routière de référence du passager, arrondie au m
 - 3,8 places reste le plafond (il est atteint seulement sous 1 000 m, où le VIP vaut 550 F). Le VIP vaut 2,7 à 3,7 places ;
 - c'est un calcul d'après des tarifs lus le 15 décembre 2026, pas un relevé dans l'application Yango. Ne plus annoncer un VIP moins cher que Yango.
 
-À partir de **trois** places, la voiture entière coûte moins que les places du groupe dès 1 900 m de route (quatre places en dessous). L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
+À partir de **trois** places, la voiture entière coûte moins que les places du groupe : à toute distance depuis launch-v8, dès 1 900 m de route avec launch-v4 (quatre places en dessous). L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
 
-**Places de launch-v6, en vigueur pour les nouveaux devis.** 21 décembre 2026 (migration V96) : les tranches de launch-v5 (jusqu'à 60 km de route, d'une ville à l'autre aussi), chaque place à 1,2 fois son prix arrondi à 10 F près (320 F devient 380 F à 4,5 km), le prix VIP inchangé. Le tableau ci-dessous donne les places de launch-v4 ; pour launch-v6, multiplier par 1,2 puis arrondir à 10 F.
+**Places de launch-v8, en vigueur pour les nouveaux devis.** 25 décembre 2026 (migration V111) : les tranches et les VIP de launch-v7, chaque place à 1,25 fois son prix de launch-v7 arrondi à 10 F près, moitié vers le haut (380 F devient 480 F à 4,5 km), avec deux limites : jamais moins de 250 F, et jamais plus de la moitié du VIP, pour que deux places ne coûtent pas plus que la voiture entière (la tranche de 11 100 m et toutes celles à partir de 32 200 m). Exemples : 250 F jusqu'à 1 900 m, 290 F à 2,5 km, 350 F à 3 km, 480 F à 4,5 km, 760 F à 8 km, 1 300 F à 15 km, 2 460 F à 30 km, 4 780 F à 60 km. Quand le fondateur baisse les prix depuis l'administration, une place ne descend jamais sous 250 F.
+
+**Places de launch-v6 et launch-v7, du 21 au 25 décembre 2026.** 21 décembre 2026 (migration V96) : les tranches de launch-v5 (jusqu'à 60 km de route, d'une ville à l'autre aussi), chaque place à 1,2 fois son prix arrondi à 10 F près (320 F devient 380 F à 4,5 km), le prix VIP inchangé. Le tableau ci-dessous donne les places de launch-v4 ; pour launch-v6, multiplier par 1,2 puis arrondir à 10 F.
 
 **VIP de launch-v7, en vigueur pour les nouveaux devis.** 21 décembre 2026 (migration V97) : les tranches et les places de launch-v6, chaque prix VIP à 1,1 fois son prix de launch-v6 arrondi à 10 F près, moitié vers le haut (950 F devient 1 050 F à 4,5 km ; 1 750 F devient 1 930 F à 10 km ; 3 150 F devient 3 470 F à 20 km). Le VIP vaut alors 2,4 à 3,4 places. Il est environ 200 F au-dessus du tarif Yango relevé le 15 décembre à 4,5 km, et l'écart grandit avec la distance : ne plus le présenter comme proche de Yango.
 
-Un devis ou une course garde la version de son devis : prix, commission et bonus compris. Les versions launch-v1 à launch-v6 restent dans la base, inchangées.
+Un devis ou une course garde la version de son devis : prix, commission et bonus compris. Les versions launch-v1 à launch-v7 restent dans la base, inchangées.
 
 C1 ci-dessous est la commission arrondie d’une place. Pour plusieurs places, recalculer C selon R03 ; multiplier C1 est incorrect lorsque son arrondi intervient.
 
@@ -382,7 +393,7 @@ Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-d
 - remboursement intégral en cas d'annulation avant l'embarquement (R08).
 
 **Choix retenus**, chaque fois le plus prudent :
-- **Pas de regroupement de clients différents dans une même voiture au lancement.** Une voiture n'a qu'une seule réservation en ville active à la fois. En partagé, cette réservation porte de 1 à 5 places pour un groupe ; en VIP, elle porte sur la voiture entière. Le regroupement viendra avec le calcul des détours, qui dépend du fournisseur de cartes.
+- **Pas de regroupement de clients différents dans une même voiture au lancement.** Une voiture n'a qu'une seule réservation en ville active à la fois. En partagé, cette réservation porte de 1 à 4 places pour un groupe ; en VIP, elle porte sur la voiture entière. Le regroupement viendra avec le calcul des détours, qui dépend du fournisseur de cartes.
 - **Choix du chauffeur** : par **temps de route** jusqu'au point de départ, fourni par le fournisseur de cartes (`PickupTimeProvider`), jamais par la distance à vol d'oiseau. Les propositions partent une par une, au chauffeur le plus proche en temps, parmi les chauffeurs recevables : approuvés et avec un accès effectif, position fraîche, assez de places, aucune course en cours, à 10 minutes ou moins (12 min 30 quand les temps viennent de Mapbox, qui les annonce environ 25 % plus longs : fondateur, 16 décembre 2026), jamais le client lui-même. Un chauffeur déjà sollicité pour cette recherche ne l'est pas une seconde fois.
 - **Absence du client** : le chauffeur ne peut la déclarer qu'après 5 minutes d'attente au point convenu. Aucune pénalité automatique : le client est remboursé, et un examen humain reste possible par un incident (R08).
 - **Course que personne ne ferme** (15 décembre 2026) : client à bord, rappel au chauffeur 15 minutes après l'arrivée prévue, puis fin automatique 2 heures après cette arrivée, partagée comme une fin normale ; payée sans montée, annulation automatique et remboursement intégral 2 heures après le paiement, avec un rappel du code au chauffeur 5 minutes après le paiement. Tant qu'un signalement sur la course attend l'assistance, rien ne se ferme tout seul.
@@ -475,7 +486,7 @@ Cette règle remplace, pour le partagé, le choix « pas de regroupement » de R
 
 **Précisions retenues**, chaque fois la plus prudente :
 - **Sans direction**, le chauffeur reste disponible comme dans R13 : une seule réservation à la fois, en partagé (un groupe) ou en VIP.
-- **Avec une direction**, il ne reçoit que des demandes **partagées**, jamais de VIP. Il peut porter plusieurs réservations partagées en même temps, tant que leurs places additionnées ne dépassent pas ses places offertes.
+- **Avec une direction**, il ne reçoit que des demandes **partagées**, jamais de VIP. Il peut porter plusieurs réservations partagées en même temps, tant que leurs places additionnées ne dépassent pas ses places offertes, ni quatre personnes en tout (25 décembre 2026).
 - **Calcul du détour**, sur le trajet routier du chauffeur, sans trafic en direct : détour = durée (position → départ du client → arrivée du client → direction) − durée (position → direction). Depuis la révision, il est **affiché** au chauffeur, plus plafonné.
 - Les autres conditions de R13 restent : prise en charge à 10 minutes de route au plus, position fraîche, accès effectif, une proposition à la fois, paiement en 3 minutes, code d'embarquement par client.
 - **Navigation du chauffeur (décision du fondateur, 31 octobre 2026)** : Ouimoon ouvre Google Maps ou Waze en mode navigation, avec le point à rejoindre déjà rempli. C'est gratuit. Le Navigation SDK de Google, qui intégrerait le guidage dans Ouimoon, est écarté au lancement : il est gratuit pour les 1 000 premières destinations du mois, puis coûte 25 $ pour 1 000, soit environ 30 F par course, l'équivalent de la commission d'une course courte. Il sera réexaminé avec le volume.

@@ -33,7 +33,7 @@ Les montants du tableau sont ceux d’une prestation payée, effectivement termi
 
 Avant de proposer un chauffeur, le serveur vérifie son approbation, les pièces essentielles valides, le véhicule inscrit, la disponibilité, l’accès particulier valide ou provisoire prévu par R06, et la compatibilité du parcours. Le taxi approuvé n’a pas d’abonnement Ouimoon. Le parcours d’admission et de renouvellement sera détaillé à 03.04.
 
-La capacité offerte ne dépasse ni cinq passagers hors chauffeur ni les places autorisées du véhicule. Chaque segment de la réservation doit disposer de la quantité demandée, en comptant les réservations engagées et les retenues de paiement encore actives. Une proposition reçue ne garantit pas une place : la capacité est revérifiée à l’acceptation. Deux réponses concurrentes ne peuvent pas engager la même dernière place.
+La capacité offerte ne dépasse ni quatre passagers hors chauffeur (cinq avant le 25 décembre 2026) ni les places autorisées du véhicule. Chaque segment de la réservation doit disposer de la quantité demandée, en comptant les réservations engagées et les retenues de paiement encore actives. Une proposition reçue ne garantit pas une place : la capacité est revérifiée à l’acceptation. Deux réponses concurrentes ne peuvent pas engager la même dernière place.
 
 | Paramètre du pilote | Valeur | Conséquence dans ce parcours |
 |---|---:|---|

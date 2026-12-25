@@ -328,7 +328,7 @@ class LoginClient
 
   @override
   Future<PricePreview> previewPrices(int passengerCount, RidePoint origin, RidePoint destination) async {
-    if (passengerCount < 1 || passengerCount > 5 || origin == destination) throw const PhotoProblem(PhotoFailure.invalid);
+    if (passengerCount < 1 || passengerCount > cityPeopleMax || origin == destination) throw const PhotoProblem(PhotoFailure.invalid);
     return PricePreview.parse(await _preview('/api/v1/public/quote-previews', {'passengerCount': passengerCount,
       'origin': Map<String, Object>.from(origin.toJson()), 'destination': Map<String, Object>.from(destination.toJson())}), passengerCount);
   }
@@ -336,7 +336,7 @@ class LoginClient
   @override
   Future<RideQuoteView> quoteRide(LoginSession session, String client, String key, String mode, int passengerCount,
       RidePoint origin, RidePoint destination) async {
-    if (!isLoginUuid(key) || !{'shared', 'vip'}.contains(mode) || passengerCount < 1 || passengerCount > 5) {
+    if (!isLoginUuid(key) || !{'shared', 'vip'}.contains(mode) || passengerCount < 1 || passengerCount > cityPeopleMax) {
       throw const PhotoProblem(PhotoFailure.invalid);
     }
     return RideQuoteView.parse(await _photoSend(session, client, 'POST', '/api/v1/quotes', 201, alsoExpected: 200, key: key,

@@ -47,7 +47,7 @@ Les conditions d'Ouimoon comme plateforme, du transport par particuliers et de l
 | Places passagers proposées pour Ouimoon | Au plus cinq hors chauffeur, dans la capacité autorisée vérifiée |
 | Titulaire ou droit d’utilisation | Personne ou droit correspondant au véhicule inscrit |
 
-Un véhicule autorisé pour cinq occupants au total propose au maximum quatre passagers avec le chauffeur. Un total de six permet au maximum cinq passagers Ouimoon ; un total de sept ne relève pas le plafond commercial au-delà de cinq. Le nombre de sièges vu sur une photo ne remplace pas la capacité autorisée.
+Un véhicule autorisé pour cinq occupants au total propose au maximum quatre passagers avec le chauffeur. Un total de six permet au maximum cinq passagers sur le dossier, utiles aux voyages entre villes ; un total de sept ne relève pas ce plafond. En ville, une course prend quatre passagers au plus depuis le 25 décembre 2026. Le nombre de sièges vu sur une photo ne remplace pas la capacité autorisée.
 
 | Vue demandée | Exigence de concordance |
 |---|---|

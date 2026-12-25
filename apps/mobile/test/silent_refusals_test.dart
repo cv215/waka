@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/boarding_qr.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_application_page.dart';
@@ -123,6 +124,7 @@ class _InsuranceFirst extends fixture.Gateway implements DriverFileStepsGateway 
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets('passager : la position qui tarde ne bloque plus la page ; elle remplit le départ quand elle arrive', (tester) async {
     final (login, server) = await _login(tester, RideFixture.new);
     final gps = Completer<RidePoint?>();

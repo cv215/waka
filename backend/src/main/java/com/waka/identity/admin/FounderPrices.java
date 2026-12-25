@@ -23,8 +23,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * grid is published under a new name; none is ever changed or erased, so a price already given, a ride under way and its
  * shares keep their own. Above the price the commission was made for, half of a rise goes to the driver, half to Ouimoon, as
  * for his +20 % and +10 %; below it, each keeps his usual part of the price. The shares depend on the price alone, never on
- * the way it was reached, and the prices of launch-v7 come back in one touch. Every price stays between half and twice the
- * one of launch-v7: a slip of the finger never sells a ride for nothing. HABILITATIONS only, with
+ * the way it was reached, and the first prices (launch-v8 since 25 December 2026) come back in one touch. Every price stays
+ * between half and twice the first one, and no seat goes under the cheapest of them (250 F: « le prix minimal devra monter à
+ * 250 meme pour une courte distance »): a slip of the finger never sells a ride for nothing. HABILITATIONS only, with
  * the limits, the history and the audit of {@link FounderControls}.
  */
 public final class FounderPrices {
@@ -101,7 +102,7 @@ public final class FounderPrices {
         return view(token, client, adminToken);
     }
 
-    /** The prices of 21 December 2026 (launch-v7), on sale again however many changes came after. */
+    /** The first prices ({@link AppControls#DEFAULT_FARES}, 25 December 2026), on sale again however many changes came after. */
     public PricesView first(char[] token, String client, char[] adminToken, UUID key, String from) {
         controls.change(token, client, adminToken, key, "prices", "first|" + from, (now, actor) -> {
             Sold sold = sold(true);
@@ -119,7 +120,7 @@ public final class FounderPrices {
                 version, previous, sql(now), actor);
     }
 
-    /** A grid with every price between half and twice its price of launch-v7, the VIP always dearer than the seat. */
+    /** A grid with every price between half and twice its first price, no seat under the cheapest, the VIP always dearer than the seat. */
     private FareSchedule adjusted(FareSchedule now, String version, int seatPercent, int vipPercent) {
         if (seatPercent < FareSchedule.MIN_PERCENT || seatPercent > FareSchedule.MAX_PERCENT || vipPercent < FareSchedule.MIN_PERCENT
                 || vipPercent > FareSchedule.MAX_PERCENT) throw new AdminException(AdminException.Code.SETTING_OUT_OF_RANGE);

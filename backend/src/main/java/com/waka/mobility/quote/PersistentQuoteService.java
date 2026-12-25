@@ -41,6 +41,12 @@ public final class PersistentQuoteService {
             boolean idempotentReplay, String route) { }
     private record Lookup(QuoteView view, QuoteException.Code refusal) { }
 
+    /**
+     * Founder, 25 December 2026: « restreindre le nombre de place à 4 places de ce fait 3 places derriere et une devant », city
+     * rides, by the seat and VIP. A ride of five ordered before still ends; the seats of a voyage between towns have their own rule.
+     */
+    public static final int MAX_PASSENGERS = 4;
+
     private final PersistentSessionService sessions;
     private final JdbcTemplate jdbc;
     private final ProfileCrypto crypto;
@@ -146,14 +152,14 @@ public final class PersistentQuoteService {
     }
 
     /**
-     * Shared: {@code passengerCount} paid seats (1 to 5). VIP: occupants (1 to 5) that never change the
+     * Shared: {@code passengerCount} paid seats (1 to {@link #MAX_PASSENGERS}). VIP: occupants (as many) that never change the
      * price of the whole car. The same key with the same request returns the same quote, even expired; with
      * another request it is refused. The provider is called outside the session transaction, after an
      * authenticated replay check, so a lost answer never costs a second provider call.
      */
     public QuoteView create(char[] token, String client, UUID key, Mode mode, int passengerCount,
             GeoPoint origin, GeoPoint destination) {
-        if (key == null || mode == null || origin == null || destination == null || passengerCount < 1 || passengerCount > 5
+        if (key == null || mode == null || origin == null || destination == null || passengerCount < 1 || passengerCount > MAX_PASSENGERS
                 || origin.equals(destination)) {
             throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
         }
@@ -225,7 +231,7 @@ public final class PersistentQuoteService {
     }
 
     public Preview preview(int passengerCount, GeoPoint origin, GeoPoint destination) {
-        if (origin == null || destination == null || passengerCount < 1 || passengerCount > 5 || origin.equals(destination)) {
+        if (origin == null || destination == null || passengerCount < 1 || passengerCount > MAX_PASSENGERS || origin.equals(destination)) {
             throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
         }
         RouteDistanceProvider.RoadRoute road = road(origin, destination, null).road();

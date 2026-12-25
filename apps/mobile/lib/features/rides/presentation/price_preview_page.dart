@@ -252,7 +252,7 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
           const SizedBox(width: 8),
           IconButton.outlined(
             tooltip: tr('Une personne de plus'),
-            onPressed: _busy || _people >= 5 ? null : () => _changePeople(_people + 1),
+            onPressed: _busy || _people >= cityPeopleMax ? null : () => _changePeople(_people + 1),
             icon: const Icon(Icons.add),
           ),
         ]),

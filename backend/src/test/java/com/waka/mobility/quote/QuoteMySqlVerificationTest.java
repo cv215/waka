@@ -125,7 +125,7 @@ class QuoteMySqlVerificationTest {
         assertEquals(1, providerCalls.get(), "the account's quote reuses the road the preview measured");
         int before = providerCalls.get();
         assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA, () -> quotes.preview(1, origin, outside));
-        assertFailure(QuoteException.Code.INVALID_REQUEST, () -> quotes.preview(6, origin, destination));
+        assertFailure(QuoteException.Code.INVALID_REQUEST, () -> quotes.preview(5, origin, destination));
         assertFailure(QuoteException.Code.INVALID_REQUEST, () -> quotes.preview(1, origin, origin));
         assertEquals(before, providerCalls.get(), "no provider call for a refused preview");
     }
@@ -472,7 +472,7 @@ class QuoteMySqlVerificationTest {
         assertEquals(960, preview.sharedXaf());
         assertEquals(800, preview.vipXaf());
         assertEquals("launch-v3", preview.fareVersion());
-        for (int people : new int[] { 1, 5 }) {
+        for (int people : new int[] { 1, 4 }) {
             var vip = belowYango.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, people, origin, destination);
             assertEquals(800, vip.totalXaf(), "whatever the occupants");
             assertEquals(320, vip.placePriceXaf());
@@ -533,6 +533,41 @@ class QuoteMySqlVerificationTest {
         assertEquals(List.of(760L, 1050L), List.of(preview.sharedXaf(), preview.vipXaf()));
     }
 
+    /**
+     * Founder, 25 December 2026: « augmenter les prix du transport en commun et aussi restreindre le nombre de place à 4 places
+     * […] 3 places derriere et une devant », « le prix minimal devra monter à 250 », then « +25 % » (V111): 4.5 km, 480 F a seat
+     * instead of 380 F, the VIP still 1 050 F, 250 F for a few hundred metres, four people at most in both modes; a price given
+     * before keeps its grid.
+     */
+    @Test void sharedSeatsRiseTwentyFivePercentAndACarTakesFourPeople() {
+        java.util.function.Function<String, PersistentQuoteService> selling = version ->
+                new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                        new JdbcFareScheduleRepository(jdbc), version, (from, to) -> distance.get(), com.waka.geo.ServedAreas.LAUNCH, clock);
+        Login login = login(contact);
+        distance.set(new BigDecimal("4500"));
+        GeoPoint akwa = point("4.0500", "9.7000"), bonapriso = point("4.0300", "9.6950");
+        UUID key = UUID.randomUUID();
+        assertEquals(760, selling.apply("launch-v7").create(login.token, client, key, PersistentQuoteService.Mode.SHARED, 2, akwa, bonapriso).totalXaf());
+        var now = selling.apply(com.waka.controls.AppControls.DEFAULT_FARES);
+        var again = now.create(login.token, client, key, PersistentQuoteService.Mode.SHARED, 2, akwa, bonapriso);
+        assertTrue(again.idempotentReplay());
+        assertEquals(List.of(760L, "launch-v7"), List.of(again.totalXaf(), again.fareVersion()), "the same order keeps its price");
+        var seats = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 4, akwa, bonapriso);
+        assertEquals(List.of(1920L, 480L, "launch-v8", "B06"), List.of(seats.totalXaf(), seats.placePriceXaf(), seats.fareVersion(), seats.bandCode()));
+        var car = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 4, akwa, bonapriso);
+        assertEquals(List.of(1050L, "launch-v8"), List.of(car.totalXaf(), car.fareVersion()), "the VIP does not move");
+        for (var mode : PersistentQuoteService.Mode.values()) {
+            for (int people : new int[] { 0, 5, 6 }) {
+                assertFailure(QuoteException.Code.INVALID_REQUEST,
+                        () -> now.create(login.token, client, UUID.randomUUID(), mode, people, akwa, bonapriso));
+            }
+        }
+        assertFailure(QuoteException.Code.INVALID_REQUEST, () -> now.preview(5, akwa, bonapriso));
+        assertEquals(List.of(960L, 1050L), List.of(now.preview(2, akwa, bonapriso).sharedXaf(), now.preview(2, akwa, bonapriso).vipXaf()));
+        distance.set(new BigDecimal("400"));
+        assertEquals(250, now.preview(1, point("4.0600", "9.7100"), point("4.0630", "9.7120")).sharedXaf(), "the least a seat costs");
+    }
+
     /** Founder, 16 December 2026: the whole car close to Yango, 950 F for 4.5 km; a price given before stays as it was. */
     @Test void theVipCloseToYangoPricesNewQuotesAndLeavesTheOlderOnesAlone() {
         java.util.function.Function<String, PersistentQuoteService> selling = version ->
@@ -554,7 +589,7 @@ class QuoteMySqlVerificationTest {
         assertEquals(960, three.sharedXaf());
         assertEquals(950, three.vipXaf());
         assertEquals("launch-v4", three.fareVersion());
-        for (int people : new int[] { 1, 5 }) {
+        for (int people : new int[] { 1, 4 }) {
             var vip = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, people, origin, destination);
             assertEquals(950, vip.totalXaf(), "whatever the occupants");
             assertEquals(320, vip.placePriceXaf());
@@ -578,7 +613,7 @@ class QuoteMySqlVerificationTest {
         assertFailure(QuoteException.Code.IDEMPOTENCY_KEY_REUSED,
                 () -> quotes.create(login.token, client, key, PersistentQuoteService.Mode.SHARED, 3, origin, destination));
         assertFailure(QuoteException.Code.INVALID_REQUEST,
-                () -> quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 6, origin, destination));
+                () -> quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 5, origin, destination));
         assertFailure(QuoteException.Code.INVALID_REQUEST,
                 () -> quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, origin));
     }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/language_choice.dart';
 import 'package:waka_mobile/features/drivers/presentation/application_refused.dart';
@@ -119,6 +120,7 @@ Future<(LoginFlow, HubFixture, List<String>)> _open(WidgetTester tester, void Fu
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets('sans dossier : deux cartes, Taxi ou Particulier ; un choix ouvre la candidature guidée', (tester) async {
     final (_, server, opened) = await _open(tester, (_) {});
     expect(find.text('Taxi'), findsOneWidget);
