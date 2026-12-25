@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/presentation/driving_tab.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
@@ -9,10 +11,12 @@ import '../../identity/data/driver_document_models.dart';
 import '../../identity/data/driver_pieces_models.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../application/driver_file.dart';
 import 'driver_access_page.dart';
 import 'application_refused.dart';
 import 'authorization_withdrawn.dart';
 import 'driver_application_page.dart';
+import 'driver_file_parts.dart';
 import 'driver_guide_page.dart';
 import 'subscription_words.dart';
 import 'driver_pieces_page.dart';
@@ -33,6 +37,8 @@ class DriverHubPage extends StatefulWidget {
 
 class _DriverHubPageState extends State<DriverHubPage> {
   LoginFlow get _login => widget.login;
+  /// How many steps are left before the sending (K94), read exactly as the path itself reads them.
+  late final DriverFile _file = DriverFile(widget.login);
   DriverAccessView? _access;
   /// The latest file, refused (K82, audit of 21 December 2026): the page tells the decision before any new choice.
   DriverRefusal? _refusal;
@@ -51,12 +57,19 @@ class _DriverHubPageState extends State<DriverHubPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _load(); });
   }
 
+  @override
+  void dispose() {
+    _file.dispose();
+    super.dispose();
+  }
+
   /// Set once the first read ended, so that its failure (and only then) offers « Réessayer ».
   bool _loaded = false;
 
   Future<void> _load() async {
     await _login.refreshApplication();
     if (mounted && !_loaded) setState(() => _loaded = true);
+    if (mounted && ((_login.application?.editable ?? false) || _login.application?.state == 'submitted')) unawaited(_file.refresh());
     final gateway = _login.gateway, session = _login.session, client = _login.clientInstance;
     if (gateway is DriverAccessGateway && session != null && client != null) {
       try {
@@ -183,7 +196,7 @@ class _DriverHubPageState extends State<DriverHubPage> {
   };
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(animation: _login, builder: (context, _) {
+  Widget build(BuildContext context) => AnimatedBuilder(animation: _file, builder: (context, _) {
     final theme = Theme.of(context);
     final file = _login.application, access = _access;
     // The profile in service: the approved file, or the one still serving while a change is examined.
@@ -235,6 +248,9 @@ class _DriverHubPageState extends State<DriverHubPage> {
           ],
           Text(withdrawal != null || refusal != null ? tr('Ou choisis un autre type de chauffeur pour ton nouveau dossier.')
               : tr('Choisis ton type de chauffeur. Un seul profil à la fois.'), style: theme.textTheme.bodyLarge),
+          if (withdrawal == null && refusal == null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(
+              tr('Quelques minutes suffisent : prépare ta carte d’identité et ton permis.'),
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
           const SizedBox(height: 16),
           _choice(Icons.local_taxi_outlined, tr('Taxi'), tr('Sans abonnement'), () => _start('taxi')),
           _choice(Icons.directions_car_outlined, tr('Particulier'), privateDriverText, () => _start('private')),
@@ -298,10 +314,15 @@ class _DriverHubPageState extends State<DriverHubPage> {
           _profileCard(theme, _name(file.requestedCategory), _state(file.state), selected: true, onTap: _openFile),
           const SizedBox(height: 8),
           // K82: a correction asked reads as such, with what to do next; the reason leads the file itself.
-          Text(file.state == 'correction_requested'
+          if (file.state != 'draft') Text(file.state == 'correction_requested'
               ? tr('Un agent a lu ton dossier et demande une correction. Ouvre-le pour voir quoi reprendre, puis renvoie-le.')
-              : file.editable ? tr('Complète ton dossier : une étape à la fois.') : tr('Un agent examine ton dossier.'),
-              style: theme.textTheme.bodyMedium),
+              : tr('Un agent examine ton dossier.'), style: theme.textTheme.bodyMedium)
+          else ..._goOn(),
+          // The rest can be given while the team examines: said here, or most would never know it.
+          if (file.state == 'submitted' && _file.read && (_file.plan?.known ?? false) && _file.plan!.missing.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            OutlinedButton(key: const Key('add-the-rest'), onPressed: _login.busy ? null : _openFile, child: Text(tr('Ajouter les autres pièces'))),
+          ],
           if (file.state == 'correction_requested') ...[
             const SizedBox(height: 12),
             FilledButton(onPressed: _login.busy ? null : _openFile, child: Text(tr('Corriger mon dossier'))),
@@ -332,6 +353,21 @@ class _DriverHubPageState extends State<DriverHubPage> {
       ]),
     );
   });
+
+  /// A file not sent yet (K94): how little is left, and one button that opens it where he stopped.
+  List<Widget> _goOn() {
+    final plan = _file.plan, known = _file.read && (plan?.known ?? false), left = _file.left;
+    return [
+      if (known) ...[
+        const SizedBox(height: 4),
+        FileProgress(count: plan!.tasks.length, done: plan.tasks.length - left, text: left == 0 ? tr('Tout est prêt : il reste à l’envoyer.')
+            : left == 1 ? tr('Encore 1 étape') : tr('Encore {v1} étapes', {'v1': left})),
+        const SizedBox(height: 14),
+      ],
+      FilledButton(key: const Key('continue-file'), onPressed: _login.busy ? null : _openFile,
+          child: Text(known && left == 0 ? tr('Envoyer mon dossier') : tr('Continuer mon dossier'))),
+    ];
+  }
 
   Widget _choice(IconData icon, String title, String detail, VoidCallback onTap, {bool? enabled}) => Card(
     margin: const EdgeInsets.only(bottom: 12),

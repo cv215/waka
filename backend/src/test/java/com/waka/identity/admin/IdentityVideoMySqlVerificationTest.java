@@ -1,5 +1,6 @@
 package com.waka.identity.admin;
 
+import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.files.FileException;
@@ -109,7 +110,7 @@ class IdentityVideoMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_video' AND object_ref IN (SELECT id FROM identity_video WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("identity_video", "driver_application_command", "driver_application", "admin_session",
+                for (String table : List.of("identity_video", "admission_declaration", "driver_application_command", "driver_application", "admin_session",
                         "admin_totp", "admin_grant", "identity_session", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -149,7 +150,7 @@ class IdentityVideoMySqlVerificationTest {
         assertEquals(1, filesKept(), "one encrypted file, no leftover from the replay or the refusal");
         assertFalse(VideoSamples.contains(Files.readAllBytes(Files.list(storage).findFirst().orElseThrow()),
                 "ftyp".getBytes(StandardCharsets.US_ASCII)), "the file at rest is encrypted");
-        applications.submit(paul.token, client, app, UUID.randomUUID(), 1);
+        applications.submit(paul.token, client, app, UUID.randomUUID(), 1, FileAnswers.NOT_NOW);
 
         clock.advance(61);
         Login odile = login(odilePhone);

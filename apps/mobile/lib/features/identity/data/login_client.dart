@@ -8,6 +8,7 @@ import 'account_email_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
+import 'driver_file_steps.dart';
 import 'driver_pieces_models.dart';
 import 'identity_video_models.dart';
 import 'login_models.dart';
@@ -42,7 +43,7 @@ class LoginClient
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
         DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway, VoyageArrivalGateway, AccountEmailGateway,
-        EmergencyAlertGateway, DriverRefusalGateway, DrivenRidesGateway, MonthlyOfferGateway, WelcomeGateway {
+        EmergencyAlertGateway, DriverRefusalGateway, DriverFileStepsGateway, DrivenRidesGateway, MonthlyOfferGateway, WelcomeGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -531,6 +532,9 @@ class LoginClient
   Future<List<PhotoViewStatus>> listPhotos(LoginSession session, String client, String applicationId) async =>
       PhotoViewStatus.parseList(await _photoSend(session, client, 'GET', '/api/v1/driver-applications/$applicationId/photos', 200));
 
+  /// A photo of the file on a slow mobile network: one minute cut some off before they had arrived (K94).
+  static const _pieceTimeout = Duration(minutes: 3);
+
   @override
   Future<PhotoUpload> uploadPhoto(LoginSession session, String client, String applicationId, String view,
       String key, List<int> bytes, String contentType) async {
@@ -539,7 +543,7 @@ class LoginClient
     }
     return PhotoUpload.parse(
       await _photoSend(session, client, 'POST', '/api/v1/driver-applications/$applicationId/photos/$view', 201,
-          key: key, bytes: bytes, contentType: contentType),
+          key: key, bytes: bytes, contentType: contentType, timeout: _pieceTimeout),
       applicationId,
       view,
     );
@@ -573,6 +577,10 @@ class LoginClient
           '/api/v1/driver-applications/$applicationId/decisions', 200, maxBytes: 65536));
 
   @override
+  Future<List<String>> beforeSending(LoginSession session, String client) async =>
+      parseBeforeSending(await _photoSend(session, client, 'GET', '/api/v1/me/driver-application/steps', 200));
+
+  @override
   Future<DriverRefusal?> driverRefusal(LoginSession session, String client) async =>
       DriverRefusal.parse(await _photoSend(session, client, 'GET', '/api/v1/me/driver-application/refusal', 200));
 
@@ -585,7 +593,7 @@ class LoginClient
     }
     return DocumentUpload.parse(
       await _photoSend(session, client, 'POST', '/api/v1/driver-applications/$applicationId/documents/$code', 201,
-          key: key, bytes: bytes, contentType: contentType,
+          key: key, bytes: bytes, contentType: contentType, timeout: _pieceTimeout,
           extra: {if (validUntil != null) 'X-Waka-Valid-Until': dayText(validUntil)}),
       code,
     );

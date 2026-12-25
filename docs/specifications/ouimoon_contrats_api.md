@@ -1906,3 +1906,23 @@ Fondateur : à la première ouverture après la création du compte, demander co
 **Ordre de mise en ligne.** `V110` après `V108` et `V109` : en production, Flyway refuse une migration plus ancienne que la dernière appliquée. Le serveur d'abord, puis l'administration et l'application.
 
 Preuves : `CommercialsMySqlVerificationTest`, `CommercialControllerTest`, `AccountDeletionMySqlVerificationTest`, `welcome_question_test.dart`, `commercials_test.dart`.
+
+### K94 - Ce que le chauffeur donne avant d'envoyer son dossier (25 décembre 2026)
+
+Fondateur : « diminue la longueur des document à remplir pour le chauffeur ou donnes moi juste la main mise dessus ». Migration `V112` (`driver_file_step_setting` : la liste en cours ; `driver_file_step_setting_change` : chaque changement). La migration n'insère aucune ligne : sans choix, la liste de départ sert.
+
+- **Avant l'envoi, au départ** : `brand`, `model`, `color`, `registration`, `offeredPassengerSeats`, `PH01`, `IDENTITY`, `DRIVING_LICENCE`. Tout le reste (année, capacité totale, droit d'utilisation, cinq autres photos, papiers de la voiture, vidéo d'identité) vient après.
+- **Toujours avant** : `IDENTITY` et `DRIVING_LICENCE`. Personne ne peut les déplacer ; le serveur les remet quoi que dise la base. Un papier de la voiture demande la plaque, et l'autorisation du propriétaire demande le droit d'utilisation : le serveur les ajoute à la liste.
+- **Ce que la règle change** : A34 (envoi) n'attend une réponse que pour ce qui est demandé avant et manque encore, plus tout ce qu'un agent a renvoyé à corriger. Une réponse donnée quand même pour un élément demandé après, comme le fait une ancienne application, est acceptée et gardée. **Ce que la règle ne change pas** : ce qu'il faut pour valider un dossier, et qui peut le valider (K57).
+- **Pendant l'examen** (`submitted`) : le chauffeur peut ajouter une photo, une pièce ou une information qui manque encore. Il ne remplace rien de ce qui est déjà reçu.
+- Le changement vaut tout de suite pour tous les dossiers en cours, sans nouvelle version de l'application. Une ancienne application continue d'envoyer comme avant.
+
+`GET /api/v1/me/driver-application/steps` (session de la personne) : `200 {"beforeSending": [...]}`, la même liste pour tout le monde, rien sur un dossier.
+
+`GET /api/v1/admin/settings/driver-file-steps` (fonction `ADMISSION`) : `200 {before, known, locked, mayChange, updatedAt, updatedBy}`. `known` : tout ce qui se place, dans l'ordre du parcours. `updatedBy` : un poste, jamais une adresse ; nul avec `updatedAt` avant le premier changement.
+
+`PUT` sur la même adresse, avec `Idempotency-Key` et exactement `{"before": [...]}` : **le fondateur seul** (`403 ACTION_NOT_ALLOWED` sinon, vérifié avant la liste). Code inconnu, répété, identité ou permis absent, autre champ : `400` ; même clé avec une autre liste : `409 IDEMPOTENCY_KEY_REUSED`. Chaque changement est gardé avec son auteur et inscrit au journal (`DRIVER_FILE_STEPS_CHANGED`).
+
+**Ordre de mise en ligne.** Le serveur d'abord, puis l'administration et l'application. `V112` part après `V111` (places partagées à 250 F, K93) : en production, Flyway refuse une migration plus ancienne que la dernière appliquée.
+
+Preuves : `DriverFileStepsMySqlVerificationTest`, `AdmissionReviewMySqlVerificationTest`, `DriverPiecesMySqlVerificationTest`, `apps/admin/test/driver_file_steps_test.dart`, `apps/mobile/test/driver_file_test.dart`.

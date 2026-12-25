@@ -103,7 +103,8 @@ class _KeyFilePiecesPageState extends State<KeyFilePiecesPage> {
         const Text('Chaque soir, la relance cite d’abord ces pièces à ceux qui n’ont pas fini leur dossier : seulement celles '
             'qui manquent encore à la personne, dans l’ordre choisi ici.'),
         const SizedBox(height: 6),
-        Text('Cela ne change pas ce qu’il faut pour valider un dossier.', style: text.bodySmall),
+        Text('Une pièce que tu demandes seulement après l’envoi (« Longueur du dossier chauffeur ») n’est pas citée, sauf si elle '
+            'est à corriger. Cela ne change pas ce qu’il faut pour valider un dossier.', style: text.bodySmall),
         SizedBox(height: 12, child: _loading || _busy ? const Align(alignment: Alignment.bottomCenter,
             child: LinearProgressIndicator(minHeight: 2)) : null),
         if (view == null && !_loading) ...[

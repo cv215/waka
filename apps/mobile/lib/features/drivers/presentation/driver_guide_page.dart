@@ -7,7 +7,6 @@ import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../home/data/connection_zone.dart' show LocationAccess, locationAccess;
-import '../../identity/application/identity_video_flow.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/driver_access_models.dart';
 import '../../identity/data/login_client.dart';
@@ -15,8 +14,8 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../../payments/presentation/wallet_page.dart';
 import '../../voyages/presentation/voyages_page.dart';
-import '../application/driver_document_flow.dart';
-import '../application/vehicle_photo_flow.dart';
+import '../application/driver_file.dart';
+import '../application/driver_file_plan.dart';
 import 'driver_access_page.dart';
 import 'driver_application_page.dart';
 import 'driver_hub_page.dart' show canDriveCityRides;
@@ -74,12 +73,8 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
   String get _shown => _chosen ?? widget.category ?? _own ?? 'taxi';
   /// The progress is shown on the driver's own guide (or on both while he has no file yet).
   bool get _tracking => _login != null && (_own == null || _own == _shown);
-  late final VehiclePhotoFlow? _photos = _login != null && _login!.gateway is VehiclePhotoGateway
-      ? VehiclePhotoFlow(_login!, _login!.gateway as VehiclePhotoGateway) : null;
-  late final DriverDocumentFlow? _documents = _login != null && _login!.gateway is DriverDocumentGateway
-      ? DriverDocumentFlow(_login!, _login!.gateway as DriverDocumentGateway) : null;
-  late final IdentityVideoFlow? _video = _login != null && _login!.gateway is IdentityVideoGateway
-      ? IdentityVideoFlow(_login!, _login!.gateway as IdentityVideoGateway) : null;
+  /// The file as the path reads it (K94): the guide ticks what is asked before the sending, nothing else.
+  late final DriverFile? _file = _login == null ? null : DriverFile(_login!);
 
   @override
   void initState() {
@@ -89,9 +84,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
 
   @override
   void dispose() {
-    _photos?.dispose();
-    _documents?.dispose();
-    _video?.dispose();
+    _file?.dispose();
     super.dispose();
   }
 
@@ -108,11 +101,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
         // Unread, the access counts as not approved: nothing is ticked that the server did not say.
       }
     }
-    if (mounted && login.application != null) {
-      await _photos?.refresh();
-      if (mounted) await _documents?.refresh();
-    }
-    if (mounted) await _video?.refresh();
+    if (mounted && login.application != null) await _file?.refresh();
     if (mounted) setState(() => _loaded = true);
     // The position comes last and never holds the page: a phone that does not answer leaves it unknown. It only
     // counts once the file is approved, so it is read only then.
@@ -181,23 +170,38 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     if (file == null) return false;
     switch (id) {
       case GuideStepId.vehicle:
-        return file.missing.isEmpty;
+        return _given(id);
       case GuideStepId.photos:
-        final views = _photos?.views;
-        return views?.every((v) => v.received);
+        return _file?.photos?.views == null ? null : _given(id);
       case GuideStepId.documents:
-        final requirements = _documents?.requirements;
-        return requirements == null ? null
-            : !requirements.any((r) => (r.established || r.documentId != null) && r.needsUpload);
+        return _file?.documents?.requirements == null ? null : _given(id);
       case GuideStepId.video:
-        final status = _video?.status;
-        return status?.provided;
+        return _file?.video?.status?.provided;
       case GuideStepId.send:
         return file.state == 'submitted' || file.state == 'approved';
       default:
         return null;
     }
   }
+
+  static Set<FileTask> _parts(GuideStepId id) => switch (id) {
+    GuideStepId.vehicle => {FileTask.car},
+    GuideStepId.photos => {FileTask.photos},
+    GuideStepId.documents => {FileTask.identity, FileTask.licence, FileTask.papers},
+    GuideStepId.video => {FileTask.video},
+    _ => const {},
+  };
+
+  /// Asked before the sending: all given. Asked only afterwards: nothing is missing any more.
+  bool? _given(GuideStepId id) {
+    final plan = _file?.plan, parts = _parts(id);
+    if (plan == null) return null;
+    final items = plan.tasks.any(parts.contains) ? plan.asked : plan.missing;
+    return !items.any((i) => parts.contains(i.task));
+  }
+
+  /// Nothing of this step is asked before the sending.
+  bool _after(GuideStepId id) => _parts(id).isNotEmpty && !(_file?.plan?.tasks.any(_parts(id).contains) ?? true);
 
   /// The first tracked step still to do, if the driver can do it now (not while an agent examines the file).
   GuideStepId? get _next {
@@ -206,6 +210,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     for (final id in _tracked) {
       if (_done(id) == true) continue;
       if (examined && id != GuideStepId.position) continue;
+      if (_after(id)) continue;
       if (id == GuideStepId.position && !_canDrive) return null;
       return id;
     }
@@ -223,9 +228,8 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
   }
 
   String? _detail(GuideStepId id, _State state) {
-    if (id == GuideStepId.photos && state != _State.done) {
-      final views = _photos?.views;
-      if (views != null) return tr('{v1} photos sur 6', {'v1': views.where((v) => v.received).length});
+    if (!_approved && (_file?.plan?.later.any((i) => _parts(id).contains(i.task)) ?? false) && (state == _State.done || _after(id))) {
+      return state == _State.done ? tr('Validé. Le reste se donne après l’envoi.') : tr('Après l’envoi, quand tu veux');
     }
     if (id == GuideStepId.send) {
       final file = _login?.application;
@@ -306,7 +310,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     final login = _login;
     if (login == null) return _page(context, null);
     return AnimatedBuilder(
-      animation: Listenable.merge([login, ?_photos, ?_documents, ?_video]),
+      animation: _file!,
       builder: (context, _) => _page(context, login),
     );
   }
@@ -385,12 +389,14 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     final nextStep = next == null ? null : guide.expand((c) => c.steps).firstWhere((s) => s.id == next);
     final action = next == null ? null : _action(next);
     final String message;
+    var add = false;
     if (failed) {
       message = tr('Ta progression n’a pas pu être lue. Vérifie ta connexion puis réessaie.');
     } else if (nextStep != null) {
       message = tr('Prochaine étape : {v1}', {'v1': nextStep.title});
     } else if (examined) {
       message = tr('Ton dossier est en cours d’examen. Tu seras prévenu de la décision.');
+      add = file.state == 'submitted' && _loaded && (_file?.plan?.missing.isNotEmpty ?? false);
     } else if (_approved && done == total) {
       message = tr('Tout est prêt : tu peux passer en ligne.');
     } else {
@@ -436,6 +442,9 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
           ] else if (action != null) ...[
             const SizedBox(height: 10),
             action,
+          ] else if (add) ...[
+            const SizedBox(height: 10),
+            OutlinedButton(onPressed: login.busy ? null : () => _openFile(3), child: Text(tr('Ajouter les autres pièces'))),
           ] else if (allDone && drive != null) ...[
             const SizedBox(height: 10),
             drive,
@@ -558,25 +567,25 @@ List<GuideChapter> driverGuideFor(String category) {
       if (taxi)
         GuideStep(GuideStepId.file, Icons.local_taxi_outlined, tr('Ouvre ton dossier taxi'), [
           tr('Taxi : aucun abonnement, ni pour les courses ni pour les voyages.'),
-          tr('Le dossier se fait en 4 étapes : véhicule, photos, pièces, envoi. Tu peux t’arrêter et reprendre plus tard.'),
+          tr('Peu de choses avant l’envoi : ta voiture, une photo, ta carte d’identité et ton permis. Tu peux t’arrêter et reprendre plus tard.'),
         ])
       else
         GuideStep(GuideStepId.file, Icons.directions_car_outlined, tr('Ouvre ton dossier particulier'), [
           privateDriverGuideLine,
-          tr('Le dossier se fait en 4 étapes : véhicule, photos, pièces, envoi. Tu peux t’arrêter et reprendre plus tard.'),
+          tr('Peu de choses avant l’envoi : ta voiture, une photo, ta carte d’identité et ton permis. Tu peux t’arrêter et reprendre plus tard.'),
         ]),
       GuideStep(GuideStepId.vehicle, Icons.directions_car_outlined, tr('Décris ton véhicule'), [
-        tr('Marque, modèle, année, couleur et immatriculation.'),
-        tr('Capacité totale autorisée (chauffeur compris) et places passagers proposées : 5 au maximum.'),
-        tr('Dis si tu es titulaire du véhicule ou si tu as un droit de l’utiliser.'),
+        tr('Marque, modèle, couleur et plaque.'),
+        tr('Le nombre de places pour les clients, sans compter la tienne : 5 au maximum.'),
       ]),
-      GuideStep(GuideStepId.photos, Icons.photo_camera_outlined, tr('Prends les six photos'), [
-        tr('Avant, arrière avec la plaque lisible, côté gauche, côté droit, intérieur avant et intérieur arrière.'),
-        tr('Le même véhicule sur les six photos, en entier, de préférence en plein jour.'),
+      GuideStep(GuideStepId.photos, Icons.photo_camera_outlined, tr('Photographie ta voiture'), [
+        tr('Une seule photo pour envoyer ton dossier : l’avant, en entier, avec la plaque lisible, de préférence en plein jour.'),
+        tr('Après l’envoi : l’arrière, les deux côtés, l’intérieur avant et l’intérieur arrière.'),
       ]),
       GuideStep(GuideStepId.documents, Icons.folder_outlined, tr('Ajoute tes pièces'), [
-        tr('Carte nationale d’identité ou passeport, permis de conduire de la catégorie du véhicule, carte grise et attestation d’assurance en cours de validité.'),
-        if (taxi) tr('Pour ton taxi, en plus : certificat de visite technique, licence de transport de première catégorie et carte bleue du taxi.'),
+        tr('Avant l’envoi : ta carte nationale d’identité ou ton passeport, et ton permis de conduire.'),
+        taxi ? tr('Après l’envoi : carte grise, assurance, visite technique, licence de transport de première catégorie et carte bleue du taxi.')
+            : tr('Après l’envoi : carte grise et attestation d’assurance en cours de validité.'),
         tr('Si le véhicule n’est pas à ton nom : l’autorisation écrite et signée du propriétaire.'),
         tr('Une pièce déjà acceptée et encore valable est reprise : tu n’as pas à la renvoyer.'),
       ]),
@@ -585,7 +594,8 @@ List<GuideChapter> driverGuideFor(String category) {
         tr('Le son n’est pas enregistré. La vidéo est gardée chiffrée et effacée 30 jours après la décision.'),
       ]),
       GuideStep(GuideStepId.send, Icons.send_outlined, tr('Envoie ton dossier'), [
-        tr('Touche « Envoyer mon dossier ». Une photo ou une pièce manque ? Choisis « Je ne l’ai pas » ou « Je ne peux pas maintenant ».'),
+        tr('Touche « Envoyer mon dossier ». Une photo ou une pièce manque ? Touche « Pas maintenant » : ton dossier part quand même.'),
+        tr('Pendant l’examen, ajoute le reste quand tu veux depuis ton dossier.'),
         tr('Un agent l’examine. S’il demande une correction, le motif s’affiche : corrige, puis renvoie.'),
       ]),
     ]),

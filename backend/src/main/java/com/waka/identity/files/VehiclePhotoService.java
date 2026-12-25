@@ -114,11 +114,13 @@ public final class VehiclePhotoService {
                 (rs, n) -> rs.getString(1), gate, applicationId.toString(), account.toString());
         if (states.isEmpty()) return new Outcome<>(null, FileException.Code.NOT_FOUND);
         if (PersistentDriverApplicationService.EDITABLE.contains(states.getFirst())) return new Outcome<>(Boolean.FALSE, null);
-        if (!"approved".equals(states.getFirst())) return new Outcome<>(null, FileException.Code.NOT_EDITABLE);
-        return switch (PieceReviews.photo(jdbc, gate, applicationId, view)) {
+        // K94: while the team examines the file, what is absent or sent back is added; it waits with the whole file.
+        boolean examined = "submitted".equals(states.getFirst());
+        if (!examined && !"approved".equals(states.getFirst())) return new Outcome<>(null, FileException.Code.NOT_EDITABLE);
+        return switch (examined ? PieceReviews.photoWhileExamined(jdbc, gate, applicationId, view) : PieceReviews.photo(jdbc, gate, applicationId, view)) {
             case STILL_VALID -> new Outcome<>(null, FileException.Code.PIECE_STILL_VALID);
             case UNDER_REVIEW -> new Outcome<>(null, FileException.Code.PIECE_UNDER_REVIEW);
-            case SENDABLE -> new Outcome<>(Boolean.TRUE, null);
+            case SENDABLE -> new Outcome<>(!examined, null);
         };
     }
     private String request(UUID account, UUID key) { return store.mac("vehicle-photo-request-v1", account.toString(), key.toString()); }

@@ -98,7 +98,8 @@ public final class DriverApplicationController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
-    /** A29: {"expectedVersion": n} and, optionally, the candidate's answers about missing pieces; never refused as incomplete. */
+    /** A29: {"expectedVersion": n} and, optionally, the candidate's answers about missing pieces; 409 INCOMPLETE
+     * when something asked before the sending (K94) is neither given nor answered. */
     @PostMapping(path = "/api/v1/driver-applications/{applicationId}/submissions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentDriverApplicationService.ApplicationView> submit(@PathVariable String applicationId,

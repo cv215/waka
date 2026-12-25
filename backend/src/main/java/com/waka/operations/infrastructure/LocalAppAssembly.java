@@ -1163,6 +1163,11 @@ public class LocalAppAssembly {
             JdbcTemplate jdbc, DataSourceTransactionManager tx, AdmissionCrypto crypto, PersistentSessionService sessions) {
         return new com.waka.identity.admission.KeyFilePieces(admin, team, applications, jdbc, tx, crypto, sessions.identityGateHash());
     }
+    /** K94: what a driver gives before sending his file, chosen by the founder alone. */
+    @Bean com.waka.identity.admission.DriverFileSteps driverFileSteps(PersistentSessionService sessions, PersistentAdminService admin, AdminTeam team,
+            JdbcTemplate jdbc, AdmissionCrypto crypto) {
+        return new com.waka.identity.admission.DriverFileSteps(sessions, admin, team, jdbc, crypto);
+    }
     /** A round every ten minutes (the service itself keeps to 18:00 to 21:00 in Douala, once a day per person). */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService fileReminderRounds(com.waka.notifications.DriverFileReminders reminders, Clock clock) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {

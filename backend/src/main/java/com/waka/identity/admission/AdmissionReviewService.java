@@ -125,7 +125,7 @@ public final class AdmissionReviewService {
                     .map(e -> new PhotoRef(e.getKey(), e.getValue())).sorted((a, b) -> a.view.compareTo(b.view)).toList();
             return new Out<>(new Detail(examined.view(), examined.submittedAt(), photos,
                     applications.requirementsLocked(examined.candidate(), applicationId, session.serverTime()),
-                    decisions(applicationId), applications.declarationsLocked(applicationId),
+                    decisions(applicationId), applications.declarationsLocked(examined.candidate(), applicationId, session.serverTime()),
                     com.waka.identity.files.IdentityVideoService.forFile(jdbc, gate, examined.candidate()), level.wire(), own), null);
         }, AdmissionReviewService::refusedByAdmin));
     }

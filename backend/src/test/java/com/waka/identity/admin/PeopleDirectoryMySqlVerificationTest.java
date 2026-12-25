@@ -5,6 +5,7 @@ import com.waka.finance.PaymentService;
 import com.waka.geo.GeoPoint;
 import com.waka.identity.admin.PeopleDirectory.People;
 import com.waka.identity.admin.PeopleDirectory.Person;
+import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
@@ -820,7 +821,7 @@ class PeopleDirectoryMySqlVerificationTest {
             }
         }
         IdentityVideoFixtures.accepted(jdbc, gate, driver.account, clock.instant());
-        applications.submit(driver.token, driver.client, app, UUID.randomUUID(), 2);
+        applications.submit(driver.token, driver.client, app, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
         clock.advance(61);
         var detail = reviews.detail(founder.token, founder.client, founderAdmin, app);
         var waivers = new ArrayList<AdmissionReviewService.Waiver>();

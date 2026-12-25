@@ -48,6 +48,27 @@ public final class PieceReviews {
         return last != null && "accepted".equals(last.result) ? Standing.STILL_VALID : Standing.SENDABLE;
     }
 
+    /**
+     * K94: while a file sent with the essentials is examined, its driver adds what is absent, expired or to correct. What
+     * the examiner may have on his screen is never replaced under his eyes.
+     */
+    public static Standing documentWhileExamined(JdbcTemplate jdbc, String gate, UUID account, String type, String vehicleKey, LocalDate today) {
+        record Doc(String review, LocalDate validUntil) { }
+        var rows = jdbc.query("SELECT review_state,valid_until FROM driver_document WHERE gate_hash=? AND account_id=? AND document_type=? AND vehicle_key=? AND current_marker=1",
+                (rs, n) -> new Doc(rs.getString(1), rs.getObject(2, LocalDate.class)), gate, account.toString(), type, vehicleKey);
+        if (rows.isEmpty() || "to_correct".equals(rows.getFirst().review)) return Standing.SENDABLE;
+        Doc doc = rows.getFirst();
+        if (doc.validUntil != null && doc.validUntil.isBefore(today)) return Standing.SENDABLE;
+        return "accepted".equals(doc.review) ? Standing.STILL_VALID : Standing.UNDER_REVIEW;
+    }
+    public static Standing photoWhileExamined(JdbcTemplate jdbc, String gate, UUID applicationId, String view) {
+        var rows = jdbc.queryForList("SELECT id FROM vehicle_photo WHERE gate_hash=? AND application_id=? AND photo_view=? AND current_marker=1",
+                String.class, gate, applicationId.toString(), view);
+        if (rows.isEmpty()) return Standing.SENDABLE;
+        Judgement last = photoJudgements(jdbc, gate, applicationId).get(rows.getFirst());
+        return last == null ? Standing.UNDER_REVIEW : "accepted".equals(last.result) ? Standing.STILL_VALID : Standing.SENDABLE;
+    }
+
     /** A driver in a change of situation still works with this approved file while he fills in the other one. */
     public static boolean servingFile(JdbcTemplate jdbc, String gate, UUID account) {
         return !jdbc.queryForList("SELECT id FROM driver_application WHERE gate_hash=? AND account_id=? AND serving_marker=1 AND state='approved'",

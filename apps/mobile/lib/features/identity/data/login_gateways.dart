@@ -149,6 +149,11 @@ abstract interface class EmergencyAlertGateway {
   Future<EmergencyReceipt> locateEmergency(LoginSession session, String client, String alertId, RidePoint at);
 }
 
+/// K94: what a driver gives before sending his file, chosen by the founder; nothing about anybody's own file.
+abstract interface class DriverFileStepsGateway {
+  Future<List<String>> beforeSending(LoginSession session, String client);
+}
+
 /// The decision on the candidate's last file when it was refused (K82), null when there is nothing to tell.
 abstract interface class DriverRefusalGateway {
   Future<DriverRefusal?> driverRefusal(LoginSession session, String client);

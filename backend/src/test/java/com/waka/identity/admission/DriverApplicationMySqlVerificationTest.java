@@ -83,6 +83,7 @@ class DriverApplicationMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM driver_application_command WHERE gate_hash=?", gate);
+                jdbc.update("DELETE FROM admission_declaration WHERE gate_hash=?", gate);
                 jdbc.update("DELETE FROM driver_application WHERE gate_hash=?", gate);
                 jdbc.update("DELETE FROM identity_session WHERE gate_hash=?", gate);
                 jdbc.update("DELETE FROM identity_account WHERE gate_hash=?", gate);
@@ -227,7 +228,7 @@ class DriverApplicationMySqlVerificationTest {
         jdbc.update("UPDATE driver_application SET replaces_id=NULL WHERE gate_hash=?", gate);
 
         // Once sent to examination, never.
-        applications.submit(token, client, draft.applicationId(), UUID.randomUUID(), 4);
+        applications.submit(token, client, draft.applicationId(), UUID.randomUUID(), 4, FileAnswers.NOT_NOW);
         assertFailure(AdmissionException.Code.NOT_EDITABLE,
                 () -> applications.changeCategory(token, client, draft.applicationId(), UUID.randomUUID(), 5, "private"));
         assertEquals("taxi", applications.readCurrent(token, client).requestedCategory());
