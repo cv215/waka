@@ -173,6 +173,13 @@ public final class PersistentSessionService {
     java.util.function.Consumer<com.waka.controls.AppService> asking() { return open; }
 
     /**
+     * Founder, 25 December 2026 (« Compte d'examen isolé »): asked for every signed-in request, once its session is known and
+     * before anything is done for it; refuses by throwing ({@link com.waka.controls.ExaminerAccountException}).
+     */
+    private volatile java.util.function.Consumer<UUID> wall = account -> { };
+    public void keptApart(java.util.function.Consumer<UUID> wall) { this.wall = Objects.requireNonNull(wall); }
+
+    /**
      * Opens a session for a Google sign-in already checked by GoogleIdTokenVerifier. The account is the one linked to
      * this Google account, or a new one. Each Google token opens at most one session, until it expires.
      */
@@ -406,6 +413,7 @@ public final class PersistentSessionService {
                     return null;
                 }
                 if (!"ACTIVE".equals(row.accountStatus)) { eraseRecovery(row.id); return null; }
+                wall.accept(row.accountId);
                 Instant idle = now.plus(row.idleMicros, ChronoUnit.MICROS);
                 if (idle.isAfter(row.absolute)) idle = row.absolute;
                 jdbc.update("UPDATE identity_session SET last_seen_at=?,idle_expires_at=? WHERE id=? AND gate_hash=?",
@@ -436,6 +444,7 @@ public final class PersistentSessionService {
                     expireIfDue(row, current); eraseRecovery(row.id); return null;
                 }
                 if (!"ACTIVE".equals(row.accountStatus)) { eraseRecovery(row.id); return null; }
+                wall.accept(row.accountId);
                 Instant idle = current.plus(row.idleMicros, ChronoUnit.MICROS);
                 if (idle.isAfter(row.absolute)) idle = row.absolute;
                 jdbc.update("UPDATE identity_session SET last_seen_at=?,idle_expires_at=? WHERE id=? AND gate_hash=?",
@@ -541,6 +550,7 @@ public final class PersistentSessionService {
                 if (row == null) throw failure(SessionException.Code.INVALID_SESSION);
                 Instant current = now();
                 if (!SessionCrypto.equal(row.contextHash, contextHash) || current.isBefore(row.lastSeenAt) || !usable(row, current)) return null;
+                wall.accept(row.accountId);
                 Instant idle = current.plus(row.idleMicros, ChronoUnit.MICROS);
                 if (idle.isAfter(row.absolute)) idle = row.absolute;
                 // Written a moment ago: the deadline told is the one kept, not a later one.
@@ -975,7 +985,7 @@ public final class PersistentSessionService {
                 throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
             }
             return operation.get();
-        } catch (SessionException | com.waka.controls.ServicePausedException known) { throw known; }
+        } catch (SessionException | com.waka.controls.ServicePausedException | com.waka.controls.ExaminerAccountException known) { throw known; }
         catch (OtpException invalid) {
             throw failure(invalid.code() == OtpException.Code.VERIFICATION_INVALID
                     || invalid.code() == OtpException.Code.INVALID_REQUEST

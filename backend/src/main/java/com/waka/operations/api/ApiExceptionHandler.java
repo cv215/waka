@@ -66,6 +66,12 @@ public final class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return SafeApiProblem.response(409, request, "SERVICE_PAUSED");
     }
 
+    /** Founder, 25 December 2026: an examiner's account asked for something real; its app only simulates it. */
+    @ExceptionHandler(com.waka.controls.ExaminerAccountException.class)
+    public ResponseEntity<SafeApiProblem> handleExaminer(com.waka.controls.ExaminerAccountException apart, HttpServletRequest request) {
+        return SafeApiProblem.response(403, request, "EXAMINER_ACCOUNT");
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<SafeApiProblem> handle(Exception exception, HttpServletRequest request) {
         int status = exception instanceof ErrorResponse error ? error.getStatusCode().value() : 500;

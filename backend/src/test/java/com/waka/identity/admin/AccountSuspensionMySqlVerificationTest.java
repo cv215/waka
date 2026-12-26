@@ -182,7 +182,7 @@ class AccountSuspensionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("account_suspension", "driver_piece_review", "activity_notification_optout", "activity_notification_sent",
+                for (String table : List.of("examiner_account", "account_suspension", "driver_piece_review", "activity_notification_optout", "activity_notification_sent",
                         "activity_optout_day", "voyage_route_interest", "identity_nickname", "voyage_vehicle_seats", "vehicle_condition",
                         "privacy_email_deletion", "account_deletion", "refund_request", "incident_message", "incident",
                         "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area",
@@ -356,6 +356,68 @@ class AccountSuspensionMySqlVerificationTest {
         assertEquals(money, money());
     }
 
+    /** Founder, 25 December 2026 (« Compte d'examen isolé »): Google Play's examiner, kept apart from every real ride and money. */
+    @Test void anExaminersAccountIsTurnedOnByTheFounderOnlyAndTouchesNoRideNorMoney() {
+        var examiners = new com.waka.controls.ExaminerAccounts(jdbc, gate, clock);
+        sessions.keptApart(new com.waka.identity.api.ExaminerWall(examiners));
+        var service = new ExaminerSwitch(admin, suspensions, examiners);
+        var me = new com.waka.identity.application.MeService(sessions, examiners::is);
+        Login paul = login(phone(10)), aminata = login(phone(11));
+        assertNull(asked("GET", "/api/v1/me", () -> me.read(paul.token, paul.client)).examiner());
+
+        // The founder only, on an ordinary account with nothing under way and nothing in its pockets.
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> service.view(agent.token, agent.client, agentAdmin, paul.account));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> service.change(agent.token, agent.client, agentAdmin, paul.account, true));
+        assertAdmin(AdminException.Code.NOT_FOUND, () -> service.change(founder.token, founder.client, founderAdmin, UUID.randomUUID(), true));
+        assertEquals("SELF", service.view(founder.token, founder.client, founderAdmin, founder.account).blockedBy());
+        assertEquals("TEAM", service.view(founder.token, founder.client, founderAdmin, agent.account).blockedBy());
+        fund(aminata, 5_000);
+        assertEquals("MONEY", service.view(founder.token, founder.client, founderAdmin, aminata.account).blockedBy());
+        for (Login refused : List.of(founder, agent, aminata)) {
+            assertAdmin(AdminException.Code.EXAMINER_NOT_POSSIBLE, () -> service.change(founder.token, founder.client, founderAdmin, refused.account, true));
+        }
+        assertEquals(0, count("SELECT COUNT(*) FROM examiner_account WHERE gate_hash=?"));
+
+        String money = money(), rights = rightsAndPosts();
+        var on = service.change(founder.token, founder.client, founderAdmin, paul.account, true);
+        assertTrue(on.examiner());
+        assertEquals(on, service.change(founder.token, founder.client, founderAdmin, paul.account, true), "asked twice, changed once");
+        assertEquals(List.of("EXAMINER_ACCOUNT_ON|FOUNDER|HABILITATIONS|" + founder.account), audits(paul.account));
+
+        // At once: the app is told, the account reads itself, and nothing real begins.
+        assertTrue(asked("GET", "/api/v1/me", () -> me.read(paul.token, paul.client)).examiner());
+        assertNull(asked("GET", "/api/v1/me", () -> me.read(aminata.token, aminata.client)).examiner());
+        apart("POST", "/api/v1/quotes", () -> quotes.create(paul.token, paul.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE));
+        apart("POST", "/api/v1/searches", () -> rides.search(paul.token, paul.client, UUID.randomUUID(), UUID.randomUUID()));
+        apart("PUT", "/api/v1/driver/presence", () -> rides.presence(paul.token, paul.client, true, CENTRE));
+        apart("POST", "/api/v1/payments", () -> pay.pay(paul.token, paul.client, UUID.randomUUID(), "topup", null, "cm.mtn", phone(10), 2_000));
+        apart("POST", "/api/v1/withdrawals", () -> pay.withdraw(paul.token, paul.client, UUID.randomUUID(), "credit", 2_000, "cm.mtn", phone(10)));
+        apart("POST", "/api/v1/driver-applications", () -> applications.create(paul.token, paul.client, UUID.randomUUID(), "taxi"));
+        apart("POST", "/api/v1/voyages/3f2a6b1c-8d4e-4f5a-9b7c-1d2e3f4a5b6c/reservations",
+                () -> voyages.reserve(paul.token, paul.client, UUID.randomUUID(), UUID.randomUUID(), 0, 1, 1));
+        assertThrows(com.waka.controls.ExaminerAccountException.class, () -> sessions.authenticate(paul.token, paul.client), "without a request to look at");
+        assertEquals(money, money());
+        assertEquals(rights, rightsAndPosts());
+        assertNotNull(asked("POST", "/api/v1/quotes", () -> quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE)).quoteId(),
+                "everybody else is untouched");
+
+        // Off: an ordinary account again, at once; its history stays.
+        assertFalse(service.change(founder.token, founder.client, founderAdmin, paul.account, false).examiner());
+        assertNull(asked("GET", "/api/v1/me", () -> me.read(paul.token, paul.client)).examiner());
+        assertNotNull(quotes.create(paul.token, paul.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE).quoteId());
+        assertEquals(List.of("EXAMINER_ACCOUNT_OFF|FOUNDER|HABILITATIONS|" + founder.account, "EXAMINER_ACCOUNT_ON|FOUNDER|HABILITATIONS|" + founder.account),
+                audits(paul.account));
+    }
+
+    private static <T> T asked(String method, String path, Supplier<T> operation) {
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(new org.springframework.mock.web.MockHttpServletRequest(method, path)));
+        try { return operation.get(); } finally { org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes(); }
+    }
+    private static void apart(String method, String path, Supplier<?> operation) {
+        assertThrows(com.waka.controls.ExaminerAccountException.class, () -> asked(method, path, operation), path);
+    }
+
     @Test void nobodySuspendsHimselfNorTheFounderTheTeamIsTheFoundersAndForeignIdentifiersGive404() {
         Login paul = login(phone(10)), mireille = login(phone(3)), rose = login(phone(4));
         admin.grant(founder.token, founder.client, founderAdmin, mireille.account, AdminFunction.STATISTICS, "STATISTIQUES_MENSUELLES");
@@ -499,7 +561,7 @@ class AccountSuspensionMySqlVerificationTest {
     /** Event, reason code, scope and author of the account's audit entries, newest first. */
     private List<String> audits(UUID account) {
         return jdbc.query("SELECT event_type,reason_code,actor_scope,actor_ref FROM audit_event WHERE object_type='identity_account' AND object_ref=? "
-                + "AND event_type IN ('ACCOUNT_SUSPENDED','ACCOUNT_SUSPENSION_LIFTED') ORDER BY id DESC",
+                + "AND event_type IN ('ACCOUNT_SUSPENDED','ACCOUNT_SUSPENSION_LIFTED','EXAMINER_ACCOUNT_ON','EXAMINER_ACCOUNT_OFF') ORDER BY id DESC",
                 (rs, n) -> rs.getString(1) + "|" + rs.getString(2) + "|" + rs.getString(3) + "|" + rs.getString(4), account.toString());
     }
     private int openSessions(UUID account) {

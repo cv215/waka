@@ -305,7 +305,15 @@ public class LocalAppAssembly {
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         }
     }
-    @Bean MeService meService(PersistentSessionService sessions) { return new MeService(sessions); }
+    @Bean MeService meService(PersistentSessionService sessions, com.waka.controls.ExaminerAccounts examiners) {
+        return new MeService(sessions, examiners::is);
+    }
+    /** Founder, 25 December 2026 (« Compte d'examen isolé »): Google Play's examiner, kept apart from every real ride and money. */
+    @Bean com.waka.controls.ExaminerAccounts examinerAccounts(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
+        var examiners = new com.waka.controls.ExaminerAccounts(jdbc, sessions.identityGateHash(), clock);
+        sessions.keptApart(new com.waka.identity.api.ExaminerWall(examiners));
+        return examiners;
+    }
     /**
      * Sign-in with Google (founder, 3 December 2026). WAKA_GOOGLE_OAUTH_CLIENT_IDS lists Ouimoon's OAuth client ids (web
      * and Android, comma-separated, not secret); without it Google sign-in answers 503 and phone sign-in works as before.
@@ -751,6 +759,11 @@ public class LocalAppAssembly {
     /** Founder, 19 December 2026 (« Les 4 corrections »): suspending an account and lifting it, ASSISTANCE. */
     @Bean com.waka.identity.admin.AccountSuspensions accountSuspensions(PersistentAdminService admin, AdminTeam team) {
         return new com.waka.identity.admin.AccountSuspensions(admin, team);
+    }
+    /** Founder, 25 December 2026: he alone turns an account into an examiner's, and back. */
+    @Bean com.waka.identity.admin.ExaminerSwitch examinerSwitch(PersistentAdminService admin,
+            com.waka.identity.admin.AccountSuspensions accountSuspensions, com.waka.controls.ExaminerAccounts examiners) {
+        return new com.waka.identity.admin.ExaminerSwitch(admin, accountSuspensions, examiners);
     }
     /** Founder, 6 December 2026 (« Alertes, puis toi »): the payment disputes waiting more than 24 hours, told to him. */
     @Bean com.waka.identity.admin.PaymentDisputeWatch paymentDisputeWatch(PersistentAdminService admin, EmailAccounts emailAccounts, Clock clock) {

@@ -56,7 +56,9 @@ public final class AdminException extends RuntimeException {
         /** Founder, 21 December 2026: the prices on sale are no longer those he was looking at. */
         PRICES_CHANGED,
         /** Founder, 21 December 2026: a price would leave half to twice the one of 21 December 2026, or a VIP would cost less than a seat. */
-        PRICES_OUT_OF_RANGE }
+        PRICES_OUT_OF_RANGE,
+        /** Founder, 25 December 2026: only an ordinary active account, with nothing under way nor money, becomes an examiner's. */
+        EXAMINER_NOT_POSSIBLE }
     private final Code code;
     private final long retryAfterSeconds;
     public AdminException(Code code) { this(code, 0); }
