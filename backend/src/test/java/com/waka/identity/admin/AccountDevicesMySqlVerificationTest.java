@@ -159,9 +159,8 @@ class AccountDevicesMySqlVerificationTest {
                 "every kind, in the same order; 31 days ago and a closing account are not counted");
         assertEquals(3, totals.people(), "b uses two kinds and counts once");
         assertEquals(1, journal("ACCOUNT_DEVICES_READ", founder));
-        assertEquals(AdminException.Code.RATE_LIMITED, assertThrows(AdminException.class,
-                () -> devices.totals(founder.token, client, founderAdmin)).code(), "one reading every 5 seconds per session");
-        assertEquals(1, journal("ACCOUNT_DEVICES_READ", founder), "a refused reading is written nowhere");
+        for (int again = 0; again < 5; again++) assertEquals(totals, devices.totals(founder.token, client, founderAdmin), "a page read again at once shows the same counts");
+        assertEquals(1, journal("ACCOUNT_DEVICES_READ", founder), "read again within 5 seconds: the same reading, one line in the journal");
 
         grant(marie, "STATISTICS");
         char[] marieAdmin = openSession(marie);

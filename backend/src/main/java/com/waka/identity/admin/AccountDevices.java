@@ -45,13 +45,14 @@ public final class AccountDevices {
     /** {@code found}: an open account has this address; {@code devices} newest first, empty when it never sent one. */
     public record Found(boolean found, List<Seen> devices) { }
     private record Allowed<T>(T value, AdminException.Code refusal, long retryAfter) { }
+    private record Reading(Instant at, Totals totals) { }
 
     private final PersistentSessionService sessions;
     private final PersistentAdminService admin;
     private final JdbcTemplate jdbc;
     private final String gate;
     /** The last reading of each administrative session (a few hundred at most: sessions last 15 minutes idle). */
-    private final Map<String, Instant> lastReading = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, Reading> lastReading = new java.util.concurrent.ConcurrentHashMap<>();
 
     public AccountDevices(PersistentSessionService sessions, PersistentAdminService admin) {
         this.sessions = Objects.requireNonNull(sessions);
@@ -80,21 +81,22 @@ public final class AccountDevices {
         return written > 0;
     }
 
-    /** STATISTICS: how many open accounts opened Ouimoon on each kind in the last 30 days. */
+    /**
+     * STATISTICS: how many open accounts opened Ouimoon on each kind in the last 30 days. Read again within 5 seconds by the
+     * same administrative session: the same answer, one line in the journal, never a refusal (26 December 2026).
+     */
     public Totals totals(char[] token, String client, char[] adminToken) {
         Allowed<Totals> allowed = admin.withAdmin(token, client, adminToken, AdminFunction.STATISTICS, (session, context) -> {
             Instant now = context.serverTime();
             String adminSession = context.adminSessionId().toString();
-            Instant last = lastReading.get(adminSession);
-            if (last != null && now.isBefore(last.plus(READING_SPACING))) {
-                long wait = Math.max(1, Duration.between(now, last.plus(READING_SPACING)).toMillis() / 1000 + 1);
-                return new Allowed<Totals>(null, AdminException.Code.RATE_LIMITED, wait);
-            }
-            lastReading.put(adminSession, now);
-            if (lastReading.size() > 1_000) lastReading.values().removeIf(at -> at.isBefore(now.minus(Duration.ofHours(1))));
+            Reading last = lastReading.get(adminSession);
+            if (last != null && now.isBefore(last.at().plus(READING_SPACING))) return new Allowed<>(last.totals(), null, 0);
             admin.auditEvent(now, "ACCOUNT_DEVICES_READ", context.accountId().toString(), AdminFunction.STATISTICS.name(),
                     "account_device", "ALL", "COUNTS_ONLY", adminSession);
-            return new Allowed<>(compute(now), null, 0);
+            Totals totals = compute(now);
+            lastReading.put(adminSession, new Reading(now, totals));
+            if (lastReading.size() > 1_000) lastReading.values().removeIf(reading -> reading.at().isBefore(now.minus(Duration.ofHours(1))));
+            return new Allowed<>(totals, null, 0);
         }, code -> new Allowed<Totals>(null, code, 0));
         if (allowed.refusal() != null) throw new AdminException(allowed.refusal(), allowed.retryAfter());
         return allowed.value();

@@ -210,9 +210,9 @@ class ConnectionZonesMySqlVerificationTest {
         assertEquals(new ConnectionZones.Count(0, 0, 2), view.unknown(), "the founder and Marie, who never sent a town");
         assertEquals(new ConnectionZones.Count(1, 3, 4), view.total(), "every registered account");
         assertEquals(1, journal(founder), "each reading is in the journal");
-        assertEquals(AdminException.Code.RATE_LIMITED, assertThrows(AdminException.class,
-                () -> zones.view(founder.token, client, founderAdmin)).code(), "one reading every 5 seconds per session");
-        assertEquals(1, journal(founder), "a refused reading is written nowhere");
+        // Founder, 26 December 2026: « il faut que ca arrete de faire ca à la moindre recharge ». Reading again is never refused.
+        for (int again = 0; again < 5; again++) assertEquals(view, zones.view(founder.token, client, founderAdmin), "a page read again at once shows the same counts");
+        assertEquals(1, journal(founder), "read again within 5 seconds: the same reading, one line in the journal");
         clock.advance(5);
         zones.view(founder.token, client, founderAdmin);
         assertEquals(2, journal(founder));

@@ -37,8 +37,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *   « pour toujours [...] c'est un tracking annonyme »: each day (Douala time), a person is also counted once in their
  *   first town of the day and their kind in connection_city_day, which is tied to no account and kept for ever.</li>
  *   <li>Its own function, CONNECTION_ZONES (« Connexions par ville »), given by the super administrator only; each
- *   reading is written to the audit journal, at most one every 5 seconds per administrative session; the counts are kept
- *   60 seconds, the same for every holder.</li>
+ *   reading is written to the audit journal, at most one line every 5 seconds per administrative session (read again at
+ *   once, the page shows the same counts); the counts are kept 60 seconds, the same for every holder.</li>
  * </ul>
  */
 public final class ConnectionZones {
@@ -140,22 +140,21 @@ public final class ConnectionZones {
 
     /**
      * CONNECTION_ZONES: the towns with their counts. The reading is written to the audit journal first, in the same
-     * transaction as the check of the rights; a second reading of the same administrative session within 5 seconds is
-     * refused (RATE_LIMITED) and written nowhere.
+     * transaction as the check of the rights. A second reading of the same administrative session within 5 seconds is the
+     * same reading: the kept counts, no second line, never a refusal (founder, 26 December 2026: « il faut que ca arrete
+     * de faire ca à la moindre recharge »: the home page said « Trop d'essais » when it was reloaded).
      */
     public View view(char[] token, String client, char[] adminToken) {
         Allowed allowed = admin.withAdmin(token, client, adminToken, AdminFunction.CONNECTION_ZONES, (session, context) -> {
             Instant now = context.serverTime();
             String adminSession = context.adminSessionId().toString();
             Instant last = lastReading.get(adminSession);
-            if (last != null && now.isBefore(last.plus(READING_SPACING))) {
-                long wait = Math.max(1, Duration.between(now, last.plus(READING_SPACING)).toMillis() / 1000 + 1);
-                return new Allowed(null, AdminException.Code.RATE_LIMITED, wait, null);
+            if (last == null || !now.isBefore(last.plus(READING_SPACING))) {
+                lastReading.put(adminSession, now);
+                if (lastReading.size() > 1_000) lastReading.values().removeIf(at -> at.isBefore(now.minus(Duration.ofHours(1))));
+                admin.auditEvent(now, "CONNECTION_ZONES_READ", context.accountId().toString(), AdminFunction.CONNECTION_ZONES.name(),
+                        "connection_city", "ALL", "COUNTS_ONLY", adminSession);
             }
-            lastReading.put(adminSession, now);
-            if (lastReading.size() > 1_000) lastReading.values().removeIf(at -> at.isBefore(now.minus(Duration.ofHours(1))));
-            admin.auditEvent(now, "CONNECTION_ZONES_READ", context.accountId().toString(), AdminFunction.CONNECTION_ZONES.name(),
-                    "connection_city", "ALL", "COUNTS_ONLY", adminSession);
             Instant countFrom = StatisticsBaselines.read(jdbc, gate).get(StatisticsBaselines.Category.CONNECTIONS);
             return new Allowed(now, null, 0, countFrom);
         }, code -> new Allowed(null, code, 0, null));

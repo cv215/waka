@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'admin_api.dart' show ApiProblem;
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'email_budget_page.dart' show doualaMoment, emailUsageLine;
@@ -131,10 +132,13 @@ class TaskBoard extends ChangeNotifier {
     final found = <AdminTask>[];
     final problems = <String>[];
     final now = _now();
-    Future<void> read(String what, Future<void> Function() action) async {
+    // [shown]: a figure already on the screen, read again too soon (429), stays as it is without a word (founder, 26 December
+    // 2026: « il faut que ca arrete de faire ca à la moindre recharge »). Any other failure is still said.
+    Future<void> read(String what, Future<void> Function() action, {Object? shown}) async {
       try {
         await action();
       } on Object catch (problem) {
+        if (shown != null && problem is ApiProblem && problem.status == 429) return;
         session.handleSessionLoss(problem);
         problems.add('$what : ${messageFor(problem)}');
       }
@@ -327,13 +331,13 @@ class TaskBoard extends ChangeNotifier {
       }),
       if (session.canManageTeam && readsSummary) read('Équipe', () async {
         _team = await api.team(client, ref, admin);
-      }),
+      }, shown: _team),
       if (session.canSeeStatistics && readsSummary) read('Activité', () async {
         _week = await api.statistics(client, ref, admin, 7);
-      }),
+      }, shown: _week),
       if (session.canSeeConnectionZones && readsSummary) read('Connectés', () async {
         _zones = await api.connectionZones(client, ref, admin);
-      }),
+      }, shown: _zones),
       // Founder, 6 December 2026: 80 % of the hour or of the day, or the limit reached, waits for whoever may raise it.
       if (session.canManageEmailBudget) read('Budget d’e-mails', () async {
         final budget = await api.emailBudget(client, ref, admin);

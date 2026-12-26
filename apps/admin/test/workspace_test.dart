@@ -9,6 +9,7 @@ import 'package:waka_admin/src/pages.dart';
 import 'package:waka_admin/src/shell.dart' show phoneOrder, sectionsFor;
 import 'package:waka_admin/src/tasks.dart';
 
+import 'connection_zones_test.dart' as cz;
 import 'governance_test.dart' as g;
 import 'statistics_test.dart' as st;
 
@@ -228,6 +229,26 @@ void main() {
       expect(find.textContaining('Contrôles de l’argent : '), broken ? findsOneWidget : findsNothing);
       if (broken) expect(find.text('Une partie n’a pas pu être lue.'), findsOneWidget);
     }
+  });
+
+  // Founder, 26 December 2026: « il faut que ca arrete de faire ca à la moindre recharge ».
+  testWidgets('accueil rechargé aussitôt : le dernier chiffre reste, sans « Trop d’essais »', (tester) async {
+    await tester.runAsync(() async {
+      final (server, s, _) = await g.ready(['HABILITATIONS', 'CONNECTION_ZONES']);
+      server.on('GET /api/v1/admin/statistics/zones', (_) => g.json(200, cz.zones()));
+      server.on('GET /api/v1/admin/statistics/zones', (_) => g.problem(429, 'RATE_LIMITED'));
+      server.on('GET /api/v1/admin/statistics/zones', (_) => g.problem(503, 'UNAVAILABLE'));
+      final board = TaskBoard(s);
+      await board.load();
+      final first = board.zones;
+      expect(first, isNotNull);
+      await board.load();
+      expect(board.problems, isEmpty, reason: 'relu trop vite : rien à dire à l’écran');
+      expect(board.zones, same(first));
+      await board.load();
+      expect(board.problems.single, startsWith('Connectés : '), reason: 'une vraie panne se dit toujours');
+      board.dispose();
+    });
   });
 
   testWidgets('téléphone : le fondateur arrive sur « Accueil », quatre onglets, le reste sous « Plus »', (tester) async {
