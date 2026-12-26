@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'admin_api.dart';
+import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'models.dart';
 import 'tasks.dart';
@@ -45,27 +46,28 @@ class _VoyageSeatsPageState extends State<VoyageSeatsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
     final items = _items ?? const <VoyageSeatsItem>[];
-    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    final width = MediaQuery.sizeOf(context).width;
+    final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     return Scaffold(
       appBar: AppBar(title: const Text('Places des voyages'), actions: [
         IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
-        Text('Seules les voitures approuvées de 7 occupants ou plus (chauffeur compris) apparaissent. Les courses en ville '
-            'restent à 4 passagers au plus, et un client réserve 5 places au plus à la fois.', style: text.bodySmall),
-        const SizedBox(height: 12),
-        if (_error != null) Semantics(liveRegion: true, child: Text(_error!)),
-        if (_items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
-            child: Text('Aucun minibus ni car approuvé pour l’instant.', textAlign: TextAlign.center)),
+        AdminHeading(_items != null && items.isEmpty ? 'Aucun minibus ni car approuvé pour l’instant.' : 'Minibus et cars',
+            icon: Icons.airport_shuttle_outlined, count: items.isEmpty ? null : '${items.length}',
+            subtitle: 'Les courses en ville restent à 4 passagers au plus.'),
+        const AdminHelp(title: 'Quelles limites en voyage ?', child: Text(
+            'Véhicules approuvés à partir de 7 occupants, chauffeur compris. Maximum 5 places par réservation.')),
+        if (_error != null) Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true)),
         for (final (i, item) in items.indexed) ...[
-          if (i > 0) const Divider(indent: 66),
+          if (i > 0) const Divider(indent: 40),
           TaskRow(
             icon: Icons.airport_shuttle_outlined,
             title: '${item.firstName ?? 'Chauffeur'} · ${item.car.isEmpty ? 'Voiture du dossier' : item.car}',
-            detail: '${item.authorizedTotalCapacity} occupants sur la carte grise · '
-                '${item.voyageSeats == null ? 'voyages : ${item.cityPassengers ?? '?'} places (dossier)' : 'voyages : ${item.voyageSeats} places'}',
+            detail: 'Carte grise · ${item.authorizedTotalCapacity} occupants'
+                '${item.voyageSeats == null ? ' · ${item.cityPassengers ?? '?'} places au dossier' : ''}',
+            actionLabel: 'Modifier',
             pill: item.voyageSeats == null ? 'À fixer' : '${item.voyageSeats}',
             onTap: () async {
               final changed = await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(
@@ -119,36 +121,42 @@ class _VoyageSeatsEditPageState extends State<VoyageSeatsEditPage> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
+    final width = MediaQuery.sizeOf(context).width;
+    final side = width > 760 ? (width - 700) / 2 : width < 600 ? 16.0 : 24.0;
     final choices = [for (var n = VoyageSeatsItem.minSet; n <= item.maxVoyageSeats; n++) n];
     return Scaffold(
       appBar: AppBar(title: const Text('Places en voyage')),
-      body: ListView(padding: const EdgeInsets.all(24), children: [
-        Text([if (item.firstName != null) item.firstName!, if (item.car.isNotEmpty) item.car].join(' · '), style: text.titleMedium),
-        const SizedBox(height: 4),
-        Text('Carte grise : ${item.authorizedTotalCapacity} occupants, chauffeur compris.'),
-        Text('Courses en ville : ${item.cityPassengers == null ? '?' : math.min(4, item.cityPassengers!)} passagers (dossier approuvé, inchangé).'),
+      body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
+        AdminPanel(children: [
+          AdminHeading([if (item.firstName != null) item.firstName!, if (item.car.isNotEmpty) item.car,
+              if (item.firstName == null && item.car.isEmpty) 'Voiture du dossier'].join(' · '),
+              icon: Icons.airport_shuttle_outlined),
+          Text('Carte grise : ${item.authorizedTotalCapacity} occupants, chauffeur compris.'),
+          Text('Courses en ville : ${item.cityPassengers == null ? '?' : math.min(4, item.cityPassengers!)} passagers (inchangé).'),
+        ]),
         const SizedBox(height: 16),
         DropdownButtonFormField<int>(
-          initialValue: _seats,
+          initialValue: _seats, isExpanded: true,
           decoration: const InputDecoration(labelText: 'Places proposées en voyage'),
           items: [for (final n in choices) DropdownMenuItem(value: n, child: Text('$n places'))],
           onChanged: _busy ? null : (value) => setState(() => _seats = value),
         ),
         const SizedBox(height: 8),
-        Text('Au plus ${item.maxVoyageSeats} : la capacité de la carte grise moins le chauffeur, et jamais plus de 30. '
-            'Vérifie sur la carte grise du dossier avant d’enregistrer. Si le chauffeur change de voiture, il revient '
-            'aux places de son dossier. Chaque changement reste au journal.', style: text.bodySmall),
+        AdminNotice('Vérifie la carte grise avant d’enregistrer. Maximum ${item.maxVoyageSeats} places hors chauffeur, '
+            'sans dépasser 30.', icon: Icons.fact_check_outlined),
+        const SizedBox(height: 8),
+        const Text('Changement de voiture : retour aux places du dossier. Chaque modification est journalisée.'),
         const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _busy || _seats == null || _seats == item.voyageSeats ? null : () => _save(_seats),
-          child: const Text('Enregistrer les places'),
-        ),
-        if (item.voyageSeats != null) ...[
-          const SizedBox(height: 8),
-          OutlinedButton(onPressed: _busy ? null : () => _save(null), child: const Text('Revenir aux places du dossier')),
-        ],
-        if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!))),
+        AdminActions(children: [
+          FilledButton.icon(
+            onPressed: _busy || _seats == null || _seats == item.voyageSeats ? null : () => _save(_seats),
+            icon: const Icon(Icons.save_outlined), label: const Text('Enregistrer les places'),
+          ),
+          if (item.voyageSeats != null) OutlinedButton.icon(onPressed: _busy ? null : () => _save(null),
+              icon: const Icon(Icons.restore), label: const Text('Revenir aux places du dossier')),
+        ]),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
+            child: Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true))),
       ]),
     );
   }

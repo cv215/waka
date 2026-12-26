@@ -124,7 +124,7 @@ class _FinancePageState extends State<FinancePage> {
       const Divider(height: 32),
       AdminHeading('À régler', icon: Icons.receipt_long_outlined, count: _cases?.length.toString()),
       const SizedBox(height: 6),
-      Text('Vérifie le tableau de bord du prestataire avant de décider. Une décision contraire sera refusée.',
+      Text('Vérifie le tableau de bord du prestataire. Toute décision contraire sera refusée.',
           style: theme.textTheme.bodyMedium),
       if (_cases != null && _cases!.isEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
         Icon(Icons.check_circle_outline, size: 18, color: AdminColors.green),
@@ -137,10 +137,11 @@ class _FinancePageState extends State<FinancePage> {
               style: theme.textTheme.titleMedium),
           Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
             Text('${shortDate(c.createdAt)} · ${c.id}', style: theme.textTheme.bodySmall),
-            TextButton(onPressed: _busy ? null : () => _resolve(c), child: const Text('Régler')),
+            FilledButton.icon(onPressed: _busy ? null : () => _resolve(c),
+                icon: const Icon(Icons.fact_check_outlined), label: const Text('Régler')),
           ]),
         ])),
-      const AdminHelp(title: 'Quelles opérations apparaissent ici ?', child: Text(
+      const AdminHelp(title: 'Quelles opérations ?', child: Text(
           'Les montants incohérents et les opérations sans statut final après une heure.')),
       const Divider(height: 32),
       // E5: a credit moves money between the ledger's accounts, so the totals above are read again. The key keeps the
@@ -206,8 +207,7 @@ extension on _FinancePageState {
       if (b.frozen) {
         lines.add(alert('Le prestataire bloque ce compte. Contacte-le avant de valider des retraits.'));
       } else if (b.low) {
-        lines.add(alert('Il reste moins de ${ProviderBalance.lowPercent} % du solde de départ. Prévois une recharge '
-            'ou un contact avec le prestataire avant que les retraits ne bloquent.'));
+        lines.add(alert('Il reste moins de ${ProviderBalance.lowPercent} % du solde de départ. Recharge ou contacte le prestataire avant le blocage des retraits.'));
       }
       lines.add(AdminFacts([('En attente', francs(b.pendingXaf!)), ('Bloqué', francs(b.frozenXaf!))]));
       lines.add(Text([
@@ -216,7 +216,7 @@ extension on _FinancePageState {
       ].join(' · '), style: theme.textTheme.bodySmall));
     }
     if (o != null) {
-      lines.add(Text('Pour comparer, le registre Ouimoon attend ${francs(o.expectedAtProviderXaf)} chez le prestataire.',
+      lines.add(Text('Comparatif · le registre Ouimoon attend ${francs(o.expectedAtProviderXaf)}.',
           style: theme.textTheme.bodySmall));
     }
     if (_balanceMessage != null) {
@@ -227,9 +227,11 @@ extension on _FinancePageState {
         AdminHeading('Solde chez $name', icon: Icons.account_balance_outlined),
         ...lines,
         const Divider(),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          OutlinedButton(onPressed: _balanceBusy ? null : _readBalance, child: const Text('Relire le solde')),
-          if (canRestart) TextButton(onPressed: _balanceBusy ? null : _restart, child: const Text('Repartir du solde actuel')),
+        AdminActions(children: [
+          FilledButton.icon(onPressed: _balanceBusy ? null : _readBalance,
+              icon: const Icon(Icons.refresh), label: const Text('Relire le solde')),
+          if (canRestart) OutlinedButton.icon(onPressed: _balanceBusy ? null : _restart,
+              icon: const Icon(Icons.restart_alt), label: const Text('Repartir du solde actuel')),
         ]),
         AdminHelp(title: 'Comment lire la jauge ?', child: Text(
             'Chaque prestataire a sa jauge, calculée depuis son premier solde ou le dernier départ choisi.\n\n'

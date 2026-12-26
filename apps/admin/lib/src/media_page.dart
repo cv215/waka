@@ -220,12 +220,16 @@ class _MediaPageState extends State<MediaPage> {
 
   Future<void> _delete(MediaItem item) async {
     final sure = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      scrollable: true,
       title: const Text('Supprimer ce fichier ?'),
-      content: Text('« ${item.name} » sera effacé pour toute l’équipe. La suppression est définitive et inscrite au journal.'),
+      content: Text('« ${item.name} » sera supprimé définitivement pour toute l’équipe. Action inscrite au journal.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
+        OutlinedButton.icon(onPressed: () => Navigator.pop(context, false), icon: const Icon(Icons.close), label: const Text('Annuler')),
         FilledButton(style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
-            onPressed: () => Navigator.pop(context, true), child: const Text('Supprimer')),
+            onPressed: () => Navigator.pop(context, true), child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.delete_outline, size: 18), SizedBox(width: 8), Flexible(child: Text('Supprimer')),
+            ])),
       ],
     ));
     if (sure != true || !mounted) return;
@@ -252,21 +256,21 @@ class _MediaPageState extends State<MediaPage> {
     return RefreshIndicator(onRefresh: () => _run(_load), color: AdminColors.ink, child: CustomScrollView(slivers: [
       SliverPadding(
         padding: EdgeInsets.fromLTRB(side, narrow ? 12 : 28, side, 16),
-        sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Expanded(child: Text('Médiathèque', style: text.headlineSmall)),
             IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load), icon: const Icon(Icons.refresh)),
           ]),
+          Text('Partage avec l’équipe · PNG, JPEG ou PDF · 10 Mo max.', style: text.bodySmall),
           const SizedBox(height: 10),
-          AdminPanel(gap: 8, children: [
-            const AdminHeading('Fichiers partagés avec l’équipe', icon: Icons.folder_open_outlined,
-                subtitle: 'PNG, JPEG ou PDF · 10 Mo maximum'),
+          AdminActions(children: [
             FilledButton.icon(onPressed: _sending != null ? null : _add, icon: const Icon(Icons.upload_outlined),
                 label: const Text('Ajouter un fichier')),
-            Text('Chaque envoi et chaque suppression figurent au journal.', style: text.bodySmall),
           ]),
-          const AdminHelp(title: 'Que deviennent les données des images ?', child: Text(
-            'Le serveur retire les informations de localisation et les références de l’appareil photo.')),
+          const SizedBox(height: 6),
+          Text('Envois et suppressions inscrits au journal.', style: text.bodySmall),
+          const AdminHelp(title: 'Confidentialité des images', child: Text(
+            'Le serveur retire la localisation et les références de l’appareil photo.')),
           if (_sending != null) ...[
             const SizedBox(height: 12),
             Text('Envoi de « $_sending »…', style: text.bodyMedium),
@@ -276,12 +280,16 @@ class _MediaPageState extends State<MediaPage> {
           if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
               child: Semantics(liveRegion: true, child: Text(_message!))),
           if (_retry != null && _sending == null) Padding(padding: const EdgeInsets.only(top: 8),
-              child: OutlinedButton(onPressed: () => _send(_retry!), child: const Text('Réessayer l’envoi'))),
-          const SizedBox(height: 16),
+              child: AdminActions(children: [
+                OutlinedButton.icon(onPressed: () => _send(_retry!), icon: const Icon(Icons.refresh), label: const Text('Réessayer l’envoi')),
+              ])),
+          const SizedBox(height: 8),
           if (items == null && _busy) const LinearProgressIndicator(minHeight: 2),
-          if (items == null && !_busy) OutlinedButton(onPressed: () => _run(_load), child: const Text('Réessayer')),
+          if (items == null && !_busy) AdminActions(children: [
+            OutlinedButton.icon(onPressed: () => _run(_load), icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
+          ]),
           if (items != null && items.isNotEmpty)
-            Text('${items.length} fichier${items.length == 1 ? '' : 's'}, le plus récent d’abord', style: text.bodySmall),
+            Text('${items.length} fichier${items.length == 1 ? '' : 's'} · Plus récents en premier', style: text.titleSmall),
           // Founder, 6 December 2026: the PDFs stay, and a downloaded one is opened in the browser, never in a PDF reader.
           if (items != null && items.any((i) => !i.isImage)) const _PdfReminder(),
           if (items != null && items.isEmpty) const _Empty(),
@@ -289,24 +297,28 @@ class _MediaPageState extends State<MediaPage> {
       ),
       if (items != null && items.isNotEmpty) SliverLayoutBuilder(builder: (context, box) {
         final width = box.crossAxisExtent - 2 * side;
-        final columns = width < 278 || (scale > 1.3 && width < 380) ? 1 : math.max(2, (width + 12) ~/ 192);
-        final tile = (width - 12 * (columns - 1)) / columns;
+        final columns = math.max(1, (width + 12) ~/ (320 * scale.clamp(1.0, 1.65)));
+        Widget tile(MediaItem item) => _MediaTile(
+          key: ValueKey(item.id),
+          item: item,
+          thumbnail: _Thumbnail(key: ValueKey('thumb-${item.id}'), item: item, load: _thumbnail),
+          downloading: _downloading.contains(item.id),
+          onDownload: () => _download(item),
+          onDelete: item.mine || s.canDeleteAnyMedia ? (_busy ? null : () => _delete(item)) : null,
+          canDelete: item.mine || s.canDeleteAnyMedia,
+        );
         return SliverPadding(
           padding: EdgeInsets.fromLTRB(side, 0, side, 32),
-          sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisSpacing: 12,
-                crossAxisSpacing: 12, mainAxisExtent: tile + 64 + 80 * scale),
-            delegate: SliverChildBuilderDelegate(childCount: items.length, (context, i) {
-              final item = items[i];
-              return _MediaTile(
-                key: ValueKey(item.id),
-                item: item,
-                thumbnail: _Thumbnail(key: ValueKey('thumb-${item.id}'), item: item, load: _thumbnail),
-                downloading: _downloading.contains(item.id),
-                onDownload: () => _download(item),
-                onDelete: item.mine || s.canDeleteAnyMedia ? (_busy ? null : () => _delete(item)) : null,
-                canDelete: item.mine || s.canDeleteAnyMedia,
-              );
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate(childCount: (items.length / columns).ceil(), (context, row) {
+              final first = row * columns;
+              return Padding(padding: const EdgeInsets.only(bottom: 12),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  for (var i = 0; i < columns; i++) ...[
+                    if (i > 0) const SizedBox(width: 12),
+                    Expanded(child: first + i < items.length ? tile(items[first + i]) : const SizedBox.shrink()),
+                  ],
+                ]));
             }),
           ),
         );
@@ -323,15 +335,7 @@ class _PdfReminder extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 10),
-    child: Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.picture_as_pdf_outlined, size: 20, color: AdminColors.ink),
-        const SizedBox(width: 10),
-        Expanded(child: Text(pdfReminder, style: Theme.of(context).textTheme.bodyMedium)),
-      ]),
-    ),
+    child: const AdminNotice(pdfReminder, icon: Icons.picture_as_pdf_outlined),
   );
 }
 
@@ -340,14 +344,7 @@ class _Empty extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 28),
-    child: Center(child: Column(children: [
-      Icon(Icons.photo_library_outlined, size: 40, color: AdminColors.mute),
-      const SizedBox(height: 10),
-      Text('Aucun fichier pour l’instant', style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 4),
-      Text('Ajoute les affiches, logos et visuels de Ouimoon pour les partager avec l’équipe.',
-          style: Theme.of(context).textTheme.bodySmall, textAlign: TextAlign.center),
-    ])),
+    child: Center(child: Text('Aucun fichier pour l’instant', style: Theme.of(context).textTheme.titleMedium)),
   );
 }
 
@@ -364,36 +361,41 @@ class _MediaTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final kind = item.isImage ? item.extension == 'png' ? 'PNG' : 'JPEG' : 'PDF';
-    // The date before the name: on a narrow phone the name is what gets shortened, never the date.
+    // Keep the date next to the author even when the file name wraps.
     final who = '${shortDayLabel(item.uploadedAt.toLocal())} · ${item.mine ? 'Toi' : item.uploadedBy}';
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: AdminColors.paper, borderRadius: AdminRadii.tile, border: Border.all(color: AdminColors.line)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        AspectRatio(aspectRatio: 1, child: thumbnail),
-        const Divider(height: 1),
-        Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(10, 8, 10, 0), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.titleSmall),
-            const SizedBox(height: 2),
-            LayoutBuilder(builder: (context, box) => Text(
-                [kind, sizeLabel(item.sizeBytes), if (item.isImage && box.maxWidth >= 170) '${item.width}×${item.height}'].join(' · '),
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall)),
-            Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall),
-          ],
-        ))),
-        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-          IconButton(
-            tooltip: 'Télécharger',
-            onPressed: downloading ? null : onDownload,
-            icon: downloading
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.download_outlined),
-          ),
-          if (canDelete) IconButton(tooltip: 'Supprimer', onPressed: onDelete, icon: const Icon(Icons.delete_outline)),
-        ]),
+    final details = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(item.name, style: text.titleSmall),
+      const SizedBox(height: 4),
+      Text([kind, sizeLabel(item.sizeBytes), if (item.isImage) '${item.width}×${item.height}'].join(' · '), style: text.bodySmall),
+      Text(who, style: text.bodySmall),
+    ]);
+    return AdminPanel(padding: 12, gap: 12, children: [
+      LayoutBuilder(builder: (context, box) {
+        final stack = box.maxWidth < MediaQuery.textScalerOf(context).scale(14) * 17;
+        final preview = ClipRRect(borderRadius: AdminRadii.control,
+            child: SizedBox.square(dimension: stack ? math.min(200.0, box.maxWidth) : 100, child: thumbnail));
+        if (stack) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [preview, const SizedBox(height: 8), details]);
+        }
+        return Row(children: [preview, const SizedBox(width: 12), Expanded(child: details)]);
+      }),
+      AdminActions(minWidth: 140, children: [
+        Tooltip(message: 'Télécharger', excludeFromSemantics: true, child: FilledButton.icon(
+          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
+          onPressed: downloading ? null : onDownload,
+          icon: downloading
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.download_outlined, size: 18),
+          label: const Text('Télécharger', textAlign: TextAlign.center),
+        )),
+        if (canDelete) Tooltip(message: 'Supprimer', excludeFromSemantics: true, child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(48, 52),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
+            onPressed: onDelete, icon: const Icon(Icons.delete_outline, size: 18),
+            label: const Text('Supprimer', textAlign: TextAlign.center))),
       ]),
-    );
+    ]);
   }
 }
 
@@ -420,7 +422,8 @@ class _ThumbnailState extends State<_Thumbnail> {
     children: [
       Icon(icon, size: 36, color: AdminColors.mute),
       if (label != null) Padding(padding: const EdgeInsets.only(top: 4),
-          child: Text(label, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AdminColors.mute))),
+          child: FittedBox(fit: BoxFit.scaleDown, child: Text(label,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AdminColors.mute)))),
     ],
   )));
 
@@ -480,6 +483,7 @@ class _UploadDialogState extends State<_UploadDialog> {
   Widget build(BuildContext context) {
     final kind = switch (widget.type) { 'image/png' => 'Image PNG', 'image/jpeg' => 'Image JPEG', _ => 'PDF' };
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       scrollable: true,
       title: const Text('Ajouter à la médiathèque'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -492,12 +496,12 @@ class _UploadDialogState extends State<_UploadDialog> {
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _submit(),
           decoration: InputDecoration(labelText: 'Nom du fichier', hintText: 'Affiche lancement Yaoundé', errorText: _error,
-              helperText: 'Visible par toute l’équipe.'),
+              helperText: 'Visible par toute l’équipe.', helperMaxLines: 3, errorMaxLines: 4),
         ),
       ]),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-        FilledButton(onPressed: _submit, child: const Text('Envoyer')),
+        OutlinedButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), label: const Text('Annuler')),
+        FilledButton.icon(onPressed: _submit, icon: const Icon(Icons.upload_outlined), label: const Text('Envoyer')),
       ],
     );
   }

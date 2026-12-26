@@ -214,17 +214,20 @@ class _PeoplePageState extends State<PeoplePage> {
         onSubmitted: (_) => _find(),
         decoration: InputDecoration(
           labelText: 'Nom, e-mail ou identifiant',
-          helperText: 'L’e-mail en entier, ou une partie du nom.',
+          helperText: 'E-mail complet ou nom partiel.',
           helperMaxLines: 2, errorText: _fieldMessage, errorMaxLines: 4, counterText: '',
           suffixIcon: _field.text.isEmpty && _search == null ? null
               : IconButton(tooltip: 'Effacer la recherche', onPressed: _clear, icon: const Icon(Icons.close)),
         ),
       );
-    final submit = FilledButton(onPressed: _field.text.trim().isEmpty ? null : _find, child: const Text('Chercher'));
+    final submit = FilledButton(onPressed: _field.text.trim().isEmpty ? null : _find,
+        child: const Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.search, size: 18), SizedBox(width: 8), Flexible(child: Text('Chercher')),
+        ]));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       AdminHeading('Personnes', trailing:
           IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))),
-      Text('Les plus récents en premier. Chaque lecture est inscrite au journal.', style: text.bodySmall),
+      Text('Plus récents en premier · Lectures journalisées.', style: text.bodySmall),
       if (totals != null) ...[
         const SizedBox(height: 14),
         _Figures([
@@ -240,7 +243,7 @@ class _PeoplePageState extends State<PeoplePage> {
             ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(child: field), const SizedBox(width: 8), submit,
               ])
-            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 field, const SizedBox(height: 6), submit,
               ])),
       const SizedBox(height: 8),
@@ -268,11 +271,13 @@ class _PeoplePageState extends State<PeoplePage> {
           _search == null ? 'Personne dans cette liste pour l’instant.' : 'Personne ne correspond à cette recherche.',
           style: text.titleSmall))),
       if (last.capReached) Padding(padding: const EdgeInsets.only(top: 12), child: Text(
-          'La recherche s’arrête aux ${grouped(last.namesRead)} comptes les plus récents. Pour un compte plus ancien, écris son '
-          'adresse e-mail entière ou son identifiant.', style: text.bodySmall)),
+          'Limite de ${grouped(last.namesRead)} comptes les plus récents. Au-delà, saisis l’e-mail complet ou l’identifiant.',
+          style: text.bodySmall)),
       if (_moreMessage != null) _Refused(message: _moreMessage!, onRetry: _more ? null : _next)
-      else if (last.next != null) Padding(padding: const EdgeInsets.only(top: 14), child: OutlinedButton(
-          onPressed: _more ? null : _next, child: Text(_more ? 'Lecture…' : 'Afficher la suite'))),
+      else if (last.next != null) Padding(padding: const EdgeInsets.only(top: 14), child: AdminActions(children: [
+        OutlinedButton.icon(onPressed: _more ? null : _next, icon: const Icon(Icons.expand_more),
+            label: Text(_more ? 'Lecture…' : 'Afficher la suite')),
+      ])),
     ]);
   }
 }
@@ -305,7 +310,9 @@ class _RefusedState extends State<_Refused> {
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         Semantics(liveRegion: true, child: Text(widget.message, style: TextStyle(color: AdminColors.red))),
         const SizedBox(height: 10),
-        OutlinedButton(onPressed: widget.onRetry, child: const Text('Réessayer')),
+        AdminActions(children: [
+          OutlinedButton.icon(onPressed: widget.onRetry, icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
+        ]),
       ]));
 }
 
@@ -455,15 +462,15 @@ class _PersonSheetViewState extends State<PersonSheetView> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       AdminHeading(sheet.name ?? 'Nom non renseigné', subtitle: peopleKinds[sheet.kind]!),
       const SizedBox(height: 6),
-      Text('Heures de Douala. Cette lecture est inscrite au journal.${remaining == null ? ''
-          : ' Tu peux encore ouvrir ${remaining > 1 ? '$remaining autres fiches' : remaining == 1 ? '1 autre fiche' : 'les fiches déjà ouvertes, aucune autre,'} '
+      Text('Heure de Douala · Lecture journalisée.${remaining == null ? ''
+          : ' ${remaining > 1 ? '$remaining autres fiches' : remaining == 1 ? '1 autre fiche' : 'Fiches déjà ouvertes uniquement'} '
               'sur 24 heures.'}', style: text.bodySmall),
       const SizedBox(height: 12),
       AdminColumns(minWidth: 318, children: [
         _Block('Identité', [
           _Fact('E-mail', sheet.email ?? 'Aucun', selectable: sheet.email != null),
           if (sheet.email != null) _Fact('Adresse confirmée', sheet.emailVerified ? 'Oui' : 'Pas encore'),
-          _Fact('Prénom ou surnom vu par les chauffeurs', sheet.shownToDrivers ?? 'Aucun'),
+          _Fact('Nom affiché aux chauffeurs', sheet.shownToDrivers ?? 'Aucun'),
           _Figures([('${sheet.reported}', 'Signalements faits'), ('${sheet.against}', 'Signalements contre cette personne')]),
           const SizedBox(height: 8),
           AccountIdLine(sheet.accountId),
@@ -495,13 +502,13 @@ class _PersonSheetViewState extends State<PersonSheetView> {
         // A file never sent is read by the super administrator alone: say it instead of opening a refusal.
         if (driver.applicationId != null && driver.fileState == 'draft' && !s.canManageGrants)
           const Padding(padding: EdgeInsets.only(top: 14),
-              child: Text('Dossier pas encore envoyé : seul le super administrateur peut l’ouvrir.'))
-        else if (driver.applicationId != null) Padding(padding: const EdgeInsets.only(top: 14), child: Align(alignment: Alignment.centerLeft,
-            child: OutlinedButton(
+              child: Text('Brouillon · seul le super administrateur peut l’ouvrir.'))
+        else if (driver.applicationId != null) Padding(padding: const EdgeInsets.only(top: 14), child: AdminActions(children: [
+          OutlinedButton.icon(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => ReviewPage(session: s, applicationId: driver.applicationId!))),
-              child: const Text('Ouvrir son dossier de chauffeur'),
-            ))),
+              icon: const Icon(Icons.folder_open_outlined), label: const Text('Ouvrir son dossier de chauffeur')),
+        ])),
       ]),
       _Block('Client', [
         _Figures([

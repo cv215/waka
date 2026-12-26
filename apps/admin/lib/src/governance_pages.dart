@@ -25,24 +25,20 @@ const functionLabels = {
 
 /// What each access opens, in the words shown when choosing it.
 const functionDetails = {
-  'ADMISSION': 'Examiner les dossiers des chauffeurs et décider qui peut conduire.',
-  'ASSISTANCE': 'Traiter les signalements et les litiges des courses et des voyages.',
-  'FINANCE': 'Suivre les paiements, les remboursements et les versements aux chauffeurs.',
-  'PRIVACY': 'Traiter les demandes d’accès et de suppression des données des clients.',
-  'AUDIT': 'Lire l’historique des actions sensibles, sans rien pouvoir modifier.',
+  'ADMISSION': 'Examiner les dossiers et autoriser la conduite.',
+  'ASSISTANCE': 'Signalements et litiges des courses et voyages.',
+  'FINANCE': 'Paiements, remboursements et versements aux chauffeurs.',
+  'PRIVACY': 'Demandes d’accès et de suppression des données clients.',
+  'AUDIT': 'Actions sensibles en lecture seule.',
   'HABILITATIONS': 'Donner et retirer les accès des agents. Réservé au fondateur.',
   'TEAM': 'Inviter des personnes et gérer les postes de l’équipe, dans les limites de son propre poste.',
   'STATISTICS': 'Consulter les statistiques globales, sans aucune donnée personnelle.',
   'MEDIA': 'Gérer les images et les visuels de Ouimoon.',
   'PROMOTIONS': 'Créer, suspendre et arrêter les offres de lancement, payées par Ouimoon dans leur budget.',
-  'EMAIL_BUDGET': 'Suivre les e-mails envoyés par Ouimoon et monter leur limite jusqu’à 10\u202f000 par jour, pour 24 heures, '
-      '7 jours ou 30 jours. Tu reçois un e-mail à chaque hausse.',
-  'CONNECTION_ZONES': 'Voir sur une carte du Cameroun combien de chauffeurs et de passagers se connectent dans chaque ville, '
-      'sans aucun nom. Chaque consultation est inscrite au journal.',
-  'STATISTICS_RESET': 'Remettre à zéro une catégorie de statistiques (et la carte des connexions s’il la voit), puis revenir '
-      'aux chiffres complets. Rien n’est effacé ; chaque remise à zéro est inscrite au journal.',
-  'SUPPORT_MAIL': 'Lire les e-mails reçus sur assistance@ouimoon.com et y répondre depuis l’administration. Chaque envoi est '
-      'inscrit au journal avec le nom de la personne.',
+  'EMAIL_BUDGET': 'Suivi et hausse à 10\u202f000 e-mails/jour maximum pendant 24 h, 7 ou 30 jours. Tu reçois un e-mail à chaque hausse.',
+  'CONNECTION_ZONES': 'Carte du Cameroun par ville, chauffeurs et passagers sans aucun nom. Chaque consultation est inscrite au journal.',
+  'STATISTICS_RESET': 'Par catégorie, carte comprise si accessible. Retour aux totaux possible. Chaque remise à zéro est inscrite au journal, sans effacement.',
+  'SUPPORT_MAIL': 'Lire et répondre sur assistance@ouimoon.com. Chaque envoi est inscrit au journal avec le nom de la personne.',
   'PROMOTION_APPROVAL': 'Accorder ou refuser une offre de lancement créée par quelqu’un d’autre, avant qu’elle commence. Vient avec '
       'le poste de suppléant ou de responsable des Finances.',
 };
@@ -239,15 +235,15 @@ class _GrantsPageState extends State<GrantsPage> {
         Expanded(child: Text('Accès des agents', style: Theme.of(context).textTheme.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      Text('Seul le super administrateur gère les accès. Le journal conserve la date et le motif de chaque changement.',
+      Text('Super administrateur uniquement. Date et motif inscrits au journal.',
           style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 12),
       AdminPanel(children: [AccountIdLine(own, label: 'Ton identifiant')]),
       const SizedBox(height: 16),
       AdminPanel(gap: 0, children: [
-        const AdminHeading('Donner des accès à un agent', icon: Icons.key_outlined),
+        const AdminHeading('Nouvel accès', icon: Icons.key_outlined),
         const Divider(height: 24),
-        Text('1. Choisis un membre ou colle son identifiant.', style: Theme.of(context).textTheme.titleSmall),
+        Text(pickable.isEmpty ? '1. Identifiant' : '1. Membre ou identifiant', style: Theme.of(context).textTheme.titleSmall),
         AdminHelp(title: 'Où trouver l’identifiant ?', child: Text(
             'Dans l’administration, ouvre « Mon identifiant » depuis le menu du compte. Dans l’application, '
             'ouvre Compte puis Mes données.', style: Theme.of(context).textTheme.bodySmall)),
@@ -268,7 +264,7 @@ class _GrantsPageState extends State<GrantsPage> {
         TextField(controller: _account, onChanged: (_) => setState(() {}), decoration: const InputDecoration(
             labelText: 'Identifiant du compte de l’agent')),
         const Divider(height: 24),
-        Text('2. Coche uniquement les accès nécessaires', style: Theme.of(context).textTheme.titleSmall),
+        Text('2. Accès nécessaires uniquement', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 8),
         AdminColumns(minWidth: 322, gap: 8, children: [
           for (final f in grantableFunctions)
@@ -291,10 +287,12 @@ class _GrantsPageState extends State<GrantsPage> {
           onChanged: (value) => setState(() => _reason = value ?? _reason),
         ),
         const SizedBox(height: 12),
-        Text('Le rôle de super administrateur ne se donne pas ici : il reste à toi seul.',
+        Text('Le rôle de super administrateur reste à toi seul.',
             style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 12),
-        Align(alignment: Alignment.centerLeft, child: FilledButton(onPressed: _busy ? null : _grant, child: const Text('Donner ces accès'))),
+        FilledButton(onPressed: _busy ? null : _grant, child: const Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.key_outlined, size: 18), SizedBox(width: 8), Flexible(child: Text('Donner ces accès')),
+        ])),
       ]),
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12),
           child: Semantics(liveRegion: true, child: Text(_message!))),
@@ -313,16 +311,20 @@ class _GrantsPageState extends State<GrantsPage> {
               AccountIdLine(person),
             ])),
             for (final grant in people[person]!)
-              ListTile(
-                dense: true,
-                title: Text(functionLabels[grant.function]!),
-                subtitle: Text(grant.active
-                    ? 'Depuis le ${shortDate(grant.grantedAt)} · ${reasonLabel(grant.reasonCode)}'
-                    : 'Retiré le ${shortDate(grant.revokedAt!)} · ${reasonLabel(grant.revokeReason)}'),
-                trailing: grant.active && grant.accountId != own
-                    ? TextButton(onPressed: _busy ? null : () => _revoke(grant), child: const Text('Retirer'))
-                    : null,
-              ),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6), child: Wrap(
+                spacing: 12, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(functionLabels[grant.function]!, style: Theme.of(context).textTheme.titleSmall),
+                    Text(grant.active
+                        ? 'Depuis le ${shortDate(grant.grantedAt)} · ${reasonLabel(grant.reasonCode)}'
+                        : 'Retiré le ${shortDate(grant.revokedAt!)} · ${reasonLabel(grant.revokeReason)}',
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ]),
+                  if (grant.active && grant.accountId != own)
+                    OutlinedButton.icon(onPressed: _busy ? null : () => _revoke(grant),
+                        icon: const Icon(Icons.remove_circle_outline), label: const Text('Retirer')),
+                ],
+              )),
           ],
         ))),
     ]);
@@ -470,6 +472,7 @@ class _AuditPageState extends State<AuditPage> {
       ]),
       const SizedBox(height: 8),
     ],
-    if (_more) TextButton(onPressed: _busy ? null : () => _load(reset: false), child: const Text('Entrées plus anciennes')),
+      if (_more) OutlinedButton.icon(onPressed: _busy ? null : () => _load(reset: false),
+          icon: const Icon(Icons.expand_more), label: const Text('Entrées plus anciennes')),
   ]);
 }

@@ -5,7 +5,7 @@ import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'models.dart';
 import 'pages.dart' show ReviewPage;
-import 'tasks.dart' show TaskRow, Urgency, waited, waitedShort;
+import 'tasks.dart' show TaskRow, Urgency, waited;
 
 /// Founder, 13 December 2026: the queue stays shared. An examiner never removes an approved driver alone: he asks, with
 /// a reason; the chief examiner, the deputy or the super administrator accepts or refuses, never the one who asked.
@@ -147,12 +147,12 @@ class _AskWithdrawalState extends State<_AskWithdrawal> {
     final count = _text.text.trim().runes.length;
     final ready = _reason != null && count >= 1 && count <= 500 && !_busy;
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
       title: const Text('Demander le retrait de ce chauffeur'),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Tu ne retires pas le chauffeur toi-même : ta demande va au chef examinateur et aux administrateurs, '
-              'qui l’acceptent ou la refusent. S’ils acceptent, il ne reçoit plus de courses. Rien n’est effacé, et il '
-              'pourra déposer un nouveau dossier.'),
+          const Text('Le chef examinateur ou un administrateur décide. Si le retrait est accepté, le chauffeur '
+              'ne reçoit plus de courses. Rien n’est effacé. Il peut déposer un nouveau dossier.'),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
             key: const Key('withdrawal-reason'),
@@ -172,17 +172,17 @@ class _AskWithdrawalState extends State<_AskWithdrawal> {
             maxLength: 500,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: 'Ce qui s’est passé',
-                hintText: 'Par exemple : trois clients signalent des excès de vitesse sur l’axe Douala–Yaoundé cette semaine.'),
+                hintText: 'Ex. Trois clients signalent des excès de vitesse.'),
           ),
-          Text('Ton nom, l’heure, le motif et ce texte sont inscrits au journal.', style: Theme.of(context).textTheme.bodySmall),
+          Text('Le journal garde ton nom, l’heure, le motif et ce texte.', style: Theme.of(context).textTheme.bodySmall),
           if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
               child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: AdminColors.red)))),
         ],
       ))),
       actions: [
-        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Annuler')),
-        FilledButton(key: const Key('withdrawal-send'), onPressed: ready ? _send : null,
-            child: Text(_busy ? 'Envoi…' : 'Envoyer la demande')),
+        OutlinedButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Annuler')),
+        FilledButton.icon(key: const Key('withdrawal-send'), onPressed: ready ? _send : null,
+            icon: const Icon(Icons.send_outlined), label: Text(_busy ? 'Envoi…' : 'Envoyer la demande')),
       ],
     );
   }
@@ -253,53 +253,57 @@ class _ApprovedDriversListState extends State<ApprovedDriversList> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme, now = DateTime.now();
-    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    final now = DateTime.now(), width = MediaQuery.sizeOf(context).width;
+    final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     return Scaffold(
       appBar: AppBar(title: const Text('Chauffeurs approuvés')),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
-        Text('Les plus anciens en tête, 50 par page. Pour un chauffeur précis, colle l’identifiant de compte qu’il lit dans '
-            'son application (Compte > Mes données).', style: text.bodySmall),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: TextField(key: const Key('approved-search'), controller: _search, onSubmitted: (_) => _find(),
-              decoration: const InputDecoration(labelText: 'Identifiant', hintText: 'Identifiant du compte', prefixIcon: Icon(Icons.search)))),
-          const SizedBox(width: 8),
-          FilledButton.tonal(onPressed: _loading ? null : _find, child: const Text('Chercher')),
-        ]),
-        const SizedBox(height: 12),
-        if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_error!)),
+        LayoutBuilder(builder: (context, box) {
+          final field = TextField(key: const Key('approved-search'), controller: _search, onSubmitted: (_) => _find(),
+              decoration: const InputDecoration(labelText: 'Identifiant', hintText: 'Identifiant du compte'));
+          final search = FilledButton.icon(onPressed: _loading ? null : _find,
+              icon: const Icon(Icons.search), label: const Text('Chercher'));
+          return box.maxWidth < 390 * MediaQuery.textScalerOf(context).scale(14) / 14
+              ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [field, search])
+              : Row(spacing: 8, children: [Expanded(child: field), search]);
+        }),
+        const AdminHelp(title: 'Où trouver l’identifiant ?', child: Text(
+            'Dans l’application du chauffeur, ouvre Compte > Mes données. La liste affiche les plus anciens d’abord, par 50.')),
+        if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: AdminNotice(_error!, urgent: true)),
         if (_loaded && _items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
             child: Text('Aucun chauffeur approuvé ne correspond.', textAlign: TextAlign.center)),
         for (final (i, d) in _items.indexed) ...[
-          if (i > 0) const Divider(indent: 66),
+          if (i > 0) const Divider(indent: 40),
           TaskRow(
             icon: d.category == 'taxi' ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
             title: 'Chauffeur ${_category(d.category)}',
-            detail: 'Compte ${d.accountId.substring(0, 8)}… · dossier envoyé ${waited(d.submittedAt, now)}',
+            detail: 'Compte ${d.accountId.substring(0, 8)}… · envoyé ${waited(d.submittedAt, now)}',
+            actionLabel: 'Ouvrir',
             pill: d.withdrawalPending ? 'Retrait demandé' : null,
             urgency: d.withdrawalPending ? Urgency.soon : Urgency.normal,
             onTap: () => _open(d),
           ),
         ],
-        if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton(
+        if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton.icon(
             key: const Key('approved-next'), onPressed: _loading ? null : () => _load(reset: false),
-            child: const Text('Voir les 50 suivants'))),
+            icon: const Icon(Icons.expand_more), label: const Text('Voir les 50 suivants'))),
       ]),
     );
   }
 
   Future<void> _open(ApprovedDriver d) async {
-    final choice = await showModalBottomSheet<String>(context: context, builder: (context) => SafeArea(child: Column(
-      mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: const Icon(Icons.folder_open_outlined), title: const Text('Voir le dossier'),
-            onTap: () => Navigator.pop(context, 'open')),
-        ListTile(key: const Key('approved-ask'), leading: const Icon(Icons.person_off_outlined), enabled: !d.withdrawalPending,
-            title: Text(d.withdrawalPending ? 'Retrait déjà demandé' : 'Demander le retrait'),
-            subtitle: d.withdrawalPending ? const Text('La demande attend dans « Demandes de retrait ».') : null,
-            onTap: () => Navigator.pop(context, 'ask')),
-      ],
-    )));
+    final choice = await showModalBottomSheet<String>(context: context, builder: (context) => SafeArea(
+      child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
+          FilledButton.icon(icon: const Icon(Icons.folder_open_outlined), label: const Text('Voir le dossier'),
+              onPressed: () => Navigator.pop(context, 'open')),
+          OutlinedButton.icon(key: const Key('approved-ask'), icon: const Icon(Icons.person_off_outlined),
+              label: Text(d.withdrawalPending ? 'Retrait déjà demandé' : 'Demander le retrait'),
+              onPressed: d.withdrawalPending ? null : () => Navigator.pop(context, 'ask')),
+          if (d.withdrawalPending) const Text('En attente dans « Demandes de retrait ».'),
+        ],
+      )),
+    ));
     if (!mounted) return;
     if (choice == 'open') {
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReviewPage(session: s, applicationId: d.applicationId)));
@@ -347,19 +351,18 @@ class _WithdrawalsListState extends State<WithdrawalsList> {
     String? refusal;
     final yes = await showDialog<bool>(context: context, builder: (context) => StatefulBuilder(builder: (context, setState) {
       return AlertDialog(
+        scrollable: true, insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
         title: Text(accept ? 'Retirer ce chauffeur ?' : 'Refuser la demande ?'),
         content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(
           mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (accept) ...[
-              const Text('Il ne recevra plus de courses à partir de maintenant ; une course en cours se termine normalement. '
-                  'Son dossier, ses pièces et son historique sont gardés, et il pourra déposer un nouveau dossier.'),
-              if (w.upcomingVoyages > 0) Padding(padding: const EdgeInsets.only(top: 12), child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: AdminColors.amberWash, borderRadius: AdminRadii.tile),
-                child: Text('${w.upcomingVoyages} voyage${w.upcomingVoyages > 1 ? 's' : ''} à venir avec '
-                    '${w.upcomingPassengers} passager${w.upcomingPassengers > 1 ? 's' : ''} déjà inscrit${w.upcomingPassengers > 1 ? 's' : ''} : '
-                    'ils disparaissent de la recherche, et l’assistance doit prévenir ces passagers. Rien n’est remboursé automatiquement.'),
-              )),
+              const Text('Plus de nouvelles courses. La course en cours se termine normalement. '
+                  'Le dossier, les pièces et l’historique sont conservés. Un nouveau dépôt reste possible.'),
+              if (w.upcomingVoyages > 0) Padding(padding: const EdgeInsets.only(top: 12), child: AdminNotice(
+                  '${w.upcomingVoyages} voyage${w.upcomingVoyages > 1 ? 's' : ''} à venir, '
+                  '${w.upcomingPassengers} passager${w.upcomingPassengers > 1 ? 's' : ''} inscrit${w.upcomingPassengers > 1 ? 's' : ''}. '
+                  'Ces voyages disparaissent de la recherche. L’assistance doit prévenir les passagers. '
+                  'Rien n’est remboursé automatiquement.')),
             ] else
               DropdownButtonFormField<String>(
                 key: const Key('withdrawal-refusal'),
@@ -374,9 +377,11 @@ class _WithdrawalsListState extends State<WithdrawalsList> {
           ],
         )),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-          FilledButton(key: const Key('withdrawal-confirm'), onPressed: accept || refusal != null ? () => Navigator.pop(context, true) : null,
-              child: Text(accept ? 'Retirer le chauffeur' : 'Refuser la demande')),
+          OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
+          FilledButton.icon(key: const Key('withdrawal-confirm'),
+              onPressed: accept || refusal != null ? () => Navigator.pop(context, true) : null,
+              icon: Icon(accept ? Icons.person_off_outlined : Icons.close),
+              label: Text(accept ? 'Retirer le chauffeur' : 'Refuser la demande')),
         ],
       );
     }));
@@ -395,24 +400,25 @@ class _WithdrawalsListState extends State<WithdrawalsList> {
 
   @override
   Widget build(BuildContext context) {
-    final items = _items, text = Theme.of(context).textTheme, now = DateTime.now();
-    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    final items = _items, now = DateTime.now(), width = MediaQuery.sizeOf(context).width;
+    final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     final waiting = [...?items?.where((w) => w.state == 'pending')], decided = [...?items?.where((w) => w.state != 'pending')];
     return Scaffold(
       appBar: AppBar(title: const Text('Demandes de retrait'), actions: [
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
-        Text('Un examinateur demande, le chef examinateur ou un administrateur décide. Personne ne décide de sa propre demande.',
-            style: text.bodySmall),
+        AdminHeading(items != null && waiting.isEmpty ? 'Aucune demande en attente.' : 'En attente',
+            icon: Icons.schedule, count: waiting.isEmpty ? null : '${waiting.length}',
+            subtitle: 'Le chef examinateur ou un administrateur décide. Jamais sur sa propre demande.'),
         const SizedBox(height: 12),
-        if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Semantics(liveRegion: true, child: Text(_error!))),
-        if (items != null && waiting.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text('Aucune demande en attente.', textAlign: TextAlign.center)),
+        if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8),
+            child: Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true))),
         for (final w in waiting) _card(context, w, now),
         if (decided.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Text('Décidées récemment', style: text.titleMedium),
+          AdminHeading('Décidées récemment', icon: Icons.history, count: '${decided.length}'),
+          const SizedBox(height: 12),
           for (final w in decided) _card(context, w, now),
         ],
       ]),
@@ -422,37 +428,31 @@ class _WithdrawalsListState extends State<WithdrawalsList> {
   Widget _card(BuildContext context, Withdrawal w, DateTime now) {
     final text = Theme.of(context).textTheme;
     final status = switch (w.state) {
-      'pending' => 'En attente · demandée ${waited(w.requestedAt, now)}${w.mine ? ' par toi' : ''}',
+      'pending' => 'Demandée ${waited(w.requestedAt, now)}${w.mine ? ' par toi' : ''}',
       'accepted' => 'Chauffeur retiré ${waited(w.decidedAt!, now)}',
       _ => 'Refusée ${waited(w.decidedAt!, now)} · ${withdrawalRefusals[w.decisionReason]}',
     };
-    return Card(key: Key('withdrawal-${w.withdrawalId}'), child: Padding(padding: const EdgeInsets.all(16), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text(withdrawalReasons[w.reasonCode]!, style: text.titleSmall)),
-          if (w.state == 'pending') Text(waitedShort(w.requestedAt, now), style: text.bodySmall),
-        ]),
-        const SizedBox(height: 4),
-        Text('Chauffeur ${_category(w.category)} · compte ${w.driverAccountId.substring(0, 8)}…', style: text.bodySmall),
+    return Padding(padding: const EdgeInsets.only(bottom: 12), child: AdminPanel(
+      key: Key('withdrawal-${w.withdrawalId}'), children: [
+        AdminHeading(withdrawalReasons[w.reasonCode]!,
+            subtitle: 'Chauffeur ${_category(w.category)} · compte ${w.driverAccountId.substring(0, 8)}…'),
         Text(status, style: text.bodySmall),
-        const SizedBox(height: 8),
         Text(w.details),
-        if (w.state == 'pending' && w.upcomingVoyages > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+        if (w.state == 'pending' && w.upcomingVoyages > 0) AdminNotice(
             '${w.upcomingVoyages} voyage${w.upcomingVoyages > 1 ? 's' : ''} à venir, ${w.upcomingPassengers} passager'
-            '${w.upcomingPassengers > 1 ? 's' : ''} déjà inscrit${w.upcomingPassengers > 1 ? 's' : ''}.',
-            style: text.bodySmall?.copyWith(color: AdminColors.amber))),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            '${w.upcomingPassengers > 1 ? 's' : ''} déjà inscrit${w.upcomingPassengers > 1 ? 's' : ''}.'),
+        AdminActions(children: [
+          FilledButton.tonalIcon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => ReviewPage(session: s, applicationId: w.applicationId))),
               icon: const Icon(Icons.folder_open_outlined), label: const Text('Voir le dossier')),
           if (w.mayDecide) ...[
-            OutlinedButton(key: Key('refuse-${w.withdrawalId}'), onPressed: _busy ? null : () => _decide(w, accept: false),
-                child: const Text('Refuser')),
-            FilledButton(key: Key('accept-${w.withdrawalId}'), onPressed: _busy ? null : () => _decide(w, accept: true),
-                child: const Text('Retirer le chauffeur')),
+            OutlinedButton.icon(key: Key('refuse-${w.withdrawalId}'), onPressed: _busy ? null : () => _decide(w, accept: false),
+                icon: const Icon(Icons.close), label: const Text('Refuser')),
+            FilledButton.icon(key: Key('accept-${w.withdrawalId}'), onPressed: _busy ? null : () => _decide(w, accept: true),
+                icon: const Icon(Icons.person_off_outlined), label: const Text('Retirer le chauffeur')),
           ],
         ]),
       ],
-    )));
+    ));
   }
 }

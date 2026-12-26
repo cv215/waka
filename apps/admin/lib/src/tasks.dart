@@ -220,8 +220,8 @@ class TaskBoard extends ChangeNotifier {
           found.add(AdminTask(key: 'incident:${i.incidentId}', section: AdminSection.assistance,
               icon: safety ? Icons.health_and_safety_outlined : Icons.support_agent_outlined,
               title: incidentTitles[i.category]!,
-              detail: [reservationKindLabels[i.reservationKind]!, if (!contested) incidentStateLabels[i.state]!,
-                if (safety || late || contested) '${contested ? 'Ouvert' : 'ouvert'} ${waited(i.createdAt, now)}',
+              detail: [reservationKindLabels[i.reservationKind]!, if (!contested && i.state != 'open') incidentStateLabels[i.state]!,
+                if (safety || late || contested) waited(i.createdAt, now),
                 if (first.$4 != null && first.$4!.trim().isNotEmpty) '$who : ${first.$4!.trim()}'].join(' · '),
               pill: safety ? 'Urgent' : late ? 'En retard' : contested ? 'Contesté' : waitedShort(i.createdAt, now),
               urgency: safety || late ? Urgency.urgent : contested ? Urgency.soon : byAge(i.createdAt, now), at: i.createdAt,
@@ -408,10 +408,11 @@ class UrgencyPill extends StatelessWidget {
 /// Status and age stay next to the title. Details use the full line on a phone.
 class TaskRow extends StatelessWidget {
   const TaskRow({super.key, required this.icon, required this.title, required this.detail, this.pill, this.urgency = Urgency.normal,
-      this.onTap, this.selected = false});
+      this.onTap, this.actionLabel, this.selected = false});
   final IconData icon;
   final String title, detail;
   final String? pill;
+  final String? actionLabel;
   final Urgency urgency;
   final VoidCallback? onTap;
   final bool selected;
@@ -430,8 +431,9 @@ class TaskRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 52),
           child: LayoutBuilder(builder: (context, box) {
             final space = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
-            final narrow = space < 335;
-            final stacked = space < 265;
+            final action = onTap == null ? null : actionLabel;
+            final narrow = space < (action == null ? 335 : 435);
+            final stacked = space < (action == null ? 265 : 382);
             final status = pill == null ? null : urgency == Urgency.normal
                 ? Text(pill!, style: text.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))
                 : UrgencyPill(pill!, urgency);
@@ -457,7 +459,17 @@ class TaskRow extends StatelessWidget {
                         style: text.bodySmall?.copyWith(color: urgent ? AdminColors.soft : AdminColors.mute)),
                   ],
                 ])),
-                if (onTap != null) Padding(padding: const EdgeInsets.only(left: 6),
+                if (action != null) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    constraints: BoxConstraints(minHeight: 40, maxWidth: box.maxWidth * 0.34),
+                    decoration: BoxDecoration(color: urgent ? AdminColors.ink : AdminColors.chip,
+                        borderRadius: AdminRadii.control, border: Border.all(color: urgent ? AdminColors.ink : AdminColors.line)),
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+                    child: Text(action, textAlign: TextAlign.center, style: text.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700, color: urgent ? AdminColors.paper : AdminColors.ink)),
+                  ),
+                ] else if (onTap != null) Padding(padding: const EdgeInsets.only(left: 6),
                     child: Icon(Icons.chevron_right_rounded, size: 18, color: AdminColors.mute)),
               ]),
             );

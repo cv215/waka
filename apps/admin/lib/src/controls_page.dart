@@ -320,8 +320,12 @@ class _ControlsPageState extends State<ControlsPage> {
     ],
   );
 
-  Widget _buttons(List<Widget> buttons) => Padding(padding: const EdgeInsets.only(top: 14),
-      child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: buttons));
+  Widget _buttons(List<Widget> buttons) => Padding(padding: const EdgeInsets.only(top: 12),
+      child: AdminActions(children: buttons));
+
+  Widget _label(IconData icon, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
+    Icon(icon, size: 18), const SizedBox(width: 8), Flexible(child: Text(label)),
+  ]);
 
   Widget _subscription(ControlsView view) {
     final text = Theme.of(context).textTheme;
@@ -347,8 +351,9 @@ class _ControlsPageState extends State<ControlsPage> {
       if (_form == 'subscription') SubscriptionForm(current: now, started: started, now: _now, busy: _busy, onSubmit: _subscribe,
           onClose: () => _open(null))
       else _buttons([
-        FilledButton(onPressed: _busy ? null : () => _open('subscription'), child: Text(now.active ? 'Changer' : 'Allumer l’abonnement')),
-        if (now.active) OutlinedButton(onPressed: _busy ? null : _stopSubscription, child: const Text('Éteindre')),
+        FilledButton(onPressed: _busy ? null : () => _open('subscription'),
+            child: _label(now.active ? Icons.edit_outlined : Icons.power_settings_new, now.active ? 'Changer' : 'Allumer l’abonnement')),
+        if (now.active) OutlinedButton(onPressed: _busy ? null : _stopSubscription, child: _label(Icons.power_settings_new, 'Éteindre')),
       ]),
     ]);
   }
@@ -385,11 +390,11 @@ class _ControlsPageState extends State<ControlsPage> {
       if (_form == 'prices') PricesForm(key: ValueKey('prices-form-${prices.version}'), session: s, version: prices.version, busy: _busy,
           onSell: _sell, onClose: () => _open(null))
       else _buttons([
-        FilledButton(onPressed: _busy ? null : () => _open('prices'), child: const Text('Changer les prix')),
+        FilledButton(onPressed: _busy ? null : () => _open('prices'), child: _label(Icons.edit_outlined, 'Changer les prix')),
         if (prices.previousVersion != null && prices.previousVersion != prices.version) OutlinedButton(onPressed: _busy ? null : _restorePrices,
-            child: const Text('Revenir aux prix d’avant')),
+            child: _label(Icons.undo, 'Revenir aux prix d’avant')),
         if (prices.version != firstPricesVersion && prices.previousVersion != firstPricesVersion) OutlinedButton(
-            onPressed: _busy ? null : _firstPrices, child: const Text('Prix du 26 décembre')),
+            onPressed: _busy ? null : _firstPrices, child: _label(Icons.history, 'Prix du 26 décembre')),
       ]),
     ]);
   }
@@ -400,11 +405,11 @@ class _ControlsPageState extends State<ControlsPage> {
       Text('Bandeau, notification ou les deux.', style: text.bodySmall),
       if (_form == 'message') MessageForm(pushesLeft: view.pushesLeftToday, pushConfigured: view.pushConfigured, busy: _busy,
           onSubmit: _write, onClose: () => _open(null))
-      else _buttons([FilledButton(onPressed: _busy ? null : () => _open('message'), child: const Text('Écrire un message'))]),
+      else _buttons([FilledButton(onPressed: _busy ? null : () => _open('message'), child: _label(Icons.edit_outlined, 'Écrire un message'))]),
       for (final message in _all ? view.messages : view.messages.take(3))
         Padding(padding: const EdgeInsets.only(top: 14), child: _message(message)),
-      if (!_all && view.messages.length > 3) Align(alignment: Alignment.centerLeft, child: TextButton(
-          onPressed: () => setState(() => _all = true), child: Text('Voir les ${view.messages.length} messages'))),
+      if (!_all && view.messages.length > 3) OutlinedButton(
+          onPressed: () => setState(() => _all = true), child: _label(Icons.expand_more, 'Voir les ${view.messages.length} messages')),
     ]);
   }
 
@@ -423,7 +428,9 @@ class _ControlsPageState extends State<ControlsPage> {
           doualaMoment(message.createdAt),
         ].join(' · '), style: text.bodySmall),
       ])),
-      if (message.live) TextButton(onPressed: _busy ? null : () => _withdraw(message), child: const Text('Retirer')),
+      if (message.live) TextButton(
+          style: TextButton.styleFrom(backgroundColor: AdminColors.chip),
+          onPressed: _busy ? null : () => _withdraw(message), child: _label(Icons.remove_circle_outline, 'Retirer')),
     ]);
   }
 
@@ -439,14 +446,14 @@ class _ControlsPageState extends State<ControlsPage> {
                 : build.minimum == 0 ? 'Dernière version : ${build.latest}. Aucune mise à jour obligatoire.'
                 : 'Dernière version : ${build.latest}. Obligatoire sous la ${build.minimum}.', style: text.bodySmall),
           ])),
-          if (_form != form) OutlinedButton(onPressed: _busy ? null : () => _open(form), child: const Text('Régler')),
+          if (_form != form) OutlinedButton(onPressed: _busy ? null : () => _open(form), child: _label(Icons.tune, 'Régler')),
         ]),
         if (_form == form) VersionsForm(key: ValueKey(form), current: build, busy: _busy,
             onSubmit: (minimum, latest) => _versions(app, minimum, latest), onClose: () => _open(null)),
       ]));
     }
     return _tile('android', 'Versions Android', [
-      Text('Après chaque publication, reporte le code de version de la Play Console.', style: text.bodySmall),
+      Text('À chaque publication, saisis le code de version Play Console.', style: text.bodySmall),
       for (final app in controlApps) row(app),
     ]);
   }

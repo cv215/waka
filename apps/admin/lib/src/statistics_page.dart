@@ -154,15 +154,16 @@ class _StatisticsPageState extends State<StatisticsPage> {
       children: [
         Row(children: [
           Expanded(child: Text('Statistiques', style: text.headlineSmall)),
-          // Only for the founder and the members he chose; the server checks it again.
-          if (s.canResetStatistics) narrow
-              ? IconButton(key: const Key('reset-statistics'), tooltip: 'Remettre à zéro', onPressed: _reset,
-                  icon: const Icon(Icons.restart_alt_rounded))
-              : TextButton.icon(key: const Key('reset-statistics'), onPressed: _reset, icon: const Icon(Icons.exposure_zero),
-                  label: const Text('Remettre à zéro')),
+          if (s.canResetStatistics && !narrow)
+            Flexible(child: OutlinedButton.icon(key: const Key('reset-statistics'), onPressed: _reset,
+                icon: const Icon(Icons.restart_alt_rounded), label: const Text('Remettre à zéro'))),
           IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _refresh, icon: const Icon(Icons.refresh)),
         ]),
         Text('Heure de Douala · Aujourd’hui inclus · Données anonymes', style: text.bodySmall),
+        if (s.canResetStatistics && narrow) Padding(padding: const EdgeInsets.only(top: 8), child: AdminActions(children: [
+          OutlinedButton.icon(key: const Key('reset-statistics'), onPressed: _reset,
+              icon: const Icon(Icons.restart_alt_rounded), label: const Text('Remettre à zéro')),
+        ])),
         const SizedBox(height: 12),
         // The period scopes everything below it: tiles, charts and table.
         SegmentedButton<int>(
@@ -175,9 +176,13 @@ class _StatisticsPageState extends State<StatisticsPage> {
         Text(view == null ? ' ' : periodLabel(view.from, view.to), style: text.titleSmall),
         const SizedBox(height: 6),
         SizedBox(height: 2, child: _loading ? const LinearProgressIndicator(minHeight: 2) : null),
-        if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Row(children: [
-          Expanded(child: Semantics(liveRegion: true, child: Text(_message!))),
-          TextButton(onPressed: _loading ? null : _load, child: const Text('Réessayer')),
+        if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Semantics(liveRegion: true, child: Text(_message!)),
+          const SizedBox(height: 8),
+          AdminActions(children: [
+            OutlinedButton.icon(onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
+          ]),
         ])),
         if (_resetMessage != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_resetMessage!))),
@@ -198,11 +203,13 @@ class _StatisticsPageState extends State<StatisticsPage> {
                     values: [for (final d in view.series) d.counts[chart.$1]!]),
               ],
               const SizedBox(height: 12),
-              Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-                onPressed: () => setState(() => _table = !_table),
-                icon: Icon(_table ? Icons.expand_less : Icons.table_rows_outlined),
-                label: Text(_table ? 'Masquer les chiffres jour par jour' : 'Voir les chiffres jour par jour'),
-              )),
+              AdminActions(children: [
+                OutlinedButton.icon(
+                  onPressed: () => setState(() => _table = !_table),
+                  icon: Icon(_table ? Icons.expand_less : Icons.table_rows_outlined),
+                  label: Text(_table ? 'Masquer le détail quotidien' : 'Voir les chiffres jour par jour'),
+                ),
+              ]),
               if (_table) _DailyTable(view: view),
               if (view.maps.isNotEmpty) ...[const SizedBox(height: 28), MapsCallsSection(view: view)],
             ],
@@ -247,13 +254,15 @@ class CitiesSection extends StatelessWidget {
         ],
       )),
       const SizedBox(height: 12),
-      if (message != null) Row(children: [
-        Expanded(child: Semantics(liveRegion: true, child: Text(message!))),
-        if (retry != null) TextButton(onPressed: retry, child: const Text('Réessayer')),
-      ])
+      if (message != null) ...[
+        Semantics(liveRegion: true, child: Text(message!)),
+        if (retry != null) AdminActions(children: [
+          OutlinedButton.icon(onPressed: retry, icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
+        ]),
+      ]
       else if (view == null) const LinearProgressIndicator(minHeight: 2)
       else SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(
-        headingTextStyle: text.labelLarge,
+        headingTextStyle: text.labelLarge, horizontalMargin: 8, columnSpacing: 20,
         columns: [for (final (i, c) in _columns.indexed) DataColumn(label: Text(c), numeric: i > 0)],
         rows: [
           for (final city in view.cities) DataRow(cells: [for (final c in cells(city)) DataCell(Text(c))]),
@@ -280,20 +289,17 @@ class MapsCallsSection extends StatelessWidget {
     final perRide = rides == 0 ? '–' : (routes / rides).toStringAsFixed(1).replaceAll('.', ',');
     final tiles = [
       _Figure(label: 'Itinéraires', foot: 'Google et Mapbox', value: grouped(routes)),
-      _Figure(label: 'Par course terminée', foot: 'itinéraires pour une course', value: perRide),
+      _Figure(label: 'Par course terminée', foot: 'itinéraires', value: perRide),
       _Figure(label: 'Adresses', foot: 'recherches et choix', value: grouped(places)),
       _Figure(label: 'Refusés', foot: 'plafond du jour atteint', value: grouped(m['placeRefused']! + m['routeRefused']!)),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(header: true, child: Text('Appels de cartes', style: text.titleLarge)),
       const SizedBox(height: 6),
-      Text('Chaque appel envoyé à Google ou à Mapbox, compté par jour. Itinéraires : ${grouped(m['routeQuote']!)} pour des prix, '
-          '${grouped(m['routeTime']!)} pour des temps d’approche, ${grouped(m['routePath']!)} pour des trajets dessinés. '
-          'Un appel refusé n’est pas payé, mais le client n’a pas eu de réponse.',
-          style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
+      Text('Appels quotidiens à Google et Mapbox', style: text.bodySmall),
       const SizedBox(height: 12),
       LayoutBuilder(builder: (context, box) {
-        final columns = box.maxWidth >= 640 ? 4 : 2;
+        final columns = box.maxWidth >= 640 ? 4 : box.maxWidth < MediaQuery.textScalerOf(context).scale(14) * 17 ? 1 : 2;
         return Column(children: [
           for (var row = 0; row < tiles.length; row += columns) Padding(
             padding: EdgeInsets.only(top: row == 0 ? 0 : 12),
@@ -306,6 +312,19 @@ class MapsCallsSection extends StatelessWidget {
           ),
         ]);
       }),
+      const SizedBox(height: 10),
+      if (m['placeRefused']! + m['routeRefused']! > 0)
+        const AdminNotice('Appels refusés non facturés. Les clients concernés n’ont pas reçu de réponse.')
+      else
+        Text('Un refus ne coûte rien mais laisse le client sans réponse.', style: text.bodySmall),
+      const SizedBox(height: 8),
+      AdminPanel(gap: 0, children: [
+        AdminFacts([
+          ('Calcul du prix', grouped(m['routeQuote']!)),
+          ('Temps d’approche', grouped(m['routeTime']!)),
+          ('Tracé du trajet', grouped(m['routePath']!)),
+        ]),
+      ]),
     ]);
   }
 }
@@ -595,8 +614,8 @@ class _DailyTable extends StatelessWidget {
         row(Text(shortDayLabel(day.day), style: text.bodyMedium),
             [for (final f in fields) Text(grouped(day.counts[f]!), style: number)]),
       const SizedBox(height: 6),
-      Text('Places : places de voyage embarquées. Actifs : clients avec au moins une course terminée ou une place embarquée ce jour-là.',
-          style: text.bodySmall),
+      AdminHelp(title: 'Places et clients actifs', child: Text('Les places sont celles des passagers embarqués. '
+          'Un client actif a terminé une course ou embarqué sur un voyage ce jour-là.', style: text.bodySmall)),
     ]));
   }
 }

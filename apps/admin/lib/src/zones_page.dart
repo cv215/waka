@@ -78,22 +78,27 @@ class _ZonesPageState extends State<ZonesPage> {
       children: [
         Row(children: [
           Expanded(child: Semantics(header: true, child: Text('Connexions par ville', style: text.headlineSmall))),
-          // Only for the founder and the members he chose; the server checks it again.
-          if (s.canResetStatistics && view != null && view.countFrom == null) narrow
-              ? IconButton(key: const Key('reset-map'), tooltip: 'Remettre la carte à zéro', onPressed: _loading ? null : () => _change(reset: true),
-                  icon: const Icon(Icons.restart_alt_rounded))
-              : TextButton.icon(key: const Key('reset-map'), onPressed: _loading ? null : () => _change(reset: true),
-                  icon: const Icon(Icons.exposure_zero), label: const Text('Remettre à zéro')),
+          if (s.canResetStatistics && view != null && view.countFrom == null && !narrow)
+            Flexible(child: OutlinedButton.icon(key: const Key('reset-map'), onPressed: _loading ? null : () => _change(reset: true),
+                icon: const Icon(Icons.restart_alt_rounded), label: const Text('Remettre à zéro'))),
           IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
-        Text('Dernière ville de connexion · 30 jours · Comptes anonymes. Chaque consultation est inscrite au journal.',
-            style: text.bodySmall),
+        Text('Dernière ville · 30 jours · Comptes anonymes. Consultation inscrite au journal.', style: text.bodySmall),
+        if (s.canResetStatistics && view != null && view.countFrom == null && narrow)
+          Padding(padding: const EdgeInsets.only(top: 8), child: AdminActions(children: [
+            OutlinedButton.icon(key: const Key('reset-map'), onPressed: _loading ? null : () => _change(reset: true),
+                icon: const Icon(Icons.restart_alt_rounded), label: const Text('Remettre la carte à zéro')),
+          ])),
         const SizedBox(height: 6),
         SizedBox(height: 2, child: _loading ? const LinearProgressIndicator(minHeight: 2) : null),
-        if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Row(children: [
-          Expanded(child: Semantics(liveRegion: true, child: Text(_message!))),
-          TextButton(onPressed: _loading ? null : _load, child: const Text('Réessayer')),
+        if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Semantics(liveRegion: true, child: Text(_message!)),
+          const SizedBox(height: 8),
+          AdminActions(children: [
+            OutlinedButton.icon(onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
+          ]),
         ])),
         if (_resetMessage != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_resetMessage!))),
@@ -123,7 +128,7 @@ class _ZonesPageState extends State<ZonesPage> {
           const SizedBox(height: 24),
           Semantics(header: true, child: Text('Ce que disent ces chiffres', style: text.titleMedium)),
           const SizedBox(height: 6),
-          Text('Chiffres calculés le ${_moment(view.generatedAt)}.', style: muted),
+          Text('Calcul du ${_moment(view.generatedAt)}.', style: muted),
           AdminHelp(title: 'Qui est compté ?', child: Text(
               'Tous les comptes ouverts comptent, même sans connexion récente. Sur les 30 derniers jours, '
               'le bleu désigne les chauffeurs approuvés qui ont conduit une course ou un voyage. Le vert désigne '
@@ -134,8 +139,8 @@ class _ZonesPageState extends State<ZonesPage> {
               'de la course. Le téléphone transmet la ville, jamais le point exact. La carte regroupe les communes '
               'dans un rayon de 8 à 20 km du centre selon la ville. Les comptes classés « autre ville » figurent '
               'dans les totaux, mais leur région reste inconnue.', style: muted)),
-          Text('La ville se met à jour lors des déplacements et reste enregistrée jusqu’à la fermeture du compte. '
-              'Les totaux anonymes par jour, ville et type de compte sont conservés sans limite de durée.', style: muted),
+          Text('La ville s’actualise lors des déplacements et reste enregistrée jusqu’à la fermeture du compte. '
+              'Totaux anonymes par jour, ville et type de compte conservés sans limite.', style: muted),
         ],
       ],
     );
@@ -256,16 +261,16 @@ class _CameroonMap extends StatelessWidget {
         child: ExcludeSemantics(child: ConnectionsMap(zones: zones, level: level, measure: measure, scale: scale)),
       ),
       const SizedBox(height: 8),
-      Text('Plus la couleur est forte, plus la zone compte de ${measure == Measure.all ? 'personnes' : measure.many}. '
-          'Passez la souris ou touchez une zone pour voir ses chiffres ; un double clic ou les boutons + et − zooment. Les '
-          'nombres exacts sont aussi dans la liste.', style: small),
+      Text('Touche ou survole une zone pour lire ses chiffres. Zoom par double appui ou avec + et −.', style: small),
+      AdminHelp(title: 'Comment lire la carte ?', child: Text('Une couleur plus intense indique plus de '
+          '${measure == Measure.all ? 'personnes' : measure.many}. La liste donne les chiffres exacts.', style: small)),
       if (level == MapLevel.regions && outside > 0) ...[
         const SizedBox(height: 4),
-        Text('${grouped(outside)} ${outside > 1 ? 'personnes sont' : 'personne est'} dans une autre ville du Cameroun : '
-            'région non connue, hors de la carte des régions.', style: small),
+        Text('${grouped(outside)} ${outside > 1 ? 'personnes' : 'personne'} hors carte · Autre ville du Cameroun, '
+            'région inconnue.', style: small),
       ],
       const SizedBox(height: 4),
-      Text('Tracés : régions Natural Earth (domaine public) ; communes © les contributeurs d’OpenStreetMap (ODbL), '
+      Text('Régions Natural Earth (domaine public) · Communes © les contributeurs d’OpenStreetMap (ODbL), '
           'via geoBoundaries.', style: small),
     ]);
   }
@@ -324,7 +329,7 @@ class _CityTable extends StatelessWidget {
         Semantics(header: true, child: Text(level == MapLevel.regions ? 'Par région' : 'Par ville', style: text.titleLarge)),
         const SizedBox(height: 6),
         if (rows.isEmpty)
-          Text('Personne pour l’instant : le téléphone envoie sa ville à l’ouverture de l’app, ou au départ d’une course.', style: muted)
+        Text('Aucun compte. Ville transmise à l’ouverture de l’app ou au départ d’une course.', style: muted)
         else ...[
           if (stacked)
             Padding(padding: const EdgeInsets.only(bottom: 8), child: _Legend(style: text.bodyMedium))

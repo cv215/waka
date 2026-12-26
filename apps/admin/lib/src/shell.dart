@@ -823,9 +823,10 @@ class _QueueHeading extends StatelessWidget {
           ])),
           if (total != null && total! > 0) ...[
             const SizedBox(width: 4),
-            Text('Tout voir', style: text.labelMedium),
-          ],
-          Icon(Icons.chevron_right_rounded, size: 20, color: AdminColors.soft),
+            Container(padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 13),
+                decoration: BoxDecoration(color: AdminColors.ink, borderRadius: AdminRadii.control),
+                child: Text('Tout voir', style: text.labelMedium?.copyWith(color: AdminColors.paper, fontWeight: FontWeight.w700))),
+          ] else Icon(Icons.chevron_right_rounded, size: 20, color: AdminColors.soft),
         ]),
       )),
     ));
@@ -840,7 +841,7 @@ class _WorkItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TaskRow(icon: task.icon, title: task.title, detail: task.detail, pill: task.pill,
-      urgency: task.urgency, selected: selected, onTap: onTap);
+      actionLabel: selected ? 'En cours' : 'Traiter', urgency: task.urgency, selected: selected, onTap: onTap);
 }
 
 class _Panel extends StatelessWidget {
@@ -864,17 +865,17 @@ class _Shortcuts extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
     final space = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
     final cols = space >= 630 ? 4 : space >= 275 ? 2 : 1;
-    return _Panel(child: Column(children: [
+    return Column(children: [
       for (int i = 0; i < links.length; i += cols) ...[
-        if (i > 0) const Divider(indent: 12, endIndent: 12),
-        Row(children: [
+        if (i > 0) const SizedBox(height: 8),
+        IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (int j = i; j < i + cols && j < links.length; j++) ...[
-            if (j != i) const SizedBox(height: 38, child: VerticalDivider(width: 1)),
-            Expanded(child: links[j]),
+            if (j != i) const SizedBox(width: 8),
+            Expanded(child: Material(color: AdminColors.chip, borderRadius: AdminRadii.tile, child: links[j])),
           ],
-        ]),
+        ])),
       ],
-    ]));
+    ]);
   });
 }
 
@@ -894,7 +895,7 @@ class _Shortcut extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text(label, style: text.labelMedium?.copyWith(color: AdminColors.soft))),
-            Icon(Icons.chevron_right_rounded, size: 17, color: AdminColors.mute),
+            Icon(Icons.arrow_forward_rounded, size: 17, color: AdminColors.ink),
           ]),
           SizedBox(height: mobile ? 2 : 5),
           if (value.isEmpty) const LoadingBar(width: 48, height: 22)

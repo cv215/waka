@@ -100,11 +100,10 @@ class _KeyFilePiecesPageState extends State<KeyFilePiecesPage> {
       ]),
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: ListView(
           padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
-        const Text('Chaque soir, la relance cite d’abord ces pièces à ceux qui n’ont pas fini leur dossier : seulement celles '
-            'qui manquent encore à la personne, dans l’ordre choisi ici.'),
-        const SizedBox(height: 6),
-        Text('Une pièce que tu demandes seulement après l’envoi (« Longueur du dossier chauffeur ») n’est pas citée, sauf si elle '
-            'est à corriger. Cela ne change pas ce qu’il faut pour valider un dossier.', style: text.bodySmall),
+        const AdminHelp(title: 'Comment fonctionne la relance ?', child: Text(
+            'Chaque soir, la relance cite les pièces manquantes dans cet ordre. '
+            'Les pièces prévues après l’envoi ne sont citées que si elles sont à corriger. '
+            'Les critères de validation restent les mêmes.')),
         SizedBox(height: 12, child: _loading || _busy ? const Align(alignment: Alignment.bottomCenter,
             child: LinearProgressIndicator(minHeight: 2)) : null),
         if (view == null && !_loading) ...[
@@ -143,7 +142,7 @@ class _KeyFilePiecesPageState extends State<KeyFilePiecesPage> {
         ]),
       )),
       const SizedBox(height: 4),
-      Text('Sur le téléphone, les trois premières qui manquent ; dans l’e-mail, toutes.', style: text.bodySmall),
+      Text('Téléphone · 3 premières pièces manquantes\nE-mail · toutes les pièces manquantes', style: text.bodySmall),
       if (view.mayChange && others.isNotEmpty) ...[
         const SizedBox(height: 20),
         const AdminHeading('Ajouter une pièce', icon: Icons.note_add_outlined),

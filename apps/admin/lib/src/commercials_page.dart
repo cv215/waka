@@ -99,10 +99,11 @@ class _CommercialsPageState extends State<CommercialsPage> {
   Future<void> _change(CommercialView c) async {
     if (c.active) {
       final sure = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        scrollable: true, insetPadding: const EdgeInsets.all(16),
         title: Text('Arrêter ${c.name}\u00a0?'),
-        content: const Text('Son code ne marchera plus tout de suite. Les chauffeurs déjà inscrits avec lui restent comptés. Tu pourras le reprendre plus tard, avec le même code.'),
+        content: const Text('Code désactivé immédiatement. Les inscrits restent comptés. Reprise possible avec le même code.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
+          OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Arrêter')),
         ],
       ));
@@ -117,21 +118,21 @@ class _CommercialsPageState extends State<CommercialsPage> {
 
   Future<void> _showCode(CommercialView c) => showDialog<void>(context: context, builder: (context) => AlertDialog(
     title: Text(c.name),
-    scrollable: true,
+    scrollable: true, insetPadding: const EdgeInsets.all(16),
     content: SizedBox(width: 300, child: Column(mainAxisSize: MainAxisSize.min, children: [
       Semantics(label: 'QR code de ${c.name}', image: true, child: ClipRRect(borderRadius: AdminRadii.tile, child: QrSquare(data: commercialLink(c.code), size: 240))),
       const SizedBox(height: 16),
       SelectableText(c.code, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 4)),
       const SizedBox(height: 12),
-      const Text('Le chauffeur scanne ce QR : le site s’ouvre avec le code déjà rempli. Il peut aussi taper le code, à son inscription ou à la dernière étape de son dossier.'),
+      const Text('Le QR préremplit le code. Saisie possible à l’inscription ou à la dernière étape du dossier.'),
     ])),
     actions: [
-      TextButton(onPressed: () async {
+      FilledButton.tonalIcon(icon: const Icon(Icons.copy), onPressed: () async {
         await Clipboard.setData(ClipboardData(text: commercialLink(c.code)));
         if (context.mounted) Navigator.pop(context);
         if (mounted) ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content: Text('Lien copié.')));
-      }, child: const Text('Copier le lien')),
-      FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer')),
+      }, label: const Text('Copier le lien')),
+      FilledButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), label: const Text('Fermer')),
     ],
   ));
 
@@ -154,23 +155,26 @@ class _CommercialsPageState extends State<CommercialsPage> {
         ]),
         const SizedBox(height: 12),
         AdminPanel(padding: 4, children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          IconButton(tooltip: 'Mois précédent', onPressed: _busy || !_month.isAfter(_first) ? null : () => _go(-1), icon: const Icon(Icons.chevron_left)),
-          Flexible(child: Text(_monthName(_month), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-          IconButton(tooltip: 'Mois suivant', onPressed: _busy || !_month.isBefore(_now) ? null : () => _go(1), icon: const Icon(Icons.chevron_right)),
+          IconButton.filledTonal(tooltip: 'Mois précédent', onPressed: _busy || !_month.isAfter(_first) ? null : () => _go(-1),
+              icon: const Icon(Icons.chevron_left)),
+          Flexible(child: Text(_monthName(_month), textAlign: TextAlign.center, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+          IconButton.filledTonal(tooltip: 'Mois suivant', onPressed: _busy || !_month.isBefore(_now) ? null : () => _go(1),
+              icon: const Icon(Icons.chevron_right)),
         ])]),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Semantics(liveRegion: true, child: Text(_message!))),
         const SizedBox(height: 8),
         if (view == null && _busy) LinearProgressIndicator(color: AdminColors.ink),
-        if (view == null && !_busy) Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: () => _run(_load), child: const Text('Réessayer'))),
+        if (view == null && !_busy) OutlinedButton.icon(onPressed: () => _run(_load),
+            icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
         if (view != null) ...[
-          if (view.commercials.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 24), child: Text(view.mayManage
-              ? 'Aucun commercial pour l’instant. Crée le premier : il reçoit son code et son QR.' : 'Aucun commercial pour l’instant.', style: text.bodyLarge))
+          if (view.commercials.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16),
+              child: AdminHeading('Aucun commercial pour l’instant.', icon: Icons.people_outline))
           else Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(
               approved == 0 ? 'Aucun chauffeur validé ce mois-ci.' : approved == 1 ? '1 chauffeur validé ce mois-ci.' : '$approved chauffeurs validés ce mois-ci.',
               style: text.titleMedium)),
           for (final c in view.commercials) ...[_card(c, view), const SizedBox(height: 12)],
-          const AdminHelp(title: 'Comment attribuer un chauffeur ?', child: Text(
-              'Le chauffeur indique le code du commercial avant d’envoyer son dossier. Une fois envoyé, le code ne peut plus changer.')),
+          const AdminHelp(title: 'Attribution des chauffeurs', child: Text(
+              'Le chauffeur indique le code avant l’envoi du dossier. Il ne peut plus le changer ensuite.')),
           const SizedBox(height: 8),
           _Sources(view.sources),
         ],
@@ -190,7 +194,7 @@ class _CommercialsPageState extends State<CommercialsPage> {
         ])),
         const SizedBox(height: 2),
         Text('${commercialCities[c.city]} · code ${c.code}', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-        const Divider(height: 24),
+        const SizedBox(height: 10),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _figure(c.approved, 'Validés', strong: true),
           _figure(c.sent, 'Envoyés'),
@@ -201,10 +205,12 @@ class _CommercialsPageState extends State<CommercialsPage> {
         Text('Depuis le début : ${c.allApproved} validé${c.allApproved > 1 ? 's' : ''}, ${c.allSent} envoyé${c.allSent > 1 ? 's' : ''}, '
             '${c.allRegistered} inscrit${c.allRegistered > 1 ? 's' : ''}.', style: text.bodySmall?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          if (view.mayReadDrivers) FilledButton(onPressed: () => _openDrivers(c), child: const Text('Voir ses chauffeurs')),
-          if (c.active) OutlinedButton.icon(onPressed: () => _showCode(c), icon: const Icon(Icons.qr_code_2), label: const Text('Son QR')),
-          if (view.mayManage) TextButton(onPressed: _busy ? null : () => _change(c), child: Text(c.active ? 'Arrêter' : 'Reprendre')),
+        AdminActions(children: [
+          if (view.mayReadDrivers) FilledButton.icon(onPressed: () => _openDrivers(c),
+              icon: const Icon(Icons.people_outline), label: const Text('Voir ses chauffeurs')),
+          if (c.active) FilledButton.tonalIcon(onPressed: () => _showCode(c), icon: const Icon(Icons.qr_code_2), label: const Text('Son QR')),
+          if (view.mayManage) OutlinedButton.icon(onPressed: _busy ? null : () => _change(c),
+              icon: Icon(c.active ? Icons.stop_circle_outlined : Icons.play_arrow), label: Text(c.active ? 'Arrêter' : 'Reprendre')),
         ]),
       ]),
     );
@@ -231,9 +237,8 @@ class _Sources extends StatelessWidget {
     final answers = [for (final e in counts.entries) if (e.key != 'SKIPPED' && e.value > 0) e]..sort((a, b) => b.value.compareTo(a.value));
     final total = answers.fold<int>(0, (sum, e) => sum + e.value), skipped = counts['SKIPPED'] ?? 0;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Comment ils ont connu Ouimoon', style: text.titleLarge),
-      const SizedBox(height: 4),
-      Text('Réponses des nouveaux comptes du mois, passagers et chauffeurs.', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
+      const AdminHeading('Comment ils ont connu Ouimoon', icon: Icons.bar_chart,
+          subtitle: 'Nouveaux passagers et chauffeurs du mois.'),
       const SizedBox(height: 12),
       if (total == 0) const Text('Aucune réponse ce mois-ci.'),
       for (final e in answers) Padding(padding: const EdgeInsets.only(bottom: 12), child: MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -280,21 +285,21 @@ class _NewCommercialDialogState extends State<_NewCommercialDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Nouveau commercial'),
-    scrollable: true,
+    scrollable: true, insetPadding: const EdgeInsets.all(16),
     content: SizedBox(width: 360, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       TextField(controller: _name, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.words, onSubmitted: (_) => _done(),
-          decoration: InputDecoration(labelText: 'Prénom et nom', counterText: '', errorText: _error)),
+          decoration: InputDecoration(labelText: 'Prénom et nom', counterText: '', errorText: _error, errorMaxLines: 3)),
       const SizedBox(height: 16),
       Wrap(spacing: 8, runSpacing: 8, children: [
         for (final e in commercialCities.entries)
           ChoiceChip(label: Text(e.value), selected: _city == e.key, onSelected: (_) => setState(() => _city = e.key)),
       ]),
       const SizedBox(height: 16),
-      const Text('Les chauffeurs verront son prénom et l’initiale de son nom. Le nom ne se corrige pas ensuite.'),
+      const AdminNotice('Nom définitif. Les chauffeurs voient le prénom et l’initiale du nom.'),
     ])),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-      FilledButton(onPressed: _done, child: const Text('Créer son code')),
+      OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+      FilledButton.icon(onPressed: _done, icon: const Icon(Icons.qr_code_2), label: const Text('Créer son code')),
     ],
   );
 }
@@ -337,35 +342,35 @@ class _CommercialDriversPageState extends State<CommercialDriversPage> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final drivers = _drivers;
+    final drivers = _drivers, width = MediaQuery.sizeOf(context).width;
+    final side = width > 900 ? (width - 840) / 2 : 16.0;
     return Scaffold(
       appBar: AppBar(title: Text(widget.commercial.name)),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(side, 8, side, 32), children: [
         if (_busy) LinearProgressIndicator(color: AdminColors.ink),
-        if (_message != null) Semantics(liveRegion: true, child: Text(_message!)),
-        if (drivers == null && !_busy) Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer'))),
-        if (drivers != null && drivers.isEmpty) const Padding(padding: EdgeInsets.only(top: 16), child: Text('Personne ne s’est encore inscrit avec son code.')),
-        if (drivers != null && drivers.any((d) => d.sameCar)) Padding(padding: const EdgeInsets.only(top: 8, bottom: 4), child: Text(
-            'Une même voiture sur deux comptes n’est pas toujours une fraude : deux chauffeurs peuvent partager un taxi. Compare les deux dossiers avant de payer.',
-            style: text.bodyMedium?.copyWith(color: AdminColors.mute))),
+        if (_message != null) Semantics(liveRegion: true, child: AdminNotice(_message!, urgent: true)),
+        if (drivers == null && !_busy) OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
+        if (drivers != null && drivers.isEmpty) const Padding(padding: EdgeInsets.only(top: 16), child: Text('Aucun inscrit avec ce code.')),
+        if (drivers != null && drivers.any((d) => d.sameCar)) const Padding(padding: EdgeInsets.only(top: 8, bottom: 4),
+            child: AdminNotice('Compare les dossiers avant de payer : deux chauffeurs peuvent partager un taxi.')),
         for (final d in drivers ?? const <CommercialDriver>[]) Container(
           padding: const EdgeInsets.symmetric(vertical: 14),
           decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AdminColors.line))),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, runSpacing: 4, children: [
               Text(d.name ?? 'Sans nom', style: text.titleSmall),
-              const SizedBox(height: 2),
-              Text([if (d.category != null) d.category == 'taxi' ? 'Taxi' : 'Particulier', 'inscrit le ${_day(d.linkedAt)}',
-                if (d.sentAt != null) 'envoyé le ${_day(d.sentAt!)}'].join(' · '), style: text.bodySmall?.copyWith(color: AdminColors.mute)),
-              for (final doubt in d.doubts) _Doubt(doubt),
-            ])),
-            const SizedBox(width: 12),
-            Flexible(child: Text(d.approvedAt == null ? d.standing : 'Validé le ${_day(d.approvedAt!)}', textAlign: TextAlign.end,
-                style: text.bodyMedium?.copyWith(fontWeight: d.approvedAt == null ? FontWeight.w400 : FontWeight.w700,
-                    color: d.approvedAt == null ? AdminColors.mute : AdminColors.green))),
+              Text(d.approvedAt == null ? d.standing : 'Validé le ${_day(d.approvedAt!)}',
+                  style: text.bodyMedium?.copyWith(fontWeight: d.approvedAt == null ? FontWeight.w400 : FontWeight.w700,
+                      color: d.approvedAt == null ? AdminColors.mute : AdminColors.green)),
+            ]),
+            const SizedBox(height: 4),
+            Text([if (d.category != null) d.category == 'taxi' ? 'Taxi' : 'Particulier', 'inscrit le ${_day(d.linkedAt)}',
+              if (d.sentAt != null) 'envoyé le ${_day(d.sentAt!)}'].join(' · '), style: text.bodySmall?.copyWith(color: AdminColors.mute)),
+            for (final doubt in d.doubts) _Doubt(doubt),
           ]),
         ),
-        if (_more) const Padding(padding: EdgeInsets.only(top: 16), child: Text('Les 300 plus récents sont affichés. Les totaux de la page précédente comptent tout le monde.')),
+        if (_more) const Padding(padding: EdgeInsets.only(top: 16), child: AdminNotice(
+            'Seuls les 300 plus récents s’affichent. Les totaux incluent tous les inscrits.')),
       ]),
     );
   }

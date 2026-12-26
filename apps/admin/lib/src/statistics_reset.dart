@@ -19,30 +19,30 @@ class ResetCategory {
   final String untouched;
 }
 
-const _everybody = 'Pour tous ceux qui voient les statistiques.';
+const _everybody = 'Ce changement concerne toute l’équipe autorisée.';
 
 const resetCategories = [
-  ResetCategory('ACCOUNTS', 'Nouveaux comptes', 'La tuile et le graphique « Nouveaux comptes ».',
-      'À partir de maintenant, « Nouveaux comptes » repart de zéro. $_everybody', 'Aucun compte n’est supprimé.'),
-  ResetCategory('DRIVERS', 'Chauffeurs', 'Les tuiles « Candidatures » et « Chauffeurs approuvés ».',
-      'À partir de maintenant, « Candidatures » et « Chauffeurs approuvés » repartent de zéro. $_everybody',
+  ResetCategory('ACCOUNTS', 'Nouveaux comptes', 'Total et graphique',
+      'Le total et le graphique repartent de zéro maintenant. $_everybody', 'Aucun compte n’est supprimé.'),
+  ResetCategory('DRIVERS', 'Chauffeurs', 'Candidatures et chauffeurs approuvés',
+      'Les candidatures et chauffeurs approuvés repartent de zéro maintenant. $_everybody',
       'Aucun dossier ni aucune décision n’est effacé.'),
-  ResetCategory('RIDES', 'Courses en ville', 'Courses terminées, annulées, client absent, et la part des courses dans les clients actifs.',
-      'À partir de maintenant, « Courses terminées », « Courses annulées », « Client absent » et le graphique des courses '
-          'repartent de zéro, et « Clients actifs » ne compte plus les courses d’avant. $_everybody',
+  ResetCategory('RIDES', 'Courses en ville', 'Courses terminées, annulées, absences et clients actifs',
+      'Courses terminées, annulées, absences et graphique repartent de zéro. Les anciennes courses ne comptent plus '
+          'dans les clients actifs. $_everybody',
       'Aucune course ni aucun paiement n’est effacé.'),
-  ResetCategory('VOYAGES', 'Voyages', 'Les places de voyage, et la part des voyages dans les clients actifs.',
-      'À partir de maintenant, « Places de voyage » repart de zéro, et « Clients actifs » ne compte plus les voyages d’avant. '
+  ResetCategory('VOYAGES', 'Voyages', 'Places et clients actifs',
+      'Les places repartent de zéro. Les anciens voyages ne comptent plus dans les clients actifs. '
           '$_everybody', 'Aucun voyage ni aucun paiement n’est effacé.'),
-  ResetCategory('REFERRALS', 'Parrainages', 'La tuile « Parrainages ».',
-      'À partir de maintenant, « Parrainages » repart de zéro. $_everybody', 'Aucun lien de parrainage n’est effacé.'),
-  ResetCategory('OFFERS', 'Offres utilisées', 'La tuile « Offres utilisées ».',
-      'À partir de maintenant, « Offres utilisées » repart de zéro. $_everybody', 'Aucune offre ni aucun code n’est effacé.'),
-  ResetCategory('MAPS', 'Appels Google', 'Les appels Google, comptés par jour.',
-      'Les appels Google sont comptés par jour : ils repartent de zéro à partir de demain. $_everybody', 'Rien n’est effacé.'),
-  ResetCategory('CONNECTIONS', 'Carte des connexions', 'La carte et ses chiffres.',
-      'À partir de maintenant, la carte ne compte que les personnes qui ouvrent l’app après la remise à zéro, actives '
-          'selon leurs trajets depuis. Pour tous ceux qui voient la carte.', 'Aucune ville et aucun compte ne sont effacés.'),
+  ResetCategory('REFERRALS', 'Parrainages', 'Total des parrainages',
+      'Les parrainages repartent de zéro maintenant. $_everybody', 'Aucun lien de parrainage n’est effacé.'),
+  ResetCategory('OFFERS', 'Offres utilisées', 'Total des utilisations',
+      'Les utilisations repartent de zéro maintenant. $_everybody', 'Aucune offre ni aucun code n’est effacé.'),
+  ResetCategory('MAPS', 'Appels Google', 'Comptage par jour',
+      'Le compteur journalier repartira de zéro demain. $_everybody', 'Rien n’est effacé.'),
+  ResetCategory('CONNECTIONS', 'Carte des connexions', 'Carte et chiffres',
+      'Pour tous les lecteurs, la carte comptera uniquement les personnes ouvrant l’app après la remise à zéro '
+          'et leur activité depuis.', 'Aucune ville et aucun compte ne sont effacés.'),
 ];
 
 ResetCategory resetCategory(String code) => resetCategories.firstWhere((c) => c.code == code);
@@ -73,23 +73,26 @@ Future<StatisticsBaseline?> confirmAndChange(BuildContext context, AgentSession 
   final yes = await showDialog<bool>(context: context, builder: (context) {
     final text = Theme.of(context).textTheme;
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      scrollable: true,
       title: Text(reset ? 'Remettre « ${category.label} » à zéro ?' : 'Revenir aux chiffres complets ?'),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(reset
               ? category.effect
-              : '« ${category.label} » comptera de nouveau depuis le début, sans tenir compte de la remise à zéro.'),
+              : '« ${category.label} » comptera de nouveau depuis le début.'),
           const SizedBox(height: 10),
-          Text(reset ? '${category.untouched} Tu pourras revenir aux chiffres complets à tout moment.' : category.untouched,
+          Text(reset ? '${category.untouched} Retour aux chiffres complets possible à tout moment.' : category.untouched,
               style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
           const SizedBox(height: 10),
           Text('Ton nom, l’heure et la catégorie sont inscrits au journal.', style: text.bodySmall),
         ],
       )),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-        FilledButton(key: const Key('reset-confirm'), onPressed: () => Navigator.pop(context, true),
-            child: Text(reset ? 'Remettre à zéro' : 'Revenir aux chiffres complets')),
+        OutlinedButton.icon(onPressed: () => Navigator.pop(context, false), icon: const Icon(Icons.close), label: const Text('Annuler')),
+        FilledButton.icon(key: const Key('reset-confirm'), onPressed: () => Navigator.pop(context, true),
+            icon: Icon(reset ? Icons.restart_alt_rounded : Icons.restore),
+            label: Text(reset ? 'Remettre à zéro' : 'Revenir aux chiffres complets')),
       ],
     );
   });
@@ -115,20 +118,25 @@ Future<String?> chooseCategory(BuildContext context, Map<String, DateTime> curre
   builder: (context) {
     final text = Theme.of(context).textTheme;
     return SimpleDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       title: const Text('Que remettre à zéro ?'),
       children: [
         Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8), child: Text(
-            'Une catégorie à la fois. Rien n’est effacé : ses chiffres repartent de maintenant.',
+            'Une seule catégorie, sans effacer les données.',
             style: text.bodyMedium?.copyWith(color: AdminColors.mute))),
         for (final c in resetCategories.where((c) => c.code != 'CONNECTIONS'))
           SimpleDialogOption(
             key: Key('reset-${c.code}'),
             onPressed: () => Navigator.pop(context, c.code),
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.label, style: text.titleSmall),
-              Text(current.containsKey(c.code) ? 'Déjà compté ${countedSince(c.code, current[c.code]!)}' : c.covers,
-                  maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodySmall),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c.label, style: text.titleSmall),
+                Text(current.containsKey(c.code) ? 'Déjà compté ${countedSince(c.code, current[c.code]!)}' : c.covers,
+                    style: text.bodySmall),
+              ])),
+              const SizedBox(width: 8),
+              const Icon(Icons.chevron_right, size: 20),
             ]),
           ),
       ],
@@ -160,11 +168,13 @@ class ResetNotice extends StatelessWidget {
               style: text.titleSmall)),
         ]),
         const SizedBox(height: 4),
-        for (final code in codes) Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+        for (final code in codes) ...[
           Text('${resetCategory(code).label} : compté ${countedSince(code, baselines[code]!)}', style: text.bodyMedium),
-          if (canRestore) TextButton(key: Key('restore-$code'), onPressed: () => onRestore(code),
-              child: const Text('Revenir aux chiffres complets')),
-        ]),
+          if (canRestore) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: AdminActions(children: [
+            OutlinedButton.icon(key: Key('restore-$code'), onPressed: () => onRestore(code),
+                icon: const Icon(Icons.restore), label: const Text('Revenir aux chiffres complets')),
+          ])),
+        ],
       ]),
     );
   }

@@ -17,6 +17,18 @@ import 'people_page.dart' show PersonSheetView;
 import 'support_mail.dart' show supportMailbox, writeFromSupport;
 import 'unsettled_seats.dart';
 
+Widget _command(IconData icon, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
+  Icon(icon, size: 18), const SizedBox(width: 8),
+  Flexible(child: Text(label, textAlign: TextAlign.center)),
+]);
+
+ButtonStyle _actionStyle({bool primary = false}) => TextButton.styleFrom(
+    backgroundColor: primary ? AdminColors.ink : AdminColors.paper,
+    foregroundColor: primary ? AdminColors.paper : AdminColors.ink,
+    side: BorderSide(color: primary ? AdminColors.ink : AdminColors.line),
+    minimumSize: const Size(48, 48));
+
+
 /// Founder, 6 December 2026: a payment dispute is decided within 24 hours. « À décider avant le … » at Douala's time, in
 /// red with the words « délai dépassé » once the deadline has passed (the colour never carries it alone).
 class DecisionDue extends StatelessWidget {
@@ -100,13 +112,12 @@ class _PrivacyPageState extends State<PrivacyPage> {
     return ListView(padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 14 : 22), children: [
       const AdminHeading('Demandes sur les données'),
       const SizedBox(height: 8),
-      Text('Chaque lecture d’une demande est inscrite au journal.', style: theme.textTheme.bodySmall),
+      Text('Chaque lecture est journalisée.', style: theme.textTheme.bodySmall),
       const SizedBox(height: 8),
-      const AdminNotice('Clôturer une suppression comme traitée ferme le compte. Il est supprimé après 30 jours, '
-          'sauf si la personne se reconnecte avant. Les règles de l’application s’appliquent.'),
+      const AdminNotice('Suppression traitée = compte fermé. Suppression après 30 jours sauf reconnexion, selon les règles de l’application.'),
       const SizedBox(height: 8),
-      Text('Accès aux données · Réponds par e-mail avant de clôturer. La personne est alors prévenue si son adresse est confirmée.',
-          style: theme.textTheme.bodyMedium),
+      Text('Accès aux données · Réponds par e-mail avant clôture. Les adresses confirmées reçoivent un avis.',
+          style: theme.textTheme.bodySmall),
       const SizedBox(height: 12),
       EmailDeletionCard(session: s),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!)),
@@ -120,20 +131,24 @@ class _PrivacyPageState extends State<PrivacyPage> {
             if (item.details != null) '« ${item.details} »',
             item.open ? 'À traiter' : 'Clôturée : ${item.outcome == 'completed' ? 'traitée' : 'refusée'} (${item.outcomeReason})',
           ].join('\n')),
-          if (item.open) Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            switch (_addresses[item.requestId]) {
-              null => OutlinedButton.icon(key: Key('contact-${item.requestId}'), onPressed: _busy ? null : () => _contact(item),
-                  icon: const Icon(Icons.alternate_email), label: const Text('Voir l’adresse pour répondre')),
-              '' => const Text('Aucune adresse n’est lisible pour ce compte.'),
-              final email => Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          if (item.open) ...[
+            if (_addresses[item.requestId] case final email?)
+              if (email.isEmpty) const Text('Aucune adresse n’est lisible pour ce compte.')
+              else ...[
                 SelectableText(email),
-                if (s.canUseSupportMail) FilledButton.tonalIcon(onPressed: _busy ? null : () => _answer(item, email),
-                    icon: const Icon(Icons.edit_outlined), label: const Text('Écrire'))
-                else const Text('Demande à un membre qui a la boîte assistance de lui écrire.'),
-              ]),
-            },
-            TextButton(onPressed: _busy ? null : () => _close(item), child: const Text('Clôturer')),
-          ]),
+                if (!s.canUseSupportMail) const Text('Fais répondre un agent de la boîte assistance.'),
+              ],
+            AdminActions(children: [
+              if (_addresses[item.requestId] == null)
+                OutlinedButton.icon(key: Key('contact-${item.requestId}'), onPressed: _busy ? null : () => _contact(item),
+                    icon: const Icon(Icons.alternate_email), label: const Text('Voir l’adresse'))
+              else if (_addresses[item.requestId] case final email? when s.canUseSupportMail && email.isNotEmpty)
+                FilledButton.icon(onPressed: _busy ? null : () => _answer(item, email),
+                    icon: const Icon(Icons.edit_outlined), label: const Text('Écrire')),
+              TextButton(style: _actionStyle(), onPressed: _busy ? null : () => _close(item),
+                  child: _command(Icons.task_alt, 'Clôturer')),
+            ]),
+          ],
         ])),
     ]);
   }
@@ -239,47 +254,44 @@ class _EmailDeletionCardState extends State<EmailDeletionCard> {
     return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Suppression demandée par e-mail', style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 6),
-      const Text('Saisis l’adresse d’origine. Ouimoon y envoie un code à 6 chiffres valable 3 jours.'),
+      const Text('Adresse d’origine requise · Code à 6 chiffres valable 3 jours.'),
       const SizedBox(height: 6),
-      Text('Sans retour du code, tu ne sais rien de cette adresse, même si elle correspond à un compte.',
-          style: Theme.of(context).textTheme.bodySmall),
+      Text('Sans ce code, l’existence du compte reste confidentielle.', style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 6),
-      Text('S’il reste un petit solde, le montant figure dans l’e-mail. En renvoyant le code, la personne y renonce.',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+      const AdminNotice('En renvoyant le code, la personne renonce au petit solde indiqué dans l’e-mail.'),
       const SizedBox(height: 8),
       if (started == null) ...[
         TextField(controller: _email, enabled: !_busy, keyboardType: TextInputType.emailAddress, autocorrect: false,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: 'Adresse e-mail de la demande', hintText: 'paul.etoa@gmail.com')),
         const SizedBox(height: 8),
-        Align(alignment: Alignment.centerLeft, child: FilledButton(
-            onPressed: _busy || _email.text.trim().isEmpty ? null : _send, child: const Text('Envoyer le code'))),
+        FilledButton(onPressed: _busy || _email.text.trim().isEmpty ? null : _send,
+            child: _command(Icons.send_outlined, 'Envoyer le code')),
       ] else ...[
         Text('Si un compte utilise $_sentTo, Ouimoon vient de lui envoyer un code, valable jusqu’au ${shortDate(started.expiresAt)}. '
-            'Écris à la personne qu’elle va le recevoir et qu’elle doit te le renvoyer en réponse.'),
+            'Demande à la personne de te le renvoyer en réponse.'),
         if (!closed) ...[
           TextField(controller: _code, enabled: !_busy, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(labelText: 'Code renvoyé par la personne', hintText: '123456')),
           const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
+          AdminActions(children: [
             if (balanceChanged)
-              FilledButton(onPressed: _busy ? null : () => _send(again: true), child: const Text('Envoyer un nouveau code'))
+              FilledButton(onPressed: _busy ? null : () => _send(again: true), child: _command(Icons.refresh, 'Envoyer un nouveau code'))
             else
               FilledButton(onPressed: _busy || AgentSession.digitsOnly(_code.text).length != 6 ? null : _confirm,
-                  child: const Text('Fermer le compte')),
-            TextButton(onPressed: _busy ? null : _restart, child: const Text('Nouvelle demande')),
+                  child: _command(Icons.person_off_outlined, 'Fermer le compte')),
+            OutlinedButton.icon(onPressed: _busy ? null : _restart, icon: const Icon(Icons.add), label: const Text('Nouvelle demande')),
           ]),
         ],
         if (outcome != null && outcome.state == 'WAITING')
           Padding(padding: const EdgeInsets.only(top: 8), child: Text(_blockerText(outcome.blocker!, outcome.leftXaf),
               style: TextStyle(color: scheme.error))),
         if (outcome != null && outcome.state == 'CLOSED')
-          Text('Compte fermé. Il sera supprimé le ${_day(outcome.dueAt!)}. La personne a reçu un e-mail avec cette date ; si '
-              'elle se reconnecte avant, la suppression est annulée.'),
+          Text('Compte fermé. Il sera supprimé le ${_day(outcome.dueAt!)}. Date envoyée par e-mail. '
+              'Une reconnexion avant cette date annule la suppression.'),
         if (outcome != null && outcome.state == 'ALREADY_CLOSING')
           Text('Ce compte est déjà fermé. Il sera supprimé le ${_day(outcome.dueAt!)}.'),
-        if (closed) Align(alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: _restart, child: const Text('Nouvelle demande'))),
+        if (closed) OutlinedButton.icon(onPressed: _restart, icon: const Icon(Icons.add), label: const Text('Nouvelle demande')),
       ],
       if (_problem != null) Padding(padding: const EdgeInsets.only(top: 8),
           child: Text(_problem!, style: TextStyle(color: scheme.error))),
@@ -315,10 +327,10 @@ class _ClosureDialogState extends State<_ClosureDialog> {
           decoration: reasonDecoration('Motif (code en majuscules)', _reason.text, 'DEMANDE_TRAITEE')),
     ]),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+      OutlinedButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), label: const Text('Annuler')),
       FilledButton(
         onPressed: reasonPattern.hasMatch(_reason.text.trim()) ? () => Navigator.pop(context, (_outcome, _reason.text.trim())) : null,
-        child: const Text('Clôturer'),
+        child: _command(Icons.task_alt, 'Clôturer'),
       ),
     ],
   );
@@ -490,7 +502,8 @@ class _AssistancePageState extends State<AssistancePage> {
     String who(String role) => switch (role) {
       'client' => 'Client', 'driver' => 'Chauffeur', 'finance' => 'Finance', _ => 'Assistance' };
     final reports = _incidents;
-    return ListView(padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 14 : 22), children: [
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    return ListView(padding: EdgeInsets.all(compact ? 14 : 22), children: [
       AdminHeading('Incidents', count: reports == null ? null : '${reports.length}',
         trailing: IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load, incidents: true),
             icon: const Icon(Icons.refresh))),
@@ -498,8 +511,8 @@ class _AssistancePageState extends State<AssistancePage> {
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(Icons.lock_outline, color: AdminColors.mute, size: 17),
         const SizedBox(width: 8),
-        Expanded(child: Text('Ouvrir les comptes et le trajet révèle les noms et laisse une trace au journal. '
-            'Seule la finance effectue les remboursements.', style: theme.textTheme.bodySmall)),
+        Expanded(child: Text('Comptes et trajet · Noms visibles, lecture journalisée. Seule la finance rembourse.',
+            style: theme.textTheme.bodySmall)),
       ]),
       const SizedBox(height: 12),
       if (_alertsMessage != null) AdminNotice(_alertsMessage!, urgent: true),
@@ -528,24 +541,22 @@ class _AssistancePageState extends State<AssistancePage> {
                   : '${who(m.$1)} : ${m.$4 ?? ''}', style: theme.textTheme.bodyMedium),
             ),
           if (!i.decisionFinal || i.reservationKind == 'ride') const Divider(height: 1),
-          Wrap(spacing: 4, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            if (i.state != 'decided') TextButton(
-                style: TextButton.styleFrom(backgroundColor: AdminColors.ink, foregroundColor: AdminColors.paper,
-                    minimumSize: const Size(96, 48)),
-                onPressed: _busy ? null : () => _decide(i), child: const Text('Décider')),
+          if (i.state != 'decided') TextButton(style: _actionStyle(primary: true),
+              onPressed: _busy ? null : () => _decide(i), child: _command(Icons.gavel_outlined, 'Décider')),
+          if (!i.decisionFinal || i.reservationKind == 'ride') AdminActions(minWidth: compact ? 130 : 215, children: [
             if (!i.decisionFinal)
-              TextButton.icon(
+              OutlinedButton.icon(
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) => IncidentContextPage(session: s, incidentId: i.incidentId))),
-                icon: const Icon(Icons.people_outline),
-                label: const Text('Voir les comptes et le trajet'),
+                icon: const Icon(Icons.route_outlined),
+                label: Text(compact ? 'Trajet' : 'Voir les comptes et le trajet'),
               ),
             if (i.reservationKind == 'ride')
-              TextButton.icon(
+              OutlinedButton.icon(
                 onPressed: () => showDialog<void>(context: context,
                     builder: (_) => RideMessagesDialog(session: s, incidentId: i.incidentId)),
                 icon: const Icon(Icons.forum_outlined),
-                label: const Text('Lire les messages de la course'),
+                label: Text(compact ? 'Messages' : 'Lire les messages de la course'),
               ),
           ]),
         ])),
@@ -554,8 +565,8 @@ class _AssistancePageState extends State<AssistancePage> {
       const Divider(height: 32),
       AdminHeading('Voyages bloqués', count: voyages == null ? null : '${voyages.length}'),
       const SizedBox(height: 6),
-      Text('Blocage après 10 codes d’embarquement faux. Vérifie avec le chauffeur avant de débloquer. '
-          'Le motif et le déblocage sont inscrits au journal.', style: theme.textTheme.bodySmall),
+      Text('Après 10 codes faux, vérifie avec le chauffeur avant de débloquer. Motif et déblocage journalisés.',
+          style: theme.textTheme.bodySmall),
       const SizedBox(height: 12),
       // Rebuilt at each letter: « Débloquer » follows the code as it is typed.
       TextField(controller: _reason, onChanged: (_) => setState(() {}),
@@ -567,15 +578,16 @@ class _AssistancePageState extends State<AssistancePage> {
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Voyage ${v.voyageId.substring(0, 8)} · départ ${shortDate(v.departureAt)}', style: theme.textTheme.titleSmall),
           Text('${v.failures} codes erronés', style: theme.textTheme.bodySmall),
-          Wrap(spacing: 4, children: [
-            TextButton(onPressed: _busy ? null : () => _run(() => _openDriver(v.voyageId)), child: const Text('Fiche du chauffeur')),
-            TextButton(
+          AdminActions(children: [
+            TextButton(style: _actionStyle(), onPressed: _busy ? null : () => _run(() => _openDriver(v.voyageId)),
+                child: _command(Icons.person_outline, 'Fiche du chauffeur')),
+            TextButton(style: _actionStyle(primary: true),
               onPressed: _busy || !reasonPattern.hasMatch(_reason.text.trim()) ? null : () => _run(() async {
                 await s.api.unlockVoyage(s.client!, s.clientRef, s.admin!, v.voyageId, _reason.text.trim());
                 _message = 'Voyage débloqué.';
                 await _load();
               }),
-              child: const Text('Débloquer'),
+              child: _command(Icons.lock_open, 'Débloquer'),
             ),
           ]),
         ]))),
@@ -676,9 +688,9 @@ class _DecisionDialogState extends State<_DecisionDialog> {
       RadioGroup<String>(groupValue: _fault, onChanged: (value) => setState(() => _fault = value), child: Column(children: [
         for (final e in refundFaultLabels.entries)
           RadioListTile<String>(value: e.key, contentPadding: EdgeInsets.zero, title: Text(e.value),
-              subtitle: Text(e.key == 'driver' ? 'Repris sur ses gains, jusqu’à sa part ; Ouimoon paie le reste.' : 'Payé par Ouimoon.')),
+              subtitle: Text(e.key == 'driver' ? 'Sur ses gains, dans la limite de sa part. Ouimoon complète.' : 'Payé par Ouimoon.')),
       ])),
-      Text('Aucun argent ne bouge maintenant : la finance crédite le client ou refuse.', style: theme.textTheme.bodySmall),
+      Text('Aucun versement immédiat. La finance crédite le client ou refuse.', style: theme.textTheme.bodySmall),
     ];
   }
 
@@ -737,19 +749,19 @@ class _DecisionDialogState extends State<_DecisionDialog> {
           title: const Text('Décision définitive'),
           subtitle: Text(_last
               ? 'C’est la ${maxIncidentDecisions}e décision de cet incident : elle est définitive.'
-              : 'L’incident est clos : les parties ne peuvent plus répondre ni contester, et aucune autre décision n’est possible.'),
+              : 'Clôture sans réponse, contestation ni nouvelle décision possible.'),
         ),
         if (missing != null) Text(missing, style: theme.textTheme.bodySmall),
       ])),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+        OutlinedButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), label: const Text('Annuler')),
         FilledButton(
           onPressed: _valid
               ? () => Navigator.pop(context, _Decision(_decision, _reason.text.trim(),
                   _text.text.trim().isEmpty ? null : _text.text.trim(), _refund ? _typed : null, _refund ? _fault : null,
                   _definitive && !_last))
               : null,
-          child: const Text('Enregistrer'),
+          child: _command(Icons.check, 'Enregistrer'),
         ),
       ],
     );
@@ -824,8 +836,7 @@ class _RideMessagesDialogState extends State<RideMessagesDialog> {
       title: const Text('Messages de la course'),
       content: SizedBox(width: 520, child: messages == null
           ? SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Lis ces messages seulement pour traiter ce signalement. Chaque lecture, et chaque photo ouverte, '
-                  'est inscrite au journal avec ton compte et l’heure.'),
+              const Text('Lecture réservée à ce signalement. Chaque lecture et photo ouverte est journalisée avec ton compte et l’heure.'),
               if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
                   child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)))),
             ]))
@@ -838,8 +849,8 @@ class _RideMessagesDialogState extends State<RideMessagesDialog> {
                         Text('${m.by == 'client' ? 'Client' : 'Chauffeur'} · ${doualaMoment(m.at)}', style: theme.textTheme.labelMedium),
                         if (m.kind == 'text') SelectableText(m.text ?? '')
                         else if (_photos[m.messageId] == null)
-                          TextButton.icon(onPressed: () => _photo(m.messageId), icon: const Icon(Icons.photo_outlined),
-                              label: const Text('Voir la photo'))
+                          SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: () => _photo(m.messageId),
+                              icon: const Icon(Icons.photo_outlined), label: const Text('Voir la photo')))
                         else FutureBuilder<Uint8List>(future: _photos[m.messageId], builder: (context, shot) =>
                             shot.hasError ? Text(_problem(shot.error!), style: TextStyle(color: theme.colorScheme.error))
                             : !shot.hasData ? const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator())
@@ -849,9 +860,10 @@ class _RideMessagesDialogState extends State<RideMessagesDialog> {
                       ])),
                 ])),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(messages == null ? 'Annuler' : 'Fermer')),
+        OutlinedButton.icon(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close),
+            label: Text(messages == null ? 'Annuler' : 'Fermer')),
         if (messages == null)
-          FilledButton(onPressed: _busy ? null : _read, child: Text(_busy ? 'Lecture…' : 'Lire les messages')),
+          FilledButton(onPressed: _busy ? null : _read, child: _command(Icons.forum_outlined, _busy ? 'Lecture…' : 'Lire les messages')),
       ],
     );
   }

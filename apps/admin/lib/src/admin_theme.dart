@@ -47,14 +47,15 @@ class _AdminHelpState extends State<AdminHelp> {
     final text = Theme.of(context).textTheme;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(button: true, expanded: _open, child: Material(
-        color: Colors.transparent,
+        color: AdminColors.chip,
+        borderRadius: AdminRadii.control,
         child: InkWell(borderRadius: AdminRadii.control, onTap: () => setState(() => _open = !_open),
           child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(children: [
               Icon(Icons.help_outline_rounded, size: 18, color: AdminColors.accent),
               const SizedBox(width: 8),
-              Flexible(child: Text(widget.title, style: text.labelMedium?.copyWith(color: AdminColors.accent))),
+              Expanded(child: Text(widget.title, style: text.labelMedium?.copyWith(color: AdminColors.accent))),
               const SizedBox(width: 6),
               Icon(_open ? Icons.expand_less : Icons.expand_more, color: AdminColors.accent, size: 20),
             ]),
@@ -63,7 +64,7 @@ class _AdminHelpState extends State<AdminHelp> {
       )),
       if (_open) Container(
         decoration: BoxDecoration(border: Border(left: BorderSide(color: AdminColors.accent, width: 2))),
-        margin: const EdgeInsets.only(left: 8, bottom: 12),
+        margin: const EdgeInsets.only(left: 8, top: 8, bottom: 12),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         child: DefaultTextStyle.merge(style: text.bodyMedium?.copyWith(color: AdminColors.soft), child: widget.child),
       ),
@@ -154,10 +155,11 @@ ThemeData buildAdminTheme({bool dark = true}) {
         minimumSize: const Size(0, 44), textStyle: text.labelMedium,
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.control))),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(48, 52),
-        padding: const EdgeInsets.symmetric(horizontal: 20), shape: const RoundedRectangleBorder(borderRadius: AdminRadii.control),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), shape: const RoundedRectangleBorder(borderRadius: AdminRadii.control),
         textStyle: text.labelLarge)),
     outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48),
-        foregroundColor: ink, backgroundColor: AdminColors.chip, side: BorderSide.none, textStyle: text.labelLarge,
+        foregroundColor: ink, backgroundColor: AdminColors.chip, side: BorderSide(color: AdminColors.line),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), textStyle: text.labelLarge,
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.control))),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: ink, minimumSize: Size(44, 44),
         textStyle: text.labelLarge, shape: const RoundedRectangleBorder(borderRadius: AdminRadii.control))),

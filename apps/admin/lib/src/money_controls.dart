@@ -225,15 +225,18 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
       ],
       if (c == null && answer != null) answer,
       const Divider(),
-      Wrap(spacing: 8, runSpacing: 8, children: [
+      AdminActions(children: [
         OutlinedButton(
           onPressed: _busy || (c?.running ?? false) ? null : () => _run(() => s.api.runMoneyControls(s.client!, s.clientRef, s.admin!),
               'Contrôle demandé : il commence dans moins d’une minute. Touche « Actualiser » pour voir le résultat.'),
-          child: const Text('Contrôler maintenant'),
+          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.fact_check_outlined, size: 18), SizedBox(width: 8), Flexible(child: Text('Contrôler maintenant')),
+          ]),
         ),
-        TextButton(onPressed: _busy ? null : () => _run(() => s.api.moneyControls(s.client!, s.clientRef, s.admin!)), child: const Text('Actualiser')),
+        OutlinedButton.icon(onPressed: _busy ? null : () => _run(() => s.api.moneyControls(s.client!, s.clientRef, s.admin!)),
+            icon: const Icon(Icons.refresh), label: const Text('Actualiser')),
       ]),
-      const AdminHelp(title: 'Quand ont lieu les contrôles ?', child: Text(
+      const AdminHelp(title: 'Quand ont-ils lieu ?', child: Text(
           'Chaque nuit à 3 h 30, Ouimoon relit tout l’historique de l’argent et le compare avec les opérations de SasPay.')),
     ]);
   }
@@ -276,7 +279,8 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
       SelectableText('${switch (gap.itemKind) { 'payment' => 'Paiement', 'withdrawal' => 'Retrait', _ => 'Référence' }} ${gap.itemId ?? gap.reference}'
           '${gap.itemId == null || gap.itemId == gap.reference ? '' : '\nRéférence SasPay ${gap.reference}'}',
           style: Theme.of(context).textTheme.bodySmall),
-      if (mayDecide) TextButton(onPressed: _busy ? null : () => _close(gap), child: const Text('Vérifié, classer')),
+      if (mayDecide) OutlinedButton.icon(onPressed: _busy ? null : () => _close(gap),
+          icon: const Icon(Icons.done), label: const Text('Vérifié, classer')),
     ],
   ));
 }

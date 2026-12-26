@@ -71,13 +71,15 @@ class _PromotionsPageState extends State<PromotionsPage> {
 
   Future<void> _decide(PromotionView offer, bool accept) async {
     final sure = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      scrollable: true, insetPadding: const EdgeInsets.all(16),
       title: Text(accept ? 'Accorder cette offre\u00a0?' : 'Refuser cette offre\u00a0?'),
       content: Text(accept
           ? '« ${offer.label} » commencera ${offer.startsAt.isAfter(DateTime.now()) ? 'le ${_date(offer.startsAt)}' : 'tout de suite'}. Ouimoon paiera les réductions, ${francs(offer.budgetXaf)} au plus.'
           : '« ${offer.label} » ne commencera pas. Pour changer d’avis, il faudra en créer une nouvelle.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(accept ? 'Accorder l’offre' : 'Refuser l’offre')),
+        OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
+        FilledButton.icon(onPressed: () => Navigator.pop(context, true), icon: Icon(accept ? Icons.check : Icons.close),
+            label: Text(accept ? 'Accorder l’offre' : 'Refuser l’offre')),
       ],
     ));
     if (sure != true) return;
@@ -91,12 +93,13 @@ class _PromotionsPageState extends State<PromotionsPage> {
   Future<void> _change(PromotionView offer, String action) async {
     if (action == 'end' && offer.state != 'pending') {
       final sure = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        scrollable: true, insetPadding: const EdgeInsets.all(16),
         title: const Text('Arrêter cette offre\u00a0?'),
-        content: Text('« ${offer.label} » ne donnera plus aucune réduction et ne pourra pas être relancée. Les réductions déjà '
-            'réservées sur des courses en cours restent honorées.'),
+        content: Text('Arrêt définitif de « ${offer.label} ». Seules les réductions déjà réservées sur les courses en cours restent valables.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Arrêter l’offre')),
+          OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
+          FilledButton.icon(onPressed: () => Navigator.pop(context, true), icon: const Icon(Icons.stop_circle_outlined),
+              label: const Text('Arrêter l’offre')),
         ],
       ));
       if (sure != true) return;
@@ -123,28 +126,24 @@ class _PromotionsPageState extends State<PromotionsPage> {
           if (s.canManagePromotions) FilledButton.icon(onPressed: _busy ? null : _create, icon: const Icon(Icons.add),
               label: const Text('Nouvelle offre')),
         ]),
-        const SizedBox(height: 14),
-        if (offers != null && offers.isNotEmpty) ...[
-          AdminPanel(gap: 4, children: [
-            Text('Engagé à ce jour', style: text.labelMedium?.copyWith(color: AdminColors.mute)),
-            Text(francs(spent), style: text.headlineSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-          ]),
-          const SizedBox(height: 12),
-        ],
+        if (offers != null && offers.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6),
+            child: Text('Engagé à ce jour · ${francs(spent)}',
+                style: text.titleMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))),
+        const Divider(height: 24),
         MonthlyOffersSection(key: _monthly, session: s),
         const Divider(height: 20),
         AdminHeading('Toutes les offres', icon: Icons.local_offer_outlined,
-            count: offers == null ? null : '${offers.length}'),
-        const SizedBox(height: 6),
-        Text('Une deuxième personne doit approuver les offres créées par l’équipe.', style: text.bodySmall),
-        const AdminHelp(title: 'Budget et personnes habilitées', child: Text(
-          'Ouimoon finance les réductions. Le chauffeur reçoit le prix normal. Toute réduction annulée ou impayée revient au budget. '
-          'Le fondateur, le responsable des Finances ou l’administrateur suppléant peut approuver l’offre.')),
+            count: offers == null ? null : '${offers.length}',
+            subtitle: 'Offres de l’équipe soumises à un second accord.'),
+        const AdminHelp(title: 'Qui paie et qui approuve ?', child: Text(
+          'Ouimoon finance les réductions. Le chauffeur garde le prix normal. Les réductions annulées ou impayées '
+          'reviennent au budget. Accord du fondateur, du responsable des Finances ou de l’administrateur suppléant.')),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),
         const SizedBox(height: 4),
         if (offers == null && _busy) LinearProgressIndicator(color: AdminColors.ink),
-        if (offers == null && !_busy) OutlinedButton(onPressed: () => _run(_load), child: const Text('Réessayer')),
+        if (offers == null && !_busy) OutlinedButton.icon(onPressed: () => _run(_load),
+            icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
         if (offers != null && offers.isEmpty) _Empty(onCreate: _busy ? null : _create, mayCreate: s.canManagePromotions),
         for (final offer in offers ?? const <PromotionView>[]) ...[_card(offer), const SizedBox(height: 12)],
       ],
@@ -171,9 +170,9 @@ class _PromotionsPageState extends State<PromotionsPage> {
       _ => ('Arrêtée', Urgency.normal),
     };
     final share = o.budgetXaf == 0 ? 0.0 : o.spentXaf / o.budgetXaf;
-    final amount = o.discountKind == 'percent' ? '−${o.discountValue} % (jusqu’à ${francs(o.maxDiscountXaf)} par course)'
+    final amount = o.discountKind == 'percent' ? '−${o.discountValue} % · max. ${francs(o.maxDiscountXaf)} par course'
         : '−${francs(o.discountValue)} par course';
-    final who = o.kind == 'code' ? 'Code ${o.code}' : 'Premières courses des nouveaux clients';
+    final who = o.kind == 'code' ? 'Code ${o.code}' : 'Nouveaux clients · premières courses';
     final rides = '${o.ridesPerClient} course${o.ridesPerClient == 1 ? '' : 's'} par client';
     final limit = o.maxUses == null ? null : '${o.uses} / ${o.maxUses} utilisations';
     return Container(
@@ -186,15 +185,16 @@ class _PromotionsPageState extends State<PromotionsPage> {
           UrgencyPill(word, urgency),
         ])),
         const SizedBox(height: 2),
-        Row(children: [
-          Flexible(child: Text(who, style: text.bodyMedium?.copyWith(color: AdminColors.mute))),
-          if (o.code != null) IconButton(
-            tooltip: 'Copier le code', visualDensity: VisualDensity.compact, icon: const Icon(Icons.copy, size: 18),
+        Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text(who, style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
+          if (o.code != null) Tooltip(message: 'Copier le code', child: FilledButton.tonalIcon(
+            icon: const Icon(Icons.copy, size: 18), label: const Text('Copier'),
+            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10)),
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: o.code!));
               if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copié.')));
             },
-          ),
+          )),
         ]),
         const SizedBox(height: 10),
         Text(amount, style: text.titleSmall),
@@ -215,19 +215,25 @@ class _PromotionsPageState extends State<PromotionsPage> {
         ),
         if (pending && o.mayDecide) ...[
           const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            if (o.endsAt.isAfter(now)) FilledButton(onPressed: _busy ? null : () => _decide(o, true), child: const Text('Accorder')),
-            OutlinedButton(onPressed: _busy ? null : () => _decide(o, false), child: const Text('Refuser')),
+          AdminActions(children: [
+            if (o.endsAt.isAfter(now)) FilledButton.icon(onPressed: _busy ? null : () => _decide(o, true),
+                icon: const Icon(Icons.check), label: const Text('Accorder')),
+            OutlinedButton.icon(onPressed: _busy ? null : () => _decide(o, false),
+                icon: const Icon(Icons.close), label: const Text('Refuser')),
           ]),
         ] else if (pending && manages) ...[
           const SizedBox(height: 8),
-          TextButton(onPressed: _busy ? null : () => _change(o, 'end'), child: const Text('Retirer')),
+          OutlinedButton.icon(onPressed: _busy ? null : () => _change(o, 'end'),
+              icon: const Icon(Icons.undo), label: const Text('Retirer')),
         ] else if (manages && !pending && !{'ended', 'refused'}.contains(o.state)) ...[
           const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            if (o.state == 'active') OutlinedButton(onPressed: _busy ? null : () => _change(o, 'pause'), child: const Text('Suspendre')),
-            if (o.state == 'paused') OutlinedButton(onPressed: _busy ? null : () => _change(o, 'resume'), child: const Text('Reprendre')),
-            TextButton(onPressed: _busy ? null : () => _change(o, 'end'), child: const Text('Arrêter')),
+          AdminActions(children: [
+            if (o.state == 'active') FilledButton.tonalIcon(onPressed: _busy ? null : () => _change(o, 'pause'),
+                icon: const Icon(Icons.pause), label: const Text('Suspendre')),
+            if (o.state == 'paused') FilledButton.icon(onPressed: _busy ? null : () => _change(o, 'resume'),
+                icon: const Icon(Icons.play_arrow), label: const Text('Reprendre')),
+            OutlinedButton.icon(onPressed: _busy ? null : () => _change(o, 'end'),
+                icon: const Icon(Icons.stop_circle_outlined), label: const Text('Arrêter')),
           ]),
         ],
       ]),
@@ -252,12 +258,9 @@ class _Empty extends StatelessWidget {
     decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Aucune offre pour l’instant', style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 4),
-      const Text('Par exemple : −50 % sur la première course des nouveaux clients, jusqu’à 1 000 F, avec un budget de 200 000 F ; '
-          'ou un code à partager comme LANCEMENT.'),
       if (mayCreate) ...[
         const SizedBox(height: 12),
-        FilledButton(onPressed: onCreate, child: const Text('Créer la première offre')),
+        FilledButton.icon(onPressed: onCreate, icon: const Icon(Icons.add), label: const Text('Créer la première offre')),
       ],
     ]),
   );
@@ -328,16 +331,18 @@ class _NewOfferDialogState extends State<_NewOfferDialog> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final vertical = MediaQuery.sizeOf(context).width < 400 * MediaQuery.textScalerOf(context).scale(14) / 14;
     Widget field(TextEditingController c, String label, {String? suffix, bool digits = true, String? helper}) => Padding(
       padding: const EdgeInsets.only(top: 12),
       child: TextField(controller: c, keyboardType: digits ? TextInputType.number : TextInputType.text,
           inputFormatters: digits ? [FilteringTextInputFormatter.digitsOnly] : null,
-          decoration: InputDecoration(labelText: label, suffixText: suffix, helperText: helper)),
+          decoration: InputDecoration(labelText: label, suffixText: suffix, helperText: helper, helperMaxLines: 5)),
     );
     return AlertDialog(
+      insetPadding: const EdgeInsets.all(16),
       title: const Text('Nouvelle offre'),
       content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SegmentedButton<String>(
+        SegmentedButton<String>(direction: vertical ? Axis.vertical : Axis.horizontal,
           segments: const [
             ButtonSegment(value: 'first_rides', label: Text('Premières courses')),
             ButtonSegment(value: 'code', label: Text('Code promo')),
@@ -346,15 +351,15 @@ class _NewOfferDialogState extends State<_NewOfferDialog> {
           onSelectionChanged: (v) => setState(() => _kind = v.first),
         ),
         const SizedBox(height: 6),
-        Text(_kind == 'code' ? 'Le client saisit le code dans « Offres et codes promo ».'
-            : 'S’applique toute seule aux nouveaux clients, tant qu’ils ont fait moins de courses que prévu.',
+        Text(_kind == 'code' ? 'Saisie dans « Offres et codes promo ».'
+            : 'Automatique sur les premières courses des nouveaux clients.',
             style: text.bodySmall?.copyWith(color: AdminColors.mute)),
         if (_kind == 'code') Padding(padding: const EdgeInsets.only(top: 12), child: TextField(controller: _code,
             textCapitalization: TextCapitalization.characters, maxLength: 20,
             decoration: const InputDecoration(labelText: 'Code (ex. LANCEMENT)', counterText: ''))),
         field(_label, 'Nom affiché aux clients', digits: false),
         const SizedBox(height: 16),
-        SegmentedButton<String>(
+        SegmentedButton<String>(direction: vertical ? Axis.vertical : Axis.horizontal,
           segments: const [
             ButtonSegment(value: 'percent', label: Text('Pourcentage')),
             ButtonSegment(value: 'amount', label: Text('Montant fixe')),
@@ -365,19 +370,20 @@ class _NewOfferDialogState extends State<_NewOfferDialog> {
         field(_value, _discount == 'percent' ? 'Réduction' : 'Réduction par course', suffix: _discount == 'percent' ? '%' : 'F'),
         if (_discount == 'percent') field(_cap, 'Plafond par course', suffix: 'F'),
         field(_rides, 'Courses par client', helper: 'De 1 à 10'),
-        field(_uses, 'Nombre total d’utilisations (facultatif)', helper: 'Vide : sans limite autre que le budget'),
-        field(_budget, 'Budget total payé par Ouimoon', suffix: 'F', helper: '500 000 F au plus. L’offre s’arrête toute seule quand il est atteint'),
+        field(_uses, 'Nombre total d’utilisations (facultatif)', helper: 'Vide : seul le budget limite l’offre.'),
+        field(_budget, 'Budget total payé par Ouimoon', suffix: 'F', helper: '500 000 F maximum. Arrêt automatique au plafond.'),
         const SizedBox(height: 12),
         OutlinedButton.icon(onPressed: _pickEnd, icon: const Icon(Icons.event_outlined),
             label: Text('Jusqu’au ${_end.day.toString().padLeft(2, '0')}/${_end.month.toString().padLeft(2, '0')}/${_end.year}')),
-        if (!widget.alone) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Une deuxième personne devra l’accorder avant '
-            'qu’elle commence.', style: text.bodySmall?.copyWith(color: AdminColors.mute))),
+        if (!widget.alone) const Padding(padding: EdgeInsets.only(top: 12),
+            child: AdminNotice('L’offre attendra l’accord d’une deuxième personne.')),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
-            child: Text(_error!, style: TextStyle(color: AdminColors.red))),
+            child: Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true))),
       ]))),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-        FilledButton(onPressed: _submit, child: Text(widget.alone ? 'Mettre en ligne' : 'Demander l’accord')),
+        OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+        FilledButton.icon(onPressed: _submit, icon: Icon(widget.alone ? Icons.publish : Icons.send_outlined),
+            label: Text(widget.alone ? 'Mettre en ligne' : 'Demander l’accord')),
       ],
     );
   }

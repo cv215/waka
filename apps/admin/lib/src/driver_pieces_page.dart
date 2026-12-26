@@ -67,8 +67,8 @@ class _DriverPiecesQueuePageState extends State<DriverPiecesQueuePage> {
         AdminPanel(children: [
           AdminHeading(items != null && items.isEmpty ? 'Aucune pièce en attente.' : 'Pièces reçues',
               icon: Icons.badge_outlined, count: items == null || items.isEmpty ? null : '${items.length}',
-              subtitle: 'Envoyées par des chauffeurs déjà approuvés, qui continuent de rouler. La plus ancienne en tête, 50 par page.'
-            '${s.canManageGrants ? '' : ' Tes propres pièces n’apparaissent jamais ici.'}'),
+              subtitle: 'Chauffeurs approuvés, toujours en circulation.'
+                  '${s.canManageGrants ? '' : ' Tes propres pièces sont exclues.'}'),
         ]),
         const SizedBox(height: 12),
         if (_error != null) Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true)),
@@ -78,8 +78,9 @@ class _DriverPiecesQueuePageState extends State<DriverPiecesQueuePage> {
           TaskRow(
             icon: _icon(item),
             title: '${item.name} · ${item.own ? 'ta propre pièce' : item.firstName ?? 'Chauffeur'}',
-            detail: [item.category == 'taxi' ? 'Taxi' : 'Voiture personnelle', if (item.car.isNotEmpty) item.car,
-              'envoyée ${waited(item.sentAt, now)}'].join(' · '),
+            detail: [item.category == 'taxi' ? 'Taxi' : 'Voiture personnelle',
+              if (item.expired) 'envoyée ${waited(item.sentAt, now)}', if (item.car.isNotEmpty) item.car].join(' · '),
+            actionLabel: 'Voir',
             pill: item.expired ? 'Expirée' : waitedShort(item.sentAt, now),
             urgency: item.expired ? Urgency.soon : byAge(item.sentAt, now),
             onTap: () async {
@@ -88,8 +89,9 @@ class _DriverPiecesQueuePageState extends State<DriverPiecesQueuePage> {
             },
           ),
         ],
-        if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton(
-            key: const Key('pieces-next'), onPressed: _loading ? null : () => _load(more: true), child: const Text('Voir les 50 suivantes'))),
+        if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton.icon(
+            key: const Key('pieces-next'), onPressed: _loading ? null : () => _load(more: true),
+            icon: const Icon(Icons.expand_more), label: const Text('Voir les 50 suivantes'))),
       ]),
     );
   }
@@ -184,18 +186,21 @@ class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
             style: text.titleMedium),
         if (!item.isPhoto) Text(until == null ? 'Aucune date de fin saisie par le chauffeur.'
             : '${item.expired ? 'Expirée depuis le' : 'Valable jusqu’au'} ${frenchDay(until)}, d’après le chauffeur : compare avec la pièce.'),
-        Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => ReviewPage(session: s, applicationId: item.applicationId))),
-            icon: const Icon(Icons.folder_open_outlined), label: const Text('Voir son dossier'))),
-        const SizedBox(height: 8),
-        if (image == null)
-          OutlinedButton.icon(onPressed: _reading ? null : _show, icon: const Icon(Icons.visibility_outlined),
-              label: Text(_reading ? 'Lecture…' : 'Afficher la pièce (lecture tracée)'))
-        else ...[
+        const SizedBox(height: 12),
+        AdminActions(children: [
+          OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => ReviewPage(session: s, applicationId: item.applicationId))),
+              icon: const Icon(Icons.folder_open_outlined), label: const Text('Voir son dossier')),
+          if (image == null)
+            FilledButton.tonalIcon(onPressed: _reading ? null : _show, icon: const Icon(Icons.visibility_outlined),
+                label: Text(_reading ? 'Lecture…' : 'Afficher la pièce (lecture tracée)')),
+        ]),
+        if (image != null) ...[
+          const SizedBox(height: 8),
           ConstrainedBox(constraints: const BoxConstraints(maxHeight: 420), child: GestureDetector(onTap: _enlarge,
               child: Image.memory(image, fit: BoxFit.contain, semanticLabel: item.name))),
-          TextButton.icon(onPressed: _enlarge, icon: const Icon(Icons.zoom_in), label: const Text('Agrandir')),
+          FilledButton.tonalIcon(onPressed: _enlarge, icon: const Icon(Icons.zoom_in), label: const Text('Agrandir')),
         ],
         const Divider(height: 32),
         const AdminHeading('Décision', icon: Icons.fact_check_outlined),
@@ -221,16 +226,19 @@ class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
             ]),
           ),
           if (reasonCatalog[_reason]?.definitive ?? false) ...[
-            const Text('Demander une correction ne l’arrête pas : il continue de rouler. Pour l’arrêter, demande son retrait.'),
-            Align(alignment: Alignment.centerLeft, child: TextButton.icon(key: const Key('piece-ask-withdrawal'),
+            const AdminNotice('Une correction ne suspend pas le chauffeur. Pour l’arrêter, demande son retrait.'),
+            Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(key: const Key('piece-ask-withdrawal'),
                 onPressed: item.own ? null : _withdraw, icon: const Icon(Icons.person_off_outlined), label: const Text('Demander son retrait'))),
           ],
         ],
         const SizedBox(height: 12),
-        Text('Le chauffeur continue de rouler quelle que soit ta décision, sauf si son identité ou son permis déjà accepté a expiré : il '
-            'reprend alors dès que tu acceptes le nouveau. Ta décision, sa date et son motif restent au journal.', style: text.bodySmall),
+        Text('Le chauffeur continue de rouler. Si son identité ou son permis accepté a expiré, il reprend après validation '
+            'du nouveau document. Décision, date et motif sont journalisés.', style: text.bodySmall),
         const SizedBox(height: 12),
-        FilledButton(onPressed: _busy || (_action == 'accept' && (image == null || item.asksEndDate && _read.wire == null)) ? null : _decide, child: const Text('Enregistrer la décision')),
+        FilledButton(onPressed: _busy || (_action == 'accept' && (image == null || item.asksEndDate && _read.wire == null)) ? null : _decide,
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.check_circle_outline), SizedBox(width: 8), Flexible(child: Text('Enregistrer la décision')),
+            ])),
         if (_action == 'accept' && image == null)
           Padding(padding: const EdgeInsets.only(top: 6), child: Text('Affiche d’abord la pièce pour pouvoir l’accepter.', style: text.bodySmall))
         else if (_action == 'accept' && item.asksEndDate && _read.wire == null)

@@ -8,6 +8,11 @@ import 'email_budget_page.dart' show doualaMoment;
 import 'examiner_switch.dart';
 import 'models.dart';
 
+Widget _accountCommand(IconData icon, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
+  Icon(icon, size: 18), const SizedBox(width: 8),
+  Flexible(child: Text(label, textAlign: TextAlign.center)),
+]);
+
 /// Founder, 19 December 2026 (« Les 4 corrections »): the sheet of one account, found by its identifier (the person reads
 /// it in Ouimoon, Compte, Mes données), with « Suspendre le compte » and « Lever la suspension ». Each needs a reason and
 /// a confirmation; the server decides who may (never oneself nor the founder; the team is the founder's) and writes every
@@ -174,15 +179,16 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
       if (widget.known != null) Text('État du compte', style: theme.textTheme.titleMedium)
       else ...[
       Text('Fiche d’un compte', style: theme.textTheme.titleMedium),
-      Text('Chaque lecture est inscrite au journal.', style: theme.textTheme.bodySmall),
-      Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: TextField(
+      Text('Chaque lecture est journalisée.', style: theme.textTheme.bodySmall),
+      TextField(
           controller: _id, enabled: !_busy, autocorrect: false, onChanged: (_) => setState(() {}), onSubmitted: (_) => _open(),
           decoration: const InputDecoration(labelText: 'Identifiant du compte', hintText: '3f2a6b1c-8d4e-4f5a-9b7c-1d2e3f4a5b6c'),
-        )),
-        FilledButton(onPressed: _busy || _id.text.trim().isEmpty ? null : _open, child: const Text('Afficher la fiche')),
+      ),
+      AdminActions(children: [
+        FilledButton(onPressed: _busy || _id.text.trim().isEmpty ? null : _open,
+            child: _accountCommand(Icons.person_search_outlined, 'Afficher la fiche')),
       ]),
-      const AdminHelp(title: 'Où trouver l’identifiant ?', child: Text('La personne le trouve dans Ouimoon, sous Compte puis Mes données.')),
+      const AdminHelp(title: 'Où trouver l’identifiant ?', child: Text('Ouimoon › Compte › Mes données.')),
       ],
       if (sheet != null) ...[
         if (widget.known == null) ...[AccountIdLine(sheet.accountId), const SizedBox(height: 8)],
@@ -200,15 +206,17 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
         if (sheet.suspension != null) AdminNotice(_decisionLine(sheet.suspension!), urgent: true),
         Text(_engagements(sheet)),
         if (busyNow)
-          const AdminNotice('Une suspension n’arrête pas une course ou un voyage déjà en route, et ne touche jamais à l’argent du compte. '
-              'Suis-les jusqu’au bout avec les outils habituels.'),
+          const AdminNotice('Une suspension n’arrête pas une course ou un voyage déjà en route. Solde intact. Suis les opérations en cours.'),
         if (_blockedText(sheet.blockedBy) case final blocked?) AdminNotice(blocked),
-        if (sheet.mayDecide) Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft,
-            child: sheet.suspended
-                ? FilledButton(onPressed: _busy ? null : () => _decide(sheet, lift: true), child: const Text('Lever la suspension'))
-                : FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError),
-                    onPressed: _busy ? null : () => _decide(sheet, lift: false), child: const Text('Suspendre le compte')))),
+        if (sheet.mayDecide) Padding(padding: const EdgeInsets.only(top: 8), child: AdminActions(children: [
+          if (sheet.suspended)
+            FilledButton(onPressed: _busy ? null : () => _decide(sheet, lift: true),
+                child: _accountCommand(Icons.lock_open_outlined, 'Lever la suspension'))
+          else
+            FilledButton(style: FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError),
+                onPressed: _busy ? null : () => _decide(sheet, lift: false),
+                child: _accountCommand(Icons.block, 'Suspendre le compte')),
+        ])),
         // Founder, 25 December 2026: he alone, never shown to the assistance.
         if (s.canManageGrants) ExaminerSwitch(key: ValueKey('examen-${sheet.accountId}'), session: s, accountId: sheet.accountId),
         if (sheet.history.isNotEmpty) ...[
@@ -260,10 +268,9 @@ class _SuspensionDialogState extends State<_SuspensionDialog> {
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(lift
-              ? 'Le compte redevient actif. Les anciennes connexions restent coupées : la personne se reconnecte.'
-              : 'Toutes les connexions de ce compte sont coupées tout de suite, sur tous ses appareils. Il ne peut plus demander '
-                  'de course, réserver, payer, retirer ni proposer un dossier de chauffeur, et ne reçoit plus de course. Une course '
-                  'ou un voyage déjà en route continue ; l’argent du compte n’est jamais touché.'),
+              ? 'Compte réactivé. La personne doit se reconnecter sur chaque appareil.'
+              : 'Déconnexion immédiate sur tous les appareils. Courses, réservations, paiements, retraits et candidatures bloqués. '
+                  'Les trajets en cours continuent. L’argent reste intact.'),
           const SizedBox(height: 12),
           TextField(
             controller: _reason, minLines: 2, maxLines: 5, onChanged: (_) => setState(() {}),
@@ -271,7 +278,7 @@ class _SuspensionDialogState extends State<_SuspensionDialog> {
               labelText: lift ? 'Motif de la levée' : 'Motif de la suspension',
               helperMaxLines: 8, errorMaxLines: 4,
               hintText: lift ? 'Vérifié avec la personne au téléphone' : 'Plaintes répétées de passagers, à vérifier avec lui',
-              helperText: 'Visible par l’équipe seulement, jamais par la personne. $length / $accountReasonMax caractères.',
+              helperText: 'Réservé à l’équipe · $length / $accountReasonMax caractères.',
               errorText: length > accountReasonMax ? 'Au plus $accountReasonMax caractères.' : null,
             ),
           ),
@@ -284,11 +291,11 @@ class _SuspensionDialogState extends State<_SuspensionDialog> {
         ],
       ))),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+        OutlinedButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), label: const Text('Annuler')),
         FilledButton(
           style: lift ? null : FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError),
           onPressed: _valid && (lift || _confirmed) ? () => Navigator.pop(context, _reason.text.trim()) : null,
-          child: Text(lift ? 'Lever la suspension' : 'Suspendre'),
+          child: _accountCommand(lift ? Icons.lock_open : Icons.block, lift ? 'Lever la suspension' : 'Suspendre'),
         ),
       ],
     );

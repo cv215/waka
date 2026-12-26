@@ -1,5 +1,27 @@
 part of 'admin_theme.dart';
 
+/// Equal-width, labelled touch targets. On narrow screens the actions stack
+/// rather than collapsing to icons or truncating the label.
+class AdminActions extends StatelessWidget {
+  const AdminActions({super.key, required this.children, this.minWidth = 160, this.gap = 8});
+  final List<Widget> children;
+  final double minWidth;
+  final double gap;
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return TextButtonTheme(
+      data: TextButtonThemeData(style: (theme.textButtonTheme.style ?? const ButtonStyle()).copyWith(
+        backgroundColor: WidgetStatePropertyAll(AdminColors.chip),
+        minimumSize: const WidgetStatePropertyAll(Size(44, 48)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+      )),
+      child: AdminColumns(minWidth: minWidth, gap: gap, children: children),
+    );
+  }
+}
+
 /// The label always gets a full line when there isn't space beside the action.
 class AdminHeading extends StatelessWidget {
   const AdminHeading(this.title, {super.key, this.icon, this.count, this.trailing, this.subtitle});

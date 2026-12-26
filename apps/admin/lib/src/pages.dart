@@ -336,6 +336,15 @@ class _QueuePageState extends State<QueuePage> {
   /// His own driver file, when it waits for a decision.
   OwnApplication? _own;
   AgentSession get s => widget.session;
+  final _filesScroll = ScrollController();
+  final _toolsScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _filesScroll.dispose();
+    _toolsScroll.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -377,7 +386,10 @@ class _QueuePageState extends State<QueuePage> {
 
   Widget _shortcuts({required bool rail}) {
     Widget link(IconData icon, String title, WidgetBuilder page, {Key? key}) =>
-        AdminLink(key: key, icon: icon, title: title, onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: page)));
+        FilledButton.tonalIcon(key: key, icon: Icon(icon, size: 19), label: Text(title),
+            style: FilledButton.styleFrom(alignment: Alignment.centerLeft, backgroundColor: AdminColors.chip,
+                foregroundColor: AdminColors.ink, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12)),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: page)));
     final tools = [
       // Founder, 6 December 2026: the identity videos (drivers' and clients') wait in a list of their own.
       link(Icons.video_camera_front_outlined, 'Vidéos d’identité', (_) => IdentityVideosPage(session: s)),
@@ -400,20 +412,10 @@ class _QueuePageState extends State<QueuePage> {
       link(Icons.person_off_outlined, 'Demandes de retrait', (_) => WithdrawalsList(session: s),
           key: const Key('open-withdrawals')),
     ];
-    Widget group(String title, List<Widget> links) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(padding: const EdgeInsets.only(bottom: 6), child: AdminHeading(title)),
-      AdminPanel(padding: 2, gap: 0, children: [
-        for (final (i, link) in links.indexed) ...[
-          if (i > 0) const Divider(indent: 42),
-          link,
-        ],
-      ]),
-    ]);
+    Widget group(String title, List<Widget> links) => Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6, children: [AdminHeading(title), ...links]);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (rail) ...[
-        Semantics(header: true, child: Text('Outils', style: Theme.of(context).textTheme.titleLarge)),
-        const SizedBox(height: 18),
-      ],
+      if (!rail) const SizedBox(height: 8),
       group('Vérifications', tools.sublist(0, 3)),
       const SizedBox(height: 18),
       group('Dossier et véhicule', tools.sublist(3, 6)),
@@ -421,8 +423,7 @@ class _QueuePageState extends State<QueuePage> {
       group('Chauffeurs', tools.sublist(6)),
       const SizedBox(height: 6),
       const AdminHelp(title: 'Où vérifier les pièces ?', child: Text(
-          'Ouvre le dossier pour examiner une candidature. Après approbation, les nouveaux documents et photos '
-          'arrivent dans « Pièces à examiner ». Les vidéos d’identité ont leur propre liste.')),
+          'Avant approbation, ouvre le dossier. Après, utilise « Pièces à examiner ». Les vidéos ont leur propre liste.')),
     ]);
   }
 
@@ -439,14 +440,18 @@ class _QueuePageState extends State<QueuePage> {
       if (!split) {
         // A short queue takes just the space it needs. Even with several pages of files, the tools
         // remain directly below it and scroll independently, never between applications.
+        Widget pane(ScrollController controller, Widget child) => ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: Scrollbar(controller: controller, thumbVisibility: true, thickness: 4, child: child),
+        );
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           ConstrainedBox(constraints: BoxConstraints(maxHeight: box.maxHeight * 0.60),
-              child: _files(side: side, compact: true)),
+              child: pane(_filesScroll, _files(side: side, compact: true))),
           const Divider(),
-          Expanded(child: ColoredBox(color: AdminColors.wash, child: ListView(
-            primary: false, padding: EdgeInsets.fromLTRB(side, 0, side, 24),
+          Expanded(child: ColoredBox(color: AdminColors.wash, child: pane(_toolsScroll, ListView(
+            controller: _toolsScroll, primary: false, padding: EdgeInsets.fromLTRB(side, 0, side, 24),
             children: [_shortcuts(rail: false)],
-          ))),
+          )))),
         ]);
       }
       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -461,28 +466,28 @@ class _QueuePageState extends State<QueuePage> {
   Widget _files({required double side, required bool compact}) {
     final items = _items, text = Theme.of(context).textTheme, now = DateTime.now();
     final ordered = [...?items]..sort((a, b) => a.submittedAt.compareTo(b.submittedAt));
-    return ListView(shrinkWrap: compact, padding: EdgeInsets.fromLTRB(side, side, side, compact ? 12 : 32), children: [
+    return ListView(controller: compact ? _filesScroll : null, shrinkWrap: compact,
+        padding: EdgeInsets.fromLTRB(side, compact ? 6 : side, side, compact ? 12 : 32), children: [
       AdminHeading('Candidatures à examiner', count: items == null ? null : '${items.length}',
-          subtitle: ordered.isEmpty ? null : 'Plus anciens en premier · 50 par page',
+          subtitle: ordered.isEmpty ? null : _next == null ? 'Plus anciens d’abord' : 'Plus anciens d’abord · 50 par page',
           trailing: IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load,
               style: IconButton.styleFrom(backgroundColor: AdminColors.accentWash, foregroundColor: AdminColors.accent),
               icon: const Icon(Icons.refresh))),
       if (!s.canManageGrants && _own == null)
-        Text('Ton propre dossier n’apparaît pas dans la file.', style: text.bodySmall),
-      const SizedBox(height: 16),
+        Text('Ton dossier est exclu de la file.', style: text.bodySmall),
+      SizedBox(height: compact ? 6 : 16),
       // Founder, 16 December 2026 (« fais moi voir mon propre dossier », « Voir et valider, moi seul »).
       if (_own case final own?) Card(key: const Key('own-application-waiting'), margin: const EdgeInsets.only(bottom: 16),
           child: s.canManageGrants ? ListTile(
         leading: const Icon(Icons.person_pin_outlined),
         title: const Text('Ton propre dossier'),
-        subtitle: Text('${own.category == 'taxi' ? 'Taxi' : 'Voiture personnelle'} en attente. Toi seul peux valider ton dossier.'),
+        subtitle: Text('${own.category == 'taxi' ? 'Taxi' : 'Voiture personnelle'} en attente. Toi seul peux valider.'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _open(own.applicationId),
       ) : ListTile(
         leading: const Icon(Icons.hourglass_top_outlined),
         title: const Text('Ton dossier est en attente'),
-        subtitle: Text('Dossier ${own.category == 'taxi' ? 'taxi' : 'voiture personnelle'} reçu. '
-            'Seul un autre membre de l’équipe habilité peut l’examiner.'),
+        subtitle: Text('${own.category == 'taxi' ? 'Taxi' : 'Voiture personnelle'} · Seul un autre membre de l’équipe habilité peut l’examiner.'),
       )),
       if (_error != null) Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
       if (items != null && items.isEmpty) Container(
@@ -499,15 +504,15 @@ class _QueuePageState extends State<QueuePage> {
         TaskRow(
           icon: item.category == 'taxi' ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
           title: '${item.applicationId == _own?.applicationId ? 'Ton dossier' : 'Dossier'} ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'}',
-          detail: 'Version ${item.version}',
+          detail: compact && item.version == 1 ? '' : 'V${item.version}', actionLabel: 'Ouvrir',
           pill: waitedShort(item.submittedAt, now),
           urgency: byAge(item.submittedAt, now),
           onTap: () => _open(item.applicationId),
         ),
       ],
-      if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton(
+      if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton.icon(
           key: const Key('queue-next'), onPressed: _loading ? null : () => _load(more: true),
-          child: const Text('Voir les 50 dossiers suivants'))),
+          icon: const Icon(Icons.expand_more), label: const Text('Voir les 50 dossiers suivants'))),
     ]);
   }
 }
@@ -844,31 +849,40 @@ class _ReviewPageState extends State<ReviewPage> {
       for (final r in detail.requirements.where((r) => r.documentId == null))
         '${r.document}${r.established ? '' : ' · exigence à confirmer'}${_declared(detail, r.code)}',
     ];
+    final mobile = !split && MediaQuery.sizeOf(context).width < 600;
+    final compact = mobile && detail.missingVehicleFields.isEmpty;
     Widget facts(List<String> fields) => AdminFacts([
-      for (final key in fields) (_vehicleLabel(key), _vehicleValue(detail, key)),
+      for (final key in fields) (mobile && key == 'registration' ? 'Plaque' : _vehicleLabel(key), _vehicleValue(detail, key)),
+    ]);
+    final vehicle = AdminColumns(minWidth: 275, gap: 12, children: [
+      facts(['brand', 'model', 'year', 'color']),
+      facts(['registration', 'authorizedTotalCapacity', 'offeredPassengerSeats', 'usageRight']),
     ]);
     return [
       AdminHeading(taxi ? 'Dossier taxi' : 'Dossier voiture personnelle',
           icon: taxi ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
           subtitle: '${_fileStates[detail.state] ?? 'état inconnu'} · version ${detail.version}'),
       if (detail.state == 'draft')
-        const AdminNotice('Le chauffeur n’a pas fini : tu peux tout lire, mais la décision s’ouvre seulement quand il envoie son dossier.'),
+        const AdminNotice('Lecture seule : la décision s’ouvre seulement quand il envoie son dossier.'),
       if (detail.decisionCount > 0) Text(detail.decisionCount == 1 ? 'Une décision précédente.' :
           '${detail.decisionCount} décisions précédentes.', style: text.bodySmall),
       if (detail.own) const AdminNotice('C’est ton propre dossier : toi seul peux décider du tien, et c’est écrit au journal.',
           key: Key('own-file')),
       if (detail.hasRequirementToConfirm)
-        const AdminNotice('Une exigence est encore à confirmer par Ouimoon. Approbation impossible pour l’instant. '
-            'Tu peux demander une correction ou refuser, avec motif.', urgent: true),
+        const AdminNotice('Exigence encore à confirmer par Ouimoon. Approbation bloquée. '
+            'Correction ou refus avec motif possibles.', urgent: true),
       const SizedBox(height: 16),
       AdminPanel(children: [
-        const AdminHeading('Véhicule déclaré', icon: Icons.directions_car_outlined),
-        AdminColumns(minWidth: 275, gap: 20, children: [
-          facts(['brand', 'model', 'year', 'color']),
-          facts(['registration', 'authorizedTotalCapacity', 'offeredPassengerSeats', 'usageRight']),
-        ]),
-        const Divider(),
-        Text('Vérifie ces informations avec la carte grise et les photos.', style: text.bodyMedium),
+        if (compact) ...[
+          Text(['brand', 'model'].map((key) => _vehicleValue(detail, key)).join(' '), style: text.titleMedium),
+          Text(['registration', 'color', 'year'].map((key) => _vehicleValue(detail, key)).join(' · '), style: text.bodyMedium),
+          AdminHelp(title: 'Fiche du véhicule', child: vehicle),
+        ] else ...[
+          const AdminHeading('Véhicule déclaré', icon: Icons.directions_car_outlined),
+          vehicle,
+          const Divider(),
+        ],
+        Text('Compare avec la carte grise et les photos.', style: text.bodySmall),
       ]),
       const SizedBox(height: 16),
       AdminHeading('Vidéo d’identité', icon: Icons.video_camera_front_outlined,
@@ -876,12 +890,12 @@ class _ReviewPageState extends State<ReviewPage> {
       if (missing.isNotEmpty || detail.missingVehicleFields.isNotEmpty || detail.declarations.isNotEmpty) ...[
         const SizedBox(height: 14),
         AdminNotice([
-          if (detail.declarations.isNotEmpty) 'Le candidat signale des éléments qu’il ne peut pas fournir.',
+          if (detail.declarations.isNotEmpty) 'Le candidat signale des éléments impossibles à fournir.',
           if (detail.missingVehicleFields.isNotEmpty)
             'Informations à compléter : ${detail.missingVehicleFields.map(_vehicleLabel).join(', ')}.',
           if (missing.isNotEmpty) 'Éléments non fournis',
           for (final line in missing) '• $line',
-          if (detail.state == 'submitted') 'Le chauffeur peut compléter son dossier pendant l’examen.',
+          if (detail.state == 'submitted') 'Dossier modifiable pendant l’examen.',
         ].join('\n')),
       ],
       if (photos.isNotEmpty) ...[
@@ -915,17 +929,16 @@ class _ReviewPageState extends State<ReviewPage> {
       const AdminHeading('Décision', icon: Icons.fact_check_outlined),
       const SizedBox(height: 14),
       // Founder, 13 December 2026: an approved file is read, never decided again; its withdrawal is asked.
-      if (detail.state == 'draft') const Text('Aucune décision tant que le dossier n’est pas envoyé.')
+      if (detail.state == 'draft') const Text('En attente d’envoi.')
       else if (detail.state != 'submitted') ...[
         Text(switch (detail.state) {
-          'approved' => 'Ce chauffeur est approuvé. Pour le retirer, fais une demande avec un motif : le chef '
-              'examinateur ou un administrateur décide.',
-          'withdrawn' => 'Ce chauffeur a été retiré. Son dossier est gardé ; il peut en déposer un nouveau.',
+          'approved' => 'Chauffeur approuvé. Le chef examinateur ou un administrateur décide du retrait sur demande motivée.',
+          'withdrawn' => 'Chauffeur retiré. Dossier conservé, nouveau dépôt possible.',
           _ => 'Ce dossier n’attend pas de décision.',
         }),
         if (detail.state == 'approved') Padding(padding: const EdgeInsets.only(top: 12), child: Align(
           alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(key: const Key('review-ask-withdrawal'),
+          child: FilledButton.tonalIcon(key: const Key('review-ask-withdrawal'),
               onPressed: () async {
                 final asked = await askWithdrawal(context, s, widget.applicationId);
                 if (asked != null && mounted) {
@@ -955,13 +968,14 @@ class _ReviewPageState extends State<ReviewPage> {
         if (_actionChosen && _proposedAction != null && _proposedAction != _action)
           Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text('D’après ton examen : « ${_actionName(_proposedAction!)} ».'),
-            TextButton(onPressed: () => setState(() { _action = _proposedAction!; _propose(); }), child: const Text('Appliquer')),
+            FilledButton.tonalIcon(onPressed: () => setState(() { _action = _proposedAction!; _propose(); }),
+                icon: const Icon(Icons.done), label: const Text('Appliquer')),
           ]),
         const SizedBox(height: 12),
         if (_action == 'approve' && !_free && detail.requirements.any((r) => r.waivable && !_covered(r))) ...[
           const AdminHeading('Dérogations', icon: Icons.rule_outlined),
-          const Text('Tu peux approuver sans une pièce du véhicule, avec un motif inscrit au journal. '
-              'La pièce reste « à fournir » pour le chauffeur. Jamais pour l’identité ni le permis.'),
+          const Text('Véhicule uniquement. Motif journalisé, pièce toujours à fournir. '
+              'Aucune dérogation pour l’identité ou le permis.'),
           for (final r in detail.requirements.where((r) => r.waivable && !_covered(r)))
             Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('Approuver sans : ${r.document}'),
@@ -979,11 +993,11 @@ class _ReviewPageState extends State<ReviewPage> {
         const SizedBox(height: 12),
         TextField(controller: _details, maxLength: maxDetails, maxLines: null, minLines: 3, onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: 'Explication pour le candidat (facultative)',
-                helperMaxLines: 5, helperText: 'Relis le texte proposé. Tu peux le modifier.')),
+                helperMaxLines: 5, helperText: 'Relis et ajuste le texte proposé.')),
         if (_proposedDetails.isNotEmpty && _details.text != _proposedDetails)
-          Align(alignment: Alignment.centerLeft, child: TextButton(
+          Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
               onPressed: () => setState(() { _details.text = _proposedDetails; _writtenDetails = _proposedDetails; }),
-              child: const Text('Reprendre l’explication proposée'))),
+              icon: const Icon(Icons.restore), label: const Text('Reprendre l’explication proposée'))),
         if (_formProblem != null) AdminNotice(_formProblem!),
         if (!_actionChosen && _action == 'refuse')
           const AdminNotice('Refus proposé : un élément porte un motif définitif « (refus) ». Pour une simple correction, '
@@ -991,7 +1005,10 @@ class _ReviewPageState extends State<ReviewPage> {
         const Divider(height: 28),
         Padding(padding: const EdgeInsets.only(bottom: 12), child: Text('Décision qui sera enregistrée : « ${_actionName(_action)} ».',
             style: text.titleSmall)),
-        FilledButton(onPressed: _busy || _formProblem != null ? null : _decide, child: const Text('Enregistrer la décision')),
+        FilledButton(onPressed: _busy || _formProblem != null ? null : _decide,
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.check_circle_outline), SizedBox(width: 8), Flexible(child: Text('Enregistrer la décision')),
+            ])),
       ],
       if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true))),
@@ -1045,9 +1062,10 @@ class _ReviewPageState extends State<ReviewPage> {
           if (requirement.expired) 'EXPIRÉE',
         ].join(' · '), style: text.bodySmall?.copyWith(color: requirement.expired ? AdminColors.red : AdminColors.mute)),
       if (image == null)
-        Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => _show(review),
-            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
-            icon: const Icon(Icons.visibility_outlined), label: const Text('Afficher (lecture tracée)')))
+        FilledButton.tonalIcon(onPressed: () => _show(review),
+            style: FilledButton.styleFrom(backgroundColor: AdminColors.chip, foregroundColor: AdminColors.ink,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10)),
+            icon: const Icon(Icons.visibility_outlined), label: const Text('Afficher (lecture tracée)'))
       else
         ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360),
             child: Image.memory(image, fit: BoxFit.contain, semanticLabel: review.label)),
@@ -1058,7 +1076,7 @@ class _ReviewPageState extends State<ReviewPage> {
         ChoiceChip(label: const Text('À corriger'), selected: review.result == 'to_correct',
             onSelected: (_) => _judge(review, 'to_correct')),
         if (review.result != null)
-          TextButton(onPressed: () => _judge(review, null), child: const Text('Ne pas juger')),
+          OutlinedButton.icon(onPressed: () => _judge(review, null), icon: const Icon(Icons.undo), label: const Text('Ne pas juger')),
       ]),
       if (review.result == 'acceptable' && review.asksEndDate)
         EndDateField(key: ValueKey('end-${review.id}'), entry: review.endDate, driver: requirement?.validUntil,
@@ -1128,22 +1146,23 @@ class _ReviewPageState extends State<ReviewPage> {
         TextField(controller: _reason, onChanged: (_) => setState(_propose),
             decoration: const InputDecoration(labelText: 'Motif (code)', helperMaxLines: 5, helperText: 'En majuscules, par exemple DOCUMENT_UNREADABLE.')),
       if (_proposedReason.isNotEmpty && current != _proposedReason)
-        Align(alignment: Alignment.centerLeft, child: TextButton(
+        Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
             onPressed: () => setState(() {
               _reason.text = _proposedReason;
               _writtenReason = _proposedReason;
               _customReason = false;
               _propose();
             }),
-            child: Text('Reprendre le motif proposé : ${reasonCatalog[_proposedReason]?.label ?? _proposedReason}'))),
+            icon: const Icon(Icons.restore),
+            label: Text('Reprendre le motif proposé : ${reasonCatalog[_proposedReason]?.label ?? _proposedReason}'))),
     ];
   }
 
   /// An ordinary examiner's approval waits for an accepted identity video (the server refuses it otherwise).
   static String _videoLine(FileIdentityVideo? video, {required bool needed}) => switch (video?.state) {
-    null => 'Pas encore envoyée${needed ? ' : l’approbation attend une vidéo acceptée' : ''}.',
-    'received' => 'Envoyée, à examiner dans « Vidéos d’identité »${needed ? ' : l’approbation attend son acceptation' : ''}.',
-    'accepted' => 'Acceptée${video!.contentAvailable ? '' : ' (vidéo effacée après 30 jours, la décision reste)'}.',
+    null => 'Non reçue.${needed ? ' Approbation bloquée jusqu’à validation.' : ''}',
+    'received' => 'Envoyée, à examiner dans « Vidéos d’identité ».${needed ? ' Approbation bloquée jusqu’à validation.' : ''}',
+    'accepted' => video!.contentAvailable ? 'Acceptée.' : 'Acceptée · vidéo effacée après 30 jours.',
     _ => 'Refusée (${identityVideoReasons[video!.reasonCode] ?? video.reasonCode}) : le candidat doit en envoyer une autre.',
   };
 

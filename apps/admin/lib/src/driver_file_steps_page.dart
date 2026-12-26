@@ -129,12 +129,9 @@ class _DriverFileStepsPageState extends State<DriverFileStepsPage> {
       ]),
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: ListView(
           padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
-        AdminPanel(children: [
-          const AdminHeading('Envoi du dossier', icon: Icons.assignment_outlined),
-          const Text('Avant : le chauffeur le donne pour pouvoir envoyer son dossier. Après : il l’ajoute quand il veut, pendant que '
-              'l’équipe examine ou une fois validé.'),
-          Text('Cela ne change pas ce qu’il faut pour valider un dossier.', style: text.bodySmall),
-        ]),
+        const AdminHelp(title: 'Avant ou après l’envoi ?', child: Text(
+            'Avant, la pièce est obligatoire pour envoyer le dossier. Après, le chauffeur peut l’ajouter pendant l’examen '
+            'ou après validation. Les critères de validation restent les mêmes.')),
         SizedBox(height: 12, child: _loading || _busy ? const Align(alignment: Alignment.bottomCenter,
             child: LinearProgressIndicator(minHeight: 2)) : null),
         if (view == null && !_loading) ...[

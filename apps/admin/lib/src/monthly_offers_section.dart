@@ -65,9 +65,12 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
       _ => ('Arrêter la remise ${_of(month)}\u00a0?', 'Plus aucune course n’aura cette remise, et elle ne pourra pas être relancée. Les courses déjà acceptées la gardent.',
           'Arrêter', 'Remise arrêtée.'),
     };
-    final sure = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title: Text(title), content: Text(text), actions: [
-      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-      FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(act)),
+    final sure = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      scrollable: true, insetPadding: const EdgeInsets.all(16), title: Text(title), content: Text(text), actions: [
+      OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
+      FilledButton.icon(onPressed: () => Navigator.pop(context, true),
+          icon: Icon(switch (decision) { 'accept' => Icons.check, 'refuse' => Icons.close, _ => Icons.stop_circle_outlined }),
+          label: Text(act)),
     ]));
     if (sure != true) return;
     await _run(() async {
@@ -81,21 +84,20 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme, view = _view;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const AdminHeading('Remise du mois, sur mesure', icon: Icons.calendar_month_outlined),
-      const SizedBox(height: 6),
-      Text('Accord du fondateur obligatoire avant l’envoi.', style: text.titleSmall),
+      const AdminHeading('Remise du mois, sur mesure', icon: Icons.calendar_month_outlined,
+          subtitle: 'Accord du fondateur obligatoire avant l’envoi.'),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_message!))),
       const SizedBox(height: 5),
       if (view == null && _busy) LinearProgressIndicator(color: AdminColors.ink),
-      if (view == null && !_busy) Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: load, child: const Text('Réessayer'))),
+      if (view == null && !_busy) OutlinedButton.icon(onPressed: load, icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
       if (view != null) ...[
         Text('${view.agreed == 0 ? 'Aucun passager n’a encore' : '${_people(view.agreed)} ${view.agreed == 1 ? 'a' : 'ont'}'} activé « Mes offres sur mesure ». '
-            'Prochain calcul : ${_day(view.nextAt)}.', style: text.bodyMedium),
+            'Prochain calcul : ${_day(view.nextAt)}.', style: text.bodySmall),
         for (final c in view.months) ...[const SizedBox(height: 12), _card(c)],
       ],
-      const AdminHelp(title: 'Comment est calculée la remise ?', child: Text(
-        'Les courses du mois précédent servent de base pour les passagers inscrits. '
-        'La remise ne dépasse pas 20 % de ce que chaque passager a rapporté, dans la limite de 500 000 F au total.')),
+      const AdminHelp(title: 'Calcul de la remise', child: Text(
+        'Les courses du mois précédent servent de base. Maximum 20 % du revenu généré par passager inscrit '
+        'et 500 000 F au total.')),
     ]);
   }
 
@@ -135,13 +137,16 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
         if (c.people > 0) Text('${_people(c.people)} ${c.people == 1 ? 'a' : 'ont'} rapporté ${francs(c.earnedXaf)} à Ouimoon en $before, frais de paiement déduits', style: figures),
         if (c.mayDecide) ...[
           const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            FilledButton(onPressed: _busy ? null : () => _decide(c, 'accept'), child: const Text('Accorder la remise')),
-            OutlinedButton(onPressed: _busy ? null : () => _decide(c, 'refuse'), child: const Text('Refuser la remise')),
+          AdminActions(children: [
+            FilledButton.icon(onPressed: _busy ? null : () => _decide(c, 'accept'),
+                icon: const Icon(Icons.check), label: const Text('Accorder la remise')),
+            OutlinedButton.icon(onPressed: _busy ? null : () => _decide(c, 'refuse'),
+                icon: const Icon(Icons.close), label: const Text('Refuser la remise')),
           ]),
         ] else if (c.state == 'active' && !over && s.canManageGrants) ...[
           const SizedBox(height: 8),
-          Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _busy ? null : () => _decide(c, 'stop'), child: const Text('Arrêter la remise'))),
+          OutlinedButton.icon(onPressed: _busy ? null : () => _decide(c, 'stop'),
+              icon: const Icon(Icons.stop_circle_outlined), label: const Text('Arrêter la remise')),
         ],
       ]),
     );

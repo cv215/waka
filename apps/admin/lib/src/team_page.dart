@@ -16,12 +16,12 @@ const postDetails = {
   'EXAMINATEUR': 'Examine les dossiers des chauffeurs et décide qui peut conduire.',
   'SERVICE_CLIENT': 'Traite les signalements et les litiges des courses et des voyages.',
   'FINANCES': 'Suit les paiements, les remboursements et les versements aux chauffeurs.',
-  'RH': 'Invite les personnes et gère les postes de l’équipe.',
+  'RH': 'Invite et gère les postes.',
   'MARKETING': 'Consulte les statistiques globales, sans donnée personnelle, et gère les offres de lancement.',
   'PUBLICITAIRE': 'Consulte les statistiques globales et gère les visuels.',
-  'DESIGNER': 'Gère les images et les visuels de Ouimoon.',
-  'GRAPHISTE': 'Gère les images et les visuels de Ouimoon.',
-  'AUDITEUR': 'Lit l’historique des actions sensibles, sans rien pouvoir modifier.',
+  'DESIGNER': 'Gère les visuels Ouimoon.',
+  'GRAPHISTE': 'Gère les visuels Ouimoon.',
+  'AUDITEUR': 'Consulte les actions sensibles en lecture seule.',
 };
 
 String postLabel(String post, String? level) {
@@ -30,7 +30,7 @@ String postLabel(String post, String? level) {
 }
 
 String postDetail(AssignablePost post) =>
-    '${postDetails[post.post]}${post.level == 'CHEF' && post.post != 'SUPPLEANT' ? ' Peut aussi inviter des membres de son service.' : ''}';
+    '${postDetails[post.post]}${post.level == 'CHEF' && post.post != 'SUPPLEANT' ? ' Peut inviter dans son service.' : ''}';
 
 /// K42, the team page: invite by e-mail address, change a post, remove a person, cancel an invitation. The server
 /// decides who may do what; this page only offers what the server lists as possible.
@@ -200,8 +200,8 @@ class _TeamPageState extends State<TeamPage> {
         'À : $email',
         'Poste : ${post.label}',
         postDetail(post),
-        'La personne reçoit un e-mail sans lien. Elle crée son compte Ouimoon avec cette adresse, puis se connecte sur '
-            'admin.ouimoon.com et active son code à 6 chiffres. L’invitation vaut 7 jours.',
+        'E-mail sans lien, valable 7 jours. La personne crée son compte avec cette adresse, puis active son code à 6 chiffres '
+            'sur admin.ouimoon.com.',
       ],
       action: 'Envoyer l’invitation',
     );
@@ -342,34 +342,30 @@ class _TeamPageState extends State<TeamPage> {
     final mine = s.client!.accountId;
     final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
     final inlineId = MediaQuery.sizeOf(context).width >= 712 || assignable.isEmpty;
-    final identity = AdminPanel(children: [
-      AccountIdLine(mine, label: 'Ton identifiant'),
-      const Divider(),
-      const AdminHelp(title: 'Comment gérer un membre ?', child: Text(
-          'Ouvre sa fiche pour voir son identifiant, changer son poste ou gérer ses accès selon tes droits.')),
-    ]);
+    final identity = AdminPanel(children: [AccountIdLine(mine, label: 'Ton identifiant')]);
     return ListView(padding: EdgeInsets.all(side), children: [
       Row(children: [
         Expanded(child: Text('Équipe', style: text.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      Text('Le poste détermine les accès.', style: text.bodySmall),
-      const SizedBox(height: 14),
+      const SizedBox(height: 8),
       AdminColumns(minWidth: 315, children: [
         if (assignable.isNotEmpty) AdminPanel(gap: 12, children: [
-          const AdminHeading('Ajouter une personne', icon: Icons.person_add_alt_outlined),
-          Text('Son adresse e-mail suffit, sans identifiant.', style: text.bodySmall),
+          const AdminHeading('Inviter', icon: Icons.person_add_alt_outlined),
           TextField(controller: _email, keyboardType: TextInputType.emailAddress, autocorrect: false,
               decoration: const InputDecoration(labelText: 'Son adresse e-mail', hintText: 'paul.etoa@gmail.com')),
           DropdownButtonFormField<AssignablePost>(
             isExpanded: true,
+            itemHeight: null,
             initialValue: _post,
             decoration: const InputDecoration(labelText: 'Poste proposé'),
-            items: [for (final p in assignable) DropdownMenuItem(value: p, child: Text(p.label, overflow: TextOverflow.ellipsis))],
+            items: [for (final p in assignable) DropdownMenuItem(value: p, child: Text(p.label))],
             onChanged: _busy ? null : (value) => setState(() => _post = value),
           ),
           if (_post != null) Text(postDetail(_post!), style: text.bodySmall),
-          FilledButton(onPressed: _busy ? null : _invite, child: const Text('Envoyer l’invitation')),
+          FilledButton(onPressed: _busy ? null : _invite, child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.send_outlined, size: 18), SizedBox(width: 8), Flexible(child: Text('Envoyer l’invitation')),
+          ])),
           const AdminHelp(title: 'Et après l’invitation ?', child: _Steps()),
         ]),
         if (inlineId) identity,
@@ -386,11 +382,12 @@ class _TeamPageState extends State<TeamPage> {
             spacing: 12, runSpacing: 4, children: [
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(invitation.email ?? 'Adresse illisible', style: text.titleSmall),
-                Text('${postLabel(invitation.post, invitation.level)} · pas encore entrée · expire le '
+                Text('${postLabel(invitation.post, invitation.level)} · expire le '
                     '${shortDate(invitation.expiresAt)}', style: text.bodySmall),
               ]),
               if (invitation.cancellable)
-                TextButton(onPressed: _busy ? null : () => _cancel(invitation), child: const Text('Annuler')),
+                OutlinedButton.icon(onPressed: _busy ? null : () => _cancel(invitation),
+                    icon: const Icon(Icons.cancel_outlined), label: const Text('Annuler')),
             ],
           )),
           const Divider(height: 1),
@@ -418,9 +415,9 @@ class _Steps extends StatelessWidget {
     final style = Theme.of(context).textTheme.bodySmall;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (final (n, line) in const [
-        (1, 'Elle reçoit un e-mail et crée son compte Ouimoon avec cette adresse (ouimoon.com ou l’application).'),
-        (2, 'Elle se connecte sur admin.ouimoon.com et confirme son adresse si on le lui demande.'),
-        (3, 'Elle active son code à 6 chiffres : elle apparaît alors dans Membres, avec son identifiant.'),
+        (1, 'Seule l’adresse e-mail est requise. La personne crée son compte avec cette adresse sur ouimoon.com ou dans l’application.'),
+        (2, 'Elle rejoint admin.ouimoon.com et confirme son adresse si nécessaire.'),
+        (3, 'Après activation du code à 6 chiffres, son identifiant apparaît dans Membres. Le poste détermine ses accès.'),
       ])
         Padding(padding: const EdgeInsets.only(bottom: 4), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(width: 20, child: Text('$n.', style: style?.copyWith(fontWeight: FontWeight.w700))),
@@ -441,6 +438,9 @@ class MemberRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final title = member.you ? 'Toi' : who;
+    final stacked = MediaQuery.sizeOf(context).width < 460 * MediaQuery.textScalerOf(context).scale(14) / 14;
+    final open = OutlinedButton.icon(onPressed: onOpen, icon: const Icon(Icons.badge_outlined, size: 18),
+        label: const Text('Voir la fiche'));
     return InkWell(
       key: ValueKey('member-${member.accountId}'),
       onTap: onOpen,
@@ -455,11 +455,12 @@ class MemberRow extends StatelessWidget {
               const SizedBox(height: 2),
               Text(postLabel(member.post, member.level), style: text.bodyMedium),
             ])),
-            Icon(Icons.chevron_right, color: AdminColors.mute),
+            if (!stacked) ...[const SizedBox(width: 6), open],
           ]),
           const SizedBox(height: 10),
           AdminColumns(minWidth: 300, gap: 10, children: [
             _FactorStatus(member: member),
+            if (stacked) open,
             AccountIdLine(member.accountId),
           ]),
         ],
@@ -485,8 +486,8 @@ class _FactorStatus extends StatelessWidget {
       Icon(on ? Icons.verified_user_outlined : Icons.hourglass_empty, size: 16, color: on ? AdminColors.green : AdminColors.amber),
       const SizedBox(width: 4),
       Flexible(child: Text([
-        on ? 'Code à 6 chiffres activé' : 'Doit encore activer son code à 6 chiffres',
-        if (member.lastAdminSessionAt != null) 'dernière connexion le ${shortDate(member.lastAdminSessionAt!)}',
+        on ? 'Code à 6 chiffres actif' : 'Code à 6 chiffres à activer',
+        if (member.lastAdminSessionAt != null) 'Dernière connexion le ${shortDate(member.lastAdminSessionAt!)}',
       ].join(' · '), style: style)),
     ]);
   }
@@ -524,21 +525,21 @@ class MemberCard extends StatelessWidget {
     final extras = this.extras;
     void act(_Act value) => Navigator.pop(context, value);
     return AlertDialog(
-      title: Text(member.you ? 'Toi' : who),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
+      contentPadding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          AccountIdLine(member.accountId),
-          const SizedBox(height: 4),
-          Text('À envoyer ou à coller quand on te demande l’identifiant de cette personne.', style: text.bodySmall),
-          const SizedBox(height: 16),
-          Text('Poste', style: text.labelMedium?.copyWith(color: AdminColors.mute)),
+          Semantics(header: true, child: Text(member.you ? 'Toi' : who, style: text.titleLarge)),
+          const SizedBox(height: 8),
           Text(postLabel(member.post, member.level), style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
           if (member.superAdmin)
-            Text('Toutes les parties de l’administration. Ce rôle ne se donne ni ne se retire ici.', style: text.bodySmall)
+            Text('Tous les accès. Ce rôle ne se donne ni ne se retire ici.', style: text.bodySmall)
           else if (staffPosts.containsKey(member.post))
             Text(postDetail(AssignablePost(member.post, member.level ?? 'MEMBRE')), style: text.bodySmall),
           const SizedBox(height: 4),
           _FactorStatus(member: member),
+          const Divider(height: 20),
+          AccountIdLine(member.accountId),
           if (canChange) ...[
             const SizedBox(height: 8),
             OutlinedButton.icon(onPressed: () => act(const _Act(_ActKind.change)),
@@ -546,11 +547,11 @@ class MemberCard extends StatelessWidget {
           ],
           if (extras != null) ...[
             const SizedBox(height: 16),
-            Text('Accès en plus de son poste', style: text.labelMedium?.copyWith(color: AdminColors.mute)),
-            Text(extras.length == 1
-                ? 'La liste des accès n’a pas pu être lue : seul le budget d’e-mails se règle ici pour l’instant. Touche « Actualiser » '
-                    'sur la page, ou passe par « Accès des agents ».'
-                : 'Toi seul les donnes. Chaque changement est confirmé puis inscrit au journal.', style: text.bodySmall),
+            Text('Accès supplémentaires', style: text.titleSmall),
+            if (extras.length == 1)
+              const AdminNotice('Accès illisibles. Seul le budget d’e-mails est modifiable. Actualise la page ou ouvre « Accès des agents ».')
+            else
+              Text('Toi seul les donnes. Confirmation et journal obligatoires.', style: text.bodySmall),
             for (final extra in extras)
               SwitchListTile(
                 key: ValueKey('extra-${extra.function}'),
@@ -567,8 +568,9 @@ class MemberCard extends StatelessWidget {
       ))),
       actions: [
         if (member.manageable)
-          TextButton(style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
-              onPressed: () => act(const _Act(_ActKind.remove)), child: const Text('Retirer de l’équipe')),
+          OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+              onPressed: () => act(const _Act(_ActKind.remove)), icon: const Icon(Icons.person_remove_outlined),
+              label: const Text('Retirer de l’équipe')),
         FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer')),
       ],
     );
@@ -598,9 +600,10 @@ class _PostDialogState extends State<_PostDialog> {
       const SizedBox(height: 12),
       DropdownButtonFormField<AssignablePost>(
         isExpanded: true,
+        itemHeight: null,
         initialValue: _post,
         decoration: const InputDecoration(labelText: 'Nouveau poste'),
-        items: [for (final p in widget.choices) DropdownMenuItem(value: p, child: Text(p.label, overflow: TextOverflow.ellipsis))],
+        items: [for (final p in widget.choices) DropdownMenuItem(value: p, child: Text(p.label))],
         onChanged: (value) => setState(() => _post = value ?? _post),
       ),
       const SizedBox(height: 8),
@@ -619,9 +622,10 @@ class ComingSoonPage extends StatelessWidget {
   const ComingSoonPage({super.key, required this.session});
   final AgentSession session;
   @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(24), children: [
-    Text('Aucun accès pour le moment', style: Theme.of(context).textTheme.headlineSmall),
-    const SizedBox(height: 8),
-    const Text('Aucune rubrique ne t’a été ouverte. Demande au fondateur ou à ton responsable de te donner un accès, puis reconnecte-toi.'),
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: const [
+    AdminPanel(children: [
+      AdminHeading('Aucun accès pour le moment', icon: Icons.lock_outline),
+      Text('Demande un accès au fondateur ou à ton responsable, puis reconnecte-toi.'),
+    ]),
   ]);
 }

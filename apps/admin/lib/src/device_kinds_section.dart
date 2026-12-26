@@ -54,17 +54,20 @@ class DeviceKindsSectionState extends State<DeviceKindsSection> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(header: true, child: Text('Appareils utilisés', style: text.titleLarge)),
       const SizedBox(height: 6),
-      Text('Les personnes qui ont ouvert Ouimoon dans les 30 derniers jours, par type d’appareil. Quelqu’un qui utilise '
-          'deux appareils compte dans chacun, et une seule fois dans le total. Ni le modèle, ni le numéro, ni la position '
-          'ne sont gardés. Chaque lecture est inscrite au journal.', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-      const SizedBox(height: 12),
-      if (_message != null) Row(children: [
-        Expanded(child: Semantics(liveRegion: true, child: Text(_message!))),
-        TextButton(onPressed: _loading ? null : load, child: const Text('Réessayer')),
-      ])
+      Text('30 derniers jours · Lectures journalisées. Aucun modèle, numéro ou emplacement conservé.', style: text.bodySmall),
+      const SizedBox(height: 8),
+      if (_message != null) ...[
+        Semantics(liveRegion: true, child: Text(_message!)),
+        const SizedBox(height: 8),
+        AdminActions(children: [
+          OutlinedButton.icon(onPressed: _loading ? null : load, icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
+        ]),
+      ]
       else if (view == null) const LinearProgressIndicator(minHeight: 2)
       else _Kinds(view: view),
-      if (s.canManageGrants) ...[const SizedBox(height: 20), DeviceSearchCard(session: s)],
+      const AdminHelp(title: 'Comment sont comptés les appareils ?', child: Text(
+          'Chaque personne compte pour chaque type d’appareil utilisé pour ouvrir Ouimoon, une seule fois dans le total.')),
+      if (s.canManageGrants) ...[const SizedBox(height: 12), DeviceSearchCard(session: s)],
     ]);
   }
 }
@@ -100,8 +103,8 @@ class _Kinds extends StatelessWidget {
       const Divider(height: 20),
       row('Personnes en tout', view.people, total: true),
       const SizedBox(height: 4),
-      Text('Compté le ${doualaMoment(view.generatedAt)}, heure de Douala. Les appareils ne sont notés que depuis la mise '
-          'à jour du 18 décembre 2026.', style: text.bodySmall?.copyWith(color: AdminColors.mute)),
+      Text('${doualaMoment(view.generatedAt)} (Douala) · Suivi depuis le 18 décembre 2026.',
+          style: text.bodySmall?.copyWith(color: AdminColors.mute)),
     ]);
   }
 }
@@ -156,12 +159,9 @@ class _DeviceSearchCardState extends State<DeviceSearchCard> {
       child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Semantics(header: true, child: Text('Retrouver les appareils d’un compte', style: text.titleMedium)),
         const SizedBox(height: 4),
-        Text('Réservé au super administrateur. Écris l’adresse e-mail du compte : tu vois ses types d’appareils et sa '
-            'dernière ouverture sur chacun. Chaque recherche est inscrite au journal, sans l’adresse ; 30 par heure au plus.',
-            style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
+        Text('Super administrateur · 30 recherches par heure. Recherches journalisées sans l’adresse.', style: text.bodySmall),
         const SizedBox(height: 12),
-        Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 360), child: TextField(
+        TextField(
             key: const Key('device-search-email'),
             controller: _email,
             keyboardType: TextInputType.emailAddress,
@@ -170,17 +170,18 @@ class _DeviceSearchCardState extends State<DeviceSearchCard> {
             maxLength: 254,
             decoration: const InputDecoration(labelText: 'Adresse e-mail du compte', counterText: ''),
             onSubmitted: (_) => _search(),
-          )),
-          FilledButton(key: const Key('device-search'), onPressed: _busy ? null : _search,
-              child: Text(_busy ? 'Recherche…' : 'Chercher')),
+        ),
+        const SizedBox(height: 8),
+        AdminActions(children: [
+          FilledButton.icon(key: const Key('device-search'), onPressed: _busy ? null : _search,
+              icon: const Icon(Icons.search), label: Text(_busy ? 'Recherche…' : 'Chercher')),
         ]),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),
         if (result != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: !result.found
             ? const Text('Aucun compte ouvert avec cette adresse.')
             : result.devices.isEmpty
-                ? const Text('Ce compte n’a encore noté aucun appareil : il ne s’est pas ouvert depuis la mise à jour du '
-                    '18 décembre 2026.')
+                ? const Text('Ce compte n’a enregistré aucun appareil depuis la mise à jour du 18 décembre 2026.')
                 : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     for (final d in result.devices) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text.rich(TextSpan(children: [
                       TextSpan(text: d.label, style: const TextStyle(fontWeight: FontWeight.w600)),

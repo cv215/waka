@@ -145,7 +145,7 @@ class _SettingsPageState extends State<SettingsPage> {
           IconButton(tooltip: 'Actualiser', onPressed: _loading || _busy ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
-        Text('Seul le super administrateur peut modifier ces réglages. Chaque changement est inscrit au journal.',
+        Text('Super administrateur uniquement. Changements inscrits au journal.',
             style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 10),
         SizedBox(height: 2, child: _loading || _busy ? const LinearProgressIndicator(minHeight: 2) : null),
@@ -178,7 +178,7 @@ class _SettingsPageState extends State<SettingsPage> {
         Text('Actuellement : ${hoursLabel(view.hours)}', style: text.titleLarge),
         Text(at == null ? 'Valeur de départ, jamais changée.'
             : 'Changé le ${doualaMoment(at)}, heure de Douala, par ${view.updatedBy}.', style: text.bodySmall),
-        const Text('En ville, le délai de contestation commence à la fin de la course.'),
+        const Text('En ville, le délai court dès la fin de la course.'),
         LayoutBuilder(builder: (context, box) {
           if (box.maxWidth < 248 * MediaQuery.textScalerOf(context).scale(14) / 14) {
             return Wrap(spacing: 8, runSpacing: 4, children: [
@@ -194,12 +194,15 @@ class _SettingsPageState extends State<SettingsPage> {
             onSelectionChanged: _busy ? null : (picked) => setState(() => _choice = picked.first),
           );
         }),
-        Text('À l’expiration du délai, le bonus de parrainage est validé, puis versé le lendemain à 4\u202fh (heure de Douala).',
+        Text('Bonus de parrainage validé à l’échéance, versé le lendemain à 4\u202fh (heure de Douala).',
             style: text.bodySmall),
         Text('Voyages · 48 heures après l’embarquement, sans changement.', style: text.titleSmall),
         const Divider(),
-        Align(alignment: Alignment.centerLeft, child: FilledButton(
-            onPressed: _busy || chosen == view.hours ? null : _ask, child: const Text('Enregistrer'))),
+        FilledButton(onPressed: _busy || chosen == view.hours ? null : _ask, child: const Row(
+          mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.save_outlined, size: 18), SizedBox(width: 8), Flexible(child: Text('Enregistrer')),
+          ],
+        )),
       ],
     );
   }

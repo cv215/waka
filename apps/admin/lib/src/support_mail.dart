@@ -290,7 +290,7 @@ class _SupportMailPageState extends State<SupportMailPage> {
           trailing: IconButton(tooltip: _loading ? 'Chargement…' : 'Actualiser', icon: const Icon(Icons.refresh),
               onPressed: _loading ? null : _load)),
       const SizedBox(height: 10),
-      Wrap(spacing: 8, runSpacing: 8, children: [
+      AdminActions(children: [
         FilledButton.icon(key: const Key('mail-compose'), onPressed: _compose, icon: const Icon(Icons.edit_outlined, size: 18),
             label: const Text('Écrire')),
         if (_canManageAccess)
@@ -298,7 +298,7 @@ class _SupportMailPageState extends State<SupportMailPage> {
               label: const Text('Qui y a accès')),
       ]),
       Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(
-          'Tu réponds depuis cette adresse. Chaque envoi est inscrit au journal avec ton nom.',
+          'Réponses depuis cette adresse. Chaque envoi est journalisé à ton nom.',
           style: theme.textTheme.bodySmall)),
       if (_loading) const LinearProgressIndicator(),
       const Divider(height: 1),
@@ -311,8 +311,10 @@ class _SupportMailPageState extends State<SupportMailPage> {
         const Divider(height: 1),
       ],
       if (_next != null)
-        Padding(padding: const EdgeInsets.only(top: 8), child: TextButton(onPressed: _loading ? null : () => _load(more: true),
-            child: const Text('Conversations plus anciennes'))),
+        Padding(padding: const EdgeInsets.only(top: 8), child: AdminActions(children: [
+          OutlinedButton.icon(onPressed: _loading ? null : () => _load(more: true),
+              icon: const Icon(Icons.expand_more), label: const Text('Conversations plus anciennes')),
+        ])),
     ]);
   }
 }
@@ -450,8 +452,9 @@ class _ConversationViewState extends State<_ConversationView> {
                   errorBuilder: (_, _, _) => const Padding(padding: EdgeInsets.all(24), child: Text('Image illisible.'))))),
             ),
             actions: [
-              TextButton(onPressed: () => (widget.saver ?? files.saveMedia)(a.name, bytes), child: const Text('Télécharger')),
-              FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer')),
+              OutlinedButton.icon(onPressed: () => (widget.saver ?? files.saveMedia)(a.name, bytes),
+                  icon: const Icon(Icons.download_outlined), label: const Text('Télécharger')),
+              FilledButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), label: const Text('Fermer')),
             ],
           );
         });
@@ -485,10 +488,9 @@ class _ConversationViewState extends State<_ConversationView> {
           ]),
           if (c != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: SelectableText(
               'Avec ${c.thread.correspondent} · référence #${c.thread.reference}', style: theme.textTheme.bodySmall)),
-          if (c != null && !c.thread.verified) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(
-              'Adresse non vérifiée : rien ne prouve que ce message vient bien de ${c.thread.correspondent}. Ne donne aucune information '
-              'personnelle ; la réponse part avec l’objet « Assistance Ouimoon » et la référence, sans l’objet écrit par l’expéditeur.',
-              key: const Key('mail-unverified'), style: theme.textTheme.bodySmall?.copyWith(color: AdminColors.amber))),
+          if (c != null && !c.thread.verified) Padding(key: const Key('mail-unverified'), padding: const EdgeInsets.only(bottom: 12),
+              child: const AdminNotice('Adresse non vérifiée. Ne donne aucune information personnelle. '
+                  'La réponse remplace l’objet par « Assistance Ouimoon » avec la référence.')),
           if (_message != null) Padding(padding: const EdgeInsets.only(bottom: 8),
               child: Semantics(liveRegion: true, child: Text(_message!))),
           if (c != null) for (final m in c.messages) _bubble(context, m),
@@ -505,13 +507,15 @@ class _ConversationViewState extends State<_ConversationView> {
               decoration: const InputDecoration(labelText: 'Ta réponse', alignLabelWithHint: true,
                   hintText: 'Bonjour, merci pour votre message…'),
             ),
-            Text('Part de $supportMailbox vers ${c.thread.correspondent}, avec la référence de la conversation. Ton nom est '
-                'inscrit au journal.', style: theme.textTheme.bodySmall),
+            Text('$supportMailbox → ${c.thread.correspondent} · Référence incluse. Envoi journalisé à ton nom.',
+                style: theme.textTheme.bodySmall),
             if (_error != null) Padding(padding: const EdgeInsets.only(top: 8),
                 child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: AdminColors.red)))),
             const SizedBox(height: 8),
-            Align(alignment: Alignment.centerRight, child: FilledButton(key: const Key('mail-send'), onPressed: ready ? _send : null,
-                child: Text(_sending ? 'Envoi…' : 'Envoyer la réponse'))),
+            AdminActions(children: [
+              FilledButton.icon(key: const Key('mail-send'), onPressed: ready ? _send : null,
+                  icon: const Icon(Icons.send_outlined), label: Text(_sending ? 'Envoi…' : 'Envoyer la réponse')),
+            ]),
           ],
         ],
       ))),
@@ -607,7 +611,7 @@ class _ComposeDialogState extends State<_ComposeDialog> {
     final ownDomain = address.toLowerCase().endsWith('ouimoon.com');
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-      title: const Text('Écrire depuis la boîte assistance'),
+      title: const Text('Nouvel e-mail'),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TextField(key: const Key('mail-to'), controller: _to, enabled: !_busy, keyboardType: TextInputType.emailAddress,
@@ -620,15 +624,17 @@ class _ComposeDialogState extends State<_ComposeDialog> {
           const SizedBox(height: 4),
           TextField(key: const Key('mail-text'), controller: _text, enabled: !_busy, minLines: 5, maxLines: 12, maxLength: mailMaxText,
               onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Message', alignLabelWithHint: true)),
-          Text('Part de $supportMailbox. Ton nom, l’heure et l’adresse sont inscrits au journal.',
+          Text('Depuis $supportMailbox · Nom, heure et adresse journalisés.',
               style: Theme.of(context).textTheme.bodySmall),
           if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
               child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: AdminColors.red)))),
         ],
       ))),
       actions: [
-        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Annuler')),
-        FilledButton(key: const Key('mail-compose-send'), onPressed: ready ? _send : null, child: Text(_busy ? 'Envoi…' : 'Envoyer')),
+        OutlinedButton.icon(onPressed: _busy ? null : () => Navigator.pop(context),
+            icon: const Icon(Icons.close), label: const Text('Annuler')),
+        FilledButton.icon(key: const Key('mail-compose-send'), onPressed: ready ? _send : null,
+            icon: const Icon(Icons.send_outlined), label: Text(_busy ? 'Envoi…' : 'Envoyer')),
       ],
     );
   }
@@ -689,21 +695,20 @@ class _AccessDialogState extends State<_AccessDialog> {
     final access = _access;
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-      title: const Text('Qui lit la boîte assistance'),
+      title: const Text('Accès à la boîte'),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(access == null ? 'Chargement…' : access.superAdmin
-              ? 'Tu peux donner ou retirer l’accès à toute l’équipe. Le chef du service client peut aussi le donner aux membres '
-                  'de son service, si tu le lui as donné. Personne ne peut le transmettre plus loin.'
-              : 'Tu peux donner l’accès aux membres du service client, et retirer celui que tu as donné. Ils ne peuvent pas '
-                  'le transmettre. Le fondateur peut tout retirer.', style: theme.textTheme.bodySmall),
+              ? 'Tu gères tous les accès. Seul le chef du service client autorisé peut partager son accès avec ses membres.'
+              : 'Tu peux donner l’accès aux membres du service client et retirer tes propres attributions. '
+                  'Ils ne peuvent pas le transmettre. Le fondateur peut tout retirer.', style: theme.textTheme.bodySmall),
           const SizedBox(height: 12),
           if (_message != null) Padding(padding: const EdgeInsets.only(bottom: 8),
               child: Semantics(liveRegion: true, child: Text(_message!))),
           if (access != null && access.members.isEmpty)
             Text(access.superAdmin ? 'Personne dans l’équipe pour l’instant.' : 'Aucun membre dans le service client pour l’instant.'),
           if (access != null) for (final m in access.members)
-            Column(key: ValueKey('mail-member-${m.accountId}'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Column(key: ValueKey('mail-member-${m.accountId}'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const Divider(height: 16),
               Text(m.email ?? '${m.accountId.substring(0, 8)}…', style: theme.textTheme.titleSmall),
               Text('${staffPosts[m.post] ?? m.post}${m.level == 'CHEF' ? ' · chef' : ''} · '
@@ -712,13 +717,15 @@ class _AccessDialogState extends State<_AccessDialog> {
               if (m.mayChange) ...[
                 const SizedBox(height: 6),
                 m.holds
-                    ? OutlinedButton(onPressed: _busy == null ? () => _change(m) : null, child: Text(_busy == m.accountId ? '…' : 'Retirer'))
-                    : FilledButton.tonal(onPressed: _busy == null ? () => _change(m) : null, child: Text(_busy == m.accountId ? '…' : 'Donner')),
+                    ? OutlinedButton.icon(onPressed: _busy == null ? () => _change(m) : null,
+                        icon: const Icon(Icons.remove_circle_outline), label: Text(_busy == m.accountId ? '…' : 'Retirer'))
+                    : FilledButton.icon(onPressed: _busy == null ? () => _change(m) : null,
+                        icon: const Icon(Icons.add), label: Text(_busy == m.accountId ? '…' : 'Donner')),
               ],
             ]),
         ],
       ))),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer'))],
+      actions: [OutlinedButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), label: const Text('Fermer'))],
     );
   }
 }

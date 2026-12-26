@@ -7,6 +7,11 @@ import 'email_budget_page.dart' show doualaMoment;
 import 'models.dart';
 import 'statistics_page.dart' show grouped;
 
+Widget _mapCommand(IconData icon, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
+  Icon(icon, size: 18), const SizedBox(width: 8),
+  Flexible(child: Text(label, textAlign: TextAlign.center)),
+]);
+
 /// « Google », « Ouimoon »: a map as the page names it.
 String mapName(String provider) => provider == 'ouimoon' ? 'Ouimoon' : 'Google';
 
@@ -97,18 +102,20 @@ class _MapsPageState extends State<MapsPage> {
     final view = _view;
     if (view == null || _busy || view.of(audience).provider == provider) return;
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       title: Text('Passer la carte des ${audienceName(audience)} sur ${mapName(provider)} ?'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
           children: [
         for (final line in [
           'Les courses en cours gardent leur carte.',
-          'Les ${audienceName(audience)} verront la carte ${mapName(provider)} à leur prochaine ouverture ou dans la minute.',
-          'C’est inscrit au journal.',
+          'Changement à la prochaine ouverture ou dans la minute.',
+          'Changement inscrit au journal.',
         ]) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(line)),
       ])),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Retour')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Changer la carte')),
+        OutlinedButton.icon(onPressed: () => Navigator.pop(context, false),
+            icon: const Icon(Icons.arrow_back), label: const Text('Retour')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: _mapCommand(Icons.map_outlined, 'Changer la carte')),
       ],
     ));
     if (ok != true || !mounted) return;
@@ -124,23 +131,26 @@ class _MapsPageState extends State<MapsPage> {
     final view = _view;
     if (view == null || _busy || view.franceOpen == open) return;
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       title: Text(open ? 'Ouvrir toute la France ?' : 'Refermer toute la France ?'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
           children: [
         for (final line in open ? const [
-          'Départ et arrivée partout en France métropolitaine (sans la Corse), jamais entre la France et le Cameroun.',
-          '60 km de route au plus, d’une ville à l’autre aussi, comme ailleurs.',
-          'Avec la carte Ouimoon, les prix marchent dans le Nord-Pas-de-Calais ; ailleurs en France, mets la carte Google.',
-          'Tu pourras refermer quand tu veux. C’est inscrit au journal.',
+          'France métropolitaine hors Corse. Aucun trajet entre la France et le Cameroun.',
+          '60 km de route maximum, même entre deux villes.',
+          'Tarifs Ouimoon dans le Nord-Pas-de-Calais. Ailleurs en France, utilise Google.',
+          'Fermeture possible à tout moment. Changement journalisé.',
         ] : const [
           'Seuls le Cameroun et le Nord restent ouverts.',
-          'Les courses déjà commandées continuent ; un prix déjà affiché peut encore être commandé pendant 5 minutes au plus.',
-          'C’est inscrit au journal.',
+          'Les courses commandées continuent. Les prix affichés restent réservables 5 minutes au plus.',
+          'Changement journalisé.',
         ]) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(line)),
       ])),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Retour')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(open ? 'Ouvrir' : 'Refermer')),
+        OutlinedButton.icon(onPressed: () => Navigator.pop(context, false),
+            icon: const Icon(Icons.arrow_back), label: const Text('Retour')),
+        FilledButton(onPressed: () => Navigator.pop(context, true),
+            child: _mapCommand(open ? Icons.lock_open : Icons.lock_outline, open ? 'Ouvrir' : 'Refermer')),
       ],
     ));
     if (ok != true || !mounted) return;
@@ -194,27 +204,29 @@ class _MapsPageState extends State<MapsPage> {
           Expanded(child: Text('Cartes', style: text.headlineSmall)),
           IconButton(tooltip: 'Actualiser', onPressed: _loading || _busy ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
-        Text('Chaque changement est inscrit au journal.', style: text.bodySmall),
+        Text('Changements inscrits au journal.', style: text.bodySmall),
         SizedBox(height: 2, child: _loading || _busy ? const LinearProgressIndicator(minHeight: 2) : null),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 10),
             child: Semantics(liveRegion: true, child: Text(_message!))),
-        if (pending != null && !_busy) Padding(padding: const EdgeInsets.only(top: 8), child: Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton(onPressed: () => _send(pending), child: Text(pending.retry)))),
-        if (view == null && !_loading) Padding(padding: const EdgeInsets.only(top: 8),
-            child: Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer')))),
+        if ((pending != null && !_busy) || (view == null && !_loading))
+          Padding(padding: const EdgeInsets.only(top: 8), child: AdminActions(children: [
+            if (pending != null && !_busy)
+              OutlinedButton(onPressed: () => _send(pending), child: _mapCommand(Icons.refresh, pending.retry)),
+            if (view == null && !_loading)
+              OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
+          ])),
         if (view != null) ...[
           const SizedBox(height: 12),
           AdminColumns(children: [
             _map(context, view, 'passengers', 'Carte des passagers'),
             _map(context, view, 'drivers', 'Carte des chauffeurs'),
           ]),
-          const AdminHelp(title: 'Quelle carte est utilisée ?', child: Text(
-            'Passagers et chauffeurs ont chacun leur réglage. La carte Ouimoon utilise le moteur de calcul d’itinéraires de Ouimoon.')),
-          const SizedBox(height: 6),
+          const SizedBox(height: 12),
           _franceTile(context, view),
           const SizedBox(height: 16),
           _state(context, view),
+          const AdminHelp(title: 'Qui utilise quelle carte ?', child: Text(
+            'Passagers et chauffeurs ont des réglages indépendants. La carte Ouimoon utilise son propre moteur d’itinéraires.')),
         ],
       ],
     ));
@@ -230,10 +242,7 @@ class _MapsPageState extends State<MapsPage> {
       decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         AdminHeading(title, icon: audience == 'passengers' ? Icons.person_outline_rounded : Icons.directions_car_outlined),
-        const SizedBox(height: 2),
-        Text(at == null ? 'Google depuis le départ, jamais changée.'
-            : 'Depuis le ${doualaMoment(at)}, heure de Douala ; avant : ${mapName(choice.previous ?? 'google')}.', style: text.bodySmall),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         SegmentedButton<String>(
           key: ValueKey('map-$audience'),
           showSelectedIcon: false,
@@ -246,6 +255,9 @@ class _MapsPageState extends State<MapsPage> {
           selected: {choice.provider},
           onSelectionChanged: _busy ? null : (picked) => _ask(audience, picked.first),
         ),
+        const SizedBox(height: 8),
+        Text(at == null ? 'Google par défaut, aucun changement.'
+            : 'Depuis le ${doualaMoment(at)} (Douala) · avant : ${mapName(choice.previous ?? 'google')}.', style: text.bodySmall),
         if (refused != null) Padding(padding: const EdgeInsets.only(top: 10),
             child: AdminNotice(refused)),
       ]),
@@ -260,12 +272,7 @@ class _MapsPageState extends State<MapsPage> {
       decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const AdminHeading('Rouler dans toute la France', icon: Icons.map_outlined),
-        const SizedBox(height: 2),
-        Text(view.franceOpen
-            ? 'Ouvert depuis le ${doualaMoment(at!)}, heure de Douala : toute la France métropolitaine.'
-            : at == null ? 'Fermé : le Cameroun et le Nord seulement.'
-            : 'Fermé depuis le ${doualaMoment(at)}, heure de Douala : le Cameroun et le Nord seulement.', style: text.bodySmall),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         SegmentedButton<bool>(
           key: const ValueKey('france'),
           showSelectedIcon: false,
@@ -276,22 +283,28 @@ class _MapsPageState extends State<MapsPage> {
           selected: {view.franceOpen},
           onSelectionChanged: _busy ? null : (picked) => _askFrance(picked.first),
         ),
+        const SizedBox(height: 8),
+        Text(view.franceOpen
+            ? 'Ouvert depuis le ${doualaMoment(at!)} (Douala) · Métropole hors Corse.'
+            : at == null ? 'Fermé : le Cameroun et le Nord seulement.'
+            : 'Fermé depuis le ${doualaMoment(at)} (Douala) · Cameroun et Nord uniquement.', style: text.bodySmall),
       ]),
     );
   }
 
   Widget _state(BuildContext context, MapsSettings view) {
     final text = Theme.of(context).textTheme;
-    final lines = [
-      view.engineAnswers ? 'Notre moteur répond.' : 'Notre moteur ne répond pas.',
-      view.googleConfigured
-          ? 'Appels Google aujourd’hui : ${grouped(view.googleRoutesUsed)} sur ${grouped(view.googleRoutesLimit)} itinéraires, '
-              '${grouped(view.googlePlacesUsed)} sur ${grouped(view.googlePlacesLimit)} recherches d’adresses.'
-          : 'Pas de clé Google sur le serveur.',
-      'Changements restants aujourd’hui : ${view.changesLeftToday} sur $mapChangesPerDay',
-    ];
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      for (final line in lines) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(line, style: text.bodyMedium)),
+    return AdminPanel(children: [
+      const AdminHeading('Aujourd’hui', icon: Icons.insights_outlined),
+      if (view.engineAnswers) Text('Notre moteur répond.', style: text.bodySmall)
+      else const AdminNotice('Notre moteur ne répond pas.'),
+      if (view.googleConfigured)
+        AdminFacts([
+          ('Itinéraires Google', '${grouped(view.googleRoutesUsed)} sur ${grouped(view.googleRoutesLimit)}'),
+          ('Adresses Google', '${grouped(view.googlePlacesUsed)} sur ${grouped(view.googlePlacesLimit)}'),
+        ])
+      else const AdminNotice('Pas de clé Google sur le serveur.'),
+      Text('Changements restants aujourd’hui : ${view.changesLeftToday} sur $mapChangesPerDay', style: text.titleSmall),
     ]);
   }
 }
