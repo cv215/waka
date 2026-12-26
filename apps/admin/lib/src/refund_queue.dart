@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'admin_api.dart' show ApiProblem;
+import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'assistance_pages.dart' show DecisionDue, reasonDecoration;
 import 'finance_page.dart' show francs;
@@ -139,16 +140,29 @@ class _RefundQueueState extends State<RefundQueue> with AutomaticKeepAliveClient
     final theme = Theme.of(context);
     final items = _items;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Remboursements à étudier', style: theme.textTheme.headlineSmall),
-      const Text('Le service client a donné raison au client. Crédite le montant ou refuse-le avec un motif. Chauffeur en tort : '
-          'c’est repris sur ses gains, jusqu’à sa part. Personne en tort : Ouimoon paie.'),
+      const AdminHeading('Remboursements à étudier', icon: Icons.undo_rounded),
+      const SizedBox(height: 8),
+      const Text('Le service client a donné raison au client. Crédite le montant ou refuse-le avec un motif.'),
+      const SizedBox(height: 6),
+      Text('Chauffeur en tort · Reprise sur ses gains, limitée à sa part.\nPersonne en tort · Ouimoon paie.',
+          style: theme.textTheme.bodySmall),
       const SizedBox(height: 12),
-      Align(alignment: Alignment.centerLeft, child: SegmentedButton<String>(
-        segments: [for (final e in refundStateLabels.entries) ButtonSegment(value: e.key, label: Text(e.value))],
-        selected: {_state},
-        showSelectedIcon: false,
-        onSelectionChanged: _busy ? null : (value) => _show(value.first),
-      )),
+      LayoutBuilder(builder: (context, box) {
+        final compact = box.maxWidth < 300 * MediaQuery.textScalerOf(context).scale(14) / 14;
+        if (compact) {
+          return Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final e in refundStateLabels.entries)
+              ChoiceChip(label: Text(e.value), selected: _state == e.key, showCheckmark: false,
+                  onSelected: _busy ? null : (_) => _show(e.key)),
+          ]);
+        }
+        return Align(alignment: Alignment.centerLeft, child: SegmentedButton<String>(
+          segments: [for (final e in refundStateLabels.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+          selected: {_state},
+          showSelectedIcon: false,
+          onSelectionChanged: _busy ? null : (value) => _show(value.first),
+        ));
+      }),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       if (items != null && items.isEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(switch (_state) {
@@ -166,18 +180,23 @@ class _RefundQueueState extends State<RefundQueue> with AutomaticKeepAliveClient
     // A request replaced by a new decision is closed: neither « Créditer » nor « Refuser ».
     final pending = r.state == 'pending' && !r.superseded, over = pending && !r.creditable;
     final settled = r.settledReasonCode;
-    return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('${francs(r.amountXaf)} · ${reservationKindLabels[r.reservationKind]}', style: theme.textTheme.titleMedium),
+    return Padding(padding: const EdgeInsets.only(top: 10), child: AdminPanel(gap: 6, children: [
+      Text('${francs(r.amountXaf)} · ${reservationKindLabels[r.reservationKind]}',
+          style: theme.textTheme.titleLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
       if (pending && r.decisionDueAt != null) DecisionDue(due: r.decisionDueAt!, overdue: r.overdue(DateTime.now())),
       if (settled != null)
         Text(r.superseded ? refundReasonLabel(settled) : 'Motif du refus : ${refundReasonLabel(settled)}', style: theme.textTheme.titleSmall),
       Text('En tort : ${r.fault == 'driver' ? 'le chauffeur' : 'personne (panne, erreur d’Ouimoon)'}'),
-      Text('Payé par le client : ${francs(r.paidXaf)}'),
-      Text('Déjà rendu : ${francs(r.alreadyRefundedXaf)}'),
-      Text('Part du chauffeur : ${francs(r.driverShareXaf)}'),
+      const Divider(),
+      Wrap(spacing: 20, runSpacing: 4, children: [
+        Text('Payé par le client : ${francs(r.paidXaf)}', style: theme.textTheme.titleSmall),
+        Text('Déjà rendu : ${francs(r.alreadyRefundedXaf)}', style: theme.textTheme.titleSmall),
+        Text('Part du chauffeur : ${francs(r.driverShareXaf)}', style: theme.textTheme.titleSmall),
+      ]),
+      const Divider(),
       Text('Motif du service client : ${r.decidedReasonCode} · le ${shortDate(r.decidedAt)}', style: small),
       Text('Incident ${r.incidentId.substring(0, 8)}', style: small),
-      if (over) Padding(padding: const EdgeInsets.only(top: 8), child: Text(switch (r) {
+      if (over) AdminNotice(switch (r) {
         // Since 6 December 2026 « payé » counts only what entered the reservation's hold: it may be 0.
         RefundItem(paidXaf: 0) => 'Le client n’a rien payé via Ouimoon pour cette réservation : rien ne peut être crédité. '
             'Refuse la demande avec un motif.',
@@ -185,12 +204,12 @@ class _RefundQueueState extends State<RefundQueue> with AutomaticKeepAliveClient
             'Refuse la demande avec un motif.',
         _ => 'Il ne reste que ${francs(r.leftXaf)} à rendre au client : ce montant ne peut plus être crédité. '
             'Refuse la demande avec un motif.',
-      }, style: TextStyle(color: theme.colorScheme.error))),
+      }, urgent: true),
       if (pending) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, runSpacing: 8, children: [
         FilledButton(onPressed: _busy || over ? null : () => _credit(r), child: Text('Créditer ${francs(r.amountXaf)}')),
         OutlinedButton(onPressed: _busy ? null : () => _refuse(r), child: const Text('Refuser')),
       ])),
-    ])));
+    ]));
   }
 }
 

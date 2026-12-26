@@ -157,15 +157,13 @@ class _StatisticsPageState extends State<StatisticsPage> {
           // Only for the founder and the members he chose; the server checks it again.
           if (s.canResetStatistics) narrow
               ? IconButton(key: const Key('reset-statistics'), tooltip: 'Remettre à zéro', onPressed: _reset,
-                  icon: const Icon(Icons.exposure_zero))
+                  icon: const Icon(Icons.restart_alt_rounded))
               : TextButton.icon(key: const Key('reset-statistics'), onPressed: _reset, icon: const Icon(Icons.exposure_zero),
                   label: const Text('Remettre à zéro')),
           IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _refresh, icon: const Icon(Icons.refresh)),
         ]),
-        const SizedBox(height: 2),
-        Text('Chiffres globaux sans données personnelles · Heure de Douala, aujourd’hui inclus',
-            style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-        const SizedBox(height: 16),
+        Text('Heure de Douala · Aujourd’hui inclus · Données anonymes', style: text.bodySmall),
+        const SizedBox(height: 12),
         // The period scopes everything below it: tiles, charts and table.
         SegmentedButton<int>(
           showSelectedIcon: false,
@@ -312,33 +310,40 @@ class MapsCallsSection extends StatelessWidget {
   }
 }
 
-/// The period totals: two tiles a row on a phone, four on a computer, each row as tall as its tallest tile.
+/// Period totals share a single baseline per row, including when text is enlarged.
 class _Figures extends StatelessWidget {
   const _Figures({required this.view});
   final StatisticsView? view;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-    final available = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
-    final columns = available >= 640 ? 4 : available < 264 ? 1 : 2;
-    final tiles = [
-      for (final f in _figures) _Figure(label: f.$2, value: view == null ? null : grouped(view!.totals[f.$1]!),
-          foot: f.$1 == 'ridesCancelled' && view != null
-              ? '${f.$3} · ${cancellationShare(view!.totals)} des courses'
-              : f.$3),
-    ];
-    return Column(children: [
-      for (var row = 0; row < tiles.length; row += columns) Padding(
-        padding: EdgeInsets.only(top: row == 0 ? 0 : 12),
-        child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (var i = row; i < row + columns; i++) ...[
-            if (i > row) const SizedBox(width: 12),
-            Expanded(child: i < tiles.length ? tiles[i] : const SizedBox()),
-          ],
-        ])),
-      ),
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final data = view;
+    Widget summary(String title, IconData icon, List<int> indices) => AdminPanel(gap: 0, children: [
+      AdminHeading(title, icon: icon),
+      const SizedBox(height: 10),
+      if (data == null)
+        for (final _ in indices) const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: LoadingBar(width: 92, height: 12))
+      else ...[
+        AdminFacts([for (final i in indices) (_figures[i].$2, grouped(data.totals[_figures[i].$1]!))]),
+        if (indices.contains(8)) ...[
+          const Divider(),
+          const SizedBox(height: 9),
+          Text('Annulations et absences · ${cancellationShare(data.totals)} des courses', style: text.bodySmall),
+        ],
+      ],
     ]);
-  });
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AdminColumns(children: [
+        summary('Trajets et passagers', Icons.directions_car_outlined, const [3, 4, 5, 8, 9]),
+        summary('Inscriptions et offres', Icons.group_add_outlined, const [0, 1, 2, 6, 7]),
+      ]),
+      const SizedBox(height: 4),
+      AdminHelp(title: 'Comment lire ces chiffres ?', child: AdminFacts([
+        for (final f in _figures) (f.$2, f.$3),
+      ])),
+    ]);
+  }
 }
 
 class _Figure extends StatelessWidget {

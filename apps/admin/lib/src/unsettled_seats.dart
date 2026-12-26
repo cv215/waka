@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'admin_api.dart' show ApiProblem;
+import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'assistance_pages.dart' show reasonDecoration;
 import 'email_budget_page.dart' show doualaMoment;
@@ -81,17 +82,20 @@ class _UnsettledSeatsState extends State<UnsettledSeats> with AutomaticKeepAlive
     super.build(context);
     final theme = Theme.of(context), seats = _seats;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Voyages à régler', style: theme.textTheme.headlineSmall),
-      const Text('Places payées, sans code d’embarquement ni absence déclarée, un jour après l’arrivée prévue\u00a0: le voyage n’a pas été '
-          'démarré à temps, le passager a signalé un problème, ou le chauffeur a voulu le déclarer absent sans preuve de sa présence au '
-          'rendez-vous. S’y ajoutent, tout de suite, les passagers montés à bord qui signalent un problème ou dont le voyage est annulé en route. '
-          'L’argent attend ta décision.'),
+      AdminHeading('Voyages à régler', count: seats == null ? null : '${seats.length}'),
+      if (seats != null && seats.isNotEmpty)
+        const Padding(padding: EdgeInsets.only(top: 6), child: AdminNotice('L’argent attend ta décision.')),
+      const AdminHelp(title: 'Quelles places apparaissent ici ?', child: Text(
+          'Un jour après l’arrivée prévue, les places payées sans code d’embarquement ni absence déclarée apparaissent ici '
+          'si le départ a tardé, si le passager a signalé un problème ou si le chauffeur a déclaré une absence sans preuve '
+          'de sa présence au rendez-vous.\n\nLes passagers déjà à bord apparaissent immédiatement en cas de signalement '
+          'ou d’annulation en route.')),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       const SizedBox(height: 12),
       if (seats != null && seats.isEmpty) const Text('Aucun voyage à régler.'),
       for (final seat in seats ?? const <UnsettledSeat>[])
-        Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsets.only(bottom: 12), child: AdminPanel(children: [
           Text('${seat.fromPlace} → ${seat.toPlace} · ${francs(seat.totalXaf)}', style: theme.textTheme.titleSmall),
           Text('${seat.seats == 1 ? '1 place' : '${seat.seats} places'} · arrivée prévue le ${doualaMoment(seat.arrivalAt)}, heure de Douala'),
           Text(seat.startedAt == null ? 'Le chauffeur n’a jamais démarré ce voyage dans l’application.'
@@ -102,13 +106,14 @@ class _UnsettledSeatsState extends State<UnsettledSeats> with AutomaticKeepAlive
           if (seat.absenceClaimed) const Text('Le chauffeur a voulu déclarer ce passager absent, mais son téléphone n’a pas montré la voiture au '
               'rendez-vous : demande à chacun ce qui s’est passé avant de décider.'),
           Text('Voyage ${seat.voyageId.substring(0, 8)} · réservation ${seat.reservationId.substring(0, 8)}', style: theme.textTheme.bodySmall),
-          Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, runSpacing: 8, children: [
+          const Divider(height: 1),
+          Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton(onPressed: _busy ? null : () => _decide(seat, _Outcome.client), child: const Text('Rembourser le passager')),
             OutlinedButton(onPressed: _busy ? null : () => _decide(seat, _Outcome.driver), child: const Text('Payer le chauffeur')),
             // Nobody misses a car that never left.
             if (seat.startedAt != null && seat.boardedAt == null) OutlinedButton(onPressed: _busy ? null : () => _decide(seat, _Outcome.absent), child: const Text('Passager absent')),
-          ])),
-        ]))),
+          ]),
+        ])),
     ]);
   }
 }

@@ -340,25 +340,27 @@ class _TeamPageState extends State<TeamPage> {
     final text = Theme.of(context).textTheme;
     final assignable = team?.assignable ?? const <AssignablePost>[];
     final mine = s.client!.accountId;
-    return ListView(padding: const EdgeInsets.all(24), children: [
+    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    final inlineId = MediaQuery.sizeOf(context).width >= 712 || assignable.isEmpty;
+    final identity = AdminPanel(children: [
+      AccountIdLine(mine, label: 'Ton identifiant'),
+      const Divider(),
+      const AdminHelp(title: 'Comment gérer un membre ?', child: Text(
+          'Ouvre sa fiche pour voir son identifiant, changer son poste ou gérer ses accès selon tes droits.')),
+    ]);
+    return ListView(padding: EdgeInsets.all(side), children: [
       Row(children: [
         Expanded(child: Text('Équipe', style: text.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      Text('Le poste détermine les accès. Ouvre une fiche pour voir l’identifiant, changer le poste ou gérer les accès.',
-          style: text.bodySmall),
-      const SizedBox(height: 12),
-      AccountIdLine(mine, label: 'Ton identifiant'),
-      const SizedBox(height: 20),
-      if (assignable.isNotEmpty)
-        Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Ajouter une personne', style: text.titleMedium),
-          const SizedBox(height: 4),
-          Text('Pas besoin de son identifiant : invite son adresse e-mail.', style: text.bodySmall),
-          const SizedBox(height: 12),
+      Text('Le poste détermine les accès.', style: text.bodySmall),
+      const SizedBox(height: 14),
+      AdminColumns(minWidth: 315, children: [
+        if (assignable.isNotEmpty) AdminPanel(gap: 12, children: [
+          const AdminHeading('Ajouter une personne', icon: Icons.person_add_alt_outlined),
+          Text('Son adresse e-mail suffit, sans identifiant.', style: text.bodySmall),
           TextField(controller: _email, keyboardType: TextInputType.emailAddress, autocorrect: false,
               decoration: const InputDecoration(labelText: 'Son adresse e-mail', hintText: 'paul.etoa@gmail.com')),
-          const SizedBox(height: 12),
           DropdownButtonFormField<AssignablePost>(
             isExpanded: true,
             initialValue: _post,
@@ -366,40 +368,43 @@ class _TeamPageState extends State<TeamPage> {
             items: [for (final p in assignable) DropdownMenuItem(value: p, child: Text(p.label, overflow: TextOverflow.ellipsis))],
             onChanged: _busy ? null : (value) => setState(() => _post = value),
           ),
-          if (_post != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(postDetail(_post!), style: text.bodySmall)),
-          const SizedBox(height: 12),
+          if (_post != null) Text(postDetail(_post!), style: text.bodySmall),
           FilledButton(onPressed: _busy ? null : _invite, child: const Text('Envoyer l’invitation')),
-          const SizedBox(height: 12),
-          AdminHelp(title: 'Et après l’invitation ?', child: const _Steps()),
-        ]))),
+          const AdminHelp(title: 'Et après l’invitation ?', child: _Steps()),
+        ]),
+        if (inlineId) identity,
+      ]),
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       if (team != null && team.invitations.isNotEmpty) ...[
         const SizedBox(height: 16),
-        Text('Invitations en attente', style: text.titleMedium),
+        AdminHeading('Invitations en attente', icon: Icons.mark_email_unread_outlined, count: '${team.invitations.length}'),
         const SizedBox(height: 4),
         for (final invitation in team.invitations) ...[
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.mail_outline),
-            title: Text(invitation.email ?? 'Adresse illisible'),
-            subtitle: Text('${postLabel(invitation.post, invitation.level)} · pas encore entrée · expire le '
-                '${shortDate(invitation.expiresAt)}'),
-            trailing: invitation.cancellable
-                ? TextButton(onPressed: _busy ? null : () => _cancel(invitation), child: const Text('Annuler'))
-                : null,
-          ),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Wrap(
+            alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12, runSpacing: 4, children: [
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(invitation.email ?? 'Adresse illisible', style: text.titleSmall),
+                Text('${postLabel(invitation.post, invitation.level)} · pas encore entrée · expire le '
+                    '${shortDate(invitation.expiresAt)}', style: text.bodySmall),
+              ]),
+              if (invitation.cancellable)
+                TextButton(onPressed: _busy ? null : () => _cancel(invitation), child: const Text('Annuler')),
+            ],
+          )),
           const Divider(height: 1),
         ],
       ],
       const SizedBox(height: 20),
-      Text('Membres${team == null ? '' : ' (${team.members.length})'}', style: text.titleMedium),
-      const SizedBox(height: 4),
+      AdminHeading('Membres${team == null ? '' : ' (${team.members.length})'}', icon: Icons.groups_outlined),
+      const Divider(height: 16),
       if (team != null && team.members.isEmpty) const Text('Personne pour l’instant.'),
       for (final member in team?.members ?? const <TeamMember>[]) ...[
         MemberRow(member: member, who: _who(member), onOpen: _busy ? null : () => _open(member)),
         const Divider(height: 1),
       ],
+      if (!inlineId) ...[const SizedBox(height: 12), identity],
     ]);
   }
 
@@ -439,21 +444,26 @@ class MemberRow extends StatelessWidget {
     return InkWell(
       key: ValueKey('member-${member.accountId}'),
       onTap: onOpen,
-      child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        CircleAvatar(radius: 18, backgroundColor: AdminColors.chip,
-            child: Text(_initial(member, who), style: TextStyle(color: AdminColors.ink, fontWeight: FontWeight.w700))),
-        const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
-          const SizedBox(height: 2),
-          Text(postLabel(member.post, member.level), style: text.bodyMedium),
-          const SizedBox(height: 2),
-          _FactorStatus(member: member),
-          const SizedBox(height: 6),
-          AccountIdLine(member.accountId),
-        ])),
-        Padding(padding: const EdgeInsets.only(top: 6), child: Icon(Icons.chevron_right, color: AdminColors.mute)),
-      ])),
+      child: Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            CircleAvatar(radius: 18, backgroundColor: AdminColors.chip,
+                child: Text(_initial(member, who), style: TextStyle(color: AdminColors.ink, fontWeight: FontWeight.w700))),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(postLabel(member.post, member.level), style: text.bodyMedium),
+            ])),
+            Icon(Icons.chevron_right, color: AdminColors.mute),
+          ]),
+          const SizedBox(height: 10),
+          AdminColumns(minWidth: 300, gap: 10, children: [
+            _FactorStatus(member: member),
+            AccountIdLine(member.accountId),
+          ]),
+        ],
+      )),
     );
   }
 

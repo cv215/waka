@@ -194,10 +194,7 @@ class _MapsPageState extends State<MapsPage> {
           Expanded(child: Text('Cartes', style: text.headlineSmall)),
           IconButton(tooltip: 'Actualiser', onPressed: _loading || _busy ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
-        const SizedBox(height: 2),
-        Text('La carte que voient les passagers et celle que voient les chauffeurs : Google, ou la carte Ouimoon avec notre '
-            'moteur de routes. Chaque changement est inscrit au journal.', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-        const SizedBox(height: 10),
+        Text('Chaque changement est inscrit au journal.', style: text.bodySmall),
         SizedBox(height: 2, child: _loading || _busy ? const LinearProgressIndicator(minHeight: 2) : null),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 10),
             child: Semantics(liveRegion: true, child: Text(_message!))),
@@ -207,11 +204,14 @@ class _MapsPageState extends State<MapsPage> {
         if (view == null && !_loading) Padding(padding: const EdgeInsets.only(top: 8),
             child: Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer')))),
         if (view != null) ...[
-          const SizedBox(height: 16),
-          _map(context, view, 'passengers', 'Carte des passagers'),
           const SizedBox(height: 12),
-          _map(context, view, 'drivers', 'Carte des chauffeurs'),
-          const SizedBox(height: 12),
+          AdminColumns(children: [
+            _map(context, view, 'passengers', 'Carte des passagers'),
+            _map(context, view, 'drivers', 'Carte des chauffeurs'),
+          ]),
+          const AdminHelp(title: 'Quelle carte est utilisée ?', child: Text(
+            'Passagers et chauffeurs ont chacun leur réglage. La carte Ouimoon utilise le moteur de calcul d’itinéraires de Ouimoon.')),
+          const SizedBox(height: 6),
           _franceTile(context, view),
           const SizedBox(height: 16),
           _state(context, view),
@@ -229,7 +229,7 @@ class _MapsPageState extends State<MapsPage> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(title, style: text.titleMedium),
+        AdminHeading(title, icon: audience == 'passengers' ? Icons.person_outline_rounded : Icons.directions_car_outlined),
         const SizedBox(height: 2),
         Text(at == null ? 'Google depuis le départ, jamais changée.'
             : 'Depuis le ${doualaMoment(at)}, heure de Douala ; avant : ${mapName(choice.previous ?? 'google')}.', style: text.bodySmall),
@@ -247,7 +247,7 @@ class _MapsPageState extends State<MapsPage> {
           onSelectionChanged: _busy ? null : (picked) => _ask(audience, picked.first),
         ),
         if (refused != null) Padding(padding: const EdgeInsets.only(top: 10),
-            child: Text(refused, style: text.bodySmall?.copyWith(color: AdminColors.mute))),
+            child: AdminNotice(refused)),
       ]),
     );
   }
@@ -259,7 +259,7 @@ class _MapsPageState extends State<MapsPage> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Rouler dans toute la France', style: text.titleMedium),
+        const AdminHeading('Rouler dans toute la France', icon: Icons.map_outlined),
         const SizedBox(height: 2),
         Text(view.franceOpen
             ? 'Ouvert depuis le ${doualaMoment(at!)}, heure de Douala : toute la France métropolitaine.'

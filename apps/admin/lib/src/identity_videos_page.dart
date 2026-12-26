@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'admin_api.dart';
+import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'models.dart';
 import 'pages.dart' show ReviewPage;
@@ -46,22 +47,25 @@ class _IdentityVideosPageState extends State<IdentityVideosPage> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme, now = DateTime.now();
+    final now = DateTime.now();
     // Drivers first (their file waits on it), then the oldest.
     final items = [...?_items]..sort((a, b) => a.driver != b.driver ? (a.driver ? -1 : 1) : a.sentAt.compareTo(b.sentAt));
-    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    final width = MediaQuery.sizeOf(context).width;
+    final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     return Scaffold(
       appBar: AppBar(title: const Text('Vidéos d’identité'), actions: [
         IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
-        Text('Les chauffeurs d’abord, puis la plus ancienne. Ta propre vidéo n’apparaît jamais ici.', style: text.bodySmall),
+        AdminPanel(children: [
+          AdminHeading(_items != null && items.isEmpty ? 'Aucune vidéo en attente.' : 'Vidéos à examiner',
+              icon: Icons.video_camera_front_outlined, count: _items == null || items.isEmpty ? null : '${items.length}',
+              subtitle: 'Les chauffeurs d’abord, puis la plus ancienne. Ta propre vidéo n’apparaît jamais ici.'),
+        ]),
         const SizedBox(height: 12),
-        if (_error != null) Semantics(liveRegion: true, child: Text(_error!)),
-        if (_items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
-            child: Text('Aucune vidéo en attente.', textAlign: TextAlign.center)),
+        if (_error != null) Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true)),
         for (final (i, item) in items.indexed) ...[
-          if (i > 0) const Divider(indent: 66),
+          if (i > 0) const Divider(indent: 40),
           TaskRow(
             icon: item.driver ? Icons.badge_outlined : Icons.person_outline,
             title: item.driver ? 'Chauffeur · vidéo du dossier' : 'Client · vidéo facultative',
@@ -140,15 +144,18 @@ class _IdentityVideoReviewPageState extends State<IdentityVideoReviewPage> {
     final text = Theme.of(context).textTheme;
     final video = _video;
     final ready = !_busy && (_action == 'accept' || _reason != null);
+    final width = MediaQuery.sizeOf(context).width;
+    final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     return Scaffold(
       appBar: AppBar(title: Text(item.driver ? 'Vidéo d’identité · chauffeur' : 'Vidéo d’identité · client')),
-      body: ListView(padding: const EdgeInsets.all(24), children: [
-        Text('Vérifie, dans la vidéo :', style: text.titleMedium),
-        const SizedBox(height: 4),
-        const Text('• le visage est bien visible, de face ;\n'
-            '• la carte d’identité est lisible (nom, photo, date de validité) ;\n'
-            '• la photo de la carte correspond au visage filmé ;\n'
-            '• pour un chauffeur, le nom de la carte est celui du dossier.'),
+      body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
+        const AdminPanel(children: [
+          AdminHeading('Vérifie, dans la vidéo :', icon: Icons.video_camera_front_outlined),
+          Text('• le visage est bien visible, de face ;\n'
+              '• la carte d’identité est lisible (nom, photo, date de validité) ;\n'
+              '• la photo de la carte correspond au visage filmé ;\n'
+              '• pour un chauffeur, le nom de la carte est celui du dossier.'),
+        ]),
         const SizedBox(height: 16),
         if (video == null)
           Align(alignment: Alignment.centerLeft, child: FilledButton.tonalIcon(onPressed: _busy ? null : _watch,
@@ -166,7 +173,7 @@ class _IdentityVideoReviewPageState extends State<IdentityVideoReviewPage> {
             icon: const Icon(Icons.folder_open_outlined), label: const Text('Ouvrir le dossier chauffeur'))),
         ],
         const Divider(height: 32),
-        Text('Décision', style: text.titleMedium),
+        const AdminHeading('Décision', icon: Icons.fact_check_outlined),
         const SizedBox(height: 8),
         SegmentedButton<String>(
           segments: const [

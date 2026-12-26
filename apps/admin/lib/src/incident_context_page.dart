@@ -76,14 +76,15 @@ class _IncidentContextPageState extends State<IncidentContextPage> {
       appBar: AppBar(title: const Text('Comptes et trajet'), actions: [
         IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.all(16), children: [
+      body: SafeArea(top: false, child: Align(alignment: Alignment.topCenter, child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 960), child: ListView(padding: const EdgeInsets.all(14), children: [
         if (_problem != null) ...[
           Semantics(liveRegion: true, child: Text(_problem!, style: TextStyle(color: theme.colorScheme.error))),
           Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _loading ? null : _load, child: const Text('Réessayer'))),
         ],
         if (_loading && read == null) const LinearProgressIndicator(),
         if (read != null) ..._body(read, theme),
-      ])),
+      ])))),
     );
   }
 
@@ -91,46 +92,62 @@ class _IncidentContextPageState extends State<IncidentContextPage> {
     final trip = read.trip, alert = read.alert, who = read.reportedBy == 'client' ? 'le client' : 'le chauffeur';
     return [
       if (alert != null) ..._alert(alert, who, theme),
-      Text('Trajet', style: theme.textTheme.titleMedium),
-      Text('${reservationKindLabels[read.reservationKind]} · ${trip.underWay ? 'en cours' : 'pas en cours'}'),
-      if (trip.from != null && trip.to != null) Text('De ${trip.from} à ${trip.to}'),
-      Text('Réservation du client : ${trip.state} · ${trip.seats} place${trip.seats > 1 ? 's' : ''}'),
-      if (trip.plannedAt != null) Text('Départ prévu : ${doualaMoment(trip.plannedAt!)}'),
-      if (trip.startedAt != null) Text('${read.reservationKind == 'ride' ? 'Client à bord' : 'Voyage parti'} : ${doualaMoment(trip.startedAt!)}'),
-      if (trip.endedAt != null) Text('Fin : ${doualaMoment(trip.endedAt!)}'),
-      const Divider(height: 32),
-      if (alert == null) Text('Signalé par $who.'),
-      _party('Client', 'client', read.client, read.reportedBy == 'client', theme),
-      _party('Chauffeur', 'chauffeur', read.driver, read.reportedBy == 'driver', theme),
-      if (read.others.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        Text('Autres passagers de la voiture', style: theme.textTheme.titleMedium),
-        for (final (index, other) in read.others.indexed)
-          _party('Passager · ${other.state} · ${other.seats} place${other.seats > 1 ? 's' : ''}', 'passager-$index', other.person, false, theme),
-      ],
+      AdminPanel(children: [
+        Row(children: [
+          Icon(read.reservationKind == 'ride' ? Icons.local_taxi_outlined : Icons.directions_bus_outlined, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Trajet', style: theme.textTheme.titleMedium)),
+        ]),
+        Text('${reservationKindLabels[read.reservationKind]} · ${trip.underWay ? 'en cours' : 'pas en cours'}',
+            style: theme.textTheme.titleSmall),
+        if (trip.from != null && trip.to != null) Text('De ${trip.from} à ${trip.to}'),
+        Text('Réservation du client : ${trip.state} · ${trip.seats} place${trip.seats > 1 ? 's' : ''}'),
+        if (trip.plannedAt != null) Text('Départ prévu : ${doualaMoment(trip.plannedAt!)}'),
+        if (trip.startedAt != null) Text('${read.reservationKind == 'ride' ? 'Client à bord' : 'Voyage parti'} : ${doualaMoment(trip.startedAt!)}'),
+        if (trip.endedAt != null) Text('Fin : ${doualaMoment(trip.endedAt!)}'),
+        if (alert == null) Text('Signalé par $who.', style: theme.textTheme.titleSmall),
+      ]),
       const SizedBox(height: 12),
-      Text('Pour suspendre un compte, ouvre sa fiche. Vérifie d’abord qui est en cause : la personne qui signale n’est pas celle à suspendre. '
-          'Cette lecture est inscrite au journal avec ton compte et l’heure.', style: theme.textTheme.bodySmall),
+      const AdminNotice('Vérifie qui est en cause avant toute suspension. La personne qui signale n’est pas celle à suspendre.'),
+      const SizedBox(height: 8),
+      Text('Pour suspendre un compte, ouvre sa fiche. Cette lecture est inscrite au journal avec ton compte et l’heure.',
+          style: theme.textTheme.bodySmall),
+      const SizedBox(height: 10),
+      AdminColumns(children: [
+        _party('Client', 'client', read.client, read.reportedBy == 'client', theme),
+        _party('Chauffeur', 'chauffeur', read.driver, read.reportedBy == 'driver', theme),
+      ]),
+      if (read.others.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        Text('Autres passagers de la voiture', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 10),
+        AdminColumns(children: [
+          for (final (index, other) in read.others.indexed)
+            _party('Passager · ${other.state} · ${other.seats} place${other.seats > 1 ? 's' : ''}', 'passager-$index', other.person, false, theme),
+        ]),
+      ],
     ];
   }
 
   List<Widget> _alert(EmergencyDetail alert, String who, ThemeData theme) {
     final position = alert.position;
     return [
-      Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: AdminColors.redWash, borderRadius: BorderRadius.circular(12)),
+      Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AdminColors.wash,
+          borderRadius: AdminRadii.tile, border: Border.all(color: AdminColors.red)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Semantics(header: true, child: Text('Urgence envoyée par $who',
             style: theme.textTheme.titleMedium?.copyWith(color: AdminColors.red, fontWeight: FontWeight.w700))),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         Text('Premier appui : ${doualaMoment(alert.firstAt)}, heure de Douala'),
         if (alert.presses > 1) Text('Dernier appui : ${doualaMoment(alert.lastAt)} · ${alert.presses} appuis'),
         Text(alert.called == null ? 'Aucun numéro d’urgence choisi : seule l’équipe a été prévenue.'
             : 'Numéro choisi : ${alert.called} (${emergencyServices[alert.called]}). L’appel lui-même n’est pas vérifié.'),
-        const SizedBox(height: 8),
+        const Divider(height: 20),
         if (position != null) ...[
           Text('Position du téléphone, relevée le ${doualaMoment(alert.positionAt!)} :'),
           SelectableText(position, style: theme.textTheme.titleMedium),
-          TextButton.icon(onPressed: () => _copy(position), icon: const Icon(Icons.copy_outlined), label: const Text('Copier la position')),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(onPressed: () => _copy(position), icon: const Icon(Icons.copy_outlined), label: const Text('Copier la position')),
           if (_copyMessage != null) Semantics(liveRegion: true, child: Text(_copyMessage!)),
         ] else
           Text(alert.positionErased ? 'Position effacée : elle est gardée 30 jours.' : 'Le téléphone n’a pas donné sa position.'),
@@ -141,7 +158,7 @@ class _IncidentContextPageState extends State<IncidentContextPage> {
 
   Widget _party(String role, String key, IncidentParty party, bool reporter, ThemeData theme) {
     final id = party.accountId;
-    return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return AdminPanel(children: [
       Text(reporter ? '$role · a signalé' : role, style: theme.textTheme.labelLarge),
       if (id == null) const Text('Compte fermé, ou fiche réservée au fondateur.')
       else ...[
@@ -150,6 +167,6 @@ class _IncidentContextPageState extends State<IncidentContextPage> {
         const SizedBox(height: 4),
         OutlinedButton(key: ValueKey('fiche-$key'), onPressed: () => _open(id), child: const Text('Ouvrir la fiche')),
       ],
-    ])));
+    ]);
   }
 }

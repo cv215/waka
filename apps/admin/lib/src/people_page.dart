@@ -170,17 +170,17 @@ class _PeoplePageState extends State<PeoplePage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_wide(context)) {
-      return Align(alignment: Alignment.topCenter,
-          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 880), child: _listView(context)));
-    }
     final selected = _selected;
-    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(width: 400, child: _listView(context)),
-      const VerticalDivider(width: 1),
-      Expanded(child: selected == null ? const _NobodyChosen() : Align(alignment: Alignment.topCenter, child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 880),
-          child: PersonSheetView(key: ValueKey(selected), session: s, accountId: selected, onChanged: _changed)))),
+    final split = _wide(context) && selected != null;
+    return Stack(fit: StackFit.expand, children: [
+      Align(alignment: split ? Alignment.topLeft : Alignment.topCenter,
+          child: ConstrainedBox(constraints: BoxConstraints(maxWidth: split ? 400 : 960), child: _listView(context))),
+      if (split) ...[
+        const Positioned(top: 0, bottom: 0, left: 400, child: VerticalDivider(width: 1)),
+        Positioned.fill(left: 401, child: Align(alignment: Alignment.topCenter, child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: PersonSheetView(key: ValueKey(selected), session: s, accountId: selected, onChanged: _changed)))),
+      ],
     ]);
   }
 
@@ -203,24 +203,7 @@ class _PeoplePageState extends State<PeoplePage> {
   Widget _head(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final totals = _totals, remaining = _last?.remaining;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Expanded(child: Semantics(header: true, child: Text('Personnes', style: text.headlineSmall))),
-        IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
-      ]),
-      const SizedBox(height: 2),
-      Text('Les plus récents en premier. Chaque lecture est inscrite au journal.', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-      if (totals != null) ...[
-        const SizedBox(height: 14),
-        _Figures([
-          (grouped(totals.accounts), 'Comptes ouverts'),
-          (grouped(totals.clients), 'Clients'),
-          (grouped(totals.drivers), 'Chauffeurs validés'),
-          (grouped(totals.suspended), 'Suspendus'),
-        ], tiles: true),
-      ],
-      const SizedBox(height: 16),
-      TextField(
+    final field = TextField(
         key: const Key('people-search'),
         controller: _field,
         autocorrect: false,
@@ -236,17 +219,40 @@ class _PeoplePageState extends State<PeoplePage> {
           suffixIcon: _field.text.isEmpty && _search == null ? null
               : IconButton(tooltip: 'Effacer la recherche', onPressed: _clear, icon: const Icon(Icons.close)),
         ),
-      ),
+      );
+    final submit = FilledButton(onPressed: _field.text.trim().isEmpty ? null : _find, child: const Text('Chercher'));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AdminHeading('Personnes', trailing:
+          IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))),
+      Text('Les plus récents en premier. Chaque lecture est inscrite au journal.', style: text.bodySmall),
+      if (totals != null) ...[
+        const SizedBox(height: 14),
+        _Figures([
+          (grouped(totals.accounts), 'Comptes ouverts'),
+          (grouped(totals.clients), 'Clients'),
+          (grouped(totals.drivers), 'Chauffeurs validés'),
+          (grouped(totals.suspended), 'Suspendus'),
+        ], tiles: true),
+      ],
+      const SizedBox(height: 16),
+      LayoutBuilder(builder: (context, box) =>
+          box.maxWidth > 420 * MediaQuery.textScalerOf(context).scale(14) / 14
+            ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: field), const SizedBox(width: 8), submit,
+              ])
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                field, const SizedBox(height: 6), submit,
+              ])),
       const SizedBox(height: 8),
-      Align(alignment: Alignment.centerLeft, child: FilledButton(onPressed: _field.text.trim().isEmpty ? null : _find,
-          child: const Text('Chercher'))),
-      const SizedBox(height: 14),
-      Wrap(spacing: 8, runSpacing: 8, children: [
+      Wrap(spacing: 6, runSpacing: 4, children: [
         for (final MapEntry(key: code, value: label) in peopleFilters.entries)
           ChoiceChip(label: Text(label), selected: _filter == code, onSelected: (_) => _pick(code), showCheckmark: false),
       ]),
       if (remaining != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(
           'Encore $remaining ${remaining > 1 ? 'lectures ou recherches' : 'lecture ou recherche'} sur 24 heures.', style: text.bodySmall)),
+      if (_wide(context) && _selected == null && !_loading && _people?.isNotEmpty == true)
+        Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text('Choisis une personne pour voir sa fiche ici.', style: text.bodySmall)),
       const SizedBox(height: 8),
       if (_loading) const LoadingRows(count: 5),
       if (_message != null) _Refused(message: _message!, onRetry: _loading ? null : _load),
@@ -271,18 +277,6 @@ class _PeoplePageState extends State<PeoplePage> {
   }
 }
 
-class _NobodyChosen extends StatelessWidget {
-  const _NobodyChosen();
-  @override
-  Widget build(BuildContext context) => Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(
-      mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.person_search_outlined, size: 36, color: AdminColors.mute),
-        const SizedBox(height: 12),
-        Text('Choisis une personne pour voir sa fiche ici.', style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
-        const SizedBox(height: 4),
-        Text('La liste reste visible à gauche.', style: Theme.of(context).textTheme.bodySmall),
-      ])));
-}
 
 /// A refusal where it happened, with the button that tries again. It comes on the screen by itself: on a small phone, or
 /// with the keyboard up, it would be said under the edge.
@@ -326,13 +320,13 @@ class _Figures extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return LayoutBuilder(builder: (context, box) {
-      const gap = 8.0;
-      final columns = (box.maxWidth / 120).floor().clamp(1, figures.length == 4 && box.maxWidth < 640 ? 2 : 4);
+      const gap = 10.0;
+      final columns = (box.maxWidth / 118).floor().clamp(1, box.maxWidth < 610 ? 2 : 4);
       final width = (box.maxWidth - gap * (columns - 1)) / columns;
       return Wrap(spacing: gap, runSpacing: gap, children: [
         for (final (value, label) in figures) SizedBox(width: width, child: MergeSemantics(child: Container(
-          padding: tiles ? const EdgeInsets.all(10) : const EdgeInsets.symmetric(vertical: 6),
-          decoration: tiles ? BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile) : null,
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: tiles ? BoxDecoration(border: Border(bottom: BorderSide(color: AdminColors.line))) : null,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(value, style: text.titleMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
             const SizedBox(height: 2),
@@ -361,36 +355,44 @@ class _PersonRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final opened = person.lastOpenedAt;
+    final details = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(person.name ?? 'Nom non renseigné', maxLines: 2, overflow: TextOverflow.ellipsis,
+          style: person.name == null ? text.titleSmall?.copyWith(color: AdminColors.mute) : text.titleSmall),
+      if (person.email != null)
+        Text(person.email!, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodySmall),
+    ]);
+    final role = Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      Text(peopleKinds[person.kind]!, style: text.bodySmall?.copyWith(color: AdminColors.soft)),
+      if (person.suspended) const UrgencyPill('Suspendu', Urgency.urgent),
+      if (person.team) const UrgencyPill('Équipe', Urgency.normal),
+    ]);
+    final dates = Wrap(spacing: 12, runSpacing: 2, children: [
+      Text('Inscription : ${_shortDay(person.registeredAt)}', style: text.bodySmall),
+      Text(opened == null ? 'Dernière ouverture inconnue' : 'App ouverte : ${_shortDay(opened)} à ${_two(_douala(opened).hour)}:${_two(_douala(opened).minute)}',
+          style: text.bodySmall),
+    ]);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (!first) const Divider(indent: 62),
-      Material(
-        color: selected ? AdminColors.wash : Colors.transparent,
-        borderRadius: AdminRadii.tile,
-        child: InkWell(onTap: onTap, borderRadius: AdminRadii.tile, child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(width: 40, height: 40, alignment: Alignment.center,
-                decoration: BoxDecoration(color: AdminColors.chip, borderRadius: AdminRadii.tile),
-                child: Icon(_kindIcon(person.kind), size: 22, color: AdminColors.ink)),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(person.name ?? 'Nom non renseigné', maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: person.name == null ? text.titleSmall?.copyWith(color: AdminColors.mute) : text.titleSmall),
-              if (person.email != null) Padding(padding: const EdgeInsets.only(top: 2),
-                  child: Text(person.email!, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodySmall?.copyWith(color: AdminColors.ink))),
-              const SizedBox(height: 2),
-              Text(peopleKinds[person.kind]!, style: text.bodySmall),
-              Text('Inscription : ${_shortDay(person.registeredAt)}', style: text.bodySmall),
-              Text(opened == null ? 'Dernière ouverture inconnue' : 'App ouverte : ${_shortDay(opened)} à ${_two(_douala(opened).hour)}:${_two(_douala(opened).minute)}', style: text.bodySmall),
-              if (person.suspended || person.team) Padding(padding: const EdgeInsets.only(top: 6), child: Wrap(spacing: 6, runSpacing: 6,
-                  children: [
-                    if (person.suspended) const UrgencyPill('Suspendu', Urgency.urgent),
-                    if (person.team) const UrgencyPill('Équipe', Urgency.normal),
-                  ])),
-            ])),
-            Padding(padding: const EdgeInsets.only(left: 4, top: 8), child: Icon(Icons.chevron_right_rounded, color: AdminColors.mute)),
-          ]),
-        )),
+      if (!first) const Divider(height: 1),
+      Material(color: selected ? AdminColors.chip : Colors.transparent, borderRadius: AdminRadii.control,
+        child: InkWell(onTap: onTap, borderRadius: AdminRadii.control,
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+            child: Row(children: [
+              Icon(_kindIcon(person.kind), size: 20, color: AdminColors.soft),
+              const SizedBox(width: 10),
+              Expanded(child: LayoutBuilder(builder: (context, box) =>
+                  box.maxWidth >= 605 * MediaQuery.textScalerOf(context).scale(14) / 14
+                    ? Row(children: [
+                        Expanded(flex: 4, child: details), const SizedBox(width: 14),
+                        Expanded(flex: 3, child: role), const SizedBox(width: 14),
+                        Expanded(flex: 4, child: dates),
+                      ])
+                    : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        details, const SizedBox(height: 4), role, const SizedBox(height: 4), dates,
+                      ]))),
+              Icon(Icons.chevron_right_rounded, size: 20, color: AdminColors.mute),
+            ]),
+          ),
+        ),
       ),
     ]);
   }
@@ -407,6 +409,8 @@ class PersonSheetView extends StatefulWidget {
 }
 
 class _PersonSheetViewState extends State<PersonSheetView> {
+  // Retain a pending suspension decision when the two panels stack on a phone.
+  final _accountBlock = GlobalKey();
   PersonSheet? _sheet;
   String? _message;
   bool _loading = false;
@@ -449,28 +453,24 @@ class _PersonSheetViewState extends State<PersonSheetView> {
     final text = Theme.of(context).textTheme;
     final driver = sheet.driver, client = sheet.client, opened = sheet.lastOpenedAt, remaining = sheet.remaining;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Semantics(header: true, child: Text(sheet.name ?? 'Nom non renseigné', style: text.headlineSmall)),
-      const SizedBox(height: 2),
-      Text(peopleKinds[sheet.kind]!, style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-      const SizedBox(height: 14),
-      _Block('Identité', [
-        _Fact('Prénom ou surnom vu par les chauffeurs', sheet.shownToDrivers ?? 'Aucun'),
-        _Fact('E-mail', sheet.email ?? 'Aucun', selectable: sheet.email != null),
-        if (sheet.email != null) _Fact('Adresse confirmée', sheet.emailVerified ? 'Oui' : 'Pas encore'),
-        _Fact('Connexion', sheet.signIn.map((way) => signInWays[way]).join(', ')),
-        _Fact('Inscription', peopleDay(sheet.registeredAt)),
-        _Fact('Dernière ouverture', opened == null ? 'Aucune connue' : peopleMoment(opened)),
-        _Fact('Appareils', sheet.devices.isEmpty ? 'Aucun noté'
-            : sheet.devices.map((d) => '${d.label} : ${peopleMoment(d.lastOpenedAt)}').join('\n')),
-        _Fact('Numéro de retrait', !sheet.numberRegistered ? 'Aucun numéro vérifié'
-            : sheet.numberEnd == null ? 'Vérifié (chiffres non lisibles : aucun retrait ni dépôt avec ce numéro)'
-            : 'Vérifié, se termine par ${sheet.numberEnd}'),
-        _Fact('Signalements faits', '${sheet.reported}'),
-        _Fact('Signalements contre cette personne', '${sheet.against}'),
-        const SizedBox(height: 8),
-        AccountIdLine(sheet.accountId),
+      AdminHeading(sheet.name ?? 'Nom non renseigné', subtitle: peopleKinds[sheet.kind]!),
+      const SizedBox(height: 6),
+      Text('Heures de Douala. Cette lecture est inscrite au journal.${remaining == null ? ''
+          : ' Tu peux encore ouvrir ${remaining > 1 ? '$remaining autres fiches' : remaining == 1 ? '1 autre fiche' : 'les fiches déjà ouvertes, aucune autre,'} '
+              'sur 24 heures.'}', style: text.bodySmall),
+      const SizedBox(height: 12),
+      AdminColumns(minWidth: 318, children: [
+        _Block('Identité', [
+          _Fact('E-mail', sheet.email ?? 'Aucun', selectable: sheet.email != null),
+          if (sheet.email != null) _Fact('Adresse confirmée', sheet.emailVerified ? 'Oui' : 'Pas encore'),
+          _Fact('Prénom ou surnom vu par les chauffeurs', sheet.shownToDrivers ?? 'Aucun'),
+          _Figures([('${sheet.reported}', 'Signalements faits'), ('${sheet.against}', 'Signalements contre cette personne')]),
+          const SizedBox(height: 8),
+          AccountIdLine(sheet.accountId),
+        ]),
+        AccountSheetCard(key: _accountBlock, session: s, known: sheet.account, onChanged: widget.onChanged),
       ]),
-      AccountSheetCard(session: s, known: sheet.account, onChanged: widget.onChanged),
+      const SizedBox(height: 12),
       if (driver != null) _Block('Chauffeur', [
         _Fact('Catégorie', driver.taxi ? 'Taxi' : 'Voiture personnelle'),
         _Fact('Dossier', '${driverFileStates[driver.fileState]}'
@@ -518,6 +518,16 @@ class _PersonSheetViewState extends State<PersonSheetView> {
             'Le montant dépensé exclut les remboursements et l’argent encore gardé. Ce dernier a été payé par le client '
             'et attend d’être versé au chauffeur ou rendu au client.', style: text.bodySmall)),
       ]),
+      _Block('Accès et appareils', [
+        _Fact('Connexion', sheet.signIn.map((way) => signInWays[way]).join(', ')),
+        _Fact('Inscription', peopleDay(sheet.registeredAt)),
+        _Fact('Dernière ouverture', opened == null ? 'Aucune connue' : peopleMoment(opened)),
+        _Fact('Appareils', sheet.devices.isEmpty ? 'Aucun noté'
+            : sheet.devices.map((d) => '${d.label} : ${peopleMoment(d.lastOpenedAt)}').join('\n')),
+        _Fact('Numéro de retrait', !sheet.numberRegistered ? 'Aucun numéro vérifié'
+            : sheet.numberEnd == null ? 'Vérifié (chiffres non lisibles : aucun retrait ni dépôt avec ce numéro)'
+            : 'Vérifié, se termine par ${sheet.numberEnd}'),
+      ]),
       _Block('Dernières courses et derniers voyages', [
         if (sheet.latest.isEmpty) Text('Aucune course ni aucun voyage.', style: text.bodyMedium),
         for (final (i, trip) in sheet.latest.indexed) ...[
@@ -525,10 +535,6 @@ class _PersonSheetViewState extends State<PersonSheetView> {
           _TripLine(trip),
         ],
       ]),
-      const SizedBox(height: 8),
-      Text('Heures de Douala. Cette lecture est inscrite au journal.${remaining == null ? ''
-          : ' Tu peux encore ouvrir ${remaining > 1 ? '$remaining autres fiches' : remaining == 1 ? '1 autre fiche' : 'les fiches déjà ouvertes, aucune autre,'} '
-              'sur 24 heures.'}', style: text.bodySmall),
     ]);
   }
 
@@ -557,12 +563,12 @@ class _Block extends StatelessWidget {
   final String title;
   final List<Widget> children;
   @override
-  Widget build(BuildContext context) => Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: 10), child: AdminPanel(
+      gap: 2, children: [
         Semantics(header: true, child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
-        const SizedBox(height: 10),
+        const Divider(height: 16),
         ...children,
-      ])));
+      ]));
 }
 
 /// A label and its value: side by side when there is room, one under the other on a phone.

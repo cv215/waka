@@ -170,13 +170,11 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final busyNow = sheet?.rides != 0 || sheet?.voyages != 0 || sheet?.payments != 0;
-    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return AdminPanel(gap: 6, children: [
       if (widget.known != null) Text('État du compte', style: theme.textTheme.titleMedium)
       else ...[
       Text('Fiche d’un compte', style: theme.textTheme.titleMedium),
-      const Text('Saisis l’identifiant du compte : la personne le trouve dans Ouimoon, Compte, Mes données. Chaque lecture est '
-          'inscrite au journal.'),
-      const SizedBox(height: 8),
+      Text('Chaque lecture est inscrite au journal.', style: theme.textTheme.bodySmall),
       Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: TextField(
           controller: _id, enabled: !_busy, autocorrect: false, onChanged: (_) => setState(() {}), onSubmitted: (_) => _open(),
@@ -184,27 +182,27 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
         )),
         FilledButton(onPressed: _busy || _id.text.trim().isEmpty ? null : _open, child: const Text('Afficher la fiche')),
       ]),
+      const AdminHelp(title: 'Où trouver l’identifiant ?', child: Text('La personne le trouve dans Ouimoon, sous Compte puis Mes données.')),
       ],
       if (sheet != null) ...[
-        const SizedBox(height: 12),
         if (widget.known == null) ...[AccountIdLine(sheet.accountId), const SizedBox(height: 8)],
-        Wrap(spacing: 8, runSpacing: 4, children: [
-          Chip(
-            avatar: Icon(sheet.suspended ? Icons.block : sheet.state == 'closing' ? Icons.hourglass_bottom : Icons.check_circle_outline,
-                size: 18, color: sheet.suspended ? AdminColors.red : null),
-            label: Text(_stateLabel(sheet.state),
-                style: sheet.suspended ? TextStyle(color: AdminColors.red, fontWeight: FontWeight.w700) : null),
-          ),
-          if (sheet.driver) const Chip(label: Text('Chauffeur')),
-          if (sheet.team) const Chip(label: Text('Membre de l’équipe')),
+        Wrap(spacing: 12, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(sheet.suspended ? Icons.block : sheet.state == 'closing' ? Icons.hourglass_bottom : Icons.check_circle_outline,
+                size: 18, color: sheet.suspended ? AdminColors.red : AdminColors.ink),
+            const SizedBox(width: 6),
+            Flexible(child: Text(_stateLabel(sheet.state), style: theme.textTheme.titleSmall?.copyWith(
+                color: sheet.suspended ? AdminColors.red : AdminColors.ink))),
+          ]),
+          if (sheet.driver) const Text('Chauffeur'),
+          if (sheet.team) const Text('Membre de l’équipe'),
         ]),
-        if (sheet.suspension != null) Text(_decisionLine(sheet.suspension!)),
+        if (sheet.suspension != null) AdminNotice(_decisionLine(sheet.suspension!), urgent: true),
         Text(_engagements(sheet)),
         if (busyNow)
-          Text('Une suspension n’arrête pas une course ou un voyage déjà en route, et ne touche jamais à l’argent du compte : '
-              'suis-les jusqu’au bout avec les outils habituels.', style: theme.textTheme.bodySmall),
-        if (_blockedText(sheet.blockedBy) case final blocked?)
-          Padding(padding: const EdgeInsets.only(top: 8), child: Text(blocked, style: TextStyle(color: AdminColors.amber))),
+          const AdminNotice('Une suspension n’arrête pas une course ou un voyage déjà en route, et ne touche jamais à l’argent du compte. '
+              'Suis-les jusqu’au bout avec les outils habituels.'),
+        if (_blockedText(sheet.blockedBy) case final blocked?) AdminNotice(blocked),
         if (sheet.mayDecide) Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft,
             child: sheet.suspended
                 ? FilledButton(onPressed: _busy ? null : () => _decide(sheet, lift: true), child: const Text('Lever la suspension'))
@@ -223,7 +221,7 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
           child: Semantics(liveRegion: true, child: Text(_done!))),
       if (_problem != null) Padding(padding: const EdgeInsets.only(top: 8),
           child: Semantics(liveRegion: true, child: Text(_problem!, style: TextStyle(color: scheme.error)))),
-    ])));
+    ]);
   }
 }
 
@@ -257,6 +255,7 @@ class _SuspensionDialogState extends State<_SuspensionDialog> {
     final scheme = Theme.of(context).colorScheme;
     final length = _reason.text.trim().runes.length;
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       title: Text(lift ? 'Lever la suspension' : 'Suspendre le compte'),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -270,6 +269,7 @@ class _SuspensionDialogState extends State<_SuspensionDialog> {
             controller: _reason, minLines: 2, maxLines: 5, onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: lift ? 'Motif de la levée' : 'Motif de la suspension',
+              helperMaxLines: 8, errorMaxLines: 4,
               hintText: lift ? 'Vérifié avec la personne au téléphone' : 'Plaintes répétées de passagers, à vérifier avec lui',
               helperText: 'Visible par l’équipe seulement, jamais par la personne. $length / $accountReasonMax caractères.',
               errorText: length > accountReasonMax ? 'Au plus $accountReasonMax caractères.' : null,

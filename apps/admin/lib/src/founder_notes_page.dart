@@ -43,16 +43,18 @@ class _FounderNotesPageState extends State<FounderNotesPage> {
   @override
   Widget build(BuildContext context) {
     final notes = _notes;
-    return SelectionArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 24, 16, 48), children: [
+    return SelectionArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 48), children: [
       Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(children: [
-            Expanded(child: Text(notes?.updatedAt == null ? 'Visible seulement par le super administrateur.'
+          AdminPanel(gap: 2, children: [
+            AdminHeading('Carnet privé', icon: Icons.lock_outline_rounded,
+                trailing: TextButton(onPressed: _busy ? null : _load, child: const Text('Recharger'))),
+            Text(notes?.updatedAt == null ? 'Visible seulement par le super administrateur.'
                 : 'Visible seulement par le super administrateur · mis à jour le ${shortDate(notes!.updatedAt!)}',
-                style: Theme.of(context).textTheme.bodySmall)),
-            TextButton(onPressed: _busy ? null : _load, child: const Text('Recharger')),
+                style: Theme.of(context).textTheme.bodySmall),
           ]),
+          const SizedBox(height: 6),
           if (_message != null) Semantics(liveRegion: true, child: Text(_message!)),
           if (notes != null && !notes.present)
             const Text('Pas encore de carnet sur le serveur. Il arrive avec la prochaine mise en ligne.'),

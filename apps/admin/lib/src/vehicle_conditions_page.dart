@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'admin_api.dart';
+import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'models.dart';
 import 'tasks.dart';
@@ -45,21 +46,24 @@ class _VehicleConditionsPageState extends State<VehicleConditionsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme, now = DateTime.now();
+    final now = DateTime.now();
     final items = [...?_items]..sort((a, b) => a.declaredAt.compareTo(b.declaredAt));
-    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    final width = MediaQuery.sizeOf(context).width;
+    final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     return Scaffold(
       appBar: AppBar(title: const Text('États des voitures'), actions: [
         IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
-        Text('La plus ancienne en tête. Ta propre voiture n’apparaît jamais ici.', style: text.bodySmall),
+        AdminPanel(children: [
+          AdminHeading(_items != null && items.isEmpty ? 'Aucun état de voiture en attente.' : 'Déclarations à examiner',
+              icon: Icons.directions_car_outlined, count: _items == null || items.isEmpty ? null : '${items.length}',
+              subtitle: 'La plus ancienne en tête. Ta propre voiture n’apparaît jamais ici.'),
+        ]),
         const SizedBox(height: 12),
-        if (_error != null) Semantics(liveRegion: true, child: Text(_error!)),
-        if (_items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
-            child: Text('Aucun état de voiture en attente.', textAlign: TextAlign.center)),
+        if (_error != null) Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true)),
         for (final (i, item) in items.indexed) ...[
-          if (i > 0) const Divider(indent: 66),
+          if (i > 0) const Divider(indent: 40),
           TaskRow(
             icon: Icons.directions_car_outlined,
             title: '${vehicleConditionNames[item.level]} · ${item.firstName ?? 'Chauffeur'}',
@@ -138,20 +142,23 @@ class _VehicleConditionReviewPageState extends State<VehicleConditionReviewPage>
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final ready = !_busy && (_action == 'validate' || _reason != null);
+    final width = MediaQuery.sizeOf(context).width;
+    final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     return Scaffold(
       appBar: AppBar(title: const Text('État de la voiture')),
-      body: ListView(padding: const EdgeInsets.all(24), children: [
-        Text('Niveau déclaré : ${vehicleConditionNames[item.level]}', style: text.headlineSmall),
-        Text(vehicleConditionCriteria[item.level]!, style: text.bodyMedium),
+      body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
+        AdminHeading('Niveau déclaré : ${vehicleConditionNames[item.level]}',
+            icon: Icons.directions_car_outlined, subtitle: vehicleConditionCriteria[item.level]!),
         const SizedBox(height: 8),
         Text([if (item.firstName != null) item.firstName!, if (item.car.isNotEmpty) item.car].join(' · '), style: text.titleMedium),
         if (item.validatedLevel != null) Text('Niveau validé jusqu’ici : ${vehicleConditionNames[item.validatedLevel]}'),
         const SizedBox(height: 16),
-        Text('Compare avec les photos du dossier approuvé :', style: text.titleMedium),
-        const SizedBox(height: 4),
-        const Text('• Correct : propre, roule bien, quelques traces d’usure ;\n'
-            '• Bon : carrosserie et intérieur soignés, pneus en bon état ;\n'
-            '• Excellent : comme neuve, aucune trace, climatisation qui marche.'),
+        const AdminPanel(children: [
+          AdminHeading('Compare avec les photos du dossier approuvé :', icon: Icons.photo_library_outlined),
+          Text('• Correct : propre, roule bien, quelques traces d’usure ;\n'
+              '• Bon : carrosserie et intérieur soignés, pneus en bon état ;\n'
+              '• Excellent : comme neuve, aucune trace, climatisation qui marche.'),
+        ]),
         const SizedBox(height: 12),
         if (item.photos.isEmpty) const Text('Aucune photo dans le dossier : refuse avec le motif « Photos insuffisantes ».'),
         for (final (view, fileId) in item.photos) ...[
@@ -164,7 +171,7 @@ class _VehicleConditionReviewPageState extends State<VehicleConditionReviewPage>
                 icon: const Icon(Icons.photo_outlined), label: const Text('Voir la photo (lecture tracée)'))),
         ],
         const Divider(height: 32),
-        Text('Décision', style: text.titleMedium),
+        const AdminHeading('Décision', icon: Icons.fact_check_outlined),
         const SizedBox(height: 8),
         SegmentedButton<String>(
           segments: const [

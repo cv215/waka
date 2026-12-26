@@ -81,14 +81,14 @@ class _ZonesPageState extends State<ZonesPage> {
           // Only for the founder and the members he chose; the server checks it again.
           if (s.canResetStatistics && view != null && view.countFrom == null) narrow
               ? IconButton(key: const Key('reset-map'), tooltip: 'Remettre la carte à zéro', onPressed: _loading ? null : () => _change(reset: true),
-                  icon: const Icon(Icons.exposure_zero))
+                  icon: const Icon(Icons.restart_alt_rounded))
               : TextButton.icon(key: const Key('reset-map'), onPressed: _loading ? null : () => _change(reset: true),
                   icon: const Icon(Icons.exposure_zero), label: const Text('Remettre à zéro')),
           IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
-        Text('Comptes ouverts par ville de dernière connexion. Activité sur 30 jours. '
-            'Aucun nom ni identifiant. Chaque consultation est inscrite au journal.', style: muted),
+        Text('Dernière ville de connexion · 30 jours · Comptes anonymes. Chaque consultation est inscrite au journal.',
+            style: text.bodySmall),
         const SizedBox(height: 6),
         SizedBox(height: 2, child: _loading ? const LinearProgressIndicator(minHeight: 2) : null),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Row(children: [
@@ -101,9 +101,9 @@ class _ZonesPageState extends State<ZonesPage> {
           if (view.countFrom != null) Padding(padding: const EdgeInsets.only(top: 12), child: ResetNotice(
               baselines: {'CONNECTIONS': view.countFrom!}, canRestore: s.canResetStatistics,
               onRestore: (_) => _change(reset: false))),
-          const SizedBox(height: 14),
-          _Totals(view: view),
-          const SizedBox(height: 24),
+          const SizedBox(height: 10),
+          AdminPanel(padding: 12, children: [_Totals(view: view)]),
+          const SizedBox(height: 16),
           LayoutBuilder(builder: (context, box) {
             final zones = _level == MapLevel.regions ? regionCounts(view.cities) : townCounts(view.cities);
             final map = _CameroonMap(
@@ -180,11 +180,16 @@ class _Totals extends StatelessWidget {
             if (color != null) ...[_Dot(color), const SizedBox(width: 6)],
             Flexible(child: Text(label, style: text.labelLarge?.copyWith(color: AdminColors.mute))),
           ]),
-          Text(grouped(value), style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700, color: color ?? AdminColors.ink)),
+          Text(grouped(value), style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: AdminColors.ink)),
         ])));
-    return Wrap(spacing: 36, runSpacing: 14, children: [
-      for (final (i, (color, label)) in _kinds.indexed) figure(color, label, _numbers(view.total)[i]),
-      if (view.unknown.people > 0) figure(null, 'Dont ville non connue', view.unknown.people),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AdminColumns(minWidth: 92, gap: 8, children: [
+        for (final (i, (color, label)) in _kinds.indexed) figure(color, label, _numbers(view.total)[i]),
+      ]),
+      if (view.unknown.people > 0) ...[
+        const Divider(height: 18),
+        Text('Dont ville non connue · ${grouped(view.unknown.people)}', style: text.bodySmall),
+      ],
     ]);
   }
 }

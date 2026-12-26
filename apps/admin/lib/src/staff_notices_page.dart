@@ -212,7 +212,6 @@ class _NoticesViewState extends State<NoticesView> {
     final waiting = lines.where((line) => !line.done).toList(), done = lines.where((line) => line.done).toList();
     return [
       if (_message != null) _note(_message!),
-      if (_phone != null && _phone != PhoneState.on) ...[_phoneCard(context), const SizedBox(height: 12)],
       if (_listProblem != null) ...[
         _note('Les notifications n’ont pas pu être lues. ${_listProblem!}'),
         Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _loading ? null : _load, child: const Text('Réessayer'))),
@@ -225,7 +224,18 @@ class _NoticesViewState extends State<NoticesView> {
         const SizedBox(height: 4),
         Text('Dès que quelque chose arrive dans ton travail, c’est écrit ici.', style: text.bodySmall, textAlign: TextAlign.center),
       ])),
-      for (final line in waiting) _row(line),
+      if (waiting.isNotEmpty) ...[
+        AdminHeading('En attente', count: '${waiting.length}', icon: Icons.inbox_outlined),
+        const SizedBox(height: 8),
+        AdminPanel(padding: 2, gap: 0, children: [
+          for (final (index, line) in waiting.indexed) ...[
+            if (index > 0) const Divider(indent: 12, endIndent: 12),
+            _row(line),
+          ],
+        ]),
+        const SizedBox(height: 14),
+      ],
+      if (_phone != null && _phone != PhoneState.on) ...[_phoneCard(context), const SizedBox(height: 12)],
       if (done.isNotEmpty) ...[_title(context, 'Déjà traité'), for (final line in done) _row(line)],
     ];
   }
@@ -270,9 +280,9 @@ class _NoticesViewState extends State<NoticesView> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(color: _phone == PhoneState.refused ? AdminColors.amberWash : AdminColors.wash, borderRadius: AdminRadii.tile),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(title, style: text.titleMedium),
+        AdminHeading(title, icon: s.push.phone ? Icons.phone_iphone : Icons.desktop_windows_outlined),
         const SizedBox(height: 4),
-        Text(words, style: text.bodyMedium?.copyWith(color: AdminColors.soft)),
+        Text(words, style: text.bodySmall?.copyWith(color: AdminColors.soft)),
         if (button != null) ...[
           const SizedBox(height: 12),
           FilledButton(onPressed: _busy ? null : _turnOn, child: Text(button, textAlign: TextAlign.center)),

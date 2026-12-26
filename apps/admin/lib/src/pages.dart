@@ -376,24 +376,8 @@ class _QueuePageState extends State<QueuePage> {
   }
 
   Widget _shortcuts({required bool rail}) {
-    final text = Theme.of(context).textTheme;
-    Widget link(IconData icon, String title, WidgetBuilder page, {Key? key}) {
-      return InkWell(
-        key: key,
-        borderRadius: AdminRadii.control,
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: page)),
-        child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 8, horizontal: rail ? 12 : 0),
-          child: Row(children: [
-            Icon(icon, size: 20, color: AdminColors.soft),
-            const SizedBox(width: 10),
-            Expanded(child: Text(title, style: text.labelLarge)),
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right, size: 17, color: AdminColors.mute),
-          ]),
-        )),
-      );
-    }
+    Widget link(IconData icon, String title, WidgetBuilder page, {Key? key}) =>
+        AdminLink(key: key, icon: icon, title: title, onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: page)));
     final tools = [
       // Founder, 6 December 2026: the identity videos (drivers' and clients') wait in a list of their own.
       link(Icons.video_camera_front_outlined, 'Vidéos d’identité', (_) => IdentityVideosPage(session: s)),
@@ -417,26 +401,25 @@ class _QueuePageState extends State<QueuePage> {
           key: const Key('open-withdrawals')),
     ];
     Widget group(String title, List<Widget> links) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(padding: EdgeInsets.fromLTRB(rail ? 12 : 0, 12, 0, 2), child: Semantics(header: true,
-          child: Text(title, style: text.labelMedium?.copyWith(color: AdminColors.mute)))),
-      ...links,
+      Padding(padding: const EdgeInsets.only(bottom: 6), child: AdminHeading(title)),
+      AdminPanel(padding: 2, gap: 0, children: [
+        for (final (i, link) in links.indexed) ...[
+          if (i > 0) const Divider(indent: 42),
+          link,
+        ],
+      ]),
     ]);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (rail) ...[
-        Semantics(header: true, child: Text('Outils', style: text.titleLarge)),
-        const SizedBox(height: 12),
+        Semantics(header: true, child: Text('Outils', style: Theme.of(context).textTheme.titleLarge)),
+        const SizedBox(height: 18),
       ],
-      Material(color: rail ? AdminColors.wash : Colors.transparent, borderRadius: AdminRadii.tile, child: Padding(
-        padding: EdgeInsets.all(rail ? 4 : 0),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          group('Vérifications', tools.sublist(0, 3)),
-          const Divider(),
-          group('Dossier et véhicule', tools.sublist(3, 6)),
-          const Divider(),
-          group('Chauffeurs', tools.sublist(6)),
-        ]),
-      )),
-      const SizedBox(height: 4),
+      group('Vérifications', tools.sublist(0, 3)),
+      const SizedBox(height: 18),
+      group('Dossier et véhicule', tools.sublist(3, 6)),
+      const SizedBox(height: 18),
+      group('Chauffeurs', tools.sublist(6)),
+      const SizedBox(height: 6),
       const AdminHelp(title: 'Où vérifier les pièces ?', child: Text(
           'Ouvre le dossier pour examiner une candidature. Après approbation, les nouveaux documents et photos '
           'arrivent dans « Pièces à examiner ». Les vidéos d’identité ont leur propre liste.')),
@@ -479,13 +462,11 @@ class _QueuePageState extends State<QueuePage> {
     final items = _items, text = Theme.of(context).textTheme, now = DateTime.now();
     final ordered = [...?items]..sort((a, b) => a.submittedAt.compareTo(b.submittedAt));
     return ListView(shrinkWrap: compact, padding: EdgeInsets.fromLTRB(side, side, side, compact ? 12 : 32), children: [
-      Row(children: [
-        Expanded(child: Semantics(header: true, child: Text('Candidatures à examiner', style: text.headlineSmall))),
-        const SizedBox(width: 8),
-        IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load,
-            style: IconButton.styleFrom(backgroundColor: AdminColors.accentWash, foregroundColor: AdminColors.accent),
-            icon: const Icon(Icons.refresh)),
-      ]),
+      AdminHeading('Candidatures à examiner', count: items == null ? null : '${items.length}',
+          subtitle: ordered.isEmpty ? null : 'Plus anciens en premier · 50 par page',
+          trailing: IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load,
+              style: IconButton.styleFrom(backgroundColor: AdminColors.accentWash, foregroundColor: AdminColors.accent),
+              icon: const Icon(Icons.refresh))),
       if (!s.canManageGrants && _own == null)
         Text('Ton propre dossier n’apparaît pas dans la file.', style: text.bodySmall),
       const SizedBox(height: 16),
@@ -513,10 +494,8 @@ class _QueuePageState extends State<QueuePage> {
           Expanded(child: Text(_own == null || s.canManageGrants ? 'Aucun dossier en attente.' : 'Aucun autre dossier en attente.',
               style: text.titleSmall)),
       ])),
-      if (items != null && items.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8),
-          child: Text('Plus anciens en premier · 50 par page', style: text.bodySmall)),
       for (final (i, item) in ordered.indexed) ...[
-        if (i > 0) const Divider(indent: 66),
+        if (i > 0) const Divider(indent: 40),
         TaskRow(
           icon: item.category == 'taxi' ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
           title: '${item.applicationId == _own?.applicationId ? 'Ton dossier' : 'Dossier'} ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'}',
@@ -735,8 +714,8 @@ class _ReviewPageState extends State<ReviewPage> {
   static String _declared(Detail detail, String code) => switch (detail.declarations[code]) {
     'absent' => ' · le candidat dit ne pas l’avoir',
     'unable' => ' · le candidat dit ne pas pouvoir le fournir pour l’instant',
-    // K94: not one of the essentials asked before the sending; he adds it while the team examines.
-    _ => detail.state == 'submitted' ? ' · demandé après l’envoi, il peut l’ajouter pendant l’examen' : '',
+    // The general reminder about completing the file appears once in the summary.
+    _ => '',
   };
 
   bool _waivedDocument(Review review) => _action == 'approve' && !_free &&
@@ -813,132 +792,210 @@ class _ReviewPageState extends State<ReviewPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Examen du dossier')),
       body: detail == null
-          ? Center(child: _error == null ? const CircularProgressIndicator() : Padding(padding: const EdgeInsets.all(24), child: Column(
-              mainAxisSize: MainAxisSize.min, children: [
+          ? Center(child: _error == null ? const CircularProgressIndicator() : SingleChildScrollView(
+              padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Semantics(liveRegion: true, child: Text(_error!, textAlign: TextAlign.center)),
                 const SizedBox(height: 16),
                 OutlinedButton(onPressed: _busy ? null : _load, child: const Text('Réessayer')),
               ])))
-          : ListView(padding: const EdgeInsets.all(24), children: [
-              Text('Dossier ${detail.category == 'taxi' ? 'taxi' : 'voiture personnelle'} · version ${detail.version} · ${_fileStates[detail.state] ?? 'état inconnu'}',
-                  style: Theme.of(context).textTheme.titleLarge),
-              if (detail.state == 'draft')
-                Card(color: Theme.of(context).colorScheme.secondaryContainer, child: const Padding(padding: EdgeInsets.all(12),
-                    child: Text('Le chauffeur n’a pas fini : tu peux tout lire, mais la décision s’ouvre seulement quand il envoie son dossier.'))),
-              if (detail.decisionCount > 0) Text('${detail.decisionCount} décision(s) précédente(s) sur ce dossier.'),
-              if (detail.own) const Text('C’est ton propre dossier : toi seul peux décider du tien, et c’est écrit au journal.',
-                  key: Key('own-file')),
-              const SizedBox(height: 12),
-              Text('Véhicule déclaré', style: Theme.of(context).textTheme.titleMedium),
-              if (detail.declarations.isNotEmpty)
-                Card(color: Theme.of(context).colorScheme.secondaryContainer, child: Padding(padding: const EdgeInsets.all(12),
-                    child: Text(detail.declarations.length == 1
-                        ? 'Le candidat a envoyé son dossier sans un élément, qu’il dit ne pas avoir ou ne pas pouvoir fournir pour '
-                          'l’instant (indiqué ci-dessous). À toi de décider : demander une correction, refuser, ou approuver quand tout est réuni.'
-                        : 'Le candidat a envoyé son dossier sans ${detail.declarations.length} éléments, qu’il dit ne pas avoir ou ne pas '
-                          'pouvoir fournir pour l’instant (indiqués ci-dessous). À toi de décider : demander une correction, refuser, '
-                          'ou approuver quand tout est réuni.'))),
-              for (final entry in detail.vehicle.entries)
-                Text('${_vehicleLabel(entry.key)} : ${entry.value ?? 'non renseigné'}${_declared(detail, entry.key)}'),
-              const Text('Ces informations sont une déclaration : vérifie-les avec la carte grise et les photos.'),
-              if (detail.hasRequirementToConfirm)
-                Card(color: Theme.of(context).colorScheme.tertiaryContainer, child: const Padding(padding: EdgeInsets.all(12),
-                    child: Text('Ce parcours comporte une exigence encore à confirmer par Ouimoon : l’approbation est impossible pour l’instant. '
-                        'Tu peux demander une correction ou refuser, avec motif.'))),
-              const Divider(height: 32),
-              Text('Vidéo d’identité', style: Theme.of(context).textTheme.titleMedium),
-              Text(_videoLine(detail.identityVideo, needed: !detail.freeApproval)),
-              const Divider(height: 32),
-              Text('Photos et pièces', style: Theme.of(context).textTheme.titleMedium),
-              for (final view in photoViews.where((v) => detail.photos[v] == null))
-                Text('• $view · ${photoLabels[view]} : non fournie${_declared(detail, view)}'),
-              for (final r in detail.requirements.where((r) => r.documentId == null))
-                Text('• ${r.document} : ${r.established ? 'non fournie' : 'non fournie · exigence à confirmer'}${_declared(detail, r.code)}'),
-              for (final review in _reviews) _reviewCard(detail, review),
-              if (_action == 'approve' && !_free && detail.requirements.any((r) => r.waivable && !_covered(r))) ...[
-                const SizedBox(height: 12),
-                Text('Dérogations', style: Theme.of(context).textTheme.titleSmall),
-                const Text('Tu peux approuver sans une pièce du véhicule, avec un motif inscrit au journal. '
-                    'La pièce reste « à fournir » pour le chauffeur. Jamais pour l’identité ni le permis.'),
-                for (final r in detail.requirements.where((r) => r.waivable && !_covered(r)))
-                  Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('Approuver sans : ${r.document}'),
-                        value: _waivers.containsKey(r.code),
-                        onChanged: (on) => setState(() {
-                          on ? _waivers[r.code] = '' : _waivers.remove(r.code);
-                          _propose();
-                        })),
-                    if (_waivers.containsKey(r.code))
-                      TextField(onChanged: (value) => setState(() => _waivers[r.code] = value.trim()),
-                          decoration: InputDecoration(labelText: 'Motif de dérogation · ${r.code}')),
-                  ]))),
-              ],
-              const Divider(height: 32),
-              // Founder, 13 December 2026: an approved file is read, never decided again; its withdrawal is asked.
-              if (detail.state == 'draft') const Text('Aucune décision tant que le dossier n’est pas envoyé.')
-              else if (detail.state != 'submitted') ...[
-                Text(switch (detail.state) {
-                  'approved' => 'Ce chauffeur est approuvé. Pour le retirer, fais une demande avec un motif : le chef '
-                      'examinateur ou un administrateur décide.',
-                  'withdrawn' => 'Ce chauffeur a été retiré. Son dossier est gardé ; il peut en déposer un nouveau.',
-                  _ => 'Ce dossier n’attend pas de décision.',
-                }),
-                if (detail.state == 'approved') Padding(padding: const EdgeInsets.only(top: 12), child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(key: const Key('review-ask-withdrawal'),
-                      onPressed: () async {
-                        final asked = await askWithdrawal(context, s, widget.applicationId);
-                        if (asked != null && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Demande envoyée au chef examinateur et aux administrateurs.')));
-                        }
-                      },
-                      icon: const Icon(Icons.person_off_outlined), label: const Text('Demander le retrait')),
-                )),
-              ] else ...[
-              Text('Décision', style: Theme.of(context).textTheme.titleMedium),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'request_correction', label: Text('Demander une correction')),
-                  ButtonSegment(value: 'refuse', label: Text('Refuser')),
-                  ButtonSegment(value: 'approve', label: Text('Approuver')),
+          : LayoutBuilder(builder: (context, box) {
+              final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+              final split = box.maxWidth >= 1060 * scale.clamp(1.0, 1.25);
+              final side = box.maxWidth < 600 ? 14.0 : 24.0;
+              final summary = _summary(detail, split: split);
+              final decision = _decision(detail);
+              if (!split) {
+                return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 920), child: ListView(
+                  padding: EdgeInsets.fromLTRB(side, 12, side, 32),
+                  children: [...summary, const Divider(height: 36), ...decision],
+                )));
+              }
+              return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1380), child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(24, 16, 24, 32), children: summary)),
+                  const VerticalDivider(width: 1),
+                  SizedBox(width: 416.0 * scale.clamp(1.0, 1.25), child: ColoredBox(color: AdminColors.wash, child: ListView(
+                    primary: false, padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), children: decision,
+                  ))),
                 ],
-                // The tick took the room of the words on a telephone.
-                showSelectedIcon: false,
-                selected: {_action},
-                onSelectionChanged: (value) => setState(() {
-                  _action = value.first;
-                  _actionChosen = true;
-                  _propose();
-                }),
-              ),
-              if (_actionChosen && _proposedAction != null && _proposedAction != _action)
-                Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  Text('D’après ton examen : « ${_actionName(_proposedAction!)} ».'),
-                  TextButton(onPressed: () => setState(() { _action = _proposedAction!; _propose(); }), child: const Text('Appliquer')),
-                ]),
-              const SizedBox(height: 12),
-              if (_free) _without(detail) else ..._decisionReason(),
-              const SizedBox(height: 12),
-              TextField(controller: _details, maxLength: maxDetails, maxLines: null, minLines: 3, onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Explication pour le candidat (facultative)',
-                      helperText: 'Préremplie d’après ton examen : relis-la, tu peux la modifier.')),
-              if (_proposedDetails.isNotEmpty && _details.text != _proposedDetails)
-                Align(alignment: Alignment.centerLeft, child: TextButton(
-                    onPressed: () => setState(() { _details.text = _proposedDetails; _writtenDetails = _proposedDetails; }),
-                    child: const Text('Reprendre l’explication proposée'))),
-              if (_formProblem != null) Text(_formProblem!),
-              if (!_actionChosen && _action == 'refuse')
-                Card(color: Theme.of(context).colorScheme.errorContainer, child: const Padding(padding: EdgeInsets.all(12),
-                    child: Text('Refus proposé : un élément porte un motif définitif « (refus) ». Pour une simple correction, '
-                        'change le motif de cet élément ou choisis « Demander une correction ».'))),
-              Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Décision qui sera enregistrée : « ${_actionName(_action)} ».',
-                  style: Theme.of(context).textTheme.titleSmall)),
-              FilledButton(onPressed: _busy || _formProblem != null ? null : _decide, child: const Text('Enregistrer la décision')),
-              ],
-              if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!))),
-            ]),
+              )));
+            }),
     );
+  }
+
+  String _vehicleValue(Detail detail, String key) {
+    final value = detail.vehicle[key];
+    if (value == null || value.toString().trim().isEmpty) return 'Non renseigné${_declared(detail, key)}';
+    if (key == 'usageRight') {
+      if (value == 'holder') return 'Titulaire de la carte grise';
+      if (value == 'authorized_use') return 'Utilisation autorisée';
+    }
+    return value.toString();
+  }
+
+  List<Widget> _summary(Detail detail, {required bool split}) {
+    final text = Theme.of(context).textTheme;
+    final taxi = detail.category == 'taxi';
+    final photos = _reviews.where((r) => r.isPhoto).toList();
+    final papers = _reviews.where((r) => !r.isPhoto).toList();
+    final missing = [
+      for (final view in photoViews.where((v) => detail.photos[v] == null))
+        '$view · ${photoLabels[view]}${_declared(detail, view)}',
+      for (final r in detail.requirements.where((r) => r.documentId == null))
+        '${r.document}${r.established ? '' : ' · exigence à confirmer'}${_declared(detail, r.code)}',
+    ];
+    Widget facts(List<String> fields) => AdminFacts([
+      for (final key in fields) (_vehicleLabel(key), _vehicleValue(detail, key)),
+    ]);
+    return [
+      AdminHeading(taxi ? 'Dossier taxi' : 'Dossier voiture personnelle',
+          icon: taxi ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
+          subtitle: '${_fileStates[detail.state] ?? 'état inconnu'} · version ${detail.version}'),
+      if (detail.state == 'draft')
+        const AdminNotice('Le chauffeur n’a pas fini : tu peux tout lire, mais la décision s’ouvre seulement quand il envoie son dossier.'),
+      if (detail.decisionCount > 0) Text(detail.decisionCount == 1 ? 'Une décision précédente.' :
+          '${detail.decisionCount} décisions précédentes.', style: text.bodySmall),
+      if (detail.own) const AdminNotice('C’est ton propre dossier : toi seul peux décider du tien, et c’est écrit au journal.',
+          key: Key('own-file')),
+      if (detail.hasRequirementToConfirm)
+        const AdminNotice('Une exigence est encore à confirmer par Ouimoon. Approbation impossible pour l’instant. '
+            'Tu peux demander une correction ou refuser, avec motif.', urgent: true),
+      const SizedBox(height: 16),
+      AdminPanel(children: [
+        const AdminHeading('Véhicule déclaré', icon: Icons.directions_car_outlined),
+        AdminColumns(minWidth: 275, gap: 20, children: [
+          facts(['brand', 'model', 'year', 'color']),
+          facts(['registration', 'authorizedTotalCapacity', 'offeredPassengerSeats', 'usageRight']),
+        ]),
+        const Divider(),
+        Text('Vérifie ces informations avec la carte grise et les photos.', style: text.bodyMedium),
+      ]),
+      const SizedBox(height: 16),
+      AdminHeading('Vidéo d’identité', icon: Icons.video_camera_front_outlined,
+          subtitle: _videoLine(detail.identityVideo, needed: !detail.freeApproval)),
+      if (missing.isNotEmpty || detail.missingVehicleFields.isNotEmpty || detail.declarations.isNotEmpty) ...[
+        const SizedBox(height: 14),
+        AdminNotice([
+          if (detail.declarations.isNotEmpty) 'Le candidat signale des éléments qu’il ne peut pas fournir.',
+          if (detail.missingVehicleFields.isNotEmpty)
+            'Informations à compléter : ${detail.missingVehicleFields.map(_vehicleLabel).join(', ')}.',
+          if (missing.isNotEmpty) 'Éléments non fournis',
+          for (final line in missing) '• $line',
+          if (detail.state == 'submitted') 'Le chauffeur peut compléter son dossier pendant l’examen.',
+        ].join('\n')),
+      ],
+      if (photos.isNotEmpty) ...[
+        const Divider(height: 36),
+        AdminHeading('Photos du véhicule', icon: Icons.photo_library_outlined, count: '${photos.length} / ${photoViews.length}'),
+        ..._reviewRows(detail, photos, split: split),
+      ],
+      if (papers.isNotEmpty) ...[
+        const Divider(height: 36),
+        AdminHeading('Pièces justificatives', icon: Icons.description_outlined, count: '${papers.length} / ${detail.requirements.length}'),
+        ..._reviewRows(detail, papers, split: split),
+      ],
+    ];
+  }
+
+  List<Widget> _reviewRows(Detail detail, List<Review> reviews, {required bool split}) => [
+    if (!split)
+      for (final review in reviews)
+        Padding(padding: const EdgeInsets.only(top: 12), child: _reviewCard(detail, review))
+    else for (var i = 0; i < reviews.length; i += 2) ...[
+      const SizedBox(height: 12),
+      AdminColumns(minWidth: 302, children: [
+        for (final review in reviews.skip(i).take(2)) _reviewCard(detail, review),
+      ]),
+    ],
+  ];
+
+  List<Widget> _decision(Detail detail) {
+    final text = Theme.of(context).textTheme;
+    return [
+      const AdminHeading('Décision', icon: Icons.fact_check_outlined),
+      const SizedBox(height: 14),
+      // Founder, 13 December 2026: an approved file is read, never decided again; its withdrawal is asked.
+      if (detail.state == 'draft') const Text('Aucune décision tant que le dossier n’est pas envoyé.')
+      else if (detail.state != 'submitted') ...[
+        Text(switch (detail.state) {
+          'approved' => 'Ce chauffeur est approuvé. Pour le retirer, fais une demande avec un motif : le chef '
+              'examinateur ou un administrateur décide.',
+          'withdrawn' => 'Ce chauffeur a été retiré. Son dossier est gardé ; il peut en déposer un nouveau.',
+          _ => 'Ce dossier n’attend pas de décision.',
+        }),
+        if (detail.state == 'approved') Padding(padding: const EdgeInsets.only(top: 12), child: Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(key: const Key('review-ask-withdrawal'),
+              onPressed: () async {
+                final asked = await askWithdrawal(context, s, widget.applicationId);
+                if (asked != null && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Demande envoyée au chef examinateur et aux administrateurs.')));
+                }
+              },
+              icon: const Icon(Icons.person_off_outlined), label: const Text('Demander le retrait')),
+        )),
+      ] else ...[
+        LayoutBuilder(builder: (context, box) => SegmentedButton<String>(
+          direction: box.maxWidth < 535 * MediaQuery.textScalerOf(context).scale(14) / 14 ? Axis.vertical : Axis.horizontal,
+          segments: const [
+            ButtonSegment(value: 'request_correction', label: Text('Demander une correction')),
+            ButtonSegment(value: 'refuse', label: Text('Refuser')),
+            ButtonSegment(value: 'approve', label: Text('Approuver')),
+          ],
+          // The tick took the room of the words on a telephone.
+          showSelectedIcon: false,
+          selected: {_action},
+          onSelectionChanged: (value) => setState(() {
+            _action = value.first;
+            _actionChosen = true;
+            _propose();
+          }),
+        )),
+        if (_actionChosen && _proposedAction != null && _proposedAction != _action)
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('D’après ton examen : « ${_actionName(_proposedAction!)} ».'),
+            TextButton(onPressed: () => setState(() { _action = _proposedAction!; _propose(); }), child: const Text('Appliquer')),
+          ]),
+        const SizedBox(height: 12),
+        if (_action == 'approve' && !_free && detail.requirements.any((r) => r.waivable && !_covered(r))) ...[
+          const AdminHeading('Dérogations', icon: Icons.rule_outlined),
+          const Text('Tu peux approuver sans une pièce du véhicule, avec un motif inscrit au journal. '
+              'La pièce reste « à fournir » pour le chauffeur. Jamais pour l’identité ni le permis.'),
+          for (final r in detail.requirements.where((r) => r.waivable && !_covered(r)))
+            Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('Approuver sans : ${r.document}'),
+                  value: _waivers.containsKey(r.code),
+                  onChanged: (on) => setState(() {
+                    on ? _waivers[r.code] = '' : _waivers.remove(r.code);
+                    _propose();
+                  })),
+              if (_waivers.containsKey(r.code))
+                TextField(onChanged: (value) => setState(() => _waivers[r.code] = value.trim()),
+                    decoration: InputDecoration(labelText: 'Motif de dérogation · ${r.code}')),
+            ]))),
+        ],
+        if (_free) _without(detail) else ..._decisionReason(),
+        const SizedBox(height: 12),
+        TextField(controller: _details, maxLength: maxDetails, maxLines: null, minLines: 3, onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'Explication pour le candidat (facultative)',
+                helperMaxLines: 5, helperText: 'Relis le texte proposé. Tu peux le modifier.')),
+        if (_proposedDetails.isNotEmpty && _details.text != _proposedDetails)
+          Align(alignment: Alignment.centerLeft, child: TextButton(
+              onPressed: () => setState(() { _details.text = _proposedDetails; _writtenDetails = _proposedDetails; }),
+              child: const Text('Reprendre l’explication proposée'))),
+        if (_formProblem != null) AdminNotice(_formProblem!),
+        if (!_actionChosen && _action == 'refuse')
+          const AdminNotice('Refus proposé : un élément porte un motif définitif « (refus) ». Pour une simple correction, '
+              'change le motif de cet élément ou choisis « Demander une correction ».', urgent: true),
+        const Divider(height: 28),
+        Padding(padding: const EdgeInsets.only(bottom: 12), child: Text('Décision qui sera enregistrée : « ${_actionName(_action)} ».',
+            style: text.titleSmall)),
+        FilledButton(onPressed: _busy || _formProblem != null ? null : _decide, child: const Text('Enregistrer la décision')),
+      ],
+      if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
+          child: Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true))),
+    ];
   }
 
   /// What this approval does without, in plain words; no reason is asked.
@@ -977,20 +1034,24 @@ class _ReviewPageState extends State<ReviewPage> {
   Widget _reviewCard(Detail detail, Review review) {
     final requirement = review.isPhoto ? null : detail.requirements.firstWhere((r) => r.documentId == review.id);
     final image = _images[review.id];
-    return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(review.label, style: Theme.of(context).textTheme.titleSmall),
+    final text = Theme.of(context).textTheme;
+    return AdminPanel(key: ValueKey(review.id), gap: 6, padding: 12, children: [
+      Text(review.label, style: text.titleSmall),
       if (requirement != null)
         Text([
-          requirement.established ? 'Exigence établie' : 'Exigence à confirmer par Ouimoon',
+          if (!requirement.established) 'Exigence à confirmer par Ouimoon',
           if (requirement.reviewState != null) _pieceStates[requirement.reviewState]!,
-          if (requirement.validUntil != null) 'valable jusqu’au ${requirement.validUntil!.toIso8601String().substring(0, 10)}',
+          if (requirement.validUntil != null) 'valable jusqu’au ${frenchDay(requirement.validUntil!)}',
           if (requirement.expired) 'EXPIRÉE',
-        ].join(' · ')),
+        ].join(' · '), style: text.bodySmall?.copyWith(color: requirement.expired ? AdminColors.red : AdminColors.mute)),
       if (image == null)
         Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => _show(review),
+            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
             icon: const Icon(Icons.visibility_outlined), label: const Text('Afficher (lecture tracée)')))
       else
-        ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360), child: Image.memory(image, fit: BoxFit.contain)),
+        ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360),
+            child: Image.memory(image, fit: BoxFit.contain, semanticLabel: review.label)),
+      if (detail.state != 'draft') const Divider(),
       if (detail.state != 'draft') Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         ChoiceChip(label: const Text('Acceptable'), selected: review.result == 'acceptable',
             onSelected: (_) => _judge(review, 'acceptable')),
@@ -1017,9 +1078,10 @@ class _ReviewPageState extends State<ReviewPage> {
         if (review.customReason)
           TextFormField(key: ValueKey('reason-${review.id}'), initialValue: review.reason,
               onChanged: (value) => setState(() { review.reason = value.trim(); _propose(); }),
-              decoration: const InputDecoration(labelText: 'Motif de correction (code)', helperText: 'En majuscules, par exemple COVER_NOT_SHOWN.')),
+              decoration: const InputDecoration(labelText: 'Motif de correction (code)', helperMaxLines: 5,
+                  helperText: 'En majuscules, par exemple COVER_NOT_SHOWN.')),
       ],
-    ])));
+    ]);
   }
 
   /// A list of reasons, the proposal first, ending with « Autre code… » for a code of one's own.
@@ -1064,7 +1126,7 @@ class _ReviewPageState extends State<ReviewPage> {
       if (_customReason || (current.isNotEmpty && !decisionOptions(_action, items, missing, proposed: _proposedReason,
           waivers: _waivers.isNotEmpty).any((o) => o.code == current)))
         TextField(controller: _reason, onChanged: (_) => setState(_propose),
-            decoration: const InputDecoration(labelText: 'Motif (code)', helperText: 'En majuscules, par exemple DOCUMENT_UNREADABLE.')),
+            decoration: const InputDecoration(labelText: 'Motif (code)', helperMaxLines: 5, helperText: 'En majuscules, par exemple DOCUMENT_UNREADABLE.')),
       if (_proposedReason.isNotEmpty && current != _proposedReason)
         Align(alignment: Alignment.centerLeft, child: TextButton(
             onPressed: () => setState(() {

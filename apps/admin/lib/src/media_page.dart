@@ -257,13 +257,16 @@ class _MediaPageState extends State<MediaPage> {
             Expanded(child: Text('Médiathèque', style: text.headlineSmall)),
             IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load), icon: const Icon(Icons.refresh)),
           ]),
-          const SizedBox(height: 2),
-          Text('Les affiches, logos et visuels de Ouimoon, partagés avec l’équipe. Images PNG ou JPEG et PDF, 10 Mo au plus. '
-              'Le serveur retire des images la position et l’appareil photo. Chaque envoi et chaque suppression sont inscrits au journal.',
-              style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-          const SizedBox(height: 14),
-          FilledButton.icon(onPressed: _sending != null ? null : _add, icon: const Icon(Icons.upload_outlined),
-              label: const Text('Ajouter un fichier')),
+          const SizedBox(height: 10),
+          AdminPanel(gap: 8, children: [
+            const AdminHeading('Fichiers partagés avec l’équipe', icon: Icons.folder_open_outlined,
+                subtitle: 'PNG, JPEG ou PDF · 10 Mo maximum'),
+            FilledButton.icon(onPressed: _sending != null ? null : _add, icon: const Icon(Icons.upload_outlined),
+                label: const Text('Ajouter un fichier')),
+            Text('Chaque envoi et chaque suppression figurent au journal.', style: text.bodySmall),
+          ]),
+          const AdminHelp(title: 'Que deviennent les données des images ?', child: Text(
+            'Le serveur retire les informations de localisation et les références de l’appareil photo.')),
           if (_sending != null) ...[
             const SizedBox(height: 12),
             Text('Envoi de « $_sending »…', style: text.bodyMedium),
@@ -286,7 +289,7 @@ class _MediaPageState extends State<MediaPage> {
       ),
       if (items != null && items.isNotEmpty) SliverLayoutBuilder(builder: (context, box) {
         final width = box.crossAxisExtent - 2 * side;
-        final columns = math.max(2, (width + 12) ~/ 192);
+        final columns = width < 278 || (scale > 1.3 && width < 380) ? 1 : math.max(2, (width + 12) ~/ 192);
         final tile = (width - 12 * (columns - 1)) / columns;
         return SliverPadding(
           padding: EdgeInsets.fromLTRB(side, 0, side, 32),

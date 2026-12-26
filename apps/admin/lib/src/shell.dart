@@ -62,13 +62,12 @@ const _infos = {
 IconData sectionIcon(AdminSection section) => _infos[section]!.icon;
 
 const _groups = [
-  ('Pilotage', [AdminSection.today, AdminSection.tasks, AdminSection.controls]),
-  ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.people, AdminSection.supportMail, AdminSection.finance,
-    AdminSection.promotions, AdminSection.commercials, AdminSection.privacy]),
-  ('Communication', [AdminSection.statistics, AdminSection.zones, AdminSection.media]),
-  ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.emailBudget, AdminSection.settings, AdminSection.maps, AdminSection.notes,
-    AdminSection.audit,
-    AdminSection.upcoming]),
+  ('Opérations', [AdminSection.today, AdminSection.tasks, AdminSection.applications, AdminSection.assistance,
+    AdminSection.people, AdminSection.supportMail, AdminSection.finance, AdminSection.privacy]),
+  ('Activité', [AdminSection.statistics, AdminSection.zones, AdminSection.promotions,
+    AdminSection.commercials, AdminSection.media]),
+  ('Administration', [AdminSection.team, AdminSection.grants, AdminSection.controls, AdminSection.settings,
+    AdminSection.maps, AdminSection.emailBudget, AdminSection.notes, AdminSection.audit, AdminSection.upcoming]),
 ];
 
 /// The sections this session may open, in the menu's order. The server checks every call again. E6 (founder,
@@ -108,7 +107,8 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canManageGrants) AdminSection.notes,
     if (s.canReadAudit) AdminSection.audit,
   };
-  final sections = [for (final group in _groups) ...group.$2.where(held.contains)];
+  // Keep the landing page and the direct tabs independent of how the menu groups its links.
+  final sections = held.toList();
   return sections.isEmpty ? const [AdminSection.upcoming] : sections;
 }
 
@@ -347,6 +347,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
   Widget _framed(Widget page) {
     if (page is PeoplePage) return page;
     final width = page is TodayPage ? 1320.0 : page is QueuePage ? 1180.0
+        : page is SupportMailPage ? 1240.0 : page is ZonesPage ? 1120.0
         : page is FinancePage ? 1040.0 : page is _QueueLayout ? double.infinity : 880.0;
     return Align(alignment: Alignment.topCenter,
         child: ConstrainedBox(constraints: BoxConstraints(maxWidth: width), child: page));
@@ -675,34 +676,37 @@ class _SectionGrid extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
     final text = Theme.of(context).textTheme;
     final space = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
-    final columns = space >= 780 ? 3 : space >= 520 ? 2 : 1;
-    final width = (box.maxWidth - 16 * (columns - 1)) / columns;
+    final columns = space >= 764 ? 4 : space >= 560 ? 3 : space >= 318 ? 2 : 1;
+    const gutter = 8.0;
+    final width = (box.maxWidth - gutter * (columns - 1)) / columns;
     Widget item(AdminSection section) {
       final info = _infos[section]!;
       final selected = current == section;
       return SizedBox(width: width, child: Semantics(selected: selected, button: true, child: Material(
-        color: selected ? AdminColors.chip : Colors.transparent, borderRadius: AdminRadii.control,
+        color: selected ? AdminColors.chip : AdminColors.wash, borderRadius: AdminRadii.control,
         child: InkWell(onTap: () => Navigator.pop(context, section), borderRadius: AdminRadii.control,
-          child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Container(
+            constraints: BoxConstraints(minHeight: columns > 1 ? 62 : 50),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(border: Border.all(color: selected ? AdminColors.ink : AdminColors.line),
+                borderRadius: AdminRadii.control),
             child: Row(children: [
-              Icon(selected ? info.selected : info.icon, color: selected ? AdminColors.ink : AdminColors.mute, size: 20),
-              const SizedBox(width: 12),
-              Expanded(child: Text(info.label, style: text.titleSmall)),
+              Icon(selected ? info.selected : info.icon, color: selected ? AdminColors.ink : AdminColors.mute, size: 19),
+              const SizedBox(width: 8),
+              Expanded(child: Text(info.label, style: text.titleSmall?.copyWith(fontSize: columns > 1 ? 13 : 15))),
               _SectionCount(section, board),
-              if (selected) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.check, size: 18)),
+              if (selected) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.check, size: 15)),
             ]),
-          )),
+          ),
         ),
       )));
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final group in _groups)
         if (group.$2.any(sections.contains)) ...[
-          Padding(padding: const EdgeInsets.fromLTRB(8, 12, 0, 8),
-              child: Semantics(header: true, child: Text(group.$1, style: text.labelMedium?.copyWith(color: AdminColors.mute)))),
-          const Divider(),
-          Wrap(spacing: 16, children: [for (final section in group.$2.where(sections.contains)) item(section)]),
+          Padding(padding: const EdgeInsets.fromLTRB(2, 14, 0, 9),
+              child: Semantics(header: true, child: Text(group.$1, style: text.titleMedium))),
+          Wrap(spacing: gutter, runSpacing: gutter, children: [for (final section in group.$2.where(sections.contains)) item(section)]),
         ],
     ]);
   });
@@ -1053,18 +1057,41 @@ class _TasksPageState extends State<TasksPage> {
           _ => board.session.canHandlePrivacy,
         }).toList();
     final shown = (all ?? const <AdminTask>[]).where((t) => _filter == null || t.section == _filter).toList();
+    final urgent = shown.where((task) => task.urgency == Urgency.urgent).toList();
+    final rest = shown.where((task) => task.urgency != Urgency.urgent).toList();
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final side = narrow ? 16.0 : 24.0;
     Widget chip(String label, AdminSection? kind, int count) => ChoiceChip(
+        materialTapTargetSize: MaterialTapTargetSize.padded, visualDensity: VisualDensity.standard,
         label: Text(count > 0 ? '$label · $count' : label), selected: _filter == kind, showCheckmark: false,
         onSelected: (_) => setState(() => _filter = kind));
+    Widget group(List<AdminTask> tasks, {required bool priority}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (priority || urgent.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8),
+          child: Row(children: [
+            if (priority) ...[
+              Icon(Icons.error_outline_rounded, color: AdminColors.red, size: 18),
+              const SizedBox(width: 7),
+            ],
+            Expanded(child: Text(priority ? 'En priorité' : 'Autres demandes',
+                style: text.titleSmall?.copyWith(color: priority ? AdminColors.red : AdminColors.soft))),
+            Text('${tasks.length}', style: text.labelMedium?.copyWith(color: priority ? AdminColors.red : AdminColors.mute)),
+          ])),
+        _Panel(child: Column(children: [
+          for (final (i, task) in tasks.indexed) ...[
+            if (i > 0) const Divider(indent: 14, endIndent: 14),
+            _WorkItem(task: task, selected: task.key == widget.selected, onTap: () => widget.onOpen(task)),
+          ],
+        ])),
+      ],
+    );
     return RefreshIndicator(onRefresh: board.load, color: AdminColors.ink, child: ListView(
       padding: EdgeInsets.fromLTRB(side, narrow ? 12 : 28, side, 32),
       children: [
         Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
           Expanded(child: Wrap(spacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text('À traiter', style: text.headlineSmall),
-            if (all != null) Text('${all.length}', style: text.headlineSmall?.copyWith(color: AdminColors.mute,
+            if (all != null) Text('${shown.length}', style: text.headlineSmall?.copyWith(color: AdminColors.mute,
                 fontFeatures: const [FontFeature.tabularFigures()])),
           ])),
           IconButton(tooltip: 'Actualiser', onPressed: board.loading ? null : board.load, icon: const Icon(Icons.refresh)),
@@ -1083,9 +1110,10 @@ class _TasksPageState extends State<TasksPage> {
         const SizedBox(height: 6),
         if (all != null && shown.isEmpty && board.problems.isEmpty) const _AllClear(),
         if (all == null && board.loading) const LoadingRows(count: 5),
-        for (final (i, task) in shown.indexed) ...[
-          if (i > 0) const Divider(indent: 14, endIndent: 14),
-          _WorkItem(task: task, selected: task.key == widget.selected, onTap: () => widget.onOpen(task)),
+        if (urgent.isNotEmpty) group(urgent, priority: true),
+        if (rest.isNotEmpty) ...[
+          if (urgent.isNotEmpty) const SizedBox(height: 16),
+          group(rest, priority: false),
         ],
         if (all != null && all.isNotEmpty) ...[
           const SizedBox(height: 12),

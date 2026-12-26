@@ -96,36 +96,45 @@ class _PrivacyPageState extends State<PrivacyPage> {
   @override
   Widget build(BuildContext context) {
     final items = _items;
-    return ListView(padding: const EdgeInsets.all(24), children: [
-      Text('Demandes sur les données', style: Theme.of(context).textTheme.headlineSmall),
-      const Text('Chaque lecture d’une demande est inscrite au journal. Clôturer une demande de suppression en « traitée » '
-          'ferme le compte, avec les mêmes règles que dans l’application : il est supprimé 30 jours plus tard, sauf si la '
-          'personne se reconnecte avant. Pour une demande d’accès, réponds d’abord par e-mail, puis clôture : la '
-          'personne en est prévenue si son adresse est confirmée.'),
+    final theme = Theme.of(context);
+    return ListView(padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 14 : 22), children: [
+      const AdminHeading('Demandes sur les données'),
+      const SizedBox(height: 8),
+      Text('Chaque lecture d’une demande est inscrite au journal.', style: theme.textTheme.bodySmall),
+      const SizedBox(height: 8),
+      const AdminNotice('Clôturer une suppression comme traitée ferme le compte. Il est supprimé après 30 jours, '
+          'sauf si la personne se reconnecte avant. Les règles de l’application s’appliquent.'),
+      const SizedBox(height: 8),
+      Text('Accès aux données · Réponds par e-mail avant de clôturer. La personne est alors prévenue si son adresse est confirmée.',
+          style: theme.textTheme.bodyMedium),
       const SizedBox(height: 12),
       EmailDeletionCard(session: s),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!)),
       const SizedBox(height: 12),
       if (items != null && items.isEmpty) const Text('Aucune demande.'),
       for (final item in items ?? const <PrivacyItem>[])
-        Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [ListTile(
-          title: Text('${item.kind == 'access' ? 'Accès aux données' : 'Suppression'} · reçue le ${shortDate(item.receivedAt)}'),
-          subtitle: Text([
+        Padding(padding: const EdgeInsets.only(bottom: 12), child: AdminPanel(children: [
+          Text('${item.kind == 'access' ? 'Accès aux données' : 'Suppression'} · reçue le ${shortDate(item.receivedAt)}',
+              style: theme.textTheme.titleSmall),
+          Text([
             if (item.details != null) '« ${item.details} »',
             item.open ? 'À traiter' : 'Clôturée : ${item.outcome == 'completed' ? 'traitée' : 'refusée'} (${item.outcomeReason})',
           ].join('\n')),
-          trailing: item.open ? TextButton(onPressed: _busy ? null : () => _close(item), child: const Text('Clôturer')) : null,
-        ), if (item.open) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: switch (_addresses[item.requestId]) {
-          null => OutlinedButton.icon(key: Key('contact-${item.requestId}'), onPressed: _busy ? null : () => _contact(item),
-              icon: const Icon(Icons.alternate_email), label: const Text('Voir l’adresse pour répondre')),
-          '' => const Text('Aucune adresse n’est lisible pour ce compte.'),
-          final email => Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            SelectableText(email),
-            if (s.canUseSupportMail) FilledButton.tonalIcon(onPressed: _busy ? null : () => _answer(item, email),
-                icon: const Icon(Icons.edit_outlined), label: const Text('Écrire'))
-            else const Text('Demande à un membre qui a la boîte assistance de lui écrire.'),
+          if (item.open) Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            switch (_addresses[item.requestId]) {
+              null => OutlinedButton.icon(key: Key('contact-${item.requestId}'), onPressed: _busy ? null : () => _contact(item),
+                  icon: const Icon(Icons.alternate_email), label: const Text('Voir l’adresse pour répondre')),
+              '' => const Text('Aucune adresse n’est lisible pour ce compte.'),
+              final email => Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                SelectableText(email),
+                if (s.canUseSupportMail) FilledButton.tonalIcon(onPressed: _busy ? null : () => _answer(item, email),
+                    icon: const Icon(Icons.edit_outlined), label: const Text('Écrire'))
+                else const Text('Demande à un membre qui a la boîte assistance de lui écrire.'),
+              ]),
+            },
+            TextButton(onPressed: _busy ? null : () => _close(item), child: const Text('Clôturer')),
           ]),
-        })])),
+        ])),
     ]);
   }
 }
@@ -229,9 +238,14 @@ class _EmailDeletionCardState extends State<EmailDeletionCard> {
     final balanceChanged = outcome?.blocker == 'RENOUNCE_REQUIRED';
     return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Suppression demandée par e-mail', style: Theme.of(context).textTheme.titleMedium),
-      const Text('Saisis l’adresse d’où vient la demande. Ouimoon y envoie un code à 6 chiffres, valable 3 jours. Tant que la '
-          'personne ne t’a pas renvoyé ce code, tu ne sais rien de cette adresse, pas même si un compte l’utilise. S’il reste un '
-          'petit solde, l’e-mail en donne le montant : en renvoyant le code, la personne y renonce.'),
+      const SizedBox(height: 6),
+      const Text('Saisis l’adresse d’origine. Ouimoon y envoie un code à 6 chiffres valable 3 jours.'),
+      const SizedBox(height: 6),
+      Text('Sans retour du code, tu ne sais rien de cette adresse, même si elle correspond à un compte.',
+          style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height: 6),
+      Text('S’il reste un petit solde, le montant figure dans l’e-mail. En renvoyant le code, la personne y renonce.',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
       if (started == null) ...[
         TextField(controller: _email, enabled: !_busy, keyboardType: TextInputType.emailAddress, autocorrect: false,
@@ -475,34 +489,50 @@ class _AssistancePageState extends State<AssistancePage> {
     final now = DateTime.now();
     String who(String role) => switch (role) {
       'client' => 'Client', 'driver' => 'Chauffeur', 'finance' => 'Finance', _ => 'Assistance' };
-    return ListView(padding: const EdgeInsets.all(24), children: [
-      Row(children: [
-        Expanded(child: Text('Incidents', style: theme.textTheme.headlineSmall)),
-        IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load, incidents: true), icon: const Icon(Icons.refresh)),
+    final reports = _incidents;
+    return ListView(padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 14 : 22), children: [
+      AdminHeading('Incidents', count: reports == null ? null : '${reports.length}',
+        trailing: IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load, incidents: true),
+            icon: const Icon(Icons.refresh))),
+      const SizedBox(height: 8),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.lock_outline, color: AdminColors.mute, size: 17),
+        const SizedBox(width: 8),
+        Expanded(child: Text('Ouvrir les comptes et le trajet révèle les noms et laisse une trace au journal. '
+            'Seule la finance effectue les remboursements.', style: theme.textTheme.bodySmall)),
       ]),
-      Text('« Voir les comptes et le trajet » révèle les noms et laisse une trace au journal. '
-          'Seule la finance effectue les remboursements.', style: theme.textTheme.bodySmall),
       const SizedBox(height: 12),
-      if (_alertsMessage != null) Text(_alertsMessage!, style: TextStyle(color: theme.colorScheme.error)),
+      if (_alertsMessage != null) AdminNotice(_alertsMessage!, urgent: true),
       if (_incidentMessage != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(_incidentMessage!))),
       if (_incidents != null && _incidents!.isEmpty) const Text('Aucun incident.'),
-      for (final i in _incidents ?? const <AdminIncident>[])
-        Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final i in reports ?? const <AdminIncident>[])
+        Padding(padding: const EdgeInsets.only(bottom: 12), child: AdminPanel(children: [
           if (_alerts[i.incidentId] case final alert? when i.state != 'decided')
-            Text('URGENCE · dernier appui ${doualaMoment(alert.lastAt)}, heure de Douala',
-                style: theme.textTheme.titleMedium?.copyWith(color: AdminColors.red, fontWeight: FontWeight.w700)),
-          Text('${reservationKindLabels[i.reservationKind]} · ${incidentCategoryLabels[i.category]} · '
-              '${i.decisionFinal ? 'Décidé (définitif)' : incidentStateLabels[i.state]} · version ${i.version}', style: theme.textTheme.titleSmall),
+            AdminNotice('URGENCE · dernier appui ${doualaMoment(alert.lastAt)}, heure de Douala', urgent: true),
+          Semantics(header: true, child: Text.rich(TextSpan(style: theme.textTheme.titleSmall, children: [
+            TextSpan(text: '${reservationKindLabels[i.reservationKind]} · ${incidentCategoryLabels[i.category]}'),
+            TextSpan(text: ' · ${i.decisionFinal ? 'Décidé (définitif)' : incidentStateLabels[i.state]}',
+                style: TextStyle(color: i.category == 'safety' && i.state != 'decided' ? AdminColors.red : AdminColors.ink)),
+            TextSpan(text: ' · version ${i.version}', style: theme.textTheme.bodySmall),
+          ]))),
           if (i.decisionDueAt != null && i.state != 'decided') DecisionDue(due: i.decisionDueAt!, overdue: i.overdue(now)),
           if (i.paidXaf != null)
             Text('Payé par le client : ${francs(i.paidXaf!)} · déjà rendu : ${francs(i.alreadyRefundedXaf!)}',
                 style: theme.textTheme.bodySmall),
           for (final m in i.messages)
-            Text(m.$2 == 'decision' ? '${who(m.$1)} · décision : ${incidentDecisionLabels[m.$3]}${m.$4 == null ? '' : ' · ${m.$4}'}'
-                : '${who(m.$1)} : ${m.$4 ?? ''}'),
-          Wrap(spacing: 8, children: [
-            if (i.state != 'decided') TextButton(onPressed: _busy ? null : () => _decide(i), child: const Text('Décider')),
+            Container(
+              decoration: BoxDecoration(border: Border(left: BorderSide(color: AdminColors.line, width: 2))),
+              padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
+              child: Text(m.$2 == 'decision' ? '${who(m.$1)} · décision : ${incidentDecisionLabels[m.$3]}${m.$4 == null ? '' : ' · ${m.$4}'}'
+                  : '${who(m.$1)} : ${m.$4 ?? ''}', style: theme.textTheme.bodyMedium),
+            ),
+          if (!i.decisionFinal || i.reservationKind == 'ride') const Divider(height: 1),
+          Wrap(spacing: 4, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (i.state != 'decided') TextButton(
+                style: TextButton.styleFrom(backgroundColor: AdminColors.ink, foregroundColor: AdminColors.paper,
+                    minimumSize: const Size(96, 48)),
+                onPressed: _busy ? null : () => _decide(i), child: const Text('Décider')),
             if (!i.decisionFinal)
               TextButton.icon(
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -518,13 +548,14 @@ class _AssistancePageState extends State<AssistancePage> {
                 label: const Text('Lire les messages de la course'),
               ),
           ]),
-        ]))),
-      const Divider(height: 32),
+        ])),
+      const SizedBox(height: 12),
       UnsettledSeats(key: const ValueKey('voyages-a-regler'), session: s),
       const Divider(height: 32),
-      Text('Voyages bloqués', style: Theme.of(context).textTheme.headlineSmall),
-      const Text('Après 10 codes d’embarquement faux, un voyage est bloqué. Vérifie la situation avec le chauffeur, '
-          'puis débloque avec un motif : l’action est inscrite au journal.'),
+      AdminHeading('Voyages bloqués', count: voyages == null ? null : '${voyages.length}'),
+      const SizedBox(height: 6),
+      Text('Blocage après 10 codes d’embarquement faux. Vérifie avec le chauffeur avant de débloquer. '
+          'Le motif et le déblocage sont inscrits au journal.', style: theme.textTheme.bodySmall),
       const SizedBox(height: 12),
       // Rebuilt at each letter: « Débloquer » follows the code as it is typed.
       TextField(controller: _reason, onChanged: (_) => setState(() {}),
@@ -657,9 +688,16 @@ class _DecisionDialogState extends State<_DecisionDialog> {
     final missing = _missing, allowed = widget.incident.refundAllowed;
     final reason = reasonDecoration('Motif (code)', _reason.text, 'AUCUN_MANQUEMENT');
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       title: const Text('Décision motivée'),
+      contentPadding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+        Text('${reservationKindLabels[widget.incident.reservationKind]} · ${incidentCategoryLabels[widget.incident.category]}',
+            style: theme.textTheme.titleSmall),
+        if (widget.incident.decisionDueAt case final due?)
+          DecisionDue(due: due, overdue: widget.incident.overdue(DateTime.now())),
+        const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           initialValue: _decision, isExpanded: true, decoration: const InputDecoration(labelText: 'Décision'),
           // Second review (6 December 2026): « Remboursement à étudier » only on a payment dispute (REFUND_NOT_ALLOWED).
@@ -672,10 +710,10 @@ class _DecisionDialogState extends State<_DecisionDialog> {
         if (!allowed) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
             'Pas de remboursement sur ce signalement : seul un litige de paiement peut en ouvrir un.', style: theme.textTheme.bodySmall)),
         // The server rejects the waiting request (SUPERSEDED) when a new decision is recorded: the agent knows it first.
-        if (widget.incident.refundMayWait) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
-            'Un remboursement attend encore la finance : cette nouvelle décision le remplace, il ne sera pas versé.',
-            style: theme.textTheme.bodySmall)),
-        if (_refund) ..._refundFields(theme),
+        if (widget.incident.refundMayWait) const Padding(padding: EdgeInsets.only(top: 8), child: AdminNotice(
+            'Un remboursement attend encore la finance : cette nouvelle décision le remplace, il ne sera pas versé.')),
+        const SizedBox(height: 12),
+        if (_refund) ...[..._refundFields(theme), const Divider(height: 24)],
         TextField(controller: _reason, onChanged: (_) => setState(() {}),
             decoration: _reserved ? reason.copyWith(errorText: reservedReasonMessage) : reason),
         // One touch fills a usual reason for this kind of report (simulated ride, 11 December 2026).
@@ -685,13 +723,14 @@ class _DecisionDialogState extends State<_DecisionDialog> {
               ChoiceChip(label: Text(e.value), selected: _reason.text.trim() == e.key,
                   onSelected: (_) => setState(() => _reason.text = e.key)),
           ])),
+        const SizedBox(height: 10),
         TextField(controller: _text, maxLength: 1000, maxLines: 3,
             // The other person never sees a report of danger or of cash asked (founder, 12 December 2026).
             decoration: const {'safety', 'cash_request'}.contains(widget.incident.category)
                 ? const InputDecoration(labelText: 'Explication lue par la personne qui a signalé (facultative)',
-                    helperText: 'L’autre personne du trajet ne voit ni ce signalement, ni cette explication.', helperMaxLines: 3)
+                    helperText: 'L’autre personne du trajet ne voit ni ce signalement, ni cette explication.', helperMaxLines: 8)
                 : const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)',
-                    helperText: 'Le client et le chauffeur la lisent dans le suivi de cette course.', helperMaxLines: 3)),
+                    helperText: 'Le client et le chauffeur la lisent dans le suivi de cette course.', helperMaxLines: 8)),
         CheckboxListTile(
           key: const Key('decision-definitive'), contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
           value: _last || _definitive, onChanged: _last ? null : (value) => setState(() => _definitive = value ?? false),
@@ -781,14 +820,15 @@ class _RideMessagesDialogState extends State<RideMessagesDialog> {
     final theme = Theme.of(context);
     final messages = _messages;
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
       title: const Text('Messages de la course'),
       content: SizedBox(width: 520, child: messages == null
-          ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ? SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Lis ces messages seulement pour traiter ce signalement. Chaque lecture, et chaque photo ouverte, '
                   'est inscrite au journal avec ton compte et l’heure.'),
               if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
                   child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)))),
-            ])
+            ]))
           : messages.isEmpty
               ? const Text('Les deux parties ne se sont envoyé aucun message.')
               : ListView(shrinkWrap: true, children: [

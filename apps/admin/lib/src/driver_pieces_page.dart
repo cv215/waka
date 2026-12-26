@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'agent_session.dart';
 import 'admin_api.dart';
+import 'admin_theme.dart';
 import 'driver_withdrawals.dart';
 import 'end_date.dart';
 import 'models.dart';
@@ -55,22 +56,25 @@ class _DriverPiecesQueuePageState extends State<DriverPiecesQueuePage> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme, now = DateTime.now(), items = _items;
-    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    final now = DateTime.now(), items = _items;
+    final width = MediaQuery.sizeOf(context).width;
+    final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     return Scaffold(
       appBar: AppBar(title: const Text('Pièces à examiner'), actions: [
         IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
-        Text('Envoyées par des chauffeurs déjà approuvés, qui continuent de rouler. La plus ancienne en tête, 50 par page.'
-            '${s.canManageGrants ? '' : ' Tes propres pièces n’apparaissent jamais ici.'}', style: text.bodySmall),
+        AdminPanel(children: [
+          AdminHeading(items != null && items.isEmpty ? 'Aucune pièce en attente.' : 'Pièces reçues',
+              icon: Icons.badge_outlined, count: items == null || items.isEmpty ? null : '${items.length}',
+              subtitle: 'Envoyées par des chauffeurs déjà approuvés, qui continuent de rouler. La plus ancienne en tête, 50 par page.'
+            '${s.canManageGrants ? '' : ' Tes propres pièces n’apparaissent jamais ici.'}'),
+        ]),
         const SizedBox(height: 12),
-        if (_error != null) Semantics(liveRegion: true, child: Text(_error!)),
+        if (_error != null) Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true)),
         if (items == null && _error == null) const LoadingRows(),
-        if (items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
-            child: Text('Aucune pièce en attente.', textAlign: TextAlign.center)),
         for (final (i, item) in [...?items].indexed) ...[
-          if (i > 0) const Divider(indent: 66),
+          if (i > 0) const Divider(indent: 40),
           TaskRow(
             icon: _icon(item),
             title: '${item.name} · ${item.own ? 'ta propre pièce' : item.firstName ?? 'Chauffeur'}',
@@ -169,12 +173,12 @@ class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme, image = _image, until = item.validUntil;
-    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    final width = MediaQuery.sizeOf(context).width;
+    final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     return Scaffold(
       appBar: AppBar(title: const Text('Pièce d’un chauffeur')),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 20, side, 32), children: [
-        Text(item.name, style: text.headlineSmall),
-        if (item.document != null) Text(item.document!, style: text.bodyMedium),
+        AdminHeading(item.name, icon: _icon(item), subtitle: item.document),
         const SizedBox(height: 8),
         Text([item.own ? 'Ta propre pièce' : item.firstName ?? 'Chauffeur', if (item.car.isNotEmpty) item.car].join(' · '),
             style: text.titleMedium),
@@ -194,7 +198,7 @@ class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
           TextButton.icon(onPressed: _enlarge, icon: const Icon(Icons.zoom_in), label: const Text('Agrandir')),
         ],
         const Divider(height: 32),
-        Text('Décision', style: text.titleMedium),
+        const AdminHeading('Décision', icon: Icons.fact_check_outlined),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 4, children: [
           ChoiceChip(label: const Text('Accepter'), selected: _action == 'accept',

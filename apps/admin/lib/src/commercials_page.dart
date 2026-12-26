@@ -152,15 +152,12 @@ class _CommercialsPageState extends State<CommercialsPage> {
           Text('Commerciaux', style: text.headlineSmall),
           if (view?.mayManage ?? false) FilledButton.icon(onPressed: _busy ? null : _create, icon: const Icon(Icons.add), label: const Text('Nouveau commercial')),
         ]),
-        const SizedBox(height: 6),
-        Text('Un chauffeur compte pour un commercial s’il donne son code avant d’envoyer son dossier. Ensuite, personne ne peut le changer.',
-            style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 12),
-        Row(children: [
+        AdminPanel(padding: 4, children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           IconButton(tooltip: 'Mois précédent', onPressed: _busy || !_month.isAfter(_first) ? null : () => _go(-1), icon: const Icon(Icons.chevron_left)),
           Flexible(child: Text(_monthName(_month), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
           IconButton(tooltip: 'Mois suivant', onPressed: _busy || !_month.isBefore(_now) ? null : () => _go(1), icon: const Icon(Icons.chevron_right)),
-        ]),
+        ])]),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Semantics(liveRegion: true, child: Text(_message!))),
         const SizedBox(height: 8),
         if (view == null && _busy) LinearProgressIndicator(color: AdminColors.ink),
@@ -170,9 +167,11 @@ class _CommercialsPageState extends State<CommercialsPage> {
               ? 'Aucun commercial pour l’instant. Crée le premier : il reçoit son code et son QR.' : 'Aucun commercial pour l’instant.', style: text.bodyLarge))
           else Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(
               approved == 0 ? 'Aucun chauffeur validé ce mois-ci.' : approved == 1 ? '1 chauffeur validé ce mois-ci.' : '$approved chauffeurs validés ce mois-ci.',
-              style: text.titleSmall)),
+              style: text.titleMedium)),
           for (final c in view.commercials) ...[_card(c, view), const SizedBox(height: 12)],
-          const SizedBox(height: 20),
+          const AdminHelp(title: 'Comment attribuer un chauffeur ?', child: Text(
+              'Le chauffeur indique le code du commercial avant d’envoyer son dossier. Une fois envoyé, le code ne peut plus changer.')),
+          const SizedBox(height: 8),
           _Sources(view.sources),
         ],
       ],
@@ -183,7 +182,7 @@ class _CommercialsPageState extends State<CommercialsPage> {
     final text = Theme.of(context).textTheme;
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: AdminColors.paper, borderRadius: AdminRadii.tile, border: Border.all(color: AdminColors.line)),
+      decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile, border: Border.all(color: AdminColors.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(width: double.infinity, child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 8, runSpacing: 6, children: [
           Text(c.name, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
@@ -191,10 +190,10 @@ class _CommercialsPageState extends State<CommercialsPage> {
         ])),
         const SizedBox(height: 2),
         Text('${commercialCities[c.city]} · code ${c.code}', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-        const SizedBox(height: 14),
+        const Divider(height: 24),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _figure(c.approved, 'Validés', strong: true),
-          _figure(c.sent, 'Dossiers envoyés'),
+          _figure(c.sent, 'Envoyés'),
           _figure(c.registered, 'Inscrits'),
         ]),
         if (c.toCheck > 0) _Doubt(c.toCheck == 1 ? '1 validé à vérifier avant de payer' : '${c.toCheck} validés à vérifier avant de payer'),
@@ -203,7 +202,7 @@ class _CommercialsPageState extends State<CommercialsPage> {
             '${c.allRegistered} inscrit${c.allRegistered > 1 ? 's' : ''}.', style: text.bodySmall?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          if (view.mayReadDrivers) OutlinedButton(onPressed: () => _openDrivers(c), child: const Text('Voir ses chauffeurs')),
+          if (view.mayReadDrivers) FilledButton(onPressed: () => _openDrivers(c), child: const Text('Voir ses chauffeurs')),
           if (c.active) OutlinedButton.icon(onPressed: () => _showCode(c), icon: const Icon(Icons.qr_code_2), label: const Text('Son QR')),
           if (view.mayManage) TextButton(onPressed: _busy ? null : () => _change(c), child: Text(c.active ? 'Arrêter' : 'Reprendre')),
         ]),

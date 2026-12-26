@@ -268,21 +268,17 @@ class _SupportMailPageState extends State<SupportMailPage> {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, size) {
-      final wide = size.maxWidth >= 900;
-      final list = _list(context);
-      if (!wide) {
-        if (_open == null) return list;
-        return _ConversationView(key: ValueKey(_open), session: s, threadId: _open!, saver: widget.saver, onChanged: _changed,
-            onBack: () => setState(() => _open = null));
-      }
-      return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(width: 380, child: list),
-        VerticalDivider(width: 1, color: AdminColors.line),
-        Expanded(child: _open == null
-            ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(
-                _threads.isEmpty ? 'Les e-mails reçus sur $supportMailbox s’afficheront ici.' : 'Choisis une conversation à gauche.',
-                textAlign: TextAlign.center, style: TextStyle(color: AdminColors.mute))))
-            : _ConversationView(key: ValueKey(_open), session: s, threadId: _open!, saver: widget.saver, onChanged: _changed)),
+      final open = _open;
+      final split = size.maxWidth >= 900 && open != null;
+      // Keep the draft and the list in place during a change of width.
+      return Stack(fit: StackFit.expand, children: [
+        Offstage(offstage: !split && open != null, child: Align(
+            alignment: split ? Alignment.topLeft : Alignment.topCenter,
+            child: ConstrainedBox(constraints: BoxConstraints(maxWidth: split ? 380 : 880), child: _list(context)))),
+        if (open != null) Positioned.fill(left: split ? 381 : 0, child: _ConversationView(
+            key: ValueKey(open), session: s, threadId: open, saver: widget.saver, onChanged: _changed,
+            onBack: split ? null : () => setState(() => _open = null))),
+        if (split) const Positioned(top: 0, bottom: 0, left: 380, child: VerticalDivider(width: 1)),
       ]);
     });
   }
@@ -290,24 +286,30 @@ class _SupportMailPageState extends State<SupportMailPage> {
   Widget _list(BuildContext context) {
     final theme = Theme.of(context);
     return ListView(padding: const EdgeInsets.fromLTRB(12, 16, 12, 48), children: [
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(supportMailbox, style: theme.textTheme.titleMedium)),
-      Padding(padding: const EdgeInsets.fromLTRB(4, 4, 4, 12), child: Text(
-          'Les réponses partent de cette adresse. Chaque e-mail envoyé est inscrit au journal avec ton nom.',
-          style: theme.textTheme.bodySmall)),
+      AdminHeading('Boîte assistance', subtitle: supportMailbox,
+          trailing: IconButton(tooltip: _loading ? 'Chargement…' : 'Actualiser', icon: const Icon(Icons.refresh),
+              onPressed: _loading ? null : _load)),
+      const SizedBox(height: 10),
       Wrap(spacing: 8, runSpacing: 8, children: [
         FilledButton.icon(key: const Key('mail-compose'), onPressed: _compose, icon: const Icon(Icons.edit_outlined, size: 18),
             label: const Text('Écrire')),
-        OutlinedButton(onPressed: _loading ? null : _load, child: Text(_loading ? 'Chargement…' : 'Actualiser')),
         if (_canManageAccess)
           OutlinedButton.icon(key: const Key('mail-access'), onPressed: _access, icon: const Icon(Icons.key_outlined, size: 18),
               label: const Text('Qui y a accès')),
       ]),
-      const SizedBox(height: 12),
+      Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(
+          'Tu réponds depuis cette adresse. Chaque envoi est inscrit au journal avec ton nom.',
+          style: theme.textTheme.bodySmall)),
+      if (_loading) const LinearProgressIndicator(),
+      const Divider(height: 1),
       if (_message != null) Padding(padding: const EdgeInsets.only(bottom: 8),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       if (_loaded && _threads.isEmpty)
         Padding(padding: const EdgeInsets.all(8), child: Text('Aucun e-mail pour l’instant.', style: TextStyle(color: AdminColors.mute))),
-      for (final t in _threads) _ThreadTile(thread: t, selected: t.id == _open, onTap: () => setState(() => _open = t.id)),
+      for (final t in _threads) ...[
+        _ThreadTile(thread: t, selected: t.id == _open, onTap: () => setState(() => _open = t.id)),
+        const Divider(height: 1),
+      ],
       if (_next != null)
         Padding(padding: const EdgeInsets.only(top: 8), child: TextButton(onPressed: _loading ? null : () => _load(more: true),
             child: const Text('Conversations plus anciennes'))),
@@ -331,22 +333,28 @@ class _ThreadTile extends StatelessWidget {
         key: ValueKey('mail-thread-${thread.id}'),
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10), child: Row(children: [
-          Icon(waiting ? Icons.mark_email_unread_outlined : Icons.reply, size: 20, color: waiting ? AdminColors.amber : AdminColors.mute,
-              semanticLabel: waiting ? 'Reçu, en attente de réponse' : 'Répondu'),
-          const SizedBox(width: 10),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(thread.correspondent, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: waiting ? FontWeight.w600 : FontWeight.w400)),
-            Text(thread.subject.isEmpty ? '(sans objet)' : thread.subject, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall),
-          ])),
-          const SizedBox(width: 8),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(shortDate(thread.lastMessageAt), style: theme.textTheme.bodySmall),
-            Text('${thread.count}', style: theme.textTheme.bodySmall?.copyWith(color: AdminColors.mute)),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(waiting ? Icons.mark_email_unread_outlined : Icons.reply, size: 20,
+                color: waiting ? AdminColors.amber : AdminColors.mute,
+                semanticLabel: waiting ? 'Reçu, en attente de réponse' : 'Répondu'),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(thread.subject.isEmpty ? '(sans objet)' : thread.subject, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall),
+              const SizedBox(height: 3),
+              Text(thread.correspondent, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
+              const SizedBox(height: 4),
+              Wrap(spacing: 10, runSpacing: 3, children: [
+                Text(waiting ? 'À répondre' : 'Répondu', style: theme.textTheme.bodySmall?.copyWith(
+                    color: waiting ? AdminColors.amber : AdminColors.mute)),
+                Text(shortDate(thread.lastMessageAt), style: theme.textTheme.bodySmall),
+                Text('${thread.count} message${thread.count > 1 ? 's' : ''}', style: theme.textTheme.bodySmall),
+              ]),
+            ])),
+            Icon(Icons.chevron_right, size: 20, color: AdminColors.mute),
           ]),
-        ])),
+        ),
       ),
     );
   }
@@ -473,7 +481,7 @@ class _ConversationViewState extends State<_ConversationView> {
                 icon: const Icon(Icons.arrow_back)),
             Expanded(child: Text(c == null ? 'Conversation' : (c.thread.subject.isEmpty ? '(sans objet)' : c.thread.subject),
                 style: theme.textTheme.titleLarge)),
-            TextButton(onPressed: _loading ? null : _load, child: const Text('Recharger')),
+            IconButton(tooltip: 'Recharger', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
           ]),
           if (c != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: SelectableText(
               'Avec ${c.thread.correspondent} · référence #${c.thread.reference}', style: theme.textTheme.bodySmall)),
@@ -512,6 +520,7 @@ class _ConversationViewState extends State<_ConversationView> {
 
   Widget _bubble(BuildContext context, MailMessage m) {
     final theme = Theme.of(context);
+    final inset = MediaQuery.sizeOf(context).width < 660 ? 8.0 : 32.0;
     final who = m.incoming ? (_conversation?.thread.correspondent ?? '') : 'Ouimoon · ${m.sentBy ?? 'un membre de l’équipe'}';
     final state = switch (m.state) {
       'failed' => ' · non envoyé',
@@ -519,7 +528,7 @@ class _ConversationViewState extends State<_ConversationView> {
       _ => '',
     };
     return Padding(
-      padding: EdgeInsets.only(bottom: 12, left: m.incoming ? 0 : 48, right: m.incoming ? 48 : 0),
+      padding: EdgeInsets.only(bottom: 12, left: m.incoming ? 0 : inset, right: m.incoming ? inset : 0),
       child: DecoratedBox(
         decoration: BoxDecoration(color: m.incoming ? AdminColors.wash : AdminColors.chip, borderRadius: BorderRadius.circular(12),
             border: Border.all(color: m.state == 'failed' ? AdminColors.red : AdminColors.line)),
@@ -597,6 +606,7 @@ class _ComposeDialogState extends State<_ComposeDialog> {
     final ready = mailAddressAccepted(address) && mailSubjectAccepted(_subject.text) && mailTextAccepted(_text.text) && !_busy;
     final ownDomain = address.toLowerCase().endsWith('ouimoon.com');
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       title: const Text('Écrire depuis la boîte assistance'),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -678,6 +688,7 @@ class _AccessDialogState extends State<_AccessDialog> {
     final theme = Theme.of(context);
     final access = _access;
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       title: const Text('Qui lit la boîte assistance'),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -691,16 +702,20 @@ class _AccessDialogState extends State<_AccessDialog> {
               child: Semantics(liveRegion: true, child: Text(_message!))),
           if (access != null && access.members.isEmpty)
             Text(access.superAdmin ? 'Personne dans l’équipe pour l’instant.' : 'Aucun membre dans le service client pour l’instant.'),
-          if (access != null) for (final m in access.members) ListTile(
-            key: ValueKey('mail-member-${m.accountId}'),
-            contentPadding: EdgeInsets.zero,
-            title: Text(m.email ?? '${m.accountId.substring(0, 8)}…'),
-            subtitle: Text('${staffPosts[m.post] ?? m.post}${m.level == 'CHEF' ? ' · chef' : ''} · '
-                '${m.holds ? (m.grantedByYou ? 'a l’accès (donné par toi)' : 'a l’accès') : 'n’a pas l’accès'}'),
-            trailing: !m.mayChange ? null : m.holds
-                ? OutlinedButton(onPressed: _busy == null ? () => _change(m) : null, child: Text(_busy == m.accountId ? '…' : 'Retirer'))
-                : FilledButton.tonal(onPressed: _busy == null ? () => _change(m) : null, child: Text(_busy == m.accountId ? '…' : 'Donner')),
-          ),
+          if (access != null) for (final m in access.members)
+            Column(key: ValueKey('mail-member-${m.accountId}'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Divider(height: 16),
+              Text(m.email ?? '${m.accountId.substring(0, 8)}…', style: theme.textTheme.titleSmall),
+              Text('${staffPosts[m.post] ?? m.post}${m.level == 'CHEF' ? ' · chef' : ''} · '
+                  '${m.holds ? (m.grantedByYou ? 'a l’accès (donné par toi)' : 'a l’accès') : 'n’a pas l’accès'}',
+                  style: theme.textTheme.bodySmall),
+              if (m.mayChange) ...[
+                const SizedBox(height: 6),
+                m.holds
+                    ? OutlinedButton(onPressed: _busy == null ? () => _change(m) : null, child: Text(_busy == m.accountId ? '…' : 'Retirer'))
+                    : FilledButton.tonal(onPressed: _busy == null ? () => _change(m) : null, child: Text(_busy == m.accountId ? '…' : 'Donner')),
+              ],
+            ]),
         ],
       ))),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer'))],

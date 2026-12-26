@@ -250,12 +250,7 @@ class _EmailBudgetPageState extends State<EmailBudgetPage> {
           Expanded(child: Text('Budget d’e-mails', style: text.headlineSmall)),
           IconButton(tooltip: 'Actualiser', onPressed: _loading || _busy ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
-        const SizedBox(height: 2),
-        Text('Les e-mails qu’Ouimoon envoie : codes de connexion et de mot de passe, invitations, suppressions de compte. '
-            '${view == null ? '' : 'D’habitude ${grouped(view.defaultPerHour)} par heure et ${grouped(view.defaultPerDay)} par jour. '}'
-            'Chaque hausse et chaque retour à la normale sont inscrits au journal et signalés au fondateur par e-mail.',
-            style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-        const SizedBox(height: 10),
+        Text('Les changements sont inscrits au journal et signalés au fondateur par e-mail.', style: text.bodySmall),
         SizedBox(height: 2, child: _loading || _busy ? const LinearProgressIndicator(minHeight: 2) : null),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 10),
             child: Semantics(liveRegion: true, child: Text(_message!))),
@@ -266,12 +261,17 @@ class _EmailBudgetPageState extends State<EmailBudgetPage> {
             child: Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer')))),
         if (view != null) ...[
           if (view.alert != null) ...[const SizedBox(height: 14), _AlertBanner(view: view)],
-          const SizedBox(height: 16),
-          _Usage(view: view),
-          const SizedBox(height: 16),
-          _RaiseInForce(view: view, onEnd: _busy ? null : _end),
-          const SizedBox(height: 16),
-          _form(context, view),
+          const SizedBox(height: 12),
+          AdminColumns(children: [
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _Usage(view: view),
+              const SizedBox(height: 10),
+              _RaiseInForce(view: view, onEnd: _busy ? null : _end),
+              const AdminHelp(title: 'Quels e-mails sont comptés ?', child: Text(
+                'Ouimoon compte les codes de connexion et de mot de passe, les invitations et les suppressions de compte.')),
+            ]),
+            _form(context, view),
+          ]),
         ],
       ],
     ));
@@ -283,10 +283,9 @@ class _EmailBudgetPageState extends State<EmailBudgetPage> {
     final perDay = _typed(view);
     final days = emailBudgetDurationDays[_duration]!;
     return _Panel(children: [
-      Text('Monter le budget', style: text.titleMedium),
-      const SizedBox(height: 4),
-      Text('Pour un pic prévu (lancement, campagne) ou quand la limite bloque des codes de connexion. Une nouvelle hausse '
-          'remplace celle en cours.', style: text.bodySmall),
+      const AdminHeading('Monter le budget', icon: Icons.trending_up_rounded),
+      const SizedBox(height: 6),
+      Text('Une nouvelle hausse remplace celle en cours.', style: text.bodySmall),
       const SizedBox(height: 14),
       TextField(
         controller: _perDay,
@@ -370,11 +369,11 @@ class _Usage extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return _Panel(children: [
-      Text('Utilisation', style: text.titleMedium),
-      const SizedBox(height: 2),
-      Text(view.raise == null
-          ? 'Limites habituelles : ${grouped(view.perHour)} par heure, ${grouped(view.perDay)} par jour.'
-          : 'Limites relevées : ${grouped(view.perHour)} par heure, ${grouped(view.perDay)} par jour.', style: text.bodySmall),
+      const AdminHeading('Utilisation', icon: Icons.mail_outline_rounded),
+      if (view.raise != null) ...[
+        const SizedBox(height: 4),
+        Text('Limites habituelles · ${grouped(view.defaultPerHour)}/h et ${grouped(view.defaultPerDay)}/jour', style: text.bodySmall),
+      ],
       const SizedBox(height: 12),
       _UsageBar(label: 'Dernière heure', used: view.usedHour, limit: view.perHour),
       const SizedBox(height: 14),

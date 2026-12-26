@@ -145,7 +145,7 @@ class _SettingsPageState extends State<SettingsPage> {
           IconButton(tooltip: 'Actualiser', onPressed: _loading || _busy ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
-        Text('Les réglages d’Ouimoon que seul le super administrateur peut changer. Chaque changement est inscrit au journal.',
+        Text('Seul le super administrateur peut modifier ces réglages. Chaque changement est inscrit au journal.',
             style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 10),
         SizedBox(height: 2, child: _loading || _busy ? const LinearProgressIndicator(minHeight: 2) : null),
@@ -156,10 +156,12 @@ class _SettingsPageState extends State<SettingsPage> {
             child: OutlinedButton(onPressed: () => _send(pending), child: Text('Réessayer : ${hoursLabel(pending.hours)}')))),
         if (view == null && !_loading) Padding(padding: const EdgeInsets.only(top: 8),
             child: Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer')))),
-        if (view != null) ...[const SizedBox(height: 16), _window(context, view)],
-        // Founder, 13 December 2026: the notifications that make clients open Ouimoon, with their own loading.
         const SizedBox(height: 16),
-        ActivitySettingsCard(session: s),
+        AdminColumns(minWidth: 325, children: [
+          if (view != null) _window(context, view) else const SizedBox.shrink(),
+          // Keep the notification card alive while the independent dispute window loads.
+          ActivitySettingsCard(key: const ValueKey('activity-settings'), session: s),
+        ]),
       ],
     ));
   }
@@ -168,32 +170,37 @@ class _SettingsPageState extends State<SettingsPage> {
     final text = Theme.of(context).textTheme;
     final chosen = _choice ?? view.hours;
     final at = view.updatedAt;
-    return Container(
+    return AdminPanel(
       key: const ValueKey('payment-dispute-window'),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Délai pour contester le paiement d’une course', style: text.titleMedium),
-        const SizedBox(height: 4),
-        Text('Après la fin d’une course en ville, le client peut contester son paiement pendant ce délai. Ensuite, le bonus de '
-            'parrainage de la course est validé, puis versé le lendemain à 4\u202fh (heure de Douala). Les voyages gardent '
-            '48 heures après l’embarquement.', style: text.bodySmall),
-        const SizedBox(height: 12),
+      gap: 12, children: [
+        const AdminHeading('Délai pour contester le paiement d’une course', icon: Icons.schedule_outlined),
+        const Divider(),
         Text('Actuellement : ${hoursLabel(view.hours)}', style: text.titleLarge),
-        const SizedBox(height: 2),
         Text(at == null ? 'Valeur de départ, jamais changée.'
             : 'Changé le ${doualaMoment(at)}, heure de Douala, par ${view.updatedBy}.', style: text.bodySmall),
-        const SizedBox(height: 14),
-        SegmentedButton<int>(
-          showSelectedIcon: false,
-          segments: [for (final h in view.choices) ButtonSegment(value: h, label: Text(hoursLabel(h)))],
-          selected: {chosen},
-          onSelectionChanged: _busy ? null : (picked) => setState(() => _choice = picked.first),
-        ),
-        const SizedBox(height: 16),
+        const Text('En ville, le délai de contestation commence à la fin de la course.'),
+        LayoutBuilder(builder: (context, box) {
+          if (box.maxWidth < 248 * MediaQuery.textScalerOf(context).scale(14) / 14) {
+            return Wrap(spacing: 8, runSpacing: 4, children: [
+              for (final h in view.choices)
+                ChoiceChip(label: Text(hoursLabel(h)), selected: chosen == h, showCheckmark: false,
+                    onSelected: _busy ? null : (_) => setState(() => _choice = h)),
+            ]);
+          }
+          return SegmentedButton<int>(
+            showSelectedIcon: false,
+            segments: [for (final h in view.choices) ButtonSegment(value: h, label: Text(hoursLabel(h)))],
+            selected: {chosen},
+            onSelectionChanged: _busy ? null : (picked) => setState(() => _choice = picked.first),
+          );
+        }),
+        Text('À l’expiration du délai, le bonus de parrainage est validé, puis versé le lendemain à 4\u202fh (heure de Douala).',
+            style: text.bodySmall),
+        Text('Voyages · 48 heures après l’embarquement, sans changement.', style: text.titleSmall),
+        const Divider(),
         Align(alignment: Alignment.centerLeft, child: FilledButton(
             onPressed: _busy || chosen == view.hours ? null : _ask, child: const Text('Enregistrer'))),
-      ]),
+      ],
     );
   }
 }

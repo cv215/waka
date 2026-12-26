@@ -80,14 +80,12 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme, view = _view;
-    final mute = text.bodyMedium?.copyWith(color: AdminColors.mute);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Remise du mois, sur mesure', style: text.titleLarge),
-      const SizedBox(height: 4),
-      Text('Pour chaque passager qui l’a demandée, selon ses courses du mois passé : 20 % au plus de ce qu’il a rapporté, 500\u00a0000\u00a0F au plus '
-          'pour tous. Rien ne part sans l’accord du fondateur.', style: mute),
+      const AdminHeading('Remise du mois, sur mesure', icon: Icons.calendar_month_outlined),
+      const SizedBox(height: 6),
+      Text('Accord du fondateur obligatoire avant l’envoi.', style: text.titleSmall),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_message!))),
-      const SizedBox(height: 12),
+      const SizedBox(height: 5),
       if (view == null && _busy) LinearProgressIndicator(color: AdminColors.ink),
       if (view == null && !_busy) Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: load, child: const Text('Réessayer'))),
       if (view != null) ...[
@@ -95,6 +93,9 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
             'Prochain calcul : ${_day(view.nextAt)}.', style: text.bodyMedium),
         for (final c in view.months) ...[const SizedBox(height: 12), _card(c)],
       ],
+      const AdminHelp(title: 'Comment est calculée la remise ?', child: Text(
+        'Les courses du mois précédent servent de base pour les passagers inscrits. '
+        'La remise ne dépasse pas 20 % de ce que chaque passager a rapporté, dans la limite de 500 000 F au total.')),
     ]);
   }
 

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'device_memory_none.dart' if (dart.library.js_interop) 'device_memory_web.dart' as memory;
 
+part 'admin_sections.dart';
+
 /// Opaque surfaces, neutral actions and three status colours paired with words.
 /// Neutral surfaces and typography distinguish links from status messages.
 abstract final class AdminColors {

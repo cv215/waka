@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'admin_api.dart' show ApiProblem;
+import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'finance_page.dart' show francs;
 import 'governance_pages.dart' show shortDate;
@@ -194,24 +195,24 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), colors = theme.colorScheme, c = _controls;
-    Widget line(bool good, String text) => Padding(padding: const EdgeInsets.only(top: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(good ? Icons.check_circle_outline : Icons.warning_amber_rounded, size: 20, color: good ? colors.primary : colors.error),
+    final theme = Theme.of(context), c = _controls;
+    Widget line(bool? good, String text) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(switch (good) { true => Icons.check_circle_outline, false => Icons.warning_amber_rounded, null => Icons.info_outline },
+          size: 18, color: switch (good) { true => AdminColors.green, false => AdminColors.red, null => AdminColors.mute }),
       const SizedBox(width: 8),
-      Expanded(child: Text(text)),
-    ]));
+      Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
+    ]);
     final answer = _message == null ? null : Padding(key: _answer, padding: const EdgeInsets.symmetric(vertical: 12),
         child: Semantics(liveRegion: true, child: Text(_message!, style: const TextStyle(fontWeight: FontWeight.w600))));
-    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Contrôles', style: theme.textTheme.titleLarge),
-      const Text('Chaque nuit à 3 h 30, Ouimoon relit tout l’historique de l’argent et le compare avec les opérations de SasPay.'),
+    return AdminPanel(children: [
+      const AdminHeading('Contrôles', icon: Icons.fact_check_outlined),
       if (c != null) ...[
         if (c.withdrawalsPaused) _paused(theme, c)
-        else line(true, c.historyCheckedAt == null ? 'Historique de l’argent : première vérification dans quelques minutes.'
+        else line(c.historyCheckedAt == null ? null : true, c.historyCheckedAt == null ? 'Historique de l’argent : première vérification dans quelques minutes.'
             : 'Historique de l’argent intact : ${c.historyLines} lignes vérifiées le ${shortDate(c.historyCheckedAt!)}.'),
         ?answer,
-        if (!c.comparable) line(true, 'Ce prestataire ne donne pas la liste de ses opérations : pas de comparaison possible.')
-        else if (c.comparedAt == null) line(!c.comparisonLate, 'Comparaison avec SasPay : pas encore faite.')
+        if (!c.comparable) line(null, 'Ce prestataire ne donne pas la liste de ses opérations : pas de comparaison possible.')
+        else if (c.comparedAt == null) line(c.comparisonLate ? false : null, 'Comparaison avec SasPay : pas encore faite.')
         else line(!c.comparisonLate, 'Comparé avec SasPay le ${shortDate(c.comparedAt!)} : ${c.comparedOperations} opérations.'),
         if (c.comparisonLate) line(false, 'SasPay ne donne plus sa liste depuis plus de deux jours. Les paiements et les retraits continuent.'),
         if (c.comparedAt != null && c.openGaps == 0) line(true, 'Aucun écart à regarder.'),
@@ -223,7 +224,7 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
         ],
       ],
       if (c == null && answer != null) answer,
-      const SizedBox(height: 12),
+      const Divider(),
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton(
           onPressed: _busy || (c?.running ?? false) ? null : () => _run(() => s.api.runMoneyControls(s.client!, s.clientRef, s.admin!),
@@ -232,7 +233,9 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
         ),
         TextButton(onPressed: _busy ? null : () => _run(() => s.api.moneyControls(s.client!, s.clientRef, s.admin!)), child: const Text('Actualiser')),
       ]),
-    ])));
+      const AdminHelp(title: 'Quand ont lieu les contrôles ?', child: Text(
+          'Chaque nuit à 3 h 30, Ouimoon relit tout l’historique de l’argent et le compare avec les opérations de SasPay.')),
+    ]);
   }
 
   Widget _paused(ThemeData theme, MoneyControls c) {
@@ -260,9 +263,10 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
     ));
   }
 
-  Widget _gap(ProviderGap gap, bool mayDecide) => Padding(padding: const EdgeInsets.only(top: 12), child: Column(
+  Widget _gap(ProviderGap gap, bool mayDecide) => Padding(padding: const EdgeInsets.only(top: 4), child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
+      const Divider(height: 16),
       Text(ProviderGap.kinds[gap.kind]!, style: Theme.of(context).textTheme.titleSmall),
       Text([
         if (gap.oursXaf != null) 'Ouimoon : ${francs(gap.oursXaf!)}',
@@ -349,6 +353,7 @@ class _CloseDialogState extends State<_CloseDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Classer cet écart'),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Text('Vérifie d’abord l’opération dans le tableau de bord de SasPay. L’écart quitte la liste ; aucun solde ne change.'),

@@ -281,47 +281,43 @@ class _ControlsPageState extends State<ControlsPage> {
         if (view != null && prices != null) ...[
           if (held.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: _Banner('En pause : ${held.join(', ')}')),
           const SizedBox(height: 14),
-          _subscription(view),
-          const SizedBox(height: 12),
-          _services(view),
+          AdminColumns(minWidth: 322, children: [
+            _services(view),
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _subscription(view),
+              const SizedBox(height: 12),
+              _android(view),
+            ]),
+          ]),
           const SizedBox(height: 12),
           _priceList(prices),
           const SizedBox(height: 12),
-          _messages(view),
-          const SizedBox(height: 12),
-          _android(view),
-          const SizedBox(height: 20),
-          _history(view),
+          AdminColumns(minWidth: 322, children: [
+            _messages(view),
+            _history(view),
+          ]),
         ],
       ]),
     ));
   }
 
-  /// A Material, not a painted box: a switch shows its press on it.
-  Widget _tile(String part, String title, List<Widget> children) => Material(
-    key: ValueKey('controls-$part'),
-    color: AdminColors.wash,
-    borderRadius: AdminRadii.tile,
-    child: Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Icon(switch (part) {
+  Widget _tile(String part, String title, List<Widget> children) => AdminPanel(
+    key: ValueKey('controls-$part'), gap: 0, children: [
+      AdminHeading(title, icon: switch (part) {
           'subscription' => Icons.event_repeat_outlined,
           'services' => Icons.tune_rounded,
           'prices' => Icons.sell_outlined,
           'message' => Icons.campaign_outlined,
           _ => Icons.phone_android_outlined,
-        }, size: 20, color: AdminColors.accent),
-        const SizedBox(width: 10),
-        Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
-      ]),
-      const SizedBox(height: 12),
+        }),
+      const Divider(height: 24),
       ...children,
       if (_said?.$1 == part) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(_said!.$2, style: Theme.of(context).textTheme.titleSmall))),
       if (_pending != null && _pendingPart == part && !_busy) Padding(padding: const EdgeInsets.only(top: 8), child: Align(
           alignment: Alignment.centerLeft,
           child: OutlinedButton(onPressed: () => _send(part, _pending!), child: Text('Réessayer : ${_pending!.what}')))),
-    ])),
+    ],
   );
 
   Widget _buttons(List<Widget> buttons) => Padding(padding: const EdgeInsets.only(top: 14),
@@ -332,8 +328,13 @@ class _ControlsPageState extends State<ControlsPage> {
     final now = view.subscription, started = now.started(_now), price = francs(now.priceXaf);
     final drivers = now.privateDrivers;
     return _tile('subscription', 'Abonnement des chauffeurs particuliers', [
-      Text(!now.active ? 'Éteint' : started ? 'Allumé : $price pour 30 jours' : 'Commence le ${doualaDay(now.startsAt!)}',
-          style: text.titleLarge),
+      Row(children: [
+        Icon(now.active ? started ? Icons.check_circle_outline : Icons.schedule : Icons.power_settings_new_rounded,
+            size: 20, color: now.active && started ? AdminColors.green : AdminColors.mute),
+        const SizedBox(width: 8),
+        Expanded(child: Text(!now.active ? 'Éteint' : started ? 'Allumé : $price pour 30 jours' : 'Commence le ${doualaDay(now.startsAt!)}',
+            style: text.titleLarge)),
+      ]),
       const SizedBox(height: 4),
       Text(!now.active ? 'Les particuliers peuvent conduire gratuitement.'
           : !started ? '$price pour 30 jours, après ${daysLabel(now.trialDays)} d’essai gratuit pour tous.'
@@ -452,17 +453,15 @@ class _ControlsPageState extends State<ControlsPage> {
 
   Widget _history(ControlsView view) {
     final text = Theme.of(context).textTheme;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Derniers changements', style: text.titleMedium),
-      const SizedBox(height: 2),
+    return AdminPanel(children: [
+      const AdminHeading('Derniers changements', icon: Icons.history),
       Text('Encore ${view.changesLeftToday} sur $controlChangesPerDay aujourd’hui.', style: text.bodySmall),
-      const SizedBox(height: 8),
       if (view.changes.isEmpty) Text('Aucun changement pour l’instant.', style: text.bodyMedium),
-      for (final line in view.changes) Padding(padding: const EdgeInsets.only(bottom: 10), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final line in view.changes) ...[
+        const Divider(),
         Text(changeWords(line), style: text.bodyMedium),
         Text(doualaMoment(line.changedAt), style: text.bodySmall),
-      ])),
+      ],
     ]);
   }
 }

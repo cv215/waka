@@ -181,12 +181,8 @@ class _ActivitySettingsCardState extends State<ActivitySettingsCard> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Notifications d’activité des clients', style: text.titleMedium),
-        const SizedBox(height: 4),
-        Text('Chauffeurs près de toi, places libres en voyage, pluie, vendredi soir, chiffres de la semaine, première course : '
-            'des notifications qui donnent envie de faire une course. Jamais la nuit, jamais deux à moins de 20 minutes, et rien '
-            'à une personne qui vient d’ouvrir Ouimoon ou de faire une course.', style: text.bodySmall),
-        const SizedBox(height: 4),
+        const AdminHeading('Notifications d’activité des clients', icon: Icons.notifications_none_rounded),
+        const SizedBox(height: 8),
         Text('Si la colonne « Coupées » des statistiques monte, baisse le nombre par jour.', style: text.bodySmall),
         SizedBox(height: 10, child: _loading || _busy ? const Align(alignment: Alignment.bottomCenter,
             child: LinearProgressIndicator(minHeight: 2)) : null),
@@ -198,6 +194,9 @@ class _ActivitySettingsCardState extends State<ActivitySettingsCard> {
         if (view == null && !_loading) Padding(padding: const EdgeInsets.only(top: 8),
             child: Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer')))),
         if (view != null) ..._form(context, view),
+        const AdminHelp(title: 'Quand les clients sont-ils prévenus ?', child: Text(
+          'Ces messages concernent les chauffeurs à proximité, les places libres, la pluie, le vendredi soir, le bilan de la semaine ou la première course. '
+          'Aucun envoi la nuit, moins de 20 minutes après le précédent, juste après une ouverture de Ouimoon ou après une course.')),
       ]),
     );
   }

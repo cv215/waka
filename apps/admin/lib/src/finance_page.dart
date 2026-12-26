@@ -122,17 +122,26 @@ class _FinancePageState extends State<FinancePage> {
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       const Divider(height: 32),
-      Text('À régler', style: theme.textTheme.headlineSmall),
+      AdminHeading('À régler', icon: Icons.receipt_long_outlined, count: _cases?.length.toString()),
       const SizedBox(height: 6),
-      Text('Montant incohérent ou opération sans statut final après 1 h. Vérifie le tableau de bord du prestataire avant de décider. '
-          'Une décision contraire sera refusée.', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-      if (_cases != null && _cases!.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Rien à régler.')),
+      Text('Vérifie le tableau de bord du prestataire avant de décider. Une décision contraire sera refusée.',
+          style: theme.textTheme.bodyMedium),
+      if (_cases != null && _cases!.isEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
+        Icon(Icons.check_circle_outline, size: 18, color: AdminColors.green),
+        const SizedBox(width: 8),
+        const Expanded(child: Text('Rien à régler.')),
+      ])),
       for (final c in _cases ?? const <FinanceCase>[])
-        Card(child: ListTile(
-          title: Text('${c.kind == 'payment' ? 'Paiement' : 'Retrait'} · ${c.amountXaf} F · ${_methods[c.method]} · ${financeStateLabels[c.state]}'),
-          subtitle: Text('${shortDate(c.createdAt)} · ${c.id}'),
-          trailing: TextButton(onPressed: _busy ? null : () => _resolve(c), child: const Text('Régler')),
-        )),
+        Padding(padding: const EdgeInsets.only(top: 10), child: AdminPanel(children: [
+          Text('${c.kind == 'payment' ? 'Paiement' : 'Retrait'} · ${c.amountXaf} F · ${_methods[c.method]} · ${financeStateLabels[c.state]}',
+              style: theme.textTheme.titleMedium),
+          Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
+            Text('${shortDate(c.createdAt)} · ${c.id}', style: theme.textTheme.bodySmall),
+            TextButton(onPressed: _busy ? null : () => _resolve(c), child: const Text('Régler')),
+          ]),
+        ])),
+      const AdminHelp(title: 'Quelles opérations apparaissent ici ?', child: Text(
+          'Les montants incohérents et les opérations sans statut final après une heure.')),
       const Divider(height: 32),
       // E5: a credit moves money between the ledger's accounts, so the totals above are read again. The key keeps the
       // queue (and its idempotency keys) when the totals appear above it and shift its place in the list.
@@ -152,54 +161,25 @@ extension on _FinancePageState {
       ('Recettes Ouimoon', o.revenueXaf),
       if (o.promotionsXaf != 0) ('Offres de lancement payées par Ouimoon', o.promotionsXaf),
     ];
-    const figures = [FontFeature.tabularFigures()];
-    return Card(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      DecoratedBox(
-        decoration: BoxDecoration(color: AdminColors.accentWash, borderRadius: AdminRadii.tile),
-        child: Padding(padding: const EdgeInsets.all(16), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(Icons.account_balance_wallet_outlined, color: AdminColors.accent, size: 20),
-              const SizedBox(width: 8),
-              Expanded(child: Text('Registre Ouimoon', style: text.titleSmall?.copyWith(color: AdminColors.accent))),
-            ]),
-            const SizedBox(height: 12),
-            Text('Attendu chez le prestataire', style: text.bodyMedium),
-            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('${o.expectedAtProviderXaf} F',
-                style: text.headlineMedium?.copyWith(fontFeatures: figures))),
-          ],
-        )),
-      ),
-      Padding(padding: const EdgeInsets.all(16), child: LayoutBuilder(builder: (context, box) {
-        final two = box.maxWidth >= 246 * MediaQuery.textScalerOf(context).scale(15) / 15;
-        return Wrap(runSpacing: 14, spacing: 16, children: [
-          for (final (label, amount) in entries)
-            SizedBox(width: two ? (box.maxWidth - 16) / 2 : box.maxWidth,
-              child: MergeSemantics(child: Wrap(direction: Axis.horizontal, alignment: WrapAlignment.spaceBetween,
-                  spacing: 12, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                SizedBox(width: two ? double.infinity : null, child: Text(label, style: text.bodySmall?.copyWith(color: AdminColors.mute))),
-                Text('$amount F', style: text.titleMedium?.copyWith(fontFeatures: figures)),
-              ]))),
-        ]);
-      })),
-    ]));
+    return AdminPanel(gap: 10, children: [
+      const AdminHeading('Registre Ouimoon', icon: Icons.account_balance_wallet_outlined),
+      MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Attendu chez le prestataire', style: text.bodySmall),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('${o.expectedAtProviderXaf} F',
+            style: text.headlineMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))),
+      ])),
+      const Divider(),
+      AdminFacts([for (final (label, amount) in entries) (label, '$amount F')]),
+    ]);
   }
 
   Widget _gauge(ThemeData theme, FinanceOverview? o) {
     final b = _balance;
     final name = b == null ? 'le prestataire' : _providers[b.provider] ?? b.provider;
     final lines = <Widget>[];
-    Widget alert(String text) => Semantics(liveRegion: true, child: Container(
-      padding: const EdgeInsets.all(12), margin: const EdgeInsets.only(top: 8),
-      decoration: BoxDecoration(color: theme.colorScheme.errorContainer, borderRadius: BorderRadius.circular(8)),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.warning_amber_rounded, color: theme.colorScheme.onErrorContainer),
-        const SizedBox(width: 8),
-        Expanded(child: Text(text, style: TextStyle(color: theme.colorScheme.onErrorContainer))),
-      ]),
-    ));
+    Widget alert(String text) => Semantics(liveRegion: true, child: AdminNotice(text, urgent: true));
     if (b != null && !b.supported) {
-      lines.add(Text(b.provider == 'none' ? 'Aucun prestataire de paiement n’est branché.'
+      lines.add(AdminNotice(b.provider == 'none' ? 'Aucun prestataire de paiement n’est branché.'
           : 'Ce prestataire ne donne pas son solde : suis-le dans son tableau de bord.'));
     } else if (b != null && b.readAt == null) {
       lines.add(alert('Solde pas encore lu : le prestataire ne répond pas. Réessaie dans une minute.'));
@@ -211,14 +191,14 @@ extension on _FinancePageState {
         final share = (available / b.referenceXaf).clamp(0.0, 1.0);
         lines.add(Text('${francs(available)} disponibles sur ${francs(b.referenceXaf)} au départ (${b.percent} %)',
             style: theme.textTheme.titleMedium));
-        lines.add(Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Semantics(
+        lines.add(Semantics(
           label: 'Jauge du solde', value: '${b.percent} pour cent du départ',
           child: ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(
             value: share, minHeight: 12,
             color: b.low ? theme.colorScheme.error : theme.colorScheme.primary,
             backgroundColor: theme.colorScheme.surfaceContainerHighest,
           )),
-        )));
+        ));
       }
       if (!b.fresh) {
         lines.add(alert('Le prestataire ne répond pas : ce sont les chiffres de la dernière lecture.'));
@@ -229,31 +209,24 @@ extension on _FinancePageState {
         lines.add(alert('Il reste moins de ${ProviderBalance.lowPercent} % du solde de départ. Prévois une recharge '
             'ou un contact avec le prestataire avant que les retraits ne bloquent.'));
       }
-      lines.add(Text('En attente : ${francs(b.pendingXaf!)} · bloqué : ${francs(b.frozenXaf!)}', style: theme.textTheme.bodySmall));
+      lines.add(AdminFacts([('En attente', francs(b.pendingXaf!)), ('Bloqué', francs(b.frozenXaf!))]));
       lines.add(Text([
         if (b.referenceAt != null) 'départ fixé le ${shortDate(b.referenceAt!)}',
         'lu le ${shortDate(b.readAt!)}',
       ].join(' · '), style: theme.textTheme.bodySmall));
     }
     if (o != null) {
-      lines.add(Padding(padding: const EdgeInsets.only(top: 8),
-          child: Text('Pour comparer : le registre Ouimoon attend ${francs(o.expectedAtProviderXaf)} chez le prestataire.')));
+      lines.add(Text('Pour comparer, le registre Ouimoon attend ${francs(o.expectedAtProviderXaf)} chez le prestataire.',
+          style: theme.textTheme.bodySmall));
     }
     if (_balanceMessage != null) {
       lines.add(Padding(padding: const EdgeInsets.only(top: 8), child: Semantics(liveRegion: true, child: Text(_balanceMessage!))));
     }
     final canRestart = b != null && b.fresh && (b.availableXaf ?? 0) > 0;
-    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(children: [
-          Icon(Icons.account_balance_outlined, size: 20, color: AdminColors.ink),
-          const SizedBox(width: 8),
-          Expanded(child: Text('Solde chez $name', style: theme.textTheme.titleLarge)),
-        ]),
-        const SizedBox(height: 8),
+    return AdminPanel(children: [
+        AdminHeading('Solde chez $name', icon: Icons.account_balance_outlined),
         ...lines,
-        const SizedBox(height: 8),
+        const Divider(),
         Wrap(spacing: 8, runSpacing: 8, children: [
           OutlinedButton(onPressed: _balanceBusy ? null : _readBalance, child: const Text('Relire le solde')),
           if (canRestart) TextButton(onPressed: _balanceBusy ? null : _restart, child: const Text('Repartir du solde actuel')),
@@ -262,8 +235,7 @@ extension on _FinancePageState {
             'Chaque prestataire a sa jauge, calculée depuis son premier solde ou le dernier départ choisi.\n\n'
             'Le total attendu doit égaler la somme des soldes d’encaissement et de retrait chez le prestataire.',
             style: theme.textTheme.bodySmall)),
-      ],
-    )));
+    ]);
   }
 }
 

@@ -233,7 +233,8 @@ class _GrantsPageState extends State<GrantsPage> {
     }
     final order = people.keys.toList()..sort((a, b) => a == own ? -1 : b == own ? 1 : 0);
     final pickable = [for (final m in _members ?? const <TeamMember>[]) if (!m.you && !m.superAdmin) m];
-    return ListView(padding: const EdgeInsets.all(24), children: [
+    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    return ListView(padding: EdgeInsets.all(side), children: [
       Row(children: [
         Expanded(child: Text('Accès des agents', style: Theme.of(context).textTheme.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
@@ -241,11 +242,11 @@ class _GrantsPageState extends State<GrantsPage> {
       Text('Seul le super administrateur gère les accès. Le journal conserve la date et le motif de chaque changement.',
           style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 12),
-      AccountIdLine(own, label: 'Ton identifiant'),
+      AdminPanel(children: [AccountIdLine(own, label: 'Ton identifiant')]),
       const SizedBox(height: 16),
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Donner des accès à un agent', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 4),
+      AdminPanel(gap: 0, children: [
+        const AdminHeading('Donner des accès à un agent', icon: Icons.key_outlined),
+        const Divider(height: 24),
         Text('1. Choisis un membre ou colle son identifiant.', style: Theme.of(context).textTheme.titleSmall),
         AdminHelp(title: 'Où trouver l’identifiant ?', child: Text(
             'Dans l’administration, ouvre « Mon identifiant » depuis le menu du compte. Dans l’application, '
@@ -266,18 +267,22 @@ class _GrantsPageState extends State<GrantsPage> {
         ],
         TextField(controller: _account, onChanged: (_) => setState(() {}), decoration: const InputDecoration(
             labelText: 'Identifiant du compte de l’agent')),
-        const SizedBox(height: 12),
+        const Divider(height: 24),
         Text('2. Coche uniquement les accès nécessaires', style: Theme.of(context).textTheme.titleSmall),
-        for (final f in grantableFunctions)
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _chosen.contains(f),
-            onChanged: _busy ? null : (on) => setState(() => on == true ? _chosen.add(f) : _chosen.remove(f)),
-            title: Text(functionLabels[f]!),
-            subtitle: Text(functionDetails[f]!),
-          ),
         const SizedBox(height: 8),
+        AdminColumns(minWidth: 322, gap: 8, children: [
+          for (final f in grantableFunctions)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _chosen.contains(f),
+              onChanged: _busy ? null : (on) => setState(() => on == true ? _chosen.add(f) : _chosen.remove(f)),
+              title: Text(functionLabels[f]!),
+              subtitle: Text(functionDetails[f]!),
+              tileColor: _chosen.contains(f) ? AdminColors.chip : null,
+            ),
+        ]),
+        const Divider(height: 24),
         DropdownButtonFormField<String>(
           isExpanded: true,
           initialValue: _reason,
@@ -286,14 +291,16 @@ class _GrantsPageState extends State<GrantsPage> {
           onChanged: (value) => setState(() => _reason = value ?? _reason),
         ),
         const SizedBox(height: 12),
-        FilledButton(onPressed: _busy ? null : _grant, child: const Text('Donner ces accès')),
-        const SizedBox(height: 8),
         Text('Le rôle de super administrateur ne se donne pas ici : il reste à toi seul.',
             style: Theme.of(context).textTheme.bodySmall),
-      ]))),
+        const SizedBox(height: 12),
+        Align(alignment: Alignment.centerLeft, child: FilledButton(onPressed: _busy ? null : _grant, child: const Text('Donner ces accès'))),
+      ]),
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12),
           child: Semantics(liveRegion: true, child: Text(_message!))),
-      SwitchListTile(title: const Text('Afficher aussi les accès retirés'), value: _showRevoked,
+      const SizedBox(height: 18),
+      const AdminHeading('Accès par personne', icon: Icons.manage_accounts_outlined),
+      SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Afficher aussi les accès retirés'), value: _showRevoked,
           onChanged: (value) => setState(() => _showRevoked = value)),
       if (_grants != null && grants.isEmpty) const Text('Aucun accès à afficher.'),
       for (final person in order)
@@ -367,6 +374,12 @@ class _AuditPageState extends State<AuditPage> {
   static const pageSize = 50;
   static const objectTypes = {'': 'Tous', 'admin_grant': 'Habilitations', 'vehicle_photo': 'Photos de véhicule',
     'driver_document': 'Pièces justificatives'};
+  static const actions = {
+    'VEHICLE_PHOTO_READ': 'Consultation d’une photo du véhicule',
+    'DRIVER_DOCUMENT_READ': 'Consultation d’un justificatif',
+    'ADMIN_GRANT': 'Attribution d’un accès',
+    'ADMIN_REVOKE': 'Retrait d’un accès',
+  };
   final _objectId = TextEditingController();
   String _objectType = '';
   final List<AuditEntry> _entries = [];
@@ -410,32 +423,53 @@ class _AuditPageState extends State<AuditPage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(24), children: [
+  Widget build(BuildContext context) => ListView(padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 16 : 24), children: [
     Text('Journal d’audit', style: Theme.of(context).textTheme.headlineSmall),
-    const Text('Actions sensibles, de la plus récente à la plus ancienne. Le journal ne contient que des références et des '
-        'codes : jamais le contenu d’une pièce, un nom ou un secret.'),
+    const SizedBox(height: 6),
+    Text('Uniquement des références et des codes. Le journal ne contient ni pièce, ni nom, ni secret.',
+        style: Theme.of(context).textTheme.bodySmall),
     const SizedBox(height: 12),
-    Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
-      SizedBox(width: 300, child: DropdownButtonFormField<String>(
+    AdminPanel(gap: 12, children: [
+      AdminColumns(minWidth: 264, children: [
+        DropdownButtonFormField<String>(
         isExpanded: true,
         initialValue: _objectType,
         decoration: const InputDecoration(labelText: 'Objet'),
         items: [for (final e in objectTypes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
         onChanged: (value) => setState(() => _objectType = value ?? ''),
-      )),
-      SizedBox(width: 360, child: TextField(controller: _objectId,
-          decoration: const InputDecoration(labelText: 'Référence de l’objet (facultatif)'))),
-      FilledButton(onPressed: _busy ? null : () => _load(reset: true), child: const Text('Filtrer')),
+        ),
+        TextField(controller: _objectId, decoration: const InputDecoration(labelText: 'Référence de l’objet (facultatif)')),
+      ]),
+      Align(alignment: Alignment.centerLeft,
+          child: FilledButton(onPressed: _busy ? null : () => _load(reset: true), child: const Text('Filtrer'))),
     ]),
     if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!)),
-    const SizedBox(height: 12),
+    const SizedBox(height: 18),
+    const AdminHeading('Actions sensibles', icon: Icons.history, subtitle: 'De la plus récente à la plus ancienne'),
+    const SizedBox(height: 8),
     if (!_busy && _entries.isEmpty && _message == null) const Text('Aucune entrée.'),
-    for (final e in _entries)
-      Card(child: ListTile(
-        dense: true,
-        title: Text('${shortDate(e.occurredAt)} · ${e.eventType} · ${e.outcome}'),
-        subtitle: SelectableText('Par ${e.actorRef ?? '-'} (${e.actorScope}) · ${e.objectType} ${e.objectRef ?? ''} · motif ${e.reasonCode}'),
-      )),
+    for (final e in _entries) ...[
+      AdminPanel(key: ValueKey(e.id), gap: 5, children: [
+        Text(actions[e.eventType] ?? objectTypes[e.objectType] ?? e.objectType,
+            style: Theme.of(context).textTheme.titleMedium),
+        Wrap(spacing: 10, runSpacing: 4, children: [
+          Text(shortDate(e.occurredAt), style: Theme.of(context).textTheme.bodySmall),
+          Text(e.outcome == 'APPLIED' ? 'Effectué' : e.outcome, style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: e.outcome == 'APPLIED' ? AdminColors.soft : AdminColors.amber)),
+        ]),
+        Text('${e.eventType} · ${e.outcome}', style: Theme.of(context).textTheme.bodySmall),
+        AdminHelp(title: 'Références et motif', child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SelectableText('Agent · ${e.actorScope}\n${e.actorRef ?? '-'}'),
+            const SizedBox(height: 8),
+            SelectableText('Objet · ${e.objectType}\n${e.objectRef ?? '-'}'),
+            const SizedBox(height: 8),
+            SelectableText('Motif · ${e.reasonCode}'),
+          ],
+        )),
+      ]),
+      const SizedBox(height: 8),
+    ],
     if (_more) TextButton(onPressed: _busy ? null : () => _load(reset: false), child: const Text('Entrées plus anciennes')),
   ]);
 }

@@ -124,7 +124,7 @@ class _KeyFilePiecesPageState extends State<KeyFilePiecesPage> {
     final changed = _pieces.join(',') != view.pieces.join(',');
     return [
       const SizedBox(height: 8),
-      Semantics(header: true, child: Text('Citées en premier', style: text.titleMedium)),
+      AdminHeading('Citées en premier', icon: Icons.format_list_numbered, count: '${_pieces.length}'),
       if (_pieces.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12),
           child: Text('Aucune : la relance demande seulement de finir le dossier.')),
       for (final (i, code) in _pieces.indexed) Card(key: Key('key-piece-$code'), child: Padding(
@@ -146,7 +146,7 @@ class _KeyFilePiecesPageState extends State<KeyFilePiecesPage> {
       Text('Sur le téléphone, les trois premières qui manquent ; dans l’e-mail, toutes.', style: text.bodySmall),
       if (view.mayChange && others.isNotEmpty) ...[
         const SizedBox(height: 20),
-        Semantics(header: true, child: Text('Ajouter une pièce', style: text.titleMedium)),
+        const AdminHeading('Ajouter une pièce', icon: Icons.note_add_outlined),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final code in others) ActionChip(key: Key('add-piece-$code'), avatar: const Icon(Icons.add, size: 18), label: Text(keyPieceName(code)),

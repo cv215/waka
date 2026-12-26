@@ -129,10 +129,12 @@ class _DriverFileStepsPageState extends State<DriverFileStepsPage> {
       ]),
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: ListView(
           padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
-        const Text('Avant : le chauffeur le donne pour pouvoir envoyer son dossier. Après : il l’ajoute quand il veut, pendant que '
-            'l’équipe examine ou une fois validé.'),
-        const SizedBox(height: 6),
-        Text('Cela ne change pas ce qu’il faut pour valider un dossier.', style: text.bodySmall),
+        AdminPanel(children: [
+          const AdminHeading('Envoi du dossier', icon: Icons.assignment_outlined),
+          const Text('Avant : le chauffeur le donne pour pouvoir envoyer son dossier. Après : il l’ajoute quand il veut, pendant que '
+              'l’équipe examine ou une fois validé.'),
+          Text('Cela ne change pas ce qu’il faut pour valider un dossier.', style: text.bodySmall),
+        ]),
         SizedBox(height: 12, child: _loading || _busy ? const Align(alignment: Alignment.bottomCenter,
             child: LinearProgressIndicator(minHeight: 2)) : null),
         if (view == null && !_loading) ...[
@@ -153,11 +155,7 @@ class _DriverFileStepsPageState extends State<DriverFileStepsPage> {
           key: const Key('file-steps-count'), style: text.titleLarge)),
       for (final group in _Group.values) if (view.known.any((c) => _Group.of(c) == group)) ...[
         const SizedBox(height: 20),
-        Semantics(header: true, child: Row(children: [
-          Icon(group.icon, size: 20, color: AdminColors.soft),
-          const SizedBox(width: 10),
-          Text(group.title, style: text.titleMedium),
-        ])),
+        AdminHeading(group.title, icon: group.icon),
         const SizedBox(height: 4),
         for (final code in view.known.where((c) => _Group.of(c) == group)) _row(view, code, free, text),
       ],

@@ -118,22 +118,31 @@ class _PromotionsPageState extends State<PromotionsPage> {
     return RefreshIndicator(onRefresh: () => Future.wait([_run(_load), ?_monthly.currentState?.load()]), color: AdminColors.ink, child: ListView(
       padding: EdgeInsets.fromLTRB(side, narrow ? 12 : 28, side, 32),
       children: [
-        MonthlyOffersSection(key: _monthly, session: s),
-        const Divider(height: 48),
         Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.spaceBetween, children: [
           Text('Offres de lancement', style: text.headlineSmall),
           if (s.canManagePromotions) FilledButton.icon(onPressed: _busy ? null : _create, icon: const Icon(Icons.add),
               label: const Text('Nouvelle offre')),
         ]),
+        const SizedBox(height: 14),
+        if (offers != null && offers.isNotEmpty) ...[
+          AdminPanel(gap: 4, children: [
+            Text('Engagé à ce jour', style: text.labelMedium?.copyWith(color: AdminColors.mute)),
+            Text(francs(spent), style: text.headlineSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+          ]),
+          const SizedBox(height: 12),
+        ],
+        MonthlyOffersSection(key: _monthly, session: s),
+        const Divider(height: 20),
+        AdminHeading('Toutes les offres', icon: Icons.local_offer_outlined,
+            count: offers == null ? null : '${offers.length}'),
         const SizedBox(height: 6),
-        Text('Ouimoon paie chaque réduction dans le budget de l’offre : le chauffeur reçoit toujours son prix normal. '
-            'Une réduction annulée ou non payée revient au budget. Une offre créée par l’équipe attend l’accord d’une deuxième '
-            'personne : le fondateur, le responsable des Finances ou l’administrateur suppléant.', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-        if (offers != null && offers.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
-            child: Text('Engagé à ce jour : ${francs(spent)}', style: text.titleSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))),
+        Text('Une deuxième personne doit approuver les offres créées par l’équipe.', style: text.bodySmall),
+        const AdminHelp(title: 'Budget et personnes habilitées', child: Text(
+          'Ouimoon finance les réductions. Le chauffeur reçoit le prix normal. Toute réduction annulée ou impayée revient au budget. '
+          'Le fondateur, le responsable des Finances ou l’administrateur suppléant peut approuver l’offre.')),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),
-        const SizedBox(height: 16),
+        const SizedBox(height: 4),
         if (offers == null && _busy) LinearProgressIndicator(color: AdminColors.ink),
         if (offers == null && !_busy) OutlinedButton(onPressed: () => _run(_load), child: const Text('Réessayer')),
         if (offers != null && offers.isEmpty) _Empty(onCreate: _busy ? null : _create, mayCreate: s.canManagePromotions),
@@ -169,7 +178,7 @@ class _PromotionsPageState extends State<PromotionsPage> {
     final limit = o.maxUses == null ? null : '${o.uses} / ${o.maxUses} utilisations';
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: AdminColors.paper, borderRadius: AdminRadii.tile, border: Border.all(color: AdminColors.line)),
+      decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile, border: Border.all(color: AdminColors.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         // The state goes under a long name, and the code has the whole width: on a small phone it was cut in two.
         SizedBox(width: double.infinity, child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 8, runSpacing: 6, children: [
