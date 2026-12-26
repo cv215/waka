@@ -377,6 +377,12 @@ class AccountSuspensionMySqlVerificationTest {
             assertAdmin(AdminException.Code.EXAMINER_NOT_POSSIBLE, () -> service.change(founder.token, founder.client, founderAdmin, refused.account, true));
         }
         assertEquals(0, count("SELECT COUNT(*) FROM examiner_account WHERE gate_hash=?"));
+        // A driver being looked for goes on by itself behind the wall: it ends first (second review, 26 December 2026).
+        UUID looked = rides.search(paul.token, paul.client, UUID.randomUUID(),
+                quotes.create(paul.token, paul.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE).quoteId()).searchId();
+        assertEquals("BUSY", service.view(founder.token, founder.client, founderAdmin, paul.account).blockedBy());
+        rides.cancelSearch(paul.token, paul.client, looked);
+        assertNull(service.view(founder.token, founder.client, founderAdmin, paul.account).blockedBy());
 
         String money = money(), rights = rightsAndPosts();
         var on = service.change(founder.token, founder.client, founderAdmin, paul.account, true);
@@ -395,6 +401,7 @@ class AccountSuspensionMySqlVerificationTest {
         apart("POST", "/api/v1/driver-applications", () -> applications.create(paul.token, paul.client, UUID.randomUUID(), "taxi"));
         apart("POST", "/api/v1/voyages/3f2a6b1c-8d4e-4f5a-9b7c-1d2e3f4a5b6c/reservations",
                 () -> voyages.reserve(paul.token, paul.client, UUID.randomUUID(), UUID.randomUUID(), 0, 1, 1));
+        apart("POST", "/api/v1/me/payout-number-codes", () -> emails.startPayoutNumber(paul.token, paul.client, phone(10)));
         assertThrows(com.waka.controls.ExaminerAccountException.class, () -> sessions.authenticate(paul.token, paul.client), "without a request to look at");
         assertEquals(money, money());
         assertEquals(rights, rightsAndPosts());

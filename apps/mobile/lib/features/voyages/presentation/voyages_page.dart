@@ -38,6 +38,7 @@ import '../../rides/presentation/city_ride_page.dart' show CarSilhouette, ReadPo
 import '../data/voyage_beacon.dart';
 import '../data/voyage_eta.dart';
 import '../data/voyage_route.dart';
+import '../../identity/data/examiner_client.dart' show refusedSession;
 
 // The pages opened from the trips screen, one file each.
 part 'voyage_detail_page.dart';
@@ -109,7 +110,7 @@ String _dayLabel(DateTime day) {
 String _route(VoyageView v) => v.stops.map((s) => s.place).join(' – ');
 
 String voyageMessage(PhotoFailure failure) => switch (failure) {
-  PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+  PhotoFailure.denied => refusedSession(),
   PhotoFailure.driverNotAllowed => tr('Seul un chauffeur approuvé, avec ses pièces valables, peut publier un voyage.'),
   PhotoFailure.notEnoughSeats => tr('Il ne reste plus assez de places sur ce trajet.'),
   PhotoFailure.ownVoyage => tr('Tu ne peux pas réserver ton propre voyage.'),

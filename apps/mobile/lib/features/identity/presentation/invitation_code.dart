@@ -11,6 +11,7 @@ import '../data/login_client.dart';
 import '../data/login_models.dart';
 import '../data/referral_models.dart';
 import '../data/vehicle_photo_models.dart';
+import '../data/examiner_client.dart' show refusedSession;
 
 const _codeKey = 'ouimoon.commercialCode';
 
@@ -41,7 +42,7 @@ String commercialCodeError(PhotoFailure failure) => switch (failure) {
   PhotoFailure.referrerAlreadySet => tr('Un autre commercial est déjà enregistré pour ton compte. Il ne peut plus changer.'),
   PhotoFailure.referralWindowClosed => tr('Trop tard : ce code s’ajoute avant l’envoi du dossier chauffeur.'),
   PhotoFailure.tooManyAttempts => tr('Trop de codes non reconnus. Réessaie dans 24 heures.'),
-  PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+  PhotoFailure.denied => refusedSession(),
   PhotoFailure.unavailable => tr('Service indisponible. Réessaie plus tard.'),
   PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : le même code ne crée pas de doublon.'),
   _ => tr('La réponse n’a pas pu être vérifiée. Réessaie.'),

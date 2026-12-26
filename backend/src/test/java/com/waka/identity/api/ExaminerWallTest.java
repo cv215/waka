@@ -25,6 +25,23 @@ class ExaminerWallTest {
             "POST /api/v1/places/suggestions", "POST /api/v1/places/locations", "POST /api/v1/voyage-places/search", "POST /api/v1/voyage-times",
             "POST /api/v1/voyages/search");
 
+    @Test void aListReadWhileTheFounderChangesItIsNeverKept() {
+        var paul = java.util.UUID.randomUUID();
+        var written = new ArrayList<java.util.UUID>();
+        var known = new com.waka.controls.ExaminerAccounts[1];
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate() {
+            @SuppressWarnings("unchecked")
+            @Override public <T> List<T> query(String sql, org.springframework.jdbc.core.RowMapper<T> mapper, Object... args) {
+                var seen = List.copyOf(written);
+                // Switched on just after this reading looked at the table.
+                if (written.isEmpty()) { written.add(paul); known[0].changed(); }
+                return (List<T>) seen;
+            }
+        };
+        known[0] = new com.waka.controls.ExaminerAccounts(jdbc, "gate", java.time.Clock.systemUTC());
+        assertTrue(known[0].is(paul));
+    }
+
     @Test void everythingThatIsNotOnTheListIsClosedAndTheListOnlyNamesRoutesThatExist() throws Exception {
         var scanner = new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));

@@ -11,6 +11,7 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../../core/presentation/language_choice.dart';
 import 'monthly_offer_section.dart';
 import 'offer_card.dart';
+import '../../identity/data/examiner_client.dart' show refusedSession;
 
 /// « Offres et codes promo » (K43): the launch offers this account may use, and a code to type. The discount is applied
 /// by the server when a driver accepts the ride; nothing is chosen or computed here.
@@ -82,7 +83,7 @@ class _OffersPageState extends State<OffersPage> {
     PhotoFailure.codeNotRecognized => tr('Ce code n’est pas valable : il n’existe pas, il est terminé ou tu l’as déjà utilisé.'),
     PhotoFailure.tooManyAttempts => tr('Trop de codes non valables. Réessaie dans 24 heures.'),
     PhotoFailure.invalid => tr('Un code compte 4 à 20 lettres ou chiffres.'),
-    PhotoFailure.denied => tr('Ta connexion doit être confirmée. Reconnecte-toi.'),
+    PhotoFailure.denied => refusedSession(tr('Ta connexion doit être confirmée. Reconnecte-toi.')),
     PhotoFailure.unavailable => tr('Les offres sont momentanément indisponibles. Réessaie plus tard.'),
     PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : le même code ne compte qu’une fois.'),
     _ => tr('La réponse n’a pas pu être vérifiée. Réessaie.'),

@@ -9,6 +9,7 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
 import 'urgency_sheet.dart';
 import '../../../core/presentation/language_choice.dart';
+import '../../identity/data/examiner_client.dart' show refusedSession;
 
 /// Contract E1/E5 (founder, 5 December 2026): a problem is reported fast and easily; the payment is contested on purpose
 /// less easily (from Activité only, within the ride's own window or 48 h after boarding a voyage, a detailed account, a
@@ -93,7 +94,7 @@ String incidentRefusalText(PhotoProblem problem, {bool payment = false, bool rid
   'PAYMENT_DECISION_FINAL' => paymentFinalRefusalText,
   _ => switch (problem.failure) {
     PhotoFailure.tooManyAttempts => tooManyRequestsText(problem.retryAfter, tr('Trop de demandes. Réessaie plus tard.')),
-    PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+    PhotoFailure.denied => refusedSession(),
     PhotoFailure.notFound => tr('Ce trajet est introuvable sur ton compte.'),
     PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
     PhotoFailure.unavailable => tr('Le service est momentanément indisponible. Réessaie plus tard.'),

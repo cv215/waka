@@ -1521,6 +1521,8 @@ const english = <String, String>{
       'Too many invalid codes. Try again in 24 hours.',
   'Un code compte 4 à 20 lettres ou chiffres.':
       'A code has 4 to 20 letters or digits.',
+  'Compte d’examen : ici, seule la course simulée du chauffeur fonctionne.':
+      'Review account: here, only the driver’s simulated ride works.',
   'Ta connexion doit être confirmée. Reconnecte-toi.':
       'Your sign-in must be confirmed. Sign in again.',
   'Les offres sont momentanément indisponibles. Réessaie plus tard.':

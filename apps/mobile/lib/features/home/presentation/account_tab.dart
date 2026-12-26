@@ -224,7 +224,6 @@ class _AccountTabState extends State<AccountTab> {
             await forgetThisPhone(login);
             // A shared phone: the scanned code of one person is not the next one's.
             forgetScannedCode();
-            await appLock.forget();
             await login.revoke();
           },
         ),

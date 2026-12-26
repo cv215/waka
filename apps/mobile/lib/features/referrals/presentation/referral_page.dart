@@ -15,6 +15,7 @@ import '../../identity/data/referral_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/presentation/invitation_code.dart' show cleanCode;
 import '../../../core/presentation/language_choice.dart';
+import '../../identity/data/examiner_client.dart' show refusedSession;
 
 /// Digits grouped by three with a narrow no-break space, as in « 1 250 ».
 String _grouped(int number) {
@@ -159,7 +160,7 @@ class _ReferralPageState extends State<ReferralPage> {
     PhotoFailure.invalid when commercialCodePattern.hasMatch(cleanCode(_code.text)) =>
         tr('C’est le code d’un commercial : il s’ajoute à la dernière étape du dossier chauffeur.'),
     PhotoFailure.invalid => tr('Le code compte 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).'),
-    PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+    PhotoFailure.denied => refusedSession(),
     PhotoFailure.unavailable => tr('Le parrainage est momentanément indisponible. Réessaie plus tard.'),
     PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : le même code ne crée pas de doublon.'),
     _ => tr('La réponse n’a pas pu être vérifiée. Réessaie.'),

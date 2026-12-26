@@ -32,6 +32,10 @@ enum _Trip { awaitingPayment, confirmed, driverArrived, boarded, finished, cance
 /// a driver approved on real papers nor wait for a real client. The rides, the messages, the money and the voyages below
 /// are made up in this phone and forgotten when the app closes. Whatever is not here goes to the server, which refuses an
 /// examiner's account everything real (ExaminerWall): this class shows, it protects nothing.
+/// What a refused session says; an examiner's account is refused all that its demonstration does not cover, and stays signed in.
+String refusedSession([String? otherwise]) => examinerNotice.value == null ? otherwise ?? tr('La session est refusée. Reconnecte-toi.')
+    : tr('Compte d’examen : ici, seule la course simulée du chauffeur fonctionne.');
+
 class ExaminerClient extends LoginClient {
   ExaminerClient(super.configuration, {DateTime Function()? now}) : _clock = now ?? DateTime.now;
   final DateTime Function() _clock;

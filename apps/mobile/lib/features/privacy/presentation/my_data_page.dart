@@ -9,6 +9,7 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../application/my_data_flow.dart';
 import 'delete_account_page.dart';
 import '../../../core/presentation/language_choice.dart';
+import '../../identity/data/examiner_client.dart' show refusedSession;
 
 Map<String, String> get _typeLabels => {
   'driver_application': tr('Candidature chauffeur'),
@@ -69,7 +70,7 @@ class _MyDataPageState extends State<MyDataPage> {
 
   String? get _error => switch (_flow.failure) {
     null => null,
-    PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+    PhotoFailure.denied => refusedSession(),
     PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
     PhotoFailure.unavailable => tr('Ce service est momentanément indisponible. Réessaie plus tard.'),
     PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.'),

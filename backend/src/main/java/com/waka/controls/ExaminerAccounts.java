@@ -24,6 +24,7 @@ public final class ExaminerAccounts {
     private final String gate;
     private final Clock clock;
     private final ReentrantLock reading = new ReentrantLock();
+    private final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
     private volatile Read read;
 
     public ExaminerAccounts(JdbcTemplate jdbc, String gate, Clock clock) {
@@ -35,7 +36,7 @@ public final class ExaminerAccounts {
     public boolean is(UUID account) { return accounts().contains(account); }
 
     /** The founder has just changed the list: the next request reads it again. */
-    public void changed() { read = null; }
+    public void changed() { changes.incrementAndGet(); read = null; }
 
     private Set<UUID> accounts() {
         Read known = read;
@@ -45,6 +46,7 @@ public final class ExaminerAccounts {
         else if (!reading.tryLock()) return known.accounts();
         try {
             Set<UUID> found;
+            long seen = changes.get();
             try {
                 found = Set.copyOf(new HashSet<>(jdbc.query("SELECT account_id FROM examiner_account WHERE gate_hash=? AND active=1",
                         (rs, n) -> UUID.fromString(rs.getString(1)), gate)));
@@ -53,7 +55,10 @@ public final class ExaminerAccounts {
                 found = known.accounts();
             }
             read = new Read(found, now.plus(KEPT));
-            return found;
+            // Changed while it was being read: what was read may be the list of before, so it is neither kept nor believed.
+            if (changes.get() == seen) return found;
+            read = null;
+            return accounts();
         } finally {
             reading.unlock();
         }

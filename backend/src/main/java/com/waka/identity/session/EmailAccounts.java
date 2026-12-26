@@ -1238,7 +1238,7 @@ public final class EmailAccounts {
         try {
             if (TransactionSynchronizationManager.isActualTransactionActive()) throw failure(EmailException.Code.SERVICE_UNAVAILABLE);
             return operation.get();
-        } catch (EmailException | AccountDeletionException | com.waka.controls.ServicePausedException known) { throw known; }
+        } catch (EmailException | AccountDeletionException | com.waka.controls.ServicePausedException | com.waka.controls.ExaminerAccountException known) { throw known; }
         catch (SessionException session) {
             throw failure(switch (session.code()) {
                 case INVALID_REQUEST -> EmailException.Code.INVALID_REQUEST;

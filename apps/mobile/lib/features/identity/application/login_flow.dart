@@ -8,6 +8,7 @@ import '../data/login_client.dart';
 import '../data/login_models.dart';
 import '../data/login_store.dart';
 import '../data/profile_models.dart';
+import '../../../core/presentation/app_lock.dart';
 import '../../../core/presentation/language_choice.dart';
 
 /// Serializes user commands and persists their identity before any network effect.
@@ -48,6 +49,16 @@ class LoginFlow extends ChangeNotifier {
     } else {
       _examinerAccount = null;
     }
+  }
+
+  bool _signedIn = false;
+
+  /// Signed out, whatever the way: the simulated rides and the lock at the opening belonged to the person who left.
+  void _leaveNothing() {
+    _examinerAccount = null;
+    _examiner?.dispose();
+    _examiner = null;
+    unawaited(appLock.forget());
   }
 
   void _sayExaminer() {
@@ -700,6 +711,12 @@ class LoginFlow extends ChangeNotifier {
 
   void _changed() {
     if (_closed) return;
+    if (session != null) {
+      _signedIn = true;
+    } else if (_signedIn) {
+      _signedIn = false;
+      _leaveNothing();
+    }
     _sayExaminer();
     notifyListeners();
   }

@@ -69,10 +69,24 @@ public final class ExaminerSwitch {
         boolean on = !rows.isEmpty() && (boolean) rows.getFirst()[0];
         var under = sheet.engagements();
         String blocked = on ? null : account.equals(actor) ? "SELF" : sheet.team() ? "TEAM" : sheet.driver() ? "DRIVER"
-                : !"active".equals(sheet.state()) ? "NOT_ACTIVE" : under.rides() + under.voyages() + under.payments() > 0 ? "BUSY"
+                : !"active".equals(sheet.state()) ? "NOT_ACTIVE" : under.rides() + under.voyages() + under.payments() > 0 || goesOnByItself(account, now) ? "BUSY"
                 : Ledger.balance(admin.jdbc(), admin.gate(), Ledger.account(account)) != 0
                         || Ledger.balance(admin.jdbc(), admin.gate(), Ledger.earnings(account)) != 0 ? "MONEY" : null;
         return new Result(new ExaminerView(accountId, on, blocked, rows.isEmpty() ? null : (Instant) rows.getFirst()[1]), null);
+    }
+
+    /** A driver being looked for, a voyage asked for or a refund awaited: the server goes on with them without the person. */
+    private boolean goesOnByItself(String account, Instant now) {
+        return found("SELECT COUNT(*) FROM ride_search WHERE gate_hash=? AND client_account_id=? AND state='searching' AND expires_at>?", account, sql(now))
+                || found("SELECT COUNT(*) FROM voyage_request WHERE gate_hash=? AND client_account_id=? AND state='open' AND travel_day>=?", account,
+                        LocalDateTime.ofInstant(now, ZoneOffset.UTC).toLocalDate())
+                || found("SELECT COUNT(*) FROM refund_request WHERE gate_hash=? AND client_account_id=? AND state='pending'", account);
+    }
+    private boolean found(String sql, String account, Object... more) {
+        Object[] given = new Object[more.length + 2];
+        given[0] = admin.gate(); given[1] = account;
+        System.arraycopy(more, 0, given, 2, more.length);
+        return admin.jdbc().queryForObject(sql, Integer.class, given) > 0;
     }
 
     private static ExaminerView unwrap(Result result) {

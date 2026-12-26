@@ -1260,6 +1260,8 @@ class LoginClient
         // For the read, 404 is the normal answer of an account without an open candidature.
         if (status == 404 && command == null) return (404, null);
         throw ApplicationProblem(switch ((status, code)) {
+          // The demonstration keeps the file to itself: the session is fine (an app open while the account became an examiner's).
+          (403, 'EXAMINER_ACCOUNT') => ApplicationFailure.rejected,
           (401 || 403, _) => ApplicationFailure.denied,
           (404, _) => ApplicationFailure.notFound,
           (400 || 413 || 415, _) => ApplicationFailure.rejected,

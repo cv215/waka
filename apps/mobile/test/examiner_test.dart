@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
 import 'package:waka_mobile/core/platform/device_lock.dart';
 import 'package:waka_mobile/core/platform/stay_online_base.dart';
+import 'package:waka_mobile/core/presentation/app_lock.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/examiner_client.dart';
 import 'package:waka_mobile/features/identity/data/login_gateways.dart';
@@ -13,6 +14,7 @@ import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_models.dart';
 import 'package:waka_mobile/features/identity/presentation/examiner_strip.dart';
 import 'package:waka_mobile/features/payments/presentation/wallet_page.dart';
+import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart' show rideMessage;
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 
 import 'device_lock_test.dart' show FakeDeviceLock;
@@ -65,6 +67,32 @@ void main() {
     expect(login.gateway, same(server));
     expect(examinerNotice.value, isNull);
     login.dispose();
+  });
+
+  // Second review, 26 December 2026.
+  test('déconnecté, il ne reste rien de la démonstration ni du verrou pour la personne suivante', () async {
+    final server = ExaminerServer()..examiner = true;
+    final store = fixture.MemoryStore();
+    await store.write(LoginSnapshot(randomLoginId(), session: server.session));
+    final login = LoginFlow(server, store, examinerGateway: demo);
+    await login.initialize();
+    await login.checkAccount();
+    final first = login.gateway;
+    expect(first, isA<ExaminerClient>());
+    appLock.value = true;
+    await login.accountClosed('fermé');
+    expect(login.session, isNull);
+    expect(login.gateway, same(server));
+    expect(appLock.value, isFalse, reason: 'the lock belonged to the person who left');
+    expect(examinerNotice.value, isNull);
+    login.dispose();
+  });
+
+  test('ce que la démonstration ne couvre pas est dit tel quel, sans demander de se reconnecter', () {
+    expect(rideMessage(PhotoFailure.denied), 'La session est refusée. Reconnecte-toi.');
+    examinerNotice.value = const ExaminerNotice();
+    addTearDown(() => examinerNotice.value = null);
+    expect(rideMessage(PhotoFailure.denied), 'Compte d’examen : ici, seule la course simulée du chauffeur fonctionne.');
   });
 
   test('une course entière : demande, paiement, code du client, arrivée, et la part à 85 %', () async {

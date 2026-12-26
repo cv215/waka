@@ -55,6 +55,7 @@ import '../../../core/presentation/language_choice.dart';
 import 'car_pictures.dart';
 import '../../../core/presentation/boarding_qr.dart';
 import '../application/maps_setting.dart';
+import '../../identity/data/examiner_client.dart' show refusedSession;
 
 // The map and what is drawn on it live in their own file.
 part 'ride_map.dart';
@@ -66,7 +67,7 @@ part 'map_places.dart';
 const yaoundeCentre = RidePoint(3.848, 11.502);
 
 String rideMessage(PhotoFailure failure) => switch (failure) {
-  PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+  PhotoFailure.denied => refusedSession(),
   PhotoFailure.outsideServiceArea => tr('Ouimoon roule partout au Cameroun et dans le Nord de la France. Choisis un départ et une arrivée dans la même région.'),
   PhotoFailure.noRoute => tr('Aucune route praticable entre ces deux points. Choisis-en d’autres.'),
   // The server's cap for a city ride: 60 km of road, inside a city or from one town to another (founder, 21 December
