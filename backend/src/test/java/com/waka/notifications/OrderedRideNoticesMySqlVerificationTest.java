@@ -191,11 +191,31 @@ class OrderedRideNoticesMySqlVerificationTest {
         // Ordered then given up: no news. The next one of the same client still counts.
         clock.advance(3_600);
         UUID givenUp = order(CLIENT, "DOUALA");
-        jdbc.update("UPDATE ride_search SET state='cancelled',finished_at=? WHERE gate_hash=? AND id=?", utc(clock.instant()), gate, givenUp.toString());
+        giveUp(givenUp);
         clock.advance(40);
         assertEquals(NOTHING, notices.run(clock.instant()));
         order(CLIENT, "DOUALA");
         assertEquals(1, notices.run(clock.instant()).sent());
+    }
+
+    @Test void givingUpAndOrderingAgainForAnHourTellsNoMoreThanStaying() {
+        var notices = notices(account -> false);
+        open(PAUL); phone(PAUL); file(PAUL, "approved", clock.instant());
+        open(CLIENT);
+        int told = 0;
+        UUID last = null;
+        for (int minute = 0; minute < 60; minute++) {
+            if (minute % 2 == 0) {
+                if (last != null) giveUp(last);
+                last = order(CLIENT, "DOUALA");
+            }
+            told += notices.run(clock.instant()).sent();
+            clock.advance(60);
+        }
+        assertEquals(2, told, "once in each half hour");
+    }
+    private void giveUp(UUID search) {
+        jdbc.update("UPDATE ride_search SET state='cancelled' WHERE gate_hash=? AND id=?", gate, search.toString());
     }
 
     @Test void anOutageOfThePushServiceStopsTheRoundAndTheOthersGetTheirTurn() {

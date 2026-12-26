@@ -2073,7 +2073,7 @@ Fondateur : « met une notification qui signale à tout les chauffeur qu'une cou
 - **À qui** : chaque chauffeur validé (dossier ouvert ou en service), compte actif, avec un téléphone ou un navigateur inscrit et l'interrupteur allumé (allumé au départ), en ligne ou non.
 - **Quoi** : « Une course vient d’être commandée à Douala », ou le nombre et les villes quand il y en a plusieurs. Ni client, ni lieu, ni prix, ni identifiant. Sorte `ride_ordered`, canal sans sonnerie, gardée 10 minutes au plus par le service de notifications.
 - **Quand** : une ronde par minute ; dix minutes au moins entre deux messages au même chauffeur. L'heure est écrite avant l'envoi : ni redémarrage ni second serveur ne répète.
-- **Anti-abus** : une seule course comptée par client et par demi-heure ; ni une course déjà annulée ; ni la sienne pour un chauffeur ; ni celles du compte d'examen.
+- **Anti-abus** : une seule course comptée par client et par demi-heure ; ni une course déjà annulée (celle recommandée dans les 5 minutes compte, pour qui change de destination) ; ni la sienne pour un chauffeur ; ni celles du compte d'examen.
 - **À savoir** : la ronde envoie les messages un par un pendant 45 secondes, puis continue à la ronde suivante. Au-delà de quelques milliers de chauffeurs, il faudra envoyer à plusieurs en même temps.
 
 | Route | Corps | Réponse |

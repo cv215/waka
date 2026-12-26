@@ -32,7 +32,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * What was told is written down before anything leaves: neither a restart nor a second server tells it twice.
  */
 public final class OrderedRideNotices {
-    static final int SPACING_MINUTES = 10, CLIENT_MINUTES = 30, DRIVERS_PER_ROUND = 5000, RIDES_READ = 1000, TOWNS_NAMED = 3;
+    static final int SPACING_MINUTES = 10, CLIENT_MINUTES = 30, SECOND_THOUGHT_MINUTES = 5, DRIVERS_PER_ROUND = 5000, RIDES_READ = 1000, TOWNS_NAMED = 3;
     /** A little longer than the spacing: a ride ordered just after a message is in the next one. */
     static final Duration SPACING = Duration.ofMinutes(SPACING_MINUTES), RECENT = SPACING.plusMinutes(2), ROUND_BUDGET = Duration.ofSeconds(45);
     static final int STOP_AFTER_FAILURES = 20;
@@ -113,11 +113,16 @@ public final class OrderedRideNotices {
         return new Round(sent, failed, false);
     }
 
-    /** The rides ordered lately and still wanted, the first of each client in each half hour of the clock. */
+    /**
+     * The rides ordered lately and still wanted, the first of each client in each half hour of the clock. One given up and
+     * ordered again within {@value #SECOND_THOUGHT_MINUTES} minutes (another destination) still counts; giving up again and
+     * again does not light the phones each time.
+     */
     private List<Ordered> ordered(Instant now) {
         return jdbc.query("SELECT s.client_account_id,q.city_code,s.created_at FROM ride_search s JOIN quote q ON q.gate_hash=s.gate_hash AND q.id=s.quote_id "
                 + "WHERE s.gate_hash=? AND s.state<>'cancelled' AND s.created_at>? AND s.created_at<=? AND NOT EXISTS (SELECT 1 FROM ride_search e WHERE e.gate_hash=s.gate_hash "
-                + "AND e.client_account_id=s.client_account_id AND e.state<>'cancelled' AND e.created_at<s.created_at AND e.created_at>s.created_at - INTERVAL " + CLIENT_MINUTES + " MINUTE "
+                + "AND e.client_account_id=s.client_account_id AND e.created_at<s.created_at AND (e.state<>'cancelled' "
+                + "OR e.created_at<s.created_at - INTERVAL " + SECOND_THOUGHT_MINUTES + " MINUTE) AND e.created_at>s.created_at - INTERVAL " + CLIENT_MINUTES + " MINUTE "
                 + "AND FLOOR(TIMESTAMPDIFF(MINUTE,'2026-01-01',e.created_at)/" + CLIENT_MINUTES + ")=FLOOR(TIMESTAMPDIFF(MINUTE,'2026-01-01',s.created_at)/" + CLIENT_MINUTES + ")) "
                 + "ORDER BY s.created_at DESC,s.id LIMIT " + RIDES_READ, (rs, n) -> new Ordered(rs.getString(1), rs.getString(2), instant(rs, 3)),
                 gate, sql(now.minus(RECENT)), sql(now)).stream().filter(ride -> !examiner.test(UUID.fromString(ride.client))).toList();
