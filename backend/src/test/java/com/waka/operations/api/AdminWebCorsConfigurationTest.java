@@ -145,7 +145,7 @@ class AdminWebCorsConfigurationTest {
         String headers = "authorization,content-type,idempotency-key,x-waka-client-instance";
         MockMvc installed = mvc(admin + "," + app + "," + driver);
         for (String path : new String[] { "/api/v1/driver/presence", "/api/v1/driver/alert-settings", "/api/v1/me/connection-zone",
-                "/api/v1/me/nickname", "/api/v1/me/device" }) {
+                "/api/v1/me/nickname", "/api/v1/me/device", "/api/v1/me/contact-number", "/api/v1/driver/order-alert-settings" }) {
             for (String origin : new String[] { driver, app }) {
                 installed.perform(options(path).header("Origin", origin).header("Access-Control-Request-Method", "PUT")
                                 .header("Access-Control-Request-Headers", headers))
@@ -171,21 +171,26 @@ class AdminWebCorsConfigurationTest {
 
     /**
      * 12 December 2026: « Comment le chauffeur t'appelle » answered « Pas de réponse » on ouimoon.com, because its PUT
-     * route was missing from the list. Every PUT route of the app found in the code must be in it.
+     * route was missing from the list. Every PUT route of the app must be in it. 26 December 2026: read from the
+     * controllers themselves; the scan of the source missed a path written with a constant (the number, the order notice).
      */
     @Test void everyPutRouteOfTheAppIsAllowed() throws Exception {
-        java.util.regex.Pattern put = java.util.regex.Pattern.compile("@PutMapping\\(path = \"(/api/v1/[^\"]+)\"");
-        java.util.List<String> found = new java.util.ArrayList<>();
-        try (var files = java.nio.file.Files.walk(java.nio.file.Path.of("src/main/java"))) {
-            for (var file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
-                var matcher = put.matcher(java.nio.file.Files.readString(file));
-                while (matcher.find()) if (!matcher.group(1).startsWith("/api/v1/admin")) found.add(matcher.group(1));
+        var scan = new org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider(false);
+        scan.addIncludeFilter(new org.springframework.core.type.filter.AnnotationTypeFilter(org.springframework.stereotype.Controller.class));
+        java.util.Set<String> found = new java.util.TreeSet<>();
+        for (var bean : scan.findCandidateComponents("com.waka")) {
+            Class<?> controller = Class.forName(bean.getBeanClassName());
+            var above = org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(controller, org.springframework.web.bind.annotation.RequestMapping.class);
+            for (var method : controller.getDeclaredMethods()) {
+                var route = org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(method, org.springframework.web.bind.annotation.RequestMapping.class);
+                if (route == null || !java.util.List.of(route.method()).contains(org.springframework.web.bind.annotation.RequestMethod.PUT)) continue;
+                for (String start : above == null || above.path().length == 0 ? new String[] { "" } : above.path())
+                    for (String end : route.path().length == 0 ? new String[] { "" } : route.path()) found.add(start + end);
             }
         }
-        org.junit.jupiter.api.Assertions.assertTrue(found.contains("/api/v1/me/nickname"), "the scan reads the controllers");
-        for (String path : found) {
-            org.junit.jupiter.api.Assertions.assertTrue(AdminWebCorsConfiguration.APP_PUT.contains(path), path + " is missing from APP_PUT");
-        }
+        found.removeIf(path -> path.startsWith("/api/v1/admin/"));
+        assertTrue(found.contains("/api/v1/me/nickname") && found.contains("/api/v1/driver/presence"), "the scan reads the controllers");
+        assertEquals(java.util.List.of(), found.stream().filter(path -> !AdminWebCorsConfiguration.APP_PUT.contains(path)).toList(), "missing from APP_PUT");
     }
 
     /**

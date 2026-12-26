@@ -46,7 +46,9 @@ public class AdminWebCorsConfiguration implements WebMvcConfigurer {
             // 22 December 2026: where the person is, sent just after « Urgence » by the site of the drivers too (K82).
             "/api/v1/emergency-alerts/{alertId}/position",
             // 22 December 2026: « Mes offres sur mesure », on or off, in the site of the drivers too (K88).
-            "/api/v1/me/monthly-offer");
+            "/api/v1/me/monthly-offer",
+            // 26 December 2026: the WhatsApp number (K100) and the notice of an ordered ride (K102), in the site of the drivers too.
+            "/api/v1/me/contact-number", "/api/v1/driver/order-alert-settings");
     private final List<String> origins, administration;
 
     public AdminWebCorsConfiguration(@Value("${waka.admin-web.allowed-origins:}") String configured,
