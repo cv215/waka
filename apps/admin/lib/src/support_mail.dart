@@ -9,6 +9,7 @@ import 'governance_pages.dart' show shortDate;
 import 'media_files.dart' show MediaSaver;
 import 'media_files_none.dart' if (dart.library.js_interop) 'media_files_web.dart' as files;
 import 'models.dart';
+import 'reply_choices.dart';
 
 /// Founder, 13 December 2026: « Boîte assistance ». The members he allows, or the chief of the customer service allows in
 /// his service, read the e-mails received on assistance@ouimoon.com and answer them from the administration. The server
@@ -21,6 +22,54 @@ final mailCursor = RegExp(r'^[0-9]{1,15}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 final _reference = RegExp(r'^[A-HJ-NP-Z2-9]{8}$');
 final _control = RegExp(r'[\u0000-\u001f\u007f]');
 const _mailTypes = {'image/jpeg', 'image/png', 'image/webp', 'application/pdf'};
+
+const _hello = ReplyOption('hello', 'Bonjour', 'Bonjour,');
+const _safeMail = ReplyOption('security', 'Confidentialité',
+    'Pour votre sécurité, n’envoyez aucun document personnel, mot de passe ou code de connexion par e-mail.');
+const _signature = ReplyOption('signature', 'Signature', 'L’équipe d’assistance Ouimoon');
+
+const _privateReplies = [
+  _hello,
+  _safeMail,
+  ReplyOption('privacy', 'Mes données', 'Dans l’application Ouimoon, ouvrez « Compte », puis « Mes données ».'),
+  _signature,
+];
+
+const _supportReplies = [
+  _hello,
+  ReplyOption('step', 'Étape bloquée', 'À quelle étape de l’application rencontrez-vous une difficulté ?'),
+  ReplyOption('error', 'Message d’erreur',
+      'Quel message d’erreur voyez-vous ? Merci de retirer toute information personnelle avant de répondre.'),
+  _safeMail,
+  // Each line can be sent on its own. Never ask for a document by e-mail.
+  ReplyOption('identity', 'Pièce d’identité',
+      'Déposez votre carte d’identité ou votre passeport uniquement dans l’application Ouimoon.'),
+  ReplyOption('licence', 'Permis de conduire',
+      'Déposez votre permis de conduire uniquement dans l’application Ouimoon.'),
+  ReplyOption('registration', 'Carte grise',
+      'Déposez la carte grise du véhicule uniquement dans l’application Ouimoon.'),
+  ReplyOption('insurance', 'Assurance',
+      'Déposez votre attestation d’assurance uniquement dans l’application Ouimoon.'),
+  ReplyOption('inspection', 'Visite technique',
+      'Déposez le justificatif de visite technique uniquement dans l’application Ouimoon.'),
+  ReplyOption('owner', 'Autorisation du propriétaire',
+      'Déposez l’autorisation du propriétaire du véhicule uniquement dans l’application Ouimoon.'),
+  ReplyOption('transport', 'Licence de transport',
+      'Déposez votre licence de transport uniquement dans l’application Ouimoon.'),
+  ReplyOption('public-transport', 'Carte bleue de transport public',
+      'Déposez votre carte bleue de transport public uniquement dans l’application Ouimoon.'),
+  ReplyOption('paid-transport', 'Transport rémunéré',
+      'Déposez votre autorisation de transport rémunéré uniquement dans l’application Ouimoon.'),
+  ReplyOption('photos', 'Photos du véhicule',
+      'Ajoutez les photos du véhicule uniquement dans l’application Ouimoon.'),
+  _signature,
+];
+
+// A privacy conversation can be reopened in the inbox after the original request.
+bool _privacySubject(String subject) {
+  final title = subject.toLowerCase();
+  return title.contains('données') || title.contains('suppression de compte');
+}
 
 bool mailTextAccepted(String text) => text.trim().isNotEmpty && text.length <= mailMaxText;
 bool mailSubjectAccepted(String subject) =>
@@ -475,6 +524,8 @@ class _ConversationViewState extends State<_ConversationView> {
     final theme = Theme.of(context);
     final c = _conversation;
     final ready = mailTextAccepted(_answer.text) && !_sending;
+    final generic = c == null || !c.thread.verified || _privacySubject(c.thread.subject) ||
+        c.messages.any((m) => m.incoming && m.verified != true);
     return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 48), children: [
       Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -496,6 +547,10 @@ class _ConversationViewState extends State<_ConversationView> {
           if (c != null) for (final m in c.messages) _bubble(context, m),
           if (c != null) ...[
             const SizedBox(height: 16),
+            ReplyChoices(id: 'mail-answer', title: generic ? 'Choisir des phrases' : 'Phrases et pièces',
+                controller: _answer, maxLength: mailMaxText, enabled: !_sending, onChanged: () => setState(() {}),
+                options: generic ? _privateReplies : _supportReplies),
+            const SizedBox(height: 8),
             TextField(
               key: const Key('mail-answer'),
               controller: _answer,
@@ -565,13 +620,15 @@ class _ConversationViewState extends State<_ConversationView> {
 
 /// Opens « Écrire » already addressed: the answer to a request about personal data (22 December 2026). True once sent.
 Future<bool> writeFromSupport(BuildContext context, AgentSession session, {required String to, required String subject}) async =>
-    await showDialog<MailSent>(context: context, builder: (_) => _ComposeDialog(session: session, to: to, subject: subject)) != null;
+    await showDialog<MailSent>(context: context,
+        builder: (_) => _ComposeDialog(session: session, to: to, subject: subject, privacy: true)) != null;
 
 /// « Écrire »: a first e-mail to an address, from assistance@ouimoon.com.
 class _ComposeDialog extends StatefulWidget {
-  const _ComposeDialog({required this.session, this.to = '', this.subject = ''});
+  const _ComposeDialog({required this.session, this.to = '', this.subject = '', this.privacy = false});
   final AgentSession session;
   final String to, subject;
+  final bool privacy;
   @override
   State<_ComposeDialog> createState() => _ComposeDialogState();
 }
@@ -609,6 +666,7 @@ class _ComposeDialogState extends State<_ComposeDialog> {
     final address = _to.text.trim();
     final ready = mailAddressAccepted(address) && mailSubjectAccepted(_subject.text) && mailTextAccepted(_text.text) && !_busy;
     final ownDomain = address.toLowerCase().endsWith('ouimoon.com');
+    final generic = widget.privacy || _privacySubject(_subject.text);
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       title: const Text('Nouvel e-mail'),
@@ -622,6 +680,10 @@ class _ComposeDialogState extends State<_ComposeDialog> {
           TextField(key: const Key('mail-subject'), controller: _subject, enabled: !_busy, maxLength: mailMaxSubject,
               onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Objet', hintText: 'Votre course du 12 décembre')),
           const SizedBox(height: 4),
+          ReplyChoices(id: 'mail-text', title: generic ? 'Choisir des phrases' : 'Phrases et pièces',
+              controller: _text, maxLength: mailMaxText, enabled: !_busy, onChanged: () => setState(() {}),
+              options: generic ? _privateReplies : _supportReplies),
+          const SizedBox(height: 8),
           TextField(key: const Key('mail-text'), controller: _text, enabled: !_busy, minLines: 5, maxLines: 12, maxLength: mailMaxText,
               onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Message', alignLabelWithHint: true)),
           Text('Depuis $supportMailbox · Nom, heure et adresse journalisés.',

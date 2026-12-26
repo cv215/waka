@@ -7,6 +7,7 @@ import 'assistance_pages.dart' show DecisionDue, reasonDecoration;
 import 'finance_page.dart' show francs;
 import 'governance_pages.dart' show shortDate;
 import 'models.dart';
+import 'reply_choices.dart';
 
 /// The refusals of a refund, in the finance agent's words.
 String refundMessageFor(Object problem) => switch (problem is ApiProblem ? problem.code : null) {
@@ -269,14 +270,26 @@ class _RefusalDialogState extends State<_RefusalDialog> {
     final reserved = reservedReason(reason);
     final decoration = reasonDecoration('Motif du refus (code)', _reason.text, 'PREUVE_INSUFFISANTE');
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      contentPadding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
       title: const Text('Refuser le remboursement'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-        const Text('Le client lit « Remboursement refusé par la finance. », suivi de ton explication.'),
+        const Text('Le client et le chauffeur lisent « Remboursement refusé par la finance. », puis ton explication.'),
         TextField(controller: _reason, onChanged: (_) => setState(() {}),
             decoration: reserved ? decoration.copyWith(errorText: reservedReasonMessage) : decoration),
         TextField(controller: _text, maxLength: 1000, maxLines: 3,
             decoration: const InputDecoration(labelText: 'Explication jointe (facultative)')),
+        const SizedBox(height: 8),
+        ReplyChoices(id: 'refund', title: 'Ajouter des phrases', controller: _text, maxLength: 1000, maxBytes: 2000,
+            enabled: true, onChanged: () => setState(() {}), options: const [
+          ReplyOption('payment', 'Paiement via Ouimoon',
+              'Seul le montant payé via Ouimoon pour cette réservation peut être remboursé.'),
+          ReplyOption('balance', 'Sommes déjà rendues',
+              'Les sommes déjà remboursées sont déduites du montant qui peut encore être rendu.'),
+          ReplyOption('privacy', 'Sécurité du paiement',
+              'Gardez vos codes de paiement et vos coordonnées bancaires confidentiels.'),
+        ]),
       ])),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),

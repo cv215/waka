@@ -39,7 +39,8 @@ class JudgedItem {
 
 /// Un élément attendu que le candidat n'a pas envoyé (photo, pièce ou information du véhicule).
 class MissingItem {
-  const MissingItem(this.name, {this.information = false});
+  const MissingItem(this.name, {this.information = false, this.id = ''});
+  final String id;
   final String name;
   /// Une information du véhicule à compléter, plutôt qu'un fichier à envoyer.
   final bool information;
@@ -228,6 +229,15 @@ String proposeDetails(String action, String reasonCode, List<JudgedItem> items, 
     return _fit('$head\nÉléments concernés :', [for (final (n, p) in concerned) '• $n : $p.'], tail, concerned);
   }
   if (lines.isEmpty) return '';
+  // For a list of missing files, give the instruction once, not on every row.
+  if (toFix.isEmpty && missing.length > 1 && missing.every((m) => !m.information)) {
+    final allPhotos = missing.where((m) => m.name.startsWith('Photo « ')).length == 6;
+    return _fit('Il manque ${missing.length} éléments à ton dossier.', [
+      for (final m in missing)
+        if (!allPhotos || !m.name.startsWith('Photo « ')) '• ${m.name}',
+      if (allPhotos) '• Les 6 photos du véhicule',
+    ], 'Ajoute-les dans l’application, puis renvoie ton dossier.', lines);
+  }
   final one = lines.length == 1;
   final head = one
       ? 'Merci pour ton dossier. Un élément est à reprendre avant de pouvoir le valider :'
