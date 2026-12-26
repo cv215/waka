@@ -9,6 +9,7 @@ import 'core/presentation/waka_theme.dart';
 import 'features/home/application/new_version.dart';
 import 'features/home/presentation/update_required_page.dart';
 import 'features/identity/application/login_flow.dart';
+import 'features/identity/presentation/examiner_strip.dart';
 import 'features/identity/presentation/welcome_page.dart';
 
 class WakaApp extends StatelessWidget {
@@ -31,7 +32,7 @@ class WakaApp extends StatelessWidget {
         theme: buildWakaTheme(choice),
         // Over every screen: the Android app older than the build the administration asks for.
         // Under it, the lock the person may have switched on in Compte.
-        builder: (context, child) => UpdateGate(child: AppLockGate(quiet: () => newVersion.quiet, child: child!)),
+        builder: (context, child) => UpdateGate(child: AppLockGate(quiet: () => newVersion.quiet, child: ExaminerStrip(child: child!))),
         home: WelcomePage(flow: flow, animateLaunch: true),
       ),
     ),

@@ -3511,6 +3511,9 @@ const english = <String, String>{
   '{day} · aucun gain · {outcome}': '{day} · nothing earned · {outcome}',
   'Les courses que tu as conduites apparaîtront ici. Tes voyages sont dans l’onglet Voyages.':
       'The rides you have driven will appear here. Your trips are in the Trips tab.',
+  'Démonstration : course simulée, sans argent réel': 'Demo: simulated ride, no real money',
+  'Démonstration : le code du client est {code}': 'Demo: the client’s code is {code}',
+  'Merci, je t’attends.': 'Thank you, I am waiting for you.',
   'Verrou de l’application': 'App lock',
   'Ton visage, ton empreinte ou le code du téléphone à l’ouverture': 'Your face, your fingerprint or the phone’s code when you open the app',
   'Confirme que c’est toi pour allumer le verrou.': 'Confirm it is you to turn the lock on.',

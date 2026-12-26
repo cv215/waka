@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../data/driver_application_models.dart';
+import '../data/examiner_client.dart';
 import '../data/login_client.dart';
 import '../data/login_models.dart';
 import '../data/login_store.dart';
@@ -12,16 +13,53 @@ import '../../../core/presentation/language_choice.dart';
 /// Serializes user commands and persists their identity before any network effect.
 class LoginFlow extends ChangeNotifier {
   LoginFlow(
-    this.gateway,
+    this._server,
     this.store, {
     ProfileGateway? profileGateway,
     DriverApplicationGateway? applicationGateway,
-  }) : profileGateway = profileGateway ?? (gateway is ProfileGateway ? gateway as ProfileGateway : null),
-       applicationGateway = applicationGateway ??
-           (gateway is DriverApplicationGateway ? gateway as DriverApplicationGateway : null);
-  final LoginGateway gateway;
+    ExaminerClient Function()? examinerGateway,
+  }) : profileGateway = profileGateway ?? (_server is ProfileGateway ? _server as ProfileGateway : null),
+       _applications = applicationGateway ??
+           (_server is DriverApplicationGateway ? _server as DriverApplicationGateway : null),
+       _makeExaminer = examinerGateway ??
+           (_server is LoginClient ? (() => ExaminerClient(_server.configuration)) : null);
+  /// Who signs in, who the account is and signing out: always the server itself.
+  final LoginGateway _server;
+  final DriverApplicationGateway? _applications;
+  final ExaminerClient Function()? _makeExaminer;
+  /// The account the server last called an examiner's (founder, 25 December 2026), and its simulated rides. Kept while the
+  /// session is being confirmed again: the screens never fall back on the real server in between.
+  String? _examinerAccount;
+  ExaminerClient? _examiner;
+  bool get _examined => _examiner != null && _examinerAccount != null && session?.accountId == _examinerAccount;
+  /// What the screens ask: the server, or the demonstration of an examiner's account.
+  LoginGateway get gateway => _examined ? _examiner! : _server;
+  DriverApplicationGateway? get applicationGateway => _examined ? _examiner : _applications;
   final ProfileGateway? profileGateway;
-  final DriverApplicationGateway? applicationGateway;
+
+  void _knowExaminer(LoginAccount account) {
+    final make = _makeExaminer;
+    if (account.examiner && make != null) {
+      if (_examinerAccount != account.accountId) {
+        _examiner?.dispose();
+        _examiner = make();
+      }
+      _examinerAccount = account.accountId;
+    } else {
+      _examinerAccount = null;
+    }
+  }
+
+  void _sayExaminer() {
+    if (!_examined || _closed) {
+      if (_saysExaminer) examinerNotice.value = null;
+      _saysExaminer = false;
+    } else if (!_saysExaminer) {
+      _saysExaminer = true;
+      examinerNotice.value = const ExaminerNotice();
+    }
+  }
+  bool _saysExaminer = false;
   final LoginStore store;
   ApplicationFailure? applicationFailure;
   DriverApplicationSnapshot? _application;
@@ -82,7 +120,7 @@ class LoginFlow extends ChangeNotifier {
   /// the person goes back. After a restart, the person starts again.
   String? _signUpEmail, _signUpPassword, _signUpId, _resetEmail, _resetId;
 
-  EmailSignInGateway? get _email => gateway is EmailSignInGateway ? gateway as EmailSignInGateway : null;
+  EmailSignInGateway? get _email => _server is EmailSignInGateway ? _server as EmailSignInGateway : null;
   bool get emailSupported => _email != null;
   /// The address the sign-up code was sent to, while that code waits.
   String? get signUpEmail => _signUpId == null ? null : _signUpEmail;
@@ -252,7 +290,7 @@ class LoginFlow extends ChangeNotifier {
   /// Google sign-in (founder, 3 December 2026): the ID token from Google's own sign-in opens the account linked to this
   /// Google account, or a new one. Each token opens one session only; after a lost answer, a new Google sign-in follows.
   Future<void> signInWithGoogle(String idToken) => _run(() async {
-    final google = gateway is GoogleSignInGateway ? gateway as GoogleSignInGateway : null;
+    final google = _server is GoogleSignInGateway ? _server as GoogleSignInGateway : null;
     if (google == null || session != null || !isGoogleIdToken(idToken)) {
       throw const LoginProblem(LoginFailure.invalid);
     }
@@ -291,7 +329,7 @@ class LoginFlow extends ChangeNotifier {
     // A changed device clock must not extend a server-confirmed session.
     final elapsed = Stopwatch()..start();
     try {
-      final received = await gateway.me(sent, _snapshot!.client);
+      final received = await _server.me(sent, _snapshot!.client);
       // A pending profile command must survive revalidation: its key alone can recover the outcome.
       final updated = _snapshot!.withSession(received.refresh(sent));
       _snapshot = updated;
@@ -299,6 +337,7 @@ class LoginFlow extends ChangeNotifier {
       await store.write(updated);
       sessionSaved = true;
       _account = received;
+      _knowExaminer(received);
       _serverElapsed = elapsed;
       _confirmedNow = true;
       await _readProfile();
@@ -598,7 +637,7 @@ class LoginFlow extends ChangeNotifier {
     await store.write(pending);
     bool alreadyInvalid = false;
     try {
-      await gateway.revoke(
+      await _server.revoke(
         pending.session!,
         pending.client,
         pending.logoutKey!,
@@ -660,7 +699,9 @@ class LoginFlow extends ChangeNotifier {
   }
 
   void _changed() {
-    if (!_closed) notifyListeners();
+    if (_closed) return;
+    _sayExaminer();
+    notifyListeners();
   }
 
   void _forgetConfirmation() {
@@ -680,10 +721,13 @@ class LoginFlow extends ChangeNotifier {
     _closed = true;
     _forgetEmailSteps();
     _forgetConfirmation();
-    gateway.dispose();
-    if (!identical(profileGateway, gateway)) profileGateway?.dispose();
-    if (!identical(applicationGateway, gateway) && !identical(applicationGateway, profileGateway)) {
-      applicationGateway?.dispose();
+    // Not while the screens are being taken down: the strip over them listens.
+    scheduleMicrotask(_sayExaminer);
+    _examiner?.dispose();
+    _server.dispose();
+    if (!identical(profileGateway, _server)) profileGateway?.dispose();
+    if (!identical(_applications, _server) && !identical(_applications, profileGateway)) {
+      _applications?.dispose();
     }
     super.dispose();
   }

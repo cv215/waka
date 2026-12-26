@@ -24,6 +24,8 @@ public final class ExaminerWall implements Consumer<UUID> {
             Pattern.compile("PUT /api/v1/me/(nickname|device|connection-zone|notification-language)"),
             Pattern.compile("POST /api/v1/me/(changes|push-devices|push-devices/forget|notification-preferences|welcome|account-deletion-codes)"),
             Pattern.compile("POST /api/v1/me/account-deletion-codes/[^/]+/verifications"),
+            // To his own phone only.
+            Pattern.compile("POST /api/v1/me/activity-notifications/(opened|trial)"),
             Pattern.compile("POST /api/v1/places/(suggestions|locations)"),
             Pattern.compile("POST /api/v1/voyage-places/search"),
             Pattern.compile("POST /api/v1/voyage-times"),

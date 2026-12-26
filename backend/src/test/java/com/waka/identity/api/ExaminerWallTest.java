@@ -21,6 +21,7 @@ class ExaminerWallTest {
             "PUT /api/v1/me/connection-zone", "PUT /api/v1/me/notification-language", "POST /api/v1/me/changes", "POST /api/v1/me/push-devices",
             "POST /api/v1/me/push-devices/forget", "POST /api/v1/me/notification-preferences", "POST /api/v1/me/welcome",
             "POST /api/v1/me/account-deletion-codes", "POST /api/v1/me/account-deletion-codes/{codeId}/verifications",
+            "POST /api/v1/me/activity-notifications/opened", "POST /api/v1/me/activity-notifications/trial",
             "POST /api/v1/places/suggestions", "POST /api/v1/places/locations", "POST /api/v1/voyage-places/search", "POST /api/v1/voyage-times",
             "POST /api/v1/voyages/search");
 

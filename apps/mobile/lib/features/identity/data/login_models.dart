@@ -230,10 +230,14 @@ class LoginAccount {
     this.absoluteExpiresAt,
     this.idleExpiresAt,
     this.serverTime,
+    this.examiner,
   );
 
   final String accountId, sessionId;
   final DateTime absoluteExpiresAt, idleExpiresAt, serverTime;
+  /// The account of Google Play's examiner (founder, 25 December 2026): the server then sends `true`, and nothing at all
+  /// for everybody else.
+  final bool examiner;
 
   factory LoginAccount.parse(Object? value, LoginSession sent) {
     final map = exactObject(value, {
@@ -244,6 +248,7 @@ class LoginAccount {
       'accountState',
       'roles',
       'serverTime',
+      if (value is Map && value.containsKey('examiner')) 'examiner',
     });
     final roles = map['roles'];
     if (map['accountId'] != sent.accountId ||
@@ -251,7 +256,8 @@ class LoginAccount {
         map['accountState'] != 'ACTIVE' ||
         roles is! List ||
         roles.length != 1 ||
-        roles.single != 'CLIENT') {
+        roles.single != 'CLIENT' ||
+        (map.containsKey('examiner') && map['examiner'] != true)) {
       throw const LoginProblem(LoginFailure.invalidResponse);
     }
     final absolute = utcDate(map['absoluteExpiresAt']);
@@ -263,7 +269,7 @@ class LoginAccount {
         idle.isAfter(absolute)) {
       throw const LoginProblem(LoginFailure.invalidResponse);
     }
-    return LoginAccount._(sent.accountId, sent.id, absolute, idle, serverTime);
+    return LoginAccount._(sent.accountId, sent.id, absolute, idle, serverTime, map['examiner'] == true);
   }
 
   LoginSession refresh(LoginSession sent) {
