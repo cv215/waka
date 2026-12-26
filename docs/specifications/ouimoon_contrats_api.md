@@ -2084,3 +2084,24 @@ Fondateur : « met une notification qui signale à tout les chauffeur qu'une cou
 **Ordre de mise en ligne (K100 à K102).** Le serveur, l'administration et le site ensemble ; la page de confidentialité part avec le site. L'ancienne application continue de marcher, sauf pour un premier dossier chauffeur : elle ne sait pas demander le numéro.
 
 Preuves : `NumbersAndLotsMySqlVerificationTest`, `OrderedRideNoticesMySqlVerificationTest`, `NumbersAndLotsControllerTest`, `ExaminerWallTest`, `AccountDeletionMySqlVerificationTest`.
+
+### K103 - L'accueil de l'administration commence par les statistiques (26 décembre 2026)
+
+Fondateur : « quand on ouvre la page, la première des choses que l'administrateur doit tomber, c'est les statistiques de la plateforme », avec le nombre de personnes, de clients et de chauffeurs, le solde, les nouveaux inscrits, les personnes parties, les transactions, « sur une année, sur 7 jours, sur un mois ». Aucune migration.
+
+| Route | Paramètre | Réponse |
+|---|---|---|
+| `GET /api/v1/admin/overview` | Exactement `?period=7d`, `?period=30d` ou `?period=1y`, sinon 400 ; aucun corps. Session administrative. | 200, `no-store`. Ni `STATISTICS` ni `FINANCE` : 403 `ACTION_NOT_ALLOWED`. |
+
+- **Droits, contrôlés à chaque appel.** `people` (personnes et courses) demande `STATISTICS`, `money` demande `FINANCE`. Une partie interdite vaut `null`, et la page ne la montre pas. Le fondateur voit tout ; suppléant, marketing et publicité voient les personnes et les courses sans l'argent ; les finances voient l'argent seul ; les autres gardent leur page de travail.
+- **Forme** : `{"period", "from", "to", "beforeFrom", "beforeTo", "openedOn", "people", "money"}`. Que des nombres et des dates : ni nom, ni identifiant, ni lieu.
+- **`people`** : `accounts` (comptes qui existent), `drivers` (dossier accepté, en service), `clients` (tous les autres) ; `openedApp` (ont utilisé Ouimoon pendant la période) ; `away` (pas revenus depuis 30 jours, à ce jour) ; `newAccounts`, `closedAccounts` (suppressions demandées et non annulées), `ridesFinished`, `ridesFailed` (annulées par le client ou le chauffeur, client absent), `voyageSeatsBoarded` ; `series`, une barre par jour, ou par mois sur un an ; `baselines`, les remises à zéro qui touchent ces chiffres.
+- **`money`** : `ownXaf`, ce qui appartient à Ouimoon (commissions et frais, moins les offres et les bonus), avant les frais que SasPay garde, absents du grand livre ; `keptForPeopleXaf`, l'argent des clients et des chauffeurs ; `expectedAtProviderXaf`, leur somme, attendue chez SasPay d'après le grand livre ; `earnedXaf` sur la période ; `received` et `sent`, le Mobile Money vraiment arrivé et les retraits vraiment partis (nombre et montant) ; `series`.
+- **Comparaison** : `before` donne la même durée juste avant, arrêtée à la même heure. Il vaut `null`, jamais zéro, si Ouimoon n'était pas encore ouvert ou si le compteur a été remis à zéro depuis ; la page écrit alors « Pas encore de comparaison ».
+- **Charge** : lecture seule, après le contrôle des droits, hors des verrous. Un seul calcul à la fois ; le résultat est gardé 60 secondes en mémoire, les deux parties séparément. Le grand livre est lu deux fois par calcul, d'une traite, quel que soit le nombre de chiffres. Mesuré sur un poste chargé, avec 64 Mo de mémoire pour MySQL : environ 0,3 s pour 30 000 lignes et 2 à 3 s pour 307 000 ; une requête est coupée à 3 s. Vers 200 000 lignes (environ 50 000 courses), ajouter les index `(gate_hash, debit_account, created_at, amount_xaf, journal)` et `(gate_hash, credit_account, created_at, amount_xaf, journal)` : 30 à 80 ms par lecture sur 307 000 lignes.
+
+**La page.** « Accueil » remplace « Aujourd'hui » et ouvre l'administration de toute personne qui a `STATISTICS` ou `FINANCE`. En haut, sans défiler : inscrits, clients, chauffeurs et solde ; puis 7 jours, 1 mois ou 1 an, avec les nouveaux inscrits, l'argent reçu et les courses, leur graphique et leur comparaison. Chaque chiffre a sa définition sous « Que compte chaque chiffre ? » et sa valeur exacte dans le tableau. Dessous, rien n'est retiré : « À traiter », les accès directs et l'activité du jour. Une urgence reste annoncée en haut, à côté du titre, et dans l'onglet « À traiter ».
+
+**Ordre de mise en ligne.** Le serveur et l'administration ensemble : une page sans la nouvelle route dirait que les chiffres n'ont pas pu être lus.
+
+Preuves : `AdminOverviewMySqlVerificationTest` (chaque chiffre, les droits, la mémoire, les périodes, avant l'ouverture), `AdminOverviewPeriodTest` (chaque jour de deux années), `AdminOverviewControllerTest`, et côté administration `overview_test.dart`, `workspace_test.dart`, `admin_layout_test.dart`.

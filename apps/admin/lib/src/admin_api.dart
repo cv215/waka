@@ -13,6 +13,7 @@ import 'filed_documents.dart';
 import 'incident_context.dart';
 import 'models.dart';
 import 'money_controls.dart' show MoneyControls;
+import 'overview_models.dart';
 import 'people.dart';
 import 'staff_notices.dart' show NoticeSettings, StaffNoticePage;
 import 'support_mail.dart';
@@ -695,6 +696,11 @@ class AdminApi {
       throw const ApiProblem(0, null);
     }
   }
+
+  /// K103: the figures at the top of the home page. The server sends each part only to who may read it.
+  Future<PlatformOverview> overview(ClientSession session, String clientRef, AdminSession admin, OverviewPeriod period) async =>
+      PlatformOverview.parse(await _json('GET', '/api/v1/admin/overview?period=${period.code}', 200, session: session, clientRef: clientRef,
+          admin: admin), period: period);
 
   /// E6: aggregate counts over 7, 30 or 90 days (Douala time, today included).
   Future<StatisticsView> statistics(ClientSession session, String clientRef, AdminSession admin, int days) async {

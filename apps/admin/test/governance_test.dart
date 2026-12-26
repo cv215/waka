@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,8 @@ import 'package:waka_admin/src/admin_api.dart';
 import 'package:waka_admin/src/agent_session.dart';
 import 'package:waka_admin/src/governance_pages.dart';
 import 'package:waka_admin/src/models.dart';
+
+import 'overview_test.dart' as home;
 
 String now() => DateTime.now().toUtc().toIso8601String();
 String id() => randomKey();
@@ -32,8 +35,8 @@ Map<String, Object?> auditJson(int number) => {
 
 class Server {
   final requests = <http.Request>[];
-  final Map<String, List<http.Response Function(http.Request)>> routes = {};
-  void on(String route, http.Response Function(http.Request) answer) => routes.putIfAbsent(route, () => []).add(answer);
+  final Map<String, List<FutureOr<http.Response> Function(http.Request)>> routes = {};
+  void on(String route, FutureOr<http.Response> Function(http.Request) answer) => routes.putIfAbsent(route, () => []).add(answer);
   late final client = MockClient((request) async {
     requests.add(request);
     final answers = routes['${request.method} ${request.url.path}'];
@@ -44,6 +47,10 @@ class Server {
       return json(200, {'agreed': 0, 'nextAt': '2027-01-01T05:00:00Z', 'months': []});
     }
     if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/driver-pieces') return json(200, {'items': [], 'next': null});
+    // K103: the figures at the top of the home page.
+    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/overview') {
+      return json(200, home.overview(request.url.queryParameters['period']!));
+    }
     // Nor any expired paper of a car (K99).
     if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/expired-car-papers') return json(200, []);
     // 22 December 2026: the home also reads what only the bell knew: nothing waits unless a test says otherwise.

@@ -24,6 +24,9 @@ const _weekdays = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 
 String _dayNumber(DateTime d) => d.day == 1 ? '1er' : '${d.day}';
 String dayLabel(DateTime d) => '${_dayNumber(d)} ${monthNames[d.month - 1]}';
 String shortDayLabel(DateTime d) => '${d.day} ${_shortMonths[d.month - 1]}';
+/// A bar that stands for a whole month: « Octobre 2026 », « oct. 2026 ».
+String longMonthLabel(DateTime d) => '${monthNames[d.month - 1][0].toUpperCase()}${monthNames[d.month - 1].substring(1)} ${d.year}';
+String shortMonthLabel(DateTime d) => '${_shortMonths[d.month - 1]} ${d.year}';
 String longDayLabel(DateTime d) {
   final w = _weekdays[d.weekday - 1];
   return '${w[0].toUpperCase()}${w.substring(1)} ${dayLabel(d)}';
@@ -395,8 +398,16 @@ class _Figure extends StatelessWidget {
 /// or the arrow keys read one day; without them the line above gives the highest day, and the table gives every day.
 class DailyBars extends StatefulWidget {
   const DailyBars({super.key, required this.title, required this.singular, required this.plural, required this.nothing,
-      required this.period, required this.days, required this.values});
+      required this.period, required this.days, required this.values, this.bare = false, this.monthly = false, this.height = 136,
+      this.table = 'Chaque jour est dans le tableau plus bas.'});
   final String title, singular, plural, nothing, period;
+  /// Under a figure that already names it (the home page): no frame and no title of its own.
+  final bool bare;
+  /// One column per month instead of one per day.
+  final bool monthly;
+  final double height;
+  /// Where the exact values are, for a screen reader.
+  final String table;
   final List<DateTime> days;
   final List<int> values;
   @override
@@ -415,7 +426,6 @@ class _ChartColors {
 class _DailyBarsState extends State<DailyBars> {
   int? _selected;
   final _focus = FocusNode(debugLabel: 'Graphique');
-  static const _height = 136.0;
 
   @override
   void initState() {
@@ -441,6 +451,10 @@ class _DailyBarsState extends State<DailyBars> {
       _selected ??= widget.values.length - 1;
     }
   });
+
+  String _when(DateTime d) => widget.monthly ? 'en ${longMonthLabel(d).toLowerCase()}' : 'le ${dayLabel(d)}';
+  String _long(DateTime d) => widget.monthly ? longMonthLabel(d) : longDayLabel(d);
+  String _short(DateTime d) => widget.monthly ? shortMonthLabel(d) : shortDayLabel(d);
 
   /// French counts 0 and 1 in the singular.
   String _words(int n) => '${grouped(n)} ${n <= 1 ? widget.singular : widget.plural}';
@@ -485,8 +499,8 @@ class _DailyBarsState extends State<DailyBars> {
     final peak = values.indexOf(max);
     final top = _top(max);
     final selected = _selected != null && _selected! < values.length ? _selected : null;
-    final readout = selected != null ? '${longDayLabel(days[selected])} : ${_words(values[selected])}'
-        : max == 0 ? widget.nothing : 'Plus haut : ${_words(max)} le ${dayLabel(days[peak])}';
+    final readout = selected != null ? '${_long(days[selected])} : ${_words(values[selected])}'
+        : max == 0 ? widget.nothing : 'Plus haut : ${_words(max)} ${_when(days[peak])}';
     final tickStyle = (text.bodySmall ?? const TextStyle()).copyWith(fontSize: 12,
         fontFeatures: const [FontFeature.tabularFigures()]);
     final scale = MediaQuery.textScalerOf(context);
@@ -495,17 +509,23 @@ class _DailyBarsState extends State<DailyBars> {
     final gutter = tick.width + 8;
     tick.dispose();
     final summary = '${widget.title}, ${widget.period.replaceFirst('Du', 'du')}. '
-        '${max == 0 ? widget.nothing : 'Plus haut : ${_words(max)} le ${dayLabel(days[peak])}.'} Chaque jour est dans le tableau plus bas.';
+        '${max == 0 ? widget.nothing : 'Plus haut : ${_words(max)} ${_when(days[peak])}.'} ${widget.table}';
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      decoration: BoxDecoration(color: colors.surface, borderRadius: AdminRadii.tile,
+      padding: widget.bare ? EdgeInsets.zero : const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      decoration: widget.bare ? null : BoxDecoration(color: colors.surface, borderRadius: AdminRadii.tile,
           border: Border.all(color: _focus.hasFocus ? AdminColors.ink : AdminColors.line, width: _focus.hasFocus ? 2 : 1)),
+      // Without a frame, the keyboard's place is drawn around the chart only while it is there.
+      foregroundDecoration: widget.bare && _focus.hasFocus
+          ? BoxDecoration(borderRadius: AdminRadii.control, border: Border.all(color: AdminColors.ink, width: 2)) : null,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(widget.title, style: text.titleMedium),
-        const SizedBox(height: 2),
-        Semantics(liveRegion: true, child: Text(readout, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: text.bodyMedium?.copyWith(color: AdminColors.mute, fontFeatures: [FontFeature.tabularFigures()]))),
-        const SizedBox(height: 10),
+        if (!widget.bare) ...[
+          Text(widget.title, style: text.titleMedium),
+          const SizedBox(height: 2),
+        ],
+        Semantics(liveRegion: true, child: Text(readout, maxLines: widget.bare ? 1 : 2, overflow: TextOverflow.ellipsis,
+            style: (widget.bare ? text.bodySmall : text.bodyMedium)?.copyWith(color: AdminColors.mute,
+                fontFeatures: const [FontFeature.tabularFigures()]))),
+        SizedBox(height: widget.bare ? 6 : 10),
         Semantics(
           label: summary,
           child: ExcludeSemantics(child: Focus(
@@ -521,7 +541,7 @@ class _DailyBarsState extends State<DailyBars> {
                 onHorizontalDragUpdate: (d) => _pick(d.localPosition.dx, box.maxWidth, gutter),
                 child: CustomPaint(
                   key: const ValueKey('daily-bars'),
-                  size: Size(box.maxWidth, _height),
+                  size: Size(box.maxWidth, widget.height),
                   painter: _BarsPainter(values: values, top: top, gutter: gutter, selected: selected, colors: colors,
                       tickStyle: tickStyle, scale: scale),
                 ),
@@ -531,8 +551,8 @@ class _DailyBarsState extends State<DailyBars> {
         ),
         const SizedBox(height: 6),
         ExcludeSemantics(child: Padding(padding: EdgeInsets.only(left: gutter), child: Row(children: [
-          Expanded(child: Text(shortDayLabel(days.first), style: tickStyle)),
-          Expanded(child: Text(shortDayLabel(days.last), style: tickStyle, textAlign: TextAlign.end)),
+          Expanded(child: Text(_short(days.first), style: tickStyle)),
+          Expanded(child: Text(_short(days.last), style: tickStyle, textAlign: TextAlign.end)),
         ]))),
       ]),
     );

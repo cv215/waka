@@ -13,6 +13,7 @@ import 'finance_page.dart' show FinancePage;
 import 'founder_notes_page.dart';
 import 'governance_pages.dart';
 import 'media_page.dart';
+import 'overview_section.dart';
 import 'pages.dart';
 import 'people_page.dart';
 import 'promotions_page.dart';
@@ -26,8 +27,9 @@ import 'tasks.dart';
 import 'team_page.dart';
 import 'zones_page.dart';
 
-/// Direction B, « File de travail » (founder, 4 December 2026): every agent lands on the work that waits for them. The
-/// founder starts on « Aujourd'hui »; an agent with several kinds of work on « À traiter »; an agent with one kind of work
+/// Direction B, « File de travail » (founder, 4 December 2026): every agent lands on the work that waits for them. K103
+/// (founder, 26 December 2026): whoever may read the platform's figures, the people's or the money's, starts on « Accueil »,
+/// the figures first and the work under them; an agent with several kinds of work on « À traiter »; one with a single kind
 /// straight on it. A computer has tabs and a grouped menu, a phone four tabs at most.
 class _Info {
   const _Info(this.label, this.short, this.icon, this.selected);
@@ -36,7 +38,7 @@ class _Info {
 }
 
 const _infos = {
-  AdminSection.today: _Info('Aujourd’hui', 'Aujourd’hui', Icons.wb_sunny_outlined, Icons.wb_sunny),
+  AdminSection.today: _Info('Accueil', 'Accueil', Icons.home_outlined, Icons.home),
   AdminSection.tasks: _Info('À traiter', 'À traiter', Icons.inbox_outlined, Icons.inbox),
   AdminSection.controls: _Info('Commandes', 'Commandes', Icons.power_settings_new_outlined, Icons.power_settings_new),
   AdminSection.applications: _Info('Candidatures', 'Candidatures', Icons.badge_outlined, Icons.badge),
@@ -81,7 +83,7 @@ List<AdminSection> sectionsFor(AgentSession s) {
   final tools = [s.canExamine, s.canAssist, s.canFinance, s.canSeePromotions, s.canHandlePrivacy, s.canSeeStatistics,
     s.canManageMedia, s.canManageTeam, s.canReadAudit, s.canSeeConnectionZones, s.canUseSupportMail].where((held) => held).length;
   final held = {
-    if (s.canManageGrants) AdminSection.today,
+    if (s.canManageGrants || OverviewSection.shownTo(s)) AdminSection.today,
     if (s.canManageGrants || kindsOfWork >= 2 || (s.canManageEmailBudget && tools >= 1)) AdminSection.tasks,
     // Founder, 21 December 2026 (« une main mise total sur l'app »): his alone.
     if (s.canManageGrants) AdminSection.controls,
@@ -450,7 +452,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
 
   NavigationDestination _destination(AdminSection section) {
     final info = _infos[section]!;
-    final count = section == AdminSection.tasks && _section != AdminSection.today && _section != AdminSection.tasks
+    final count = section == AdminSection.tasks && _section != AdminSection.tasks
         ? _board.tasks?.length ?? 0 : 0;
     Widget badge(IconData icon) => Badge(isLabelVisible: count > 0, backgroundColor: AdminColors.ink,
         textColor: AdminColors.paper, label: Text(count > 99 ? '99+' : '$count'), child: Icon(icon));
@@ -652,7 +654,9 @@ class _DesktopNav extends StatelessWidget {
             child: Container(padding: const EdgeInsets.symmetric(horizontal: 14), height: 46, child: Row(children: [
               Text(info.label, style: text.titleSmall?.copyWith(fontSize: 14,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? AdminColors.accent : AdminColors.soft)),
-              if (current != AdminSection.today && current != section) _SectionCount(section, board),
+              // On the home page the work is under the figures: how much waits is said here, once.
+              if (current != section && (current != AdminSection.today || section == AdminSection.tasks
+                  || !sections.contains(AdminSection.tasks))) _SectionCount(section, board),
             ])),
           ),
         ));
@@ -716,12 +720,31 @@ class _SectionGrid extends StatelessWidget {
   });
 }
 
-/// The founder's morning: what waits, the money expected at the provider, the team, and the most urgent lines.
-class TodayPage extends StatelessWidget {
+/// The home page (K103): the platform's figures first, then what waits, the direct links and the activity of the week. Each
+/// agent finds here only what their own rights allow.
+class TodayPage extends StatefulWidget {
   const TodayPage({super.key, required this.board, required this.onOpen, required this.onGo});
   final TaskBoard board;
   final ValueChanged<AdminTask> onOpen;
   final ValueChanged<AdminSection> onGo;
+  @override
+  State<TodayPage> createState() => _TodayPageState();
+}
+
+class _TodayPageState extends State<TodayPage> {
+  final _figures = GlobalKey<OverviewSectionState>();
+  TaskBoard get board => widget.board;
+  ValueChanged<AdminTask> get onOpen => widget.onOpen;
+  ValueChanged<AdminSection> get onGo => widget.onGo;
+
+  Future<void> _refresh() => Future.wait([board.load(), if (_figures.currentState != null) _figures.currentState!.load()]);
+
+  /// Where all that waits is listed: « À traiter », or the one kind of work of this agent.
+  AdminSection get _queue {
+    final held = sectionsFor(board.session);
+    return const [AdminSection.tasks, AdminSection.applications, AdminSection.assistance, AdminSection.finance, AdminSection.privacy,
+      AdminSection.supportMail, AdminSection.promotions, AdminSection.emailBudget].firstWhere(held.contains, orElse: () => held.first);
+  }
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(animation: board, builder: (context, _) {
@@ -730,7 +753,7 @@ class TodayPage extends StatelessWidget {
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final total = tasks?.length ?? 0, urgent = board.urgent;
     final invitations = team?.invitations.where((i) => i.state == 'pending').length ?? 0;
-    final links = <Widget>[
+    final links = !board.readsSummary ? const <Widget>[] : <Widget>[
       if (s.canExamine)
         _Shortcut(label: 'Candidatures', value: tasks == null ? '' : grouped(board.count(AdminSection.applications)),
             onTap: () => onGo(AdminSection.applications)),
@@ -757,7 +780,7 @@ class TodayPage extends StatelessWidget {
       final limit = split ? 8 : narrow ? urgent.clamp(2, 3) : 4;
       final top = (tasks ?? const <AdminTask>[]).take(limit).toList();
       final work = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _QueueHeading(total: tasks?.length, urgent: urgent, partial: partial, onTap: () => onGo(AdminSection.tasks)),
+        _QueueHeading(total: tasks?.length, urgent: urgent, partial: partial, onTap: () => onGo(_queue)),
         if (partial) ...[
           if (total == 0) Text('Une partie n’a pas pu être lue.', style: text.titleSmall?.copyWith(color: AdminColors.red)),
           for (final problem in board.problems) _Problem(problem),
@@ -783,12 +806,32 @@ class TodayPage extends StatelessWidget {
           activity,
         ],
       ]);
-      return RefreshIndicator(onRefresh: board.load, color: AdminColors.ink, child: ListView(
+      final figures = OverviewSection.shownTo(s);
+      return RefreshIndicator(onRefresh: _refresh, color: AdminColors.ink, child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(side, narrow ? 12 : 24, side, 24),
+        padding: EdgeInsets.fromLTRB(side, narrow ? 6 : 14, side, 24),
         children: [
-          Text(_today(board.now), style: text.bodySmall?.copyWith(fontWeight: FontWeight.w500)),
-          if (split) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Semantics(header: true, child: FittedBox(fit: BoxFit.scaleDown,
+                  child: Text(figures ? 'Statistiques' : 'Accueil', style: text.titleLarge))),
+              Text(_today(board.now), style: text.bodySmall?.copyWith(fontWeight: FontWeight.w500)),
+            ])),
+            // The work comes under the figures: an emergency is still said at once, where it cannot be missed.
+            if (figures && urgent > 0) TextButton.icon(onPressed: () => onGo(_queue),
+                style: TextButton.styleFrom(foregroundColor: AdminColors.red, minimumSize: const Size(44, 44)),
+                icon: const Icon(Icons.error_outline_rounded, size: 18), label: Text(MediaQuery.sizeOf(context).width < 340 ? '$urgent' : '$urgent urgence${urgent == 1 ? '' : 's'}',
+                    semanticsLabel: '$urgent urgence${urgent == 1 ? '' : 's'}')),
+            IconButton(tooltip: 'Actualiser', onPressed: _refresh, icon: const Icon(Icons.refresh)),
+          ]),
+          SizedBox(height: narrow ? 10 : 12),
+          if (figures) ...[
+            OverviewSection(key: _figures, board: board),
+            if (board.hasWork || showSummary) SizedBox(height: narrow ? 22 : 30),
+          ],
+          if (!board.hasWork && !showSummary) const SizedBox.shrink()
+          else if (!board.hasWork) summary
+          else if (split) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(flex: 55, child: work),
             const SizedBox(width: 28),
             Expanded(flex: 45, child: summary),
