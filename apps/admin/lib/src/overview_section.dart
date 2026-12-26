@@ -114,12 +114,7 @@ class OverviewSectionState extends State<OverviewSection> with AutomaticKeepAliv
 
   /// The choice stands right above what it changes; the accounts and the money of today, above it, do not depend on it.
   Widget _periods(TextTheme text, {required PlatformOverview? view, required bool wide}) {
-    final choice = SegmentedButton<OverviewPeriod>(
-      showSelectedIcon: false,
-      segments: [for (final p in OverviewPeriod.values) ButtonSegment(value: p, label: Text(p.label))],
-      selected: {_period},
-      onSelectionChanged: (chosen) => _choose(chosen.first),
-    );
+    final choice = _PeriodChoice(value: _period, onChosen: _choose);
     final dates = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(view == null ? ' ' : periodLabel(view.from, view.to), style: text.titleSmall),
       Wrap(spacing: 10, children: [
@@ -127,7 +122,7 @@ class OverviewSectionState extends State<OverviewSection> with AutomaticKeepAliv
         if (view != null) Text('Lu à\u00a0${_clock(_readAt!)}', style: text.bodySmall),
       ]),
     ]);
-    if (wide) return Row(children: [choice, const SizedBox(width: 18), Expanded(child: dates)]);
+    if (wide) return Row(children: [SizedBox(width: 330, child: choice), const SizedBox(width: 18), Expanded(child: dates)]);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [choice, const SizedBox(height: 8), dates]);
   }
 
@@ -237,6 +232,33 @@ class OverviewSectionState extends State<OverviewSection> with AutomaticKeepAliv
   }
 }
 
+/// The app's own way to choose one of a few (« Personnes 1 2 3 4 » when ordering a ride): a grey block, the chosen one filled.
+class _PeriodChoice extends StatelessWidget {
+  const _PeriodChoice({required this.value, required this.onChosen});
+  final OverviewPeriod value;
+  final ValueChanged<OverviewPeriod> onChosen;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelLarge;
+    return Material(color: AdminColors.chip, borderRadius: AdminRadii.tile, child: Padding(padding: const EdgeInsets.all(3), child: Row(children: [
+      for (final period in OverviewPeriod.values) Expanded(child: Semantics(
+        button: true, inMutuallyExclusiveGroup: true, selected: period == value,
+        child: InkWell(
+          borderRadius: AdminRadii.control,
+          onTap: () => onChosen(period),
+          child: Ink(
+            decoration: BoxDecoration(color: period == value ? AdminColors.ink : null, borderRadius: AdminRadii.control),
+            child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: Center(widthFactor: 1, heightFactor: 1,
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(period.label, maxLines: 1, style: style?.copyWith(
+                    fontWeight: FontWeight.w700, color: period == value ? AdminColors.paper : AdminColors.ink))))),
+          ),
+        ),
+      )),
+    ])));
+  }
+}
+
 /// How a figure moved, in words and with its sign; the colour only repeats them.
 class _Change {
   const _Change(this.sign, this.amount, this.before, this.good);
@@ -333,7 +355,7 @@ class _Headline extends StatelessWidget {
   }
 }
 
-/// On a phone, a figure that also chooses the chart under it.
+/// On a phone, a figure that also chooses the chart under it; the chosen one has a firm frame, as the chosen ride in the app.
 class _Choice extends StatelessWidget {
   const _Choice({required this.subject, required this.selected, required this.onTap, required this.line});
   final _Subject subject;
@@ -345,9 +367,9 @@ class _Choice extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Semantics(button: true, selected: selected, child: Material(
-      color: selected ? AdminColors.chip : Colors.transparent,
+      color: selected ? AdminColors.paper : AdminColors.wash,
       shape: RoundedRectangleBorder(borderRadius: AdminRadii.tile,
-          side: BorderSide(color: selected ? AdminColors.ink : AdminColors.line)),
+          side: selected ? BorderSide(color: AdminColors.ink, width: 2) : BorderSide.none),
       child: InkWell(onTap: onTap, borderRadius: AdminRadii.tile, child: Padding(
         padding: EdgeInsets.fromLTRB(12, line ? 6 : 9, line ? 12 : 10, line ? 7 : 9),
         // The same height with and without a comparison: nothing moves from one period to the next.

@@ -561,7 +561,7 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktop = navigation != null;
     final short = MediaQuery.sizeOf(context).height < 500;
-    return DecoratedBox(decoration: BoxDecoration(color: AdminColors.wash,
+    return DecoratedBox(decoration: BoxDecoration(color: AdminColors.paper,
         border: Border(bottom: BorderSide(color: AdminColors.line))), child: Center(child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1480),
       child: Padding(padding: EdgeInsets.symmetric(horizontal: desktop ? 24 : 12),
@@ -696,7 +696,7 @@ class _SectionGrid extends StatelessWidget {
           child: Container(
             constraints: BoxConstraints(minHeight: columns > 1 ? 62 : 50),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(border: Border.all(color: selected ? AdminColors.ink : AdminColors.line),
+            decoration: BoxDecoration(border: Border.all(color: selected ? AdminColors.ink : Colors.transparent, width: 2),
                 borderRadius: AdminRadii.control),
             child: Row(children: [
               Icon(selected ? info.selected : info.icon, color: selected ? AdminColors.ink : AdminColors.mute, size: 19),
@@ -898,7 +898,7 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: AdminColors.wash,
-    shape: RoundedRectangleBorder(borderRadius: AdminRadii.tile, side: BorderSide(color: AdminColors.line)),
+    borderRadius: AdminRadii.tile,
     child: child,
   );
 }
