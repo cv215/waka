@@ -17,7 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *   licence, and may read and decide his own;</li>
  *   <li>{@code CHIEF} (the deputy and the chief examiner): approve without a reason, but never without an accepted
  *   identity document and driving licence;</li>
- *   <li>{@code EXAMINER}: as before, one traced waiver per missing vehicle document.</li>
+ *   <li>{@code EXAMINER}: needs what is asked before the sending, as the founder set it ({@link DriverFileSteps}, K97,
+ *   26 December 2026); the rest may come later, without a reason.</li>
  * </ul>
  */
 enum ExaminerLevel {

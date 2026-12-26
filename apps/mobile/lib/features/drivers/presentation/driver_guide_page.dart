@@ -596,7 +596,7 @@ List<GuideChapter> driverGuideFor(String category) {
       ]),
       GuideStep(GuideStepId.send, Icons.send_outlined, tr('Envoie ton dossier'), [
         tr('Touche « Envoyer mon dossier ». Une photo ou une pièce manque ? Touche « Pas maintenant » : ton dossier part quand même.'),
-        tr('Pendant l’examen, ajoute le reste quand tu veux depuis ton dossier.'),
+        tr('Ce que tu as envoyé suffit pour l’examen. Ajoute le reste quand tu veux depuis ton dossier.'),
         tr('Un agent l’examine. S’il demande une correction, le motif s’affiche : corrige, puis renvoie.'),
       ]),
     ]),

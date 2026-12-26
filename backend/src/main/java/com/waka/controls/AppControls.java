@@ -26,8 +26,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 public final class AppControls {
     static final Duration KEPT = Duration.ofSeconds(10);
-    /** The grid on sale until the founder changes it (launch-v9, 26 December 2026). */
-    public static final String DEFAULT_FARES = "launch-v9";
+    /** The grid on sale until the founder changes it (launch-v10, 26 December 2026). */
+    public static final String DEFAULT_FARES = "launch-v10";
     /** The phones get the newest messages only. */
     public static final int MESSAGES_SHOWN = 4;
     public static final List<String> APPS = List.of("client", "driver");

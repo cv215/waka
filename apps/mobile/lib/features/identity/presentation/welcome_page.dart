@@ -115,7 +115,7 @@ class _WelcomePageState extends State<WelcomePage> {
   /// The refusal of the last e-mail action, in plain words. [signIn]: a 401 is a wrong address or password, not a code.
   String? _failure({bool signIn = false}) => _viaGoogle ? null : _flow.accountSuspended ? suspendedText : switch (_flow.failure) {
     null => null,
-    LoginFailure.denied => signIn ? tr('Adresse ou mot de passe incorrect.') : tr('Code incorrect ou expiré.'),
+    LoginFailure.denied => signIn ? tr('Adresse ou mot de passe incorrect. Relis chaque lettre : une majuscule et une minuscule comptent comme différentes.') : tr('Code incorrect ou expiré.'),
     LoginFailure.passwordRefused => passwordRule,
     LoginFailure.conflict => tr('Cette adresse a déjà un compte. Connecte-toi, ou choisis « Mot de passe oublié ».'),
     LoginFailure.limited => tooManyRequestsText(_flow.failureRetryAfter, tr('Trop d’essais. Réessaie dans 15 minutes.')),
@@ -413,7 +413,7 @@ class _WelcomePageState extends State<WelcomePage> {
     field: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       EmailField(controller: _email, autofocus: true, readOnly: f.busy, errorText: _emailError),
       AddressSuggestion(controller: _email, enabled: !f.busy),
-      PasswordField(controller: _password, newPassword: true, readOnly: f.busy, helperText: tr('10 caractères minimum'),
+      PasswordField(controller: _password, newPassword: true, readOnly: f.busy,
           errorText: _passwordError, onSubmitted: (_) => _signUp()),
       _problem(_failure()),
     ])),
@@ -503,7 +503,7 @@ class _WelcomePageState extends State<WelcomePage> {
             errorText: _codeError ?? (passwordProblem ? null : failure)),
         const SizedBox(height: 16),
         PasswordField(controller: _password, label: tr('Nouveau mot de passe'), newPassword: true, readOnly: f.busy,
-            helperText: tr('10 caractères minimum'), errorText: _passwordError ?? (passwordProblem ? failure : null),
+            errorText: _passwordError ?? (passwordProblem ? failure : null),
             onSubmitted: (_) => _confirmReset()),
       ])),
       action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [

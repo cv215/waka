@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
@@ -347,6 +348,12 @@ void main() {
       expect(gateway.requests, ['register:$_paul']);
     });
     testWidgets('sur 360 x 640, l’adresse en clair et le bouton se voient ensemble, sans défiler', (tester) async {
+      // Measured with the real font: the one of the tests is much wider.
+      await tester.runAsync(() async {
+        final font = FontLoader('Manrope');
+        for (final weight in [400, 500, 600, 700]) { font.addFont(rootBundle.load('assets/fonts/Manrope-$weight.ttf')); }
+        await font.load();
+      });
       await signUp(tester, _paul, size: const Size(360, 640));
       expect(tester.getRect(find.widgetWithText(FilledButton, 'Créer mon compte')).bottom, lessThanOrEqualTo(640));
       expect(tester.getRect(find.byKey(const ValueKey('address-in-clear'))).top, greaterThanOrEqualTo(0));

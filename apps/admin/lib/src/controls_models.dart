@@ -13,7 +13,7 @@ const messageMin = 3, messageMax = 240, messageMaxDays = 30, buildMax = 100000;
 const priceMinPercent = -30, priceMaxPercent = 50;
 /// The prices of 26 December 2026, on sale until the founder changes them; no seat ever goes under [seatFloor],
 /// nor a VIP under [vipFloor].
-const firstPricesVersion = 'launch-v9';
+const firstPricesVersion = 'launch-v10';
 const seatFloor = 300, vipFloor = 1000;
 
 int _count(Object? value, [int max = 1000000000]) {

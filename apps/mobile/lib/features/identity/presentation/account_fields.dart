@@ -46,47 +46,109 @@ class EmailField extends StatelessWidget {
   );
 }
 
-/// A password, hidden by default; the eye shows or hides it. Its text is never kept outside the field's controller.
+/// The longest password the server takes (PasswordHasher.MAX_LENGTH), and the shortest one that may be chosen.
+const passwordMax = 128, passwordMin = 10;
+
+/// What was typed, in plain words (founder, 26 December 2026: « savoir si le problème c'est une lettre minuscule ou
+/// majuscule mal placé »): the one thing worth looking at, so the line never grows while someone types. A capital lock or
+/// a space at an end first, then what a new password still needs, then where the capitals are. Worked out on the phone from
+/// the typed text alone: nothing here says anything about the right password.
+String passwordNotes(String typed, {bool choosing = false, bool capsLock = false}) {
+  if (capsLock) return tr('Verr. Maj est allumé');
+  final letters = typed.characters.toList();
+  if (letters.isEmpty) {
+    return choosing ? tr('De {min} à {max} caractères', {'min': passwordMin, 'max': passwordMax})
+        : tr('{max} caractères au maximum', {'max': passwordMax});
+  }
+  if (letters.first.trim().isEmpty) return tr('Attention, espace au début');
+  if (letters.last.trim().isEmpty) return tr('Attention, espace à la fin');
+  if (letters.length >= passwordMax) return tr('Maximum atteint : {max} caractères', {'max': passwordMax});
+  final left = passwordMin - letters.length;
+  if (choosing && left > 0) return left == 1 ? tr('Encore 1 caractère') : tr('Encore {n} caractères', {'n': left});
+  final cased = letters.where((c) => c.toUpperCase() != c.toLowerCase()).length;
+  if (cased == 0) return '';
+  final at = [for (final (i, c) in letters.indexed) if (c == c.toUpperCase() && c != c.toLowerCase()) i + 1];
+  return switch (at.length) {
+    0 => tr('Aucune majuscule'),
+    final n when n == cased && n > 2 => tr('Tout est en majuscules'),
+    1 => at.first == 1 ? tr('Majuscule : 1er caractère') : tr('Majuscule : {n}e caractère', {'n': at.first}),
+    2 || 3 => tr('Majuscules : caractères {list}', {'list': at.join(', ')}),
+    final n => tr('{n} majuscules', {'n': n}),
+  };
+}
+
+/// A password, seen while it is typed (founder, 26 December 2026: « permet à celui qui le rempli de voir son mot de passe
+/// tout le long »); the eye hides it. Under it, what was typed and how long it may be ([passwordNotes]). Its text is never
+/// kept outside the field's controller.
 class PasswordField extends StatefulWidget {
   const PasswordField({super.key, required this.controller, this.label, this.newPassword = false,
-      this.readOnly = false, this.errorText, this.helperText, this.onSubmitted});
+      this.readOnly = false, this.errorText, this.onSubmitted});
   final TextEditingController controller;
   /// The field’s name; « Mot de passe » when none is given.
   final String? label;
   /// A password being chosen (sign-up, reset): the phone's password manager may propose a strong one.
   final bool newPassword;
   final bool readOnly;
-  final String? errorText, helperText;
+  final String? errorText;
   final ValueChanged<String>? onSubmitted;
   @override
   State<PasswordField> createState() => _PasswordFieldState();
 }
 
 class _PasswordFieldState extends State<PasswordField> {
-  bool _visible = false;
+  bool _visible = true;
+  bool _capsLock = false;
+
   @override
-  Widget build(BuildContext context) => TextField(
-    key: ValueKey(widget.label ?? 'Mot de passe'),
-    controller: widget.controller,
-    readOnly: widget.readOnly,
-    obscureText: !_visible,
-    autocorrect: false,
-    enableSuggestions: false,
-    keyboardType: TextInputType.visiblePassword,
-    textInputAction: TextInputAction.done,
-    maxLength: 128,
-    autofillHints: [widget.newPassword ? AutofillHints.newPassword : AutofillHints.password],
-    onSubmitted: widget.onSubmitted,
-    decoration: InputDecoration(
-      labelText: widget.label ?? tr('Mot de passe'),
-      helperText: widget.helperText,
-      errorText: widget.errorText,
-      errorMaxLines: 3,
-      counterText: '',
-      suffixIcon: IconButton(
-        tooltip: _visible ? tr('Masquer le mot de passe') : tr('Afficher le mot de passe'),
-        onPressed: () => setState(() => _visible = !_visible),
-        icon: Icon(_visible ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_key);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_key);
+    super.dispose();
+  }
+
+  /// A computer keyboard with its capitals locked; a phone's own keyboard never says it.
+  bool _key(KeyEvent event) {
+    final on = HardwareKeyboard.instance.lockModesEnabled.contains(KeyboardLockMode.capsLock);
+    if (on != _capsLock && mounted) setState(() => _capsLock = on);
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: widget.controller,
+    // Hidden, the field tells nobody around what it holds: its length only.
+    builder: (context, typed, _) => TextField(
+      key: ValueKey(widget.label ?? 'Mot de passe'),
+      controller: widget.controller,
+      readOnly: widget.readOnly,
+      obscureText: !_visible,
+      autocorrect: false,
+      enableSuggestions: false,
+      enableIMEPersonalizedLearning: false,
+      // An iPhone would turn « -- » or a straight quote into another character.
+      smartDashesType: SmartDashesType.disabled,
+      smartQuotesType: SmartQuotesType.disabled,
+      keyboardType: TextInputType.visiblePassword,
+      textInputAction: TextInputAction.done,
+      maxLength: passwordMax,
+      autofillHints: [widget.newPassword ? AutofillHints.newPassword : AutofillHints.password],
+      onSubmitted: widget.onSubmitted,
+      decoration: InputDecoration(
+        labelText: widget.label ?? tr('Mot de passe'),
+        helperText: passwordNotes(_visible ? typed.text : '', choosing: widget.newPassword, capsLock: _capsLock),
+        helperMaxLines: 2,
+        errorText: widget.errorText,
+        errorMaxLines: 3,
+        suffixIcon: IconButton(
+          tooltip: _visible ? tr('Masquer le mot de passe') : tr('Afficher le mot de passe'),
+          onPressed: () => setState(() => _visible = !_visible),
+          icon: Icon(_visible ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+        ),
       ),
     ),
   );

@@ -104,7 +104,7 @@ void main() {
     await tester.tap(find.text('Créer un compte'));
     await tester.pumpAndSettle();
     expect(find.text('Crée ton compte'), findsOneWidget);
-    expect(find.text('10 caractères minimum'), findsOneWidget);
+    expect(find.text('De 10 à 128 caractères'), findsOneWidget);
     expect(find.text('Déjà un compte ? Se connecter'), findsOneWidget);
     expect(find.textContaining('numéro'), findsNothing, reason: 'no phone number to open an account any more');
     await tester.enterText(_email, 'paul.etoa');
@@ -189,13 +189,13 @@ void main() {
     await tester.enterText(_password, 'pas-le-bon-2026');
     await tester.tap(find.widgetWithText(FilledButton, 'Se connecter'));
     await tester.pumpAndSettle();
-    expect(find.text('Adresse ou mot de passe incorrect.'), findsOneWidget);
+    expect(find.textContaining('Adresse ou mot de passe incorrect.'), findsOneWidget);
     // Founder, 19 December 2026: the right password of a suspended account gets the reason, and where to ask.
     server.failureCode = 'ACCOUNT_SUSPENDED';
     await tester.tap(find.widgetWithText(FilledButton, 'Se connecter'));
     await tester.pumpAndSettle();
     expect(find.text('Ton compte est suspendu. Pour en savoir plus, écris-nous à assistance@ouimoon.com.'), findsOneWidget);
-    expect(find.text('Adresse ou mot de passe incorrect.'), findsNothing);
+    expect(find.textContaining('Adresse ou mot de passe incorrect.'), findsNothing);
     expect(find.text('carte de Awa Ngono'), findsNothing);
     server.failureCode = null;
     server.signInFailure = LoginFailure.limited;
@@ -321,17 +321,30 @@ void main() {
     expect(find.text('carte de Awa Ngono'), findsOneWidget);
   });
 
-  testWidgets('l’œil affiche puis masque le mot de passe', (tester) async {
+  // Fondateur, 26 décembre 2026 : « permet à celui qui le rempli de voir son mot de passe tout le long et spécifie le
+  // nombre de caractère maximum aussi ».
+  testWidgets('le mot de passe se voit pendant toute la saisie, l’œil le cache', (tester) async {
     await _open(tester);
     await tester.tap(find.text('J’ai déjà un compte'));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(_password).obscureText, isTrue);
-    await tester.tap(find.byTooltip('Afficher le mot de passe'));
-    await tester.pump();
     expect(tester.widget<TextField>(_password).obscureText, isFalse);
+    expect(find.text('128 caractères au maximum'), findsOneWidget);
+    await tester.enterText(_password, 'Marche-du-matin7');
+    await tester.pump();
+    expect(find.text('Majuscule : 1er caractère'), findsOneWidget);
+    expect(find.text('16/128'), findsOneWidget);
     await tester.tap(find.byTooltip('Masquer le mot de passe'));
     await tester.pump();
     expect(tester.widget<TextField>(_password).obscureText, isTrue);
+    expect(find.textContaining('Majuscule'), findsNothing, reason: 'hidden, nothing about it is said either');
+    expect(find.text('16/128'), findsOneWidget);
+    await tester.tap(find.byTooltip('Afficher le mot de passe'));
+    await tester.pump();
+    expect(tester.widget<TextField>(_password).obscureText, isFalse);
+    // The keyboard keeps every character as typed, and learns nothing.
+    final field = tester.widget<TextField>(_password);
+    expect((field.autocorrect, field.enableSuggestions, field.enableIMEPersonalizedLearning), (false, false, false));
+    expect((field.smartDashesType, field.smartQuotesType), (SmartDashesType.disabled, SmartQuotesType.disabled));
     expect(tester.widget<TextField>(_password).autofillHints, [AutofillHints.password]);
     expect(tester.widget<TextField>(_email).keyboardType, TextInputType.emailAddress);
   });

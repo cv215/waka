@@ -97,6 +97,18 @@ final class PricingOracle {
         return new FareSchedule("launch-v9", "XAF", bands, 2, 5, 2, 15);
     }
 
+    /**
+     * launch-v10 (founder, 26 December 2026: « on refais le calcul sur cette base pour le partagé », then « Continuer ton
+     * rythme » after 35 km): his own table for a seat from 7 km on; the VIP keeps its price and its parts at any distance.
+     */
+    static FareSchedule foundersSharedTable() {
+        var bands = rows("16_grille_partage_du_fondateur.csv").stream().map(row -> new FareBand(
+                row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]), Boolean.parseBoolean(row[3]),
+                Integer.parseInt(row[4]), Integer.valueOf(row[5]), Integer.valueOf(row[6]), Integer.valueOf(row[7]),
+                row.length < 9 || row[8].isBlank() ? null : Integer.valueOf(row[8]))).toList();
+        return new FareSchedule("launch-v10", "XAF", bands, 2, 5, 2, 15);
+    }
+
     private static FareSchedule writtenVip(String version, String file, int payer, int driver) {
         var bands = rows(file).stream().map(row -> new FareBand(
                 row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),

@@ -303,7 +303,8 @@ class Detail {
   });
   final String applicationId, category, state;
   /// How far this reader may approve an incomplete file (founder, 16 December 2026), as the server computed it:
-  /// 'founder' (anything), 'chief' (anything but identity and licence) or 'examiner' (a reason for each missing piece).
+  /// 'founder' (anything), 'chief' (anything but identity and licence; since K97, also an ordinary
+  /// examiner in front of a file holding what is asked before its sending) or 'examiner' (a reason for each missing piece).
   final String approvalLevel;
   /// The reader's own file: only the founder ever gets it.
   final bool own;

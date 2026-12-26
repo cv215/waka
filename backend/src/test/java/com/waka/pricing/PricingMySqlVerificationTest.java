@@ -100,7 +100,9 @@ class PricingMySqlVerificationTest {
         datasource.setUsername(required("WAKA_DB_USER"));
         datasource.setPassword(required("WAKA_DB_PASSWORD"));
         var repository = new JdbcFareScheduleRepository(new JdbcTemplate(datasource));
-        assertEquals(PricingOracle.driverEightyFivePercent(), repository.findByVersion("launch-v9"), "V113, 26 December 2026");
+        assertEquals(PricingOracle.foundersSharedTable(), repository.findByVersion("launch-v10"), "V115, 26 December 2026");
+        assertEquals("launch-v10", com.waka.controls.AppControls.DEFAULT_FARES, "the grid on sale");
+        assertEquals(PricingOracle.driverEightyFivePercent(), repository.findByVersion("launch-v9"), "launch-v9 is unchanged");
         assertEquals(PricingOracle.sharedSeatsPlusTwentyFive(), repository.findByVersion("launch-v8"), "launch-v8 is unchanged");
         assertEquals(PricingOracle.vipPlusTen(), repository.findByVersion("launch-v7"), "launch-v7 is unchanged");
         assertEquals(PricingOracle.sharedSeatsPlusTwenty(), repository.findByVersion("launch-v6"), "launch-v6 is unchanged");
@@ -112,14 +114,14 @@ class PricingMySqlVerificationTest {
     }
 
     /**
-     * V113 where prices had already been chosen from the administration: the new ones go on sale for everybody, and « Revenir aux
+     * V115 (as V113 before it) where prices had already been chosen from the administration: the new ones go on sale for everybody, and « Revenir aux
      * prix d'avant » never leads back to a grid with the former parts. The last part of the migration is played on such choices,
      * then undone.
      */
     @Test
     void theNewPricesReplaceThoseChosenFromTheAdministration() throws Exception {
         String script;
-        try (var file = getClass().getResourceAsStream("/db/migration/V113__driver_eighty_five_percent.sql")) {
+        try (var file = getClass().getResourceAsStream("/db/migration/V115__shared_prices_by_the_founders_table.sql")) {
             script = new String(file.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).replace("\r", "");
         }
         script = script.substring(script.indexOf("-- Les prix choisis depuis l'administration")).replaceAll("(?m)^--.*$", "");
@@ -142,7 +144,7 @@ class PricingMySqlVerificationTest {
                 for (int i = 0; i < choices.length; i++) {
                     try (var row = statement.executeQuery("SELECT version, previous_version FROM fare_choice WHERE gate_hash='" + choices[i][0].repeat(64) + "'")) {
                         assertTrue(row.next());
-                        assertEquals(List.of("launch-v9", "launch-v9"), List.of(row.getString(1), row.getString(2)), choices[i][1]);
+                        assertEquals(List.of("launch-v10", "launch-v10"), List.of(row.getString(1), row.getString(2)), choices[i][1]);
                     }
                 }
             } finally {

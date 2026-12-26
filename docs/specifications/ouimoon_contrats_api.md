@@ -1162,7 +1162,7 @@ Le niveau est calculé par le serveur à chaque appel (habilitations et poste de
 |---|---|---|
 | `founder` | Porteur de `HABILITATIONS` (super administrateur) | Tout dossier, même vide, sans dérogation à motiver ; le chauffeur peut travailler aussitôt. Il lit et décide aussi **son propre dossier**. |
 | `chief` | Suppléant, chef examinateur | Tout dossier dont l'identité **et** le permis sont présents, en cours de validité et jugés acceptables ; sinon 409 `INCOMPLETE`. Jamais son propre dossier. |
-| `examiner` | Tout autre agent ADMISSION | Inchangé : K24, six photos, huit champs, vidéo d'identité acceptée. |
+| `examiner` | Tout autre agent ADMISSION | Ce qui est demandé avant l'envoi (K94), jugé acceptable ; le reste vient après (K97, 26 décembre 2026). Avant : K24, six photos, huit champs, vidéo d'identité acceptée. |
 
 - **A37 et détail** : `GET /api/v1/admin/driver-applications/{id}` renvoie en plus `approvalLevel` et `own` (dossier du lecteur). La file et la lecture des photos et des pièces ne montrent son propre dossier qu'au super administrateur.
 - **Trace** : le serveur ajoute lui-même une ligne `admission_waiver` (motif `RESPONSIBLE_DECISION`) par pièce du véhicule manquante. Cette table refuse toujours l'identité et le permis : une approbation sans eux est portée par la décision, avec un motif réservé (`APPROVED_WITHOUT_IDENTITY`, `APPROVED_WITHOUT_LICENCE`, `APPROVED_WITHOUT_ID_AND_LICENCE`), refusé en 400 dans toute requête et rendu sous la forme `APPROVED_WITH_WAIVER` avec la liste `waivers`. Journal : `DRIVER_APPROVED_INCOMPLETE` et `DRIVER_OWN_FILE_DECIDED`.
@@ -1927,7 +1927,7 @@ Fondateur : « diminue la longueur des document à remplir pour le chauffeur ou 
 
 - **Avant l'envoi, au départ** : `brand`, `model`, `color`, `registration`, `offeredPassengerSeats`, `PH01`, `IDENTITY`, `DRIVING_LICENCE`. Tout le reste (année, capacité totale, droit d'utilisation, cinq autres photos, papiers de la voiture, vidéo d'identité) vient après.
 - **Toujours avant** : `IDENTITY` et `DRIVING_LICENCE`. Personne ne peut les déplacer ; le serveur les remet quoi que dise la base. Un papier de la voiture demande la plaque, et l'autorisation du propriétaire demande le droit d'utilisation : le serveur les ajoute à la liste.
-- **Ce que la règle change** : A34 (envoi) n'attend une réponse que pour ce qui est demandé avant et manque encore, plus tout ce qu'un agent a renvoyé à corriger. Une réponse donnée quand même pour un élément demandé après, comme le fait une ancienne application, est acceptée et gardée. **Ce que la règle ne change pas** : ce qu'il faut pour valider un dossier, et qui peut le valider (K57).
+- **Ce que la règle change** : A34 (envoi) n'attend une réponse que pour ce qui est demandé avant et manque encore, plus tout ce qu'un agent a renvoyé à corriger. Une réponse donnée quand même pour un élément demandé après, comme le fait une ancienne application, est acceptée et gardée. **Ce que la règle ne change pas** : qui peut valider un dossier (K57). Depuis K97, la même liste dit aussi ce qu'il faut à un examinateur pour le valider.
 - **Pendant l'examen** (`submitted`) : le chauffeur peut ajouter une photo, une pièce ou une information qui manque encore. Il ne remplace rien de ce qui est déjà reçu.
 - Le changement vaut tout de suite pour tous les dossiers en cours, sans nouvelle version de l'application. Une ancienne application continue d'envoyer comme avant.
 
@@ -1967,3 +1967,48 @@ Fondateur, par formulaire le 25 décembre : « Compte d'examen isolé (Recommand
 - **Dans l'application**, la course, le client, ses messages, l'argent, les signalements, l'urgence et les voyages sont simulés dans le téléphone (`ExaminerClient`) et oubliés à la fermeture. Un bandeau le dit en haut de chaque écran, avec le code du client simulé. L'équipe n'est jamais prévenue d'une urgence de ce compte.
 
 Preuves : `ExaminerWallTest` (chaque route du serveur, une par une), `AccountSuspensionMySqlVerificationTest.anExaminersAccountIsTurnedOnByTheFounderOnlyAndTouchesNoRideNorMoney`, `apps/admin/test/examiner_switch_test.dart`, `apps/mobile/test/examiner_test.dart`.
+
+### K97 - Le strict minimum pour valider un chauffeur (26 décembre 2026)
+
+Fondateur : « il faut retravailler les papiers demandé pour valider un compte chauffeur […] reduit le au stricte minimum ». Ouimoon n'a pas de moto : la demande vaut pour les comptes chauffeur (taxi et particulier). Aucune migration, aucun champ nouveau.
+
+- **Une seule liste.** Ce qui est demandé avant l'envoi (K94, réglé par le fondateur seul) est aussi ce qu'il faut à un examinateur ordinaire pour valider. Au départ : la carte d'identité, le permis, la photo de l'avant avec la plaque et cinq informations de la voiture. Remettre une pièce dans « Avant » la rend de nouveau obligatoire pour valider, tout de suite, même pour un dossier déjà envoyé.
+- **Le serveur vérifie, dans la même transaction** : chaque information demandée avant est remplie ; chaque photo et chaque pièce demandée avant est jugée acceptable (ou acceptée plus tôt et encore valable) ; rien n'est jugé « à corriger », même demandé après ; la vidéo d'identité n'est attendue que si le fondateur l'a mise dans « Avant ». Sinon `409 INCOMPLETE` ou `IDENTITY_VIDEO_REQUIRED`, et rien n'est écrit.
+- **Toujours obligatoires** : l'identité et le permis, sauf pour le fondateur (K57). Personne d'autre que lui ne valide son propre dossier.
+- **Ce qui manquait est tracé** comme pour le chef examinateur : une dérogation `RESPONSIBLE_DECISION` par papier de la voiture, et `DRIVER_APPROVED_INCOMPLETE` au journal. Le chauffeur roule et envoie le reste depuis « Mes pièces » (K58).
+- **A37** : `approvalLevel` vaut `chief` pour un examinateur ordinaire quand le dossier contient ce minimum : son écran ne demande alors aucun motif pour le reste. Ce n'est qu'un affichage ; le serveur refait tout le contrôle à la décision, d'après le vrai niveau de la personne.
+- **Risque dit au fondateur** : un chauffeur peut transporter des passagers avant que son assurance ait été vue. Il peut remettre « assurance » dans « Avant ».
+
+**Ordre de mise en ligne.** Le serveur et l'administration ensemble, puis l'application.
+
+Preuves : `AdmissionReviewMySqlVerificationTest.anyExaminerApprovesWithOnlyWhatIsAskedBeforeTheSending`, `approvalWaitsForAnAcceptedIdentityVideo`, `theDeputyAndTheChiefExaminerApproveWithoutAReasonButNeverWithoutIdentityAndLicence`.
+
+### K98 - Le tableau du fondateur pour le partagé (26 décembre 2026)
+
+Fondateur : « on refais le calcul sur cette base pour le partagé », avec son tableau. Par formulaire, après 35 km : « Continuer ton rythme (Recommandé) ».
+
+| Distance de route | Une place | Part du chauffeur (85 %) |
+|---|---|---|
+| moins de 7 km | inchangé (300 à 760 F) | inchangé |
+| 7 à 9 km | 800 F | 680 F |
+| 10 à 14 km | 900 F | 765 F |
+| 15 à 20 km | 998 F | 848 F |
+| 21 à 24 km | 1 100 F | 935 F |
+| 25 à 29 km | 1 180 F | 1 003 F |
+| 30 à 35 km | 1 250 F | 1 062 F |
+| 36 à 40 km | 1 320 F | 1 122 F |
+| 41 à 45 km | 1 390 F | 1 181 F |
+| 46 à 50 km | 1 460 F | 1 241 F |
+| 51 à 55 km | 1 530 F | 1 300 F |
+| 56 à 60 km | 1 600 F | 1 360 F |
+
+- **Grille.** Les nouveaux devis prennent `launch-v10` (migration V115). « 7 à 9 km » va jusqu'à 9,999 km : il n'y a aucun trou entre deux lignes. 25 km est écrit deux fois dans le tableau : 1 180 F dès 25 km.
+- **VIP inchangé**, prix et parts, à chaque distance : les 58 tranches d'avant sont coupées aux bornes du tableau (67 tranches) et `vip_rule_unit_price_xaf` garde la base d'avant.
+- **Parts.** 15 % à Ouimoon à toute distance. Au-delà de 7 km, la base de la place est la moitié de son prix, si bien que le plafond de 15 % s'applique toujours. Bonus des parrains inchangés.
+- **Déjà donné.** Un devis ou une course garde sa grille et ses parts.
+- **Administration.** « Prix du 26 décembre » remet `launch-v10`. Si des prix avaient été choisis depuis l'administration, V115 met `launch-v10` en vente pour tous.
+- **À savoir** : sur les longues routes, un seul passager ne couvre pas le carburant du chauffeur (33 km : 1 062 F reçus pour environ 2 200 F de carburant à 840 F le litre et 8 litres aux 100 km, une estimation). Dit au fondateur dans le formulaire.
+
+**Ordre de mise en ligne.** Le serveur et l'administration ensemble (`firstPricesVersion`), puis l'application.
+
+Preuves : `FoundersSharedTableTest` (chaque ligne du tableau, tous les 50 m ; le VIP et les places sous 7 km au franc près comme `launch-v9` ; 85 % au chauffeur ; reste positif après SasPay et les parrains), `PricingMySqlVerificationTest` (la grille lue en base, la fin de V115 jouée sur des prix déjà choisis), `QuoteMySqlVerificationTest`, `FounderControlsMySqlVerificationTest`, `controls_page_test.dart`.

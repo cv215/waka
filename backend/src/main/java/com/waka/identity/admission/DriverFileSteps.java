@@ -21,7 +21,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /**
  * K94 (founder, 25 December 2026: « diminue la longueur des document à remplir pour le chauffeur ou donnes moi juste la main
  * mise dessus »): what a driver gives before sending his file. Everything else is asked after the sending, while the team
- * examines or once he is approved. It never changes what an approval needs. Every examiner reads the setting; the founder
+ * examines or once he is approved. Since 26 December 2026 (K97) it is also what an ordinary examiner needs to approve
+ * ({@link AdmissionReviewService}): one list for both. Every examiner reads the setting; the founder
  * alone changes it, each change kept with its author and written to the journal. It applies at once to every file in progress.
  */
 public final class DriverFileSteps {

@@ -48,7 +48,8 @@ const english = <String, String>{
   'Pas de réseau : ta voiture est gardée sur ce téléphone et partira toute seule. Continue.': 'No connection: your car is kept on this phone and will be sent by itself. Carry on.',
   'Pas de souci': 'No problem',
   'Pas envoyée': 'Not sent',
-  'Pendant l’examen, ajoute le reste quand tu veux depuis ton dossier.': 'While it is being reviewed, add the rest whenever you like from your application.',
+  'Ce que tu as envoyé suffit pour l’examen. Ajoute le reste quand tu veux depuis ton dossier.':
+      'What you sent is enough for the review. Add the rest whenever you like from your file.',
   'Peu de choses avant l’envoi : ta voiture, une photo, ta carte d’identité et ton permis. Tu peux t’arrêter et reprendre plus tard.': 'Very little before sending: your car, one photo, your identity card and your licence. You can stop and carry on later.',
   'Photo de ta voiture': 'Photo of your car',
   'Photo suivante': 'Next photo',
@@ -183,7 +184,8 @@ const english = <String, String>{
   // Welcome and account opening.
   'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.':
       'Choose a password of at least 10 characters, different from your address and not too common.',
-  'Adresse ou mot de passe incorrect.': 'Wrong address or password.',
+  'Adresse ou mot de passe incorrect. Relis chaque lettre : une majuscule et une minuscule comptent comme différentes.':
+      'Wrong address or password. Check each letter: a capital and a small letter are not the same.',
   'Code incorrect ou expiré.': 'Wrong or expired code.',
   'Cette adresse a déjà un compte. Connecte-toi, ou choisis « Mot de passe oublié ».':
       'This address already has an account. Sign in, or choose “Forgot password”.',
@@ -218,7 +220,20 @@ const english = <String, String>{
   'ou': 'or',
   'Crée ton compte': 'Create your account',
   'Avec ton adresse e-mail ou ton compte Google.': 'With your e-mail address or your Google account.',
-  '10 caractères minimum': '10 characters minimum',
+  'De {min} à {max} caractères': '{min} to {max} characters',
+  '{max} caractères au maximum': '{max} characters at most',
+  'Maximum atteint : {max} caractères': 'Limit reached: {max} characters',
+  'Encore 1 caractère': '1 more character',
+  'Encore {n} caractères': '{n} more characters',
+  'Attention, espace au début': 'Careful, space at the start',
+  'Attention, espace à la fin': 'Careful, space at the end',
+  'Verr. Maj est allumé': 'Caps Lock is on',
+  'Aucune majuscule': 'No capital letter',
+  'Tout est en majuscules': 'All in capitals',
+  'Majuscule : 1er caractère': 'Capital letter: character 1',
+  'Majuscule : {n}e caractère': 'Capital letter: character {n}',
+  'Majuscules : caractères {list}': 'Capital letters: characters {list}',
+  '{n} majuscules': '{n} capital letters',
   'Créer mon compte': 'Create my account',
   'Me connecter avec cette adresse': 'Sign in with this address',
   'Déjà un compte ? Se connecter': 'Already have an account? Sign in',
@@ -730,6 +745,8 @@ const english = <String, String>{
       'Change of situation',
   'Un agent examine ton dossier.':
       'An agent is reviewing your application.',
+  'Un agent examine ton dossier. Il a ce qu’il faut pour le valider : le reste peut attendre.':
+      'An agent is reviewing your file. They have what they need to approve it: the rest can wait.',
   'Guide du chauffeur : toutes les étapes':
       'Driver’s guide: every step',
   'Chauffeur {v1}':

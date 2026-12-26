@@ -553,9 +553,9 @@ class QuoteMySqlVerificationTest {
         assertTrue(again.idempotentReplay());
         assertEquals(List.of(760L, "launch-v7"), List.of(again.totalXaf(), again.fareVersion()), "the same order keeps its price");
         var seats = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 4, akwa, bonapriso);
-        assertEquals(List.of(2320L, 580L, "launch-v9", "B06"), List.of(seats.totalXaf(), seats.placePriceXaf(), seats.fareVersion(), seats.bandCode()));
+        assertEquals(List.of(2320L, 580L, "launch-v10", "B06"), List.of(seats.totalXaf(), seats.placePriceXaf(), seats.fareVersion(), seats.bandCode()));
         var car = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 4, akwa, bonapriso);
-        assertEquals(List.of(1260L, "launch-v9"), List.of(car.totalXaf(), car.fareVersion()), "the VIP rises too");
+        assertEquals(List.of(1260L, "launch-v10"), List.of(car.totalXaf(), car.fareVersion()), "the VIP rises too");
         for (var mode : PersistentQuoteService.Mode.values()) {
             for (int people : new int[] { 0, 5, 6 }) {
                 assertFailure(QuoteException.Code.INVALID_REQUEST,

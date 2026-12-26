@@ -19,7 +19,8 @@ Ouimoon et VIP inchange. La migration V113 (26 decembre 2026) ajoute `launch-v9`
 plus 20 %, le VIP a 1 000 F au moins et jamais sous deux places, et
 `fare_schedule.commission_ceiling_percent` a 15, la part du prix qu'Ouimoon ne depasse jamais, places et VIP (le chauffeur
 recoit donc au moins 85 %, au franc pres) ; NULL dans les grilles d'avant : aucun plafond. La version en vente est
-`launch-v9` (`AppControls.DEFAULT_FARES`) ; les
+`launch-v10` (`AppControls.DEFAULT_FARES` ; migration V115, 26 decembre 2026 : le tableau du fondateur pour les
+places au-dela de 7 km, VIP et parts inchanges) ; les
 precedentes restent inchangees pour les devis deja faits.
 La migration V2 ne modifie pas V1,
 ne fixe aucune date de vente et ne cree aucun compte, course, paiement ou bonus acquis.

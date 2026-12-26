@@ -146,7 +146,7 @@ class AdmissionReviewMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "vehicle_condition", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_policy", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
+                for (String table : List.of("driver_file_step_setting", "driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "vehicle_condition", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_policy", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "driver_application_command", "driver_application", "admin_staff_post", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -362,6 +362,9 @@ class AdmissionReviewMySqlVerificationTest {
         Login candidate = login(candidatePhone);
         UUID app = readyFile(current, candidate, "taxi", "holder", "CD 34-EF", false);
         assertEquals("submitted", current.applications.read(candidate.token, client, app).state(), "sent with identity and licence only");
+        // K97: what the founder places « Avant » is what an ordinary examiner needs; here, every paper of the car.
+        askedBefore(candidate, "registration", "IDENTITY", "DRIVING_LICENCE", "REGISTRATION_CERTIFICATE", "INSURANCE", "TECHNICAL_INSPECTION",
+                "TRANSPORT_LICENCE", "PUBLIC_TRANSPORT_CARD");
         clock.advance(61);
         Login agent = login(agentPhone);
         char[] adminToken = adminSession(agent);
@@ -1878,6 +1881,7 @@ class AdmissionReviewMySqlVerificationTest {
         char[] adminToken = adminSession(agent);
         var detail = current.reviews.detail(agent.token, client, adminToken, app);
         assertNull(detail.identityVideo(), "the examiner sees that no video was sent");
+        askedBefore(driver, "IDENTITY", "DRIVING_LICENCE", "IDENTITY_VIDEO"); // K97: the founder made the video compulsory
         var waivers = new ArrayList<AdmissionReviewService.Waiver>();
         for (var r : detail.requirements()) {
             if (r.documentId() == null && "established".equals(r.status())) waivers.add(new AdmissionReviewService.Waiver(r.code(), "TO_PROVIDE_AFTER_START"));
@@ -2056,10 +2060,10 @@ class AdmissionReviewMySqlVerificationTest {
         upload(current, driver, app, "DRIVING_LICENCE");
         current.applications.submit(driver.token, client, app, UUID.randomUUID(), current.applications.readCurrent(driver.token, client).version(), FileAnswers.NOT_NOW);
 
-        // An ordinary examiner still needs everything, or a traced waiver.
+        // An ordinary examiner needs what is asked before the sending (K97): no car, no plate, no photo here.
         post(agent, "EXAMINATEUR", "MEMBRE");
         assertEquals("examiner", read.get().approvalLevel());
-        assertAdmission(AdmissionException.Code.INCOMPLETE, approve::get, "a member keeps the former rule");
+        assertAdmission(AdmissionException.Code.INCOMPLETE, approve::get, "nothing of the car was given");
         // Judged « to correct », a licence does not count as provided.
         post(agent, "EXAMINATEUR", "CHEF");
         var again = read.get();
@@ -2126,6 +2130,59 @@ class AdmissionReviewMySqlVerificationTest {
                 Integer.class, photo.toString(), document.toString()));
     }
 
+    /**
+     * Founder, 26 December 2026 (« il faut retravailler les papiers demandé pour valider un compte chauffeur », « réduit le
+     * au stricte minimum »), K97: what is asked before the sending is also enough for any examiner to approve.
+     */
+    @Test void anyExaminerApprovesWithOnlyWhatIsAskedBeforeTheSending() {
+        Login driver = login(candidatePhone);
+        UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "taxi").applicationId();
+        current.applications.updateVehicle(driver.token, client, app, UUID.randomUUID(), 1,
+                new VehicleFields("Toyota", "Corolla", null, "Jaune", "CE 31-TX", null, 4, null));
+        photos.upload(driver.token, client, app, "PH01", UUID.randomUUID(), "image/jpeg", jpeg);
+        upload(current, driver, app, "IDENTITY");
+        upload(current, driver, app, "DRIVING_LICENCE");
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        var detail = current.reviews.detail(agent.token, client, adminToken, app);
+        assertEquals("chief", detail.approvalLevel(), "his page asks no reason for what comes later");
+        interface Attempt { AdmissionReviewService.Decision with(List<AdmissionReviewService.PhotoReview> views, List<AdmissionReviewService.DocumentReview> pieces); }
+        Attempt approve = (views, pieces) -> current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(),
+                detail.application().version(), "approve", "APPROVED_WITH_WAIVER", null, views, pieces);
+        var front = allPhotos(detail, "acceptable");
+        var papers = allDocuments(detail, "acceptable");
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> approve.with(List.of(), papers), "the front photo was judged by nobody");
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> approve.with(List.of(new AdmissionReviewService.PhotoReview("PH01",
+                front.getFirst().fileId(), "to_correct", "PLATE_UNREADABLE")), papers), "an unreadable plate");
+        for (var missing : papers) {
+            assertAdmission(AdmissionException.Code.INCOMPLETE, () -> approve.with(front,
+                    papers.stream().filter(d -> d != missing).toList()), "identity and licence are always judged");
+        }
+        // The founder makes the insurance compulsory again: at once, for the files already sent too.
+        askedBefore(driver, "registration", "PH01", "IDENTITY", "DRIVING_LICENCE", "INSURANCE");
+        assertEquals("examiner", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel());
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> approve.with(front, papers), "insurance asked before");
+        askedBefore(driver, "registration", "PH01", "IDENTITY", "DRIVING_LICENCE", "year");
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> approve.with(front, papers), "an information of the car asked before");
+        jdbc.update("DELETE FROM driver_file_step_setting WHERE gate_hash=?", gate);
+        assertEquals("submitted", current.applications.read(driver.token, client, app).state(), "nothing was written");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM admission_decision WHERE gate_hash=?", Integer.class, gate));
+
+        var approval = approve.with(front, papers);
+        assertEquals("approved", current.applications.read(driver.token, client, app).state());
+        assertEquals(Set.of("REGISTRATION_CERTIFICATE", "INSURANCE", "TECHNICAL_INSPECTION", "TRANSPORT_LICENCE", "PUBLIC_TRANSPORT_CARD",
+                "USE_AUTHORIZATION"), approval.waivers().stream().map(AdmissionReviewService.Waiver::code).collect(Collectors.toSet()));
+        assertTrue(approval.waivers().stream().allMatch(w -> "RESPONSIBLE_DECISION".equals(w.reasonCode())));
+        assertEquals(Set.of("DRIVER_APPROVED_INCOMPLETE:APPROVED_WITH_WAIVER"), audited(approval.decisionId()));
+        assertEquals("active", new com.waka.drivers.DriverAccessService(sessions, current.applications).access(driver.token, client).access());
+    }
+    private void askedBefore(Login author, String... items) {
+        jdbc.update("DELETE FROM driver_file_step_setting WHERE gate_hash=?", gate);
+        jdbc.update("INSERT INTO driver_file_step_setting (gate_hash,before_items,updated_at,updated_by) VALUES (?,?,NOW(6),?)",
+                gate, String.join(",", items), author.account.toString());
+    }
     private void post(Login agent, String post, String level) {
         jdbc.update("DELETE FROM admin_staff_post WHERE gate_hash=? AND account_id=?", gate, agent.account.toString());
         jdbc.update("INSERT INTO admin_staff_post (gate_hash,account_id,post,post_level,assigned_at,assigned_by) VALUES (?,?,?,?,NOW(6),?)",

@@ -316,7 +316,10 @@ class _DriverHubPageState extends State<DriverHubPage> {
           // K82: a correction asked reads as such, with what to do next; the reason leads the file itself.
           if (file.state != 'draft') Text(file.state == 'correction_requested'
               ? tr('Un agent a lu ton dossier et demande une correction. Ouvre-le pour voir quoi reprendre, puis renvoie-le.')
-              : tr('Un agent examine ton dossier.'), style: theme.textTheme.bodyMedium)
+              // K97: what was asked before the sending is enough to be approved.
+              : (_file.plan?.known ?? false) && _file.plan!.asked.isEmpty
+                  ? tr('Un agent examine ton dossier. Il a ce qu’il faut pour le valider : le reste peut attendre.')
+                  : tr('Un agent examine ton dossier.'), style: theme.textTheme.bodyMedium)
           else ..._goOn(),
           // The rest can be given while the team examines: said here, or most would never know it.
           if (file.state == 'submitted' && _file.read && (_file.plan?.known ?? false) && _file.plan!.missing.isNotEmpty) ...[

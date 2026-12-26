@@ -126,7 +126,10 @@ public final class AdmissionReviewService {
             return new Out<>(new Detail(examined.view(), examined.submittedAt(), photos,
                     applications.requirementsLocked(examined.candidate(), applicationId, session.serverTime()),
                     decisions(applicationId), applications.declarationsLocked(examined.candidate(), applicationId, session.serverTime()),
-                    com.waka.identity.files.IdentityVideoService.forFile(jdbc, gate, examined.candidate()), level.wire(), own), null);
+                    com.waka.identity.files.IdentityVideoService.forFile(jdbc, gate, examined.candidate()),
+                    // K97: with the minimum received, an ordinary examiner's page asks no reason for what comes later either.
+                    (level == ExaminerLevel.EXAMINER && minimumReceived(examined, applicationId, session.serverTime()) ? ExaminerLevel.CHIEF : level).wire(),
+                    own), null);
         }, AdmissionReviewService::refusedByAdmin));
     }
 
@@ -136,7 +139,8 @@ public final class AdmissionReviewService {
      * (earlier or in this decision) unless waived, the eight vehicle fields complete, all six photos acceptable and the
      * person's identity video accepted (founder, 6 December 2026). Since 16 December 2026 the founder approves any file
      * and the chief examiner or the deputy any file with identity and licence accepted, without a reason: what was
-     * missing is recorded by the server ({@link ExaminerLevel}).
+     * missing is recorded by the server ({@link ExaminerLevel}). Since 26 December 2026 (K97) every other examiner needs
+     * what is asked before the sending ({@link DriverFileSteps}), and nothing more: the rest is recorded the same way.
      */
     public Decision decide(char[] token, String client, char[] adminToken, UUID applicationId, UUID key,
             long expectedVersion, String action, String reasonCode, String details, List<PhotoReview> reviews,
@@ -230,27 +234,36 @@ public final class AdmissionReviewService {
                 boolean everything = photosAcceptable && documentsAcceptable && examined.view().missingVehicleFields().isEmpty();
                 // Founder, 6 December 2026: the identity video is required in a driver's file, examined on its own.
                 boolean video = com.waka.identity.files.IdentityVideoService.accepted(jdbc, gate, examined.candidate());
-                if (level == ExaminerLevel.EXAMINER) {
-                    if (!everything) return new Out<Decision>(null, AdmissionException.Code.INCOMPLETE);
-                    if (!video) return new Out<Decision>(null, AdmissionException.Code.IDENTITY_VIDEO_REQUIRED);
-                } else {
-                    incomplete = !everything || !video;
-                    var person = new HashSet<String>();
-                    for (var r : requirements) {
-                        if (waivedCodes.contains(r.code()) || covered(r, documentReviews)) continue;
-                        if (applications.requirement(r.code()).waivable()) applied.add(new Waiver(r.code(), ExaminerLevel.WAIVER_REASON));
-                        else person.add(r.code());
+                if (level == ExaminerLevel.EXAMINER && !(everything && video)) {
+                    List<String> needed = DriverFileSteps.before(jdbc, gate);
+                    // Nothing judged « to correct » goes through, asked before or not.
+                    boolean minimum = photoReviews.stream().allMatch(r -> "acceptable".equals(r.result))
+                            && documentReviews.stream().allMatch(r -> "acceptable".equals(r.result))
+                            && examined.view().missingVehicleFields().stream().noneMatch(needed::contains)
+                            && VIEWS.stream().filter(needed::contains).allMatch(v -> photoReviews.stream().anyMatch(r -> r.view.equals(v)))
+                            && requirements.stream().filter(r -> needed.contains(r.code()))
+                                    .allMatch(r -> waivedCodes.contains(r.code()) || covered(r, documentReviews));
+                    if (!minimum) return new Out<Decision>(null, AdmissionException.Code.INCOMPLETE);
+                    if (!video && needed.contains(PersistentDriverApplicationService.IDENTITY_VIDEO)) {
+                        return new Out<Decision>(null, AdmissionException.Code.IDENTITY_VIDEO_REQUIRED);
                     }
-                    // The right of use may be completed after the approval: its document was waived with the rest.
-                    if (examined.view().vehicleFields().usageRight() == null) {
-                        for (var r : applications.requirementsOfAuthorizedUse(examined.view().requestedCategory())) {
-                            if (!waivedCodes.contains(r.code())) applied.add(new Waiver(r.code(), ExaminerLevel.WAIVER_REASON));
-                        }
-                    }
-                    // Founder, 16 December 2026: the others need « au moins la pièce d'identité et le permis ».
-                    if (!person.isEmpty() && level != ExaminerLevel.FOUNDER) return new Out<Decision>(null, AdmissionException.Code.INCOMPLETE);
-                    if (!person.isEmpty()) recorded = ExaminerLevel.reasonWithout(person);
                 }
+                incomplete = !everything || !video;
+                var person = new HashSet<String>();
+                for (var r : requirements) {
+                    if (waivedCodes.contains(r.code()) || covered(r, documentReviews)) continue;
+                    if (applications.requirement(r.code()).waivable()) applied.add(new Waiver(r.code(), ExaminerLevel.WAIVER_REASON));
+                    else person.add(r.code());
+                }
+                // The right of use may be completed after the approval: its document was waived with the rest.
+                if (examined.view().vehicleFields().usageRight() == null) {
+                    for (var r : applications.requirementsOfAuthorizedUse(examined.view().requestedCategory())) {
+                        if (!waivedCodes.contains(r.code())) applied.add(new Waiver(r.code(), ExaminerLevel.WAIVER_REASON));
+                    }
+                }
+                // Founder, 16 December 2026: the others need « au moins la pièce d'identité et le permis ».
+                if (!person.isEmpty() && level != ExaminerLevel.FOUNDER) return new Out<Decision>(null, AdmissionException.Code.INCOMPLETE);
+                if (!person.isEmpty()) recorded = ExaminerLevel.reasonWithout(person);
             }
             String target = switch (action) { case "refuse" -> "refused"; case "approve" -> "approved"; default -> "correction_requested"; };
             long next = applications.decideLocked(examined.candidate(), applicationId, expectedVersion, target, now);
@@ -298,6 +311,17 @@ public final class AdmissionReviewService {
             catch (RuntimeException untold) { /* the decision is kept, and the candidate reads it in the app */ }
         }
         return made;
+    }
+
+    /** K97: everything asked before the sending is there; whether it is acceptable is for the decision to say. */
+    private boolean minimumReceived(PersistentDriverApplicationService.Examined examined, UUID application, Instant now) {
+        List<String> needed = DriverFileSteps.before(jdbc, gate);
+        return examined.view().missingVehicleFields().stream().noneMatch(needed::contains)
+                && currentPhotos(application).keySet().containsAll(VIEWS.stream().filter(needed::contains).toList())
+                && applications.requirementsLocked(examined.candidate(), application, now).stream()
+                        .filter(r -> needed.contains(r.code())).allMatch(r -> r.documentId() != null)
+                && (!needed.contains(PersistentDriverApplicationService.IDENTITY_VIDEO)
+                        || com.waka.identity.files.IdentityVideoService.accepted(jdbc, gate, examined.candidate()));
     }
 
     /**
