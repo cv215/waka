@@ -56,5 +56,6 @@ class ExaminerWallTest {
         assertFalse(ExaminerWall.open("PUT", "/api/v1/driver/presence"));
         assertFalse(ExaminerWall.open("GET", "/api/v1/admin/me"));
         assertFalse(ExaminerWall.open("GET", null));
+        for (String disguised : java.util.List.of("/api/v1/%61dmin/me", "/api/v1;x/admin/me", "/api/v1//admin/me")) assertFalse(ExaminerWall.open("GET", disguised), disguised);
     }
 }

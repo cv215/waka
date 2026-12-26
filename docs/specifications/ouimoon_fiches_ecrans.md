@@ -521,3 +521,10 @@ Les notifications utiles ouvrent la fiche concernée avec une référence autori
 Les conditions externes restent celles de R10. Une fiche de paiement n'obtient aucun contrat ; une fiche chauffeur n'obtient aucune autorisation ; un écran de confidentialité ne chiffre ni ne protège un stockage. Le cas d'achat avant première prestation et les combinaisons de prolongation/remboursement d'accès restent explicitement ouverts dans C06/C09 avant leur implémentation dépendante.
 
 **Coût de réalisation documentaire : 0 F.** Aucun appel de carte, SMS, achat, installation ou paiement. Ce point s'arrête à la présentation des tâches ; données, états, API, droits détaillés et organisation technique restent aux points 03.06 à 03.10 du lot.
+
+## Ajout du 26 décembre 2026 : empreinte et compte d'examen
+
+- **Retrait (E28).** Juste avant l'envoi, le téléphone demande le visage, l'empreinte ou son propre code. Annuler ne retire rien et laisse le montant écrit. Un téléphone sans aucun verrou continue comme avant.
+- **Compte, « Verrou de l’application ».** Éteint au départ. Allumé, il demande la même chose à l'ouverture, puis après cinq minutes hors de l'application, jamais pendant une course, une recherche ou un chauffeur en ligne. L'interrupteur n'est montré que si le téléphone a un verrou. L'allumer ou l'éteindre demande aussi le visage, l'empreinte ou le code. Se déconnecter l'éteint.
+- **Bandeau du compte d'examen.** En haut de chaque écran, il dit que la course est simulée et donne le code du client simulé. Il n'existe que pour le compte allumé par le fondateur (K96).
+- **Administration, fiche d'un compte, « Compte d'examen (Google Play) ».** Le fondateur seul le voit. Il est bloqué, avec la raison écrite, pour un chauffeur, un membre de l'équipe, un compte qui a de l'argent ou quelque chose en cours.

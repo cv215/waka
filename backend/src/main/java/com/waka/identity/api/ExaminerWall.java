@@ -45,7 +45,8 @@ public final class ExaminerWall implements Consumer<UUID> {
     }
 
     static boolean open(String method, String path) {
-        if (path == null || path.startsWith("/api/v1/admin")) return false;
+        // An address written another way (« %61dmin », « ;x ») is never one the app sends.
+        if (path == null || path.startsWith("/api/v1/admin") || path.contains("%") || path.contains(";") || path.contains("//")) return false;
         if ("GET".equals(method)) return true;
         String asked = method + " " + path;
         return OPEN.stream().anyMatch(one -> one.matcher(asked).matches());
