@@ -16,6 +16,8 @@ import 'identity_videos_page.dart';
 import 'key_file_pieces_page.dart';
 import 'models.dart';
 import 'qr_square.dart';
+import 'reply_choices.dart';
+import 'request_checklist.dart';
 import 'review_reasons.dart';
 import 'shell.dart';
 import 'tasks.dart';
@@ -548,6 +550,8 @@ class _ReviewPageState extends State<ReviewPage> {
   /// Null once the examiner chose a reason in the list: from then on it is theirs, never replaced.
   String? _writtenReason = '';
   String _writtenDetails = '', _proposedReason = '', _proposedDetails = '';
+  final _omitted = <String>{}, _removedCorrections = <String>{};
+  bool _reviewText = false;
   AgentSession get s => widget.session;
 
   @override
@@ -583,14 +587,19 @@ class _ReviewPageState extends State<ReviewPage> {
         if (keep) {
           final ids = {for (final r in _reviews) r.id};
           _images.removeWhere((id, _) => !ids.contains(id));
+          _omitted.retainAll(_missing().map((m) => m.id));
+          _removedCorrections.retainAll(ids);
           final open = {for (final r in _uncovered) r.code};
           _waivers.removeWhere((code, _) => !open.contains(code));
-          _propose();
+          _propose(selectionChanged: true);
           _error = 'Le chauffeur vient de compléter son dossier. Il a été relu et tes avis sont gardés : regarde ce qui a changé, puis enregistre.';
           return;
         }
         _images.clear();
         _waivers.clear();
+        _omitted.clear();
+        _removedCorrections.clear();
+        _reviewText = false;
         _action = 'request_correction';
         _actionChosen = false;
         _customReason = false;
@@ -653,13 +662,44 @@ class _ReviewPageState extends State<ReviewPage> {
   List<MissingItem> _missing() {
     final detail = _detail!;
     return [
-      for (final view in photoViews.where((v) => detail.photos[v] == null)) MissingItem(_photoName(view)),
+      for (final view in photoViews.where((v) => detail.photos[v] == null)) MissingItem(_photoName(view), id: 'photo-$view'),
       for (final r in detail.requirements)
         if (r.documentId == null && r.established && !(_action == 'approve' && _waivers.containsKey(r.code)))
-          MissingItem(_documentName(r)),
-      for (final field in detail.missingVehicleFields) MissingItem('Véhicule : ${_vehicleLabel(field)}', information: true),
+          MissingItem(_documentName(r), id: 'doc-${r.code}'),
+      for (final field in detail.missingVehicleFields) MissingItem('Véhicule : ${_vehicleLabel(field)}', id: 'field-$field', information: true),
     ];
   }
+
+  // Selection only affects the request. Eligibility always uses the complete file.
+  List<MissingItem> _requested() => [
+    for (final m in _missing())
+      if (_action != 'request_correction' || !_omitted.contains(m.id)) m,
+  ];
+
+  List<RequestLine> _requestLines() => [
+    for (final m in _missing())
+      RequestLine(m.id, m.name, m.information ? RequestKind.vehicle :
+          m.id.startsWith('photo-') ? RequestKind.photo : RequestKind.document, !_omitted.contains(m.id)),
+    for (final r in _reviews)
+      if (r.result == 'to_correct' || _removedCorrections.contains(r.id))
+        RequestLine('fix-${r.id}', r.isPhoto ? _photoName(r.view!) : _documentName(_requirementOf(r)!),
+            RequestKind.correction, r.result == 'to_correct'),
+  ];
+
+  void _chooseRequests(List<RequestLine> lines, bool value) => setState(() {
+    _actionChosen = true;
+    for (final line in lines) {
+      if (line.kind == RequestKind.correction) {
+        final review = _reviews.firstWhere((r) => 'fix-${r.id}' == line.id);
+        // Keep the reason for a possible recheck. Omission is never approval.
+        review.result = value ? 'to_correct' : null;
+        value ? _removedCorrections.remove(review.id) : _removedCorrections.add(review.id);
+      } else {
+        value ? _omitted.remove(line.id) : _omitted.add(line.id);
+      }
+    }
+    _propose(selectionChanged: true);
+  });
 
   /// Founder, 16 December 2026: he, the deputy and the chief examiner approve without giving a reason; the server
   /// records what was missing. He alone may do without the identity document or the licence.
@@ -669,7 +709,7 @@ class _ReviewPageState extends State<ReviewPage> {
       photoViews.every((v) => _detail!.photos[v] != null) && !_reviews.any((r) => r.isPhoto && r.result != 'acceptable');
 
   /// Recomputes the proposals, then writes them where the examiner has not written anything of their own.
-  void _propose() {
+  void _propose({bool selectionChanged = false}) {
     if (_detail == null) return;
     final items = _judged(), missing = _missing();
     // K94: a file is sent with the essentials. Whoever may approve it so is not led to send it back for the rest.
@@ -678,21 +718,34 @@ class _ReviewPageState extends State<ReviewPage> {
         ? 'approve' : proposeAction(items, missing);
     // Nothing to propose yet (something left to judge): back to the default rather than a stale approval or refusal.
     if (!_actionChosen) _action = _proposedAction ?? 'request_correction';
-    _proposedReason = proposeReason(_action, items, missing, waivers: _waivers.isNotEmpty);
+    final requested = _requested();
+    _proposedReason = proposeReason(_action, items, requested, waivers: _waivers.isNotEmpty);
     if (!_customReason && _writtenReason != null && _reason.text.trim() == _writtenReason) {
       _reason.text = _proposedReason;
       _writtenReason = _proposedReason;
     }
-    _proposedDetails = proposeDetails(_action, _reason.text.trim(), items, missing,
+    final previous = _proposedDetails;
+    _proposedDetails = proposeDetails(_action, _reason.text.trim(), items, requested,
         waived: _free ? [for (final r in _uncovered) _documentName(r)]
             : [for (final r in _detail!.requirements) if (_action == 'approve' && _waivers.containsKey(r.code)) _documentName(r)]);
-    if (_details.text == _writtenDetails) {
+    final current = _details.text;
+    if (current == _writtenDetails || current == _proposedDetails || (selectionChanged && current.trim().isEmpty)) {
       _details.text = _proposedDetails;
       _writtenDetails = _proposedDetails;
+      _reviewText = false;
+    } else if (previous != _proposedDetails) {
+      // A note before or after an intact proposal can be preserved verbatim.
+      if (previous.isNotEmpty && current.contains(previous) && !_reviewText) {
+        _details.text = current.replaceFirst(previous, _proposedDetails);
+        _writtenDetails = _proposedDetails;
+      } else if (selectionChanged || _reviewText) {
+        _reviewText = true;
+      }
     }
   }
 
   void _judge(Review review, String? result) => setState(() {
+    _removedCorrections.remove(review.id);
     review.result = result;
     if (result == 'to_correct' && review.reason.isEmpty) {
       review.reason = defaultItemReason(_kind(review), _key(review), expired: _requirementOf(review)?.expired ?? false);
@@ -731,6 +784,15 @@ class _ReviewPageState extends State<ReviewPage> {
       _reviews.any((v) => v.id == r.documentId && v.result == 'acceptable' && (!r.expired || v.readValid)));
 
   String? get _formProblem {
+    if (_reviewText) return 'La sélection a changé. Vérifie ton texte avant d’enregistrer.';
+    if (_details.text.trim().runes.length > maxDetails) return 'Raccourcis la réponse à $maxDetails caractères.';
+    if (_details.text == _proposedDetails && _proposedDetails.contains('…')) {
+      return 'La liste est trop longue. Résume la demande ou retire des éléments.';
+    }
+    if (_action == 'request_correction' && _details.text.trim().isEmpty) {
+      final lines = _requestLines();
+      if (lines.isNotEmpty && !lines.any((l) => l.checked)) return 'Coche un élément ou écris une demande.';
+    }
     if (!_free && !reasonPattern.hasMatch(_reason.text.trim())) return 'Motif : code en majuscules, par exemple DOCUMENT_UNREADABLE.';
     if (_reviews.any((r) => r.endDateMissing)) return 'Écris la date de fin lue sur chaque pièce d’identité ou permis acceptable, ou coche « Aucune date de fin ».';
     if (_reviews.any((r) => r.result != null && !r.valid)) return 'Chaque élément « à corriger » doit avoir un motif en majuscules.';
@@ -925,6 +987,7 @@ class _ReviewPageState extends State<ReviewPage> {
 
   List<Widget> _decision(Detail detail) {
     final text = Theme.of(context).textTheme;
+    final requests = detail.state == 'submitted' && _action == 'request_correction' ? _requestLines() : const <RequestLine>[];
     return [
       const AdminHeading('Décision', icon: Icons.fact_check_outlined),
       const SizedBox(height: 14),
@@ -989,16 +1052,34 @@ class _ReviewPageState extends State<ReviewPage> {
                     decoration: InputDecoration(labelText: 'Motif de dérogation · ${r.code}')),
             ]))),
         ],
+        if (requests.isNotEmpty)
+          RequestChecklist(key: ValueKey(widget.applicationId), lines: requests, onChanged: _chooseRequests, enabled: !_busy),
         if (_free) _without(detail) else ..._decisionReason(),
         const SizedBox(height: 12),
-        TextField(controller: _details, maxLength: maxDetails, maxLines: null, minLines: 3, onChanged: (_) => setState(() {}),
+        if (requests.isEmpty)
+          ReplyChoices(id: 'decision', title: 'Compléter la réponse', controller: _details, enabled: !_busy,
+              maxLength: maxDetails, onChanged: () => setState(() {}), options: [
+                if (_action == 'request_correction') ...const [
+                  ReplyOption('readable', 'Lisibilité', 'Vérifie que toutes les informations sont lisibles sur chaque pièce.'),
+                  ReplyOption('frame', 'Cadrage', 'Prends chaque document en entier, avec les quatre coins visibles.'),
+                ],
+                const ReplyOption('reference', 'Contact', 'Si tu nous écris, précise la référence de ton dossier.'),
+                const ReplyOption('privacy', 'Confidentialité', 'Pour protéger tes données, envoie tes pièces uniquement dans l’application.'),
+              ]),
+        TextField(controller: _details, maxLength: maxDetails, maxLines: null, minLines: 3, onChanged: (_) => setState(() {
+          if (_details.text == _proposedDetails) {
+            _reviewText = false;
+            _writtenDetails = _proposedDetails;
+          }
+        }),
             decoration: const InputDecoration(labelText: 'Explication pour le candidat (facultative)',
                 helperMaxLines: 5, helperText: 'Relis et ajuste le texte proposé.')),
         if (_proposedDetails.isNotEmpty && _details.text != _proposedDetails)
           Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
-              onPressed: () => setState(() { _details.text = _proposedDetails; _writtenDetails = _proposedDetails; }),
+              onPressed: () => setState(() { _details.text = _proposedDetails; _writtenDetails = _proposedDetails; _reviewText = false; }),
               icon: const Icon(Icons.restore), label: const Text('Reprendre l’explication proposée'))),
-        if (_formProblem != null) AdminNotice(_formProblem!),
+        if (_formProblem != null) AdminNotice(_formProblem!, urgent: _reviewText),
+        if (_reviewText) OutlinedButton(onPressed: () => setState(() => _reviewText = false), child: const Text('Garder mon texte')),
         if (!_actionChosen && _action == 'refuse')
           const AdminNotice('Refus proposé : un élément porte un motif définitif « (refus) ». Pour une simple correction, '
               'change le motif de cet élément ou choisis « Demander une correction ».', urgent: true),
@@ -1112,6 +1193,11 @@ class _ReviewPageState extends State<ReviewPage> {
         isExpanded: true,
         value: selected,
         hint: const Text('Choisir un motif'),
+        selectedItemBuilder: label == 'Motif' ? (_) => [
+          for (final o in options)
+            Align(alignment: Alignment.centerLeft, child: Text(o.label, overflow: TextOverflow.ellipsis)),
+          const Align(alignment: Alignment.centerLeft, child: Text('Autre code…')),
+        ] : null,
         items: [
           for (final o in options)
             DropdownMenuItem(value: o.code, child: Text('${o.label} · ${o.code}', overflow: TextOverflow.ellipsis)),
@@ -1123,7 +1209,7 @@ class _ReviewPageState extends State<ReviewPage> {
   }
 
   List<Widget> _decisionReason() {
-    final items = _judged(), missing = _missing();
+    final items = _judged(), missing = _requested();
     final current = _reason.text.trim();
     return [
       _reasonList(

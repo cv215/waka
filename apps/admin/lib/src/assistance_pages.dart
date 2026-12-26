@@ -14,6 +14,7 @@ import 'incident_context.dart' show EmergencyLine;
 import 'incident_context_page.dart';
 import 'models.dart';
 import 'people_page.dart' show PersonSheetView;
+import 'reply_choices.dart';
 import 'support_mail.dart' show supportMailbox, writeFromSupport;
 import 'unsettled_seats.dart';
 
@@ -616,6 +617,40 @@ class _DecisionDialog extends StatefulWidget {
 }
 
 class _DecisionDialogState extends State<_DecisionDialog> {
+  // The audience depends on the report. The chosen decision may still change,
+  // so none of these lines announces an outcome or asks for a reply in a closed thread.
+  bool get _confidential => const {'safety', 'cash_request'}.contains(widget.incident.category);
+  List<ReplyOption> get _phrases {
+    if (_confidential) {
+      return const [
+        ReplyOption('visibility', 'Confidentialité',
+            'L’autre personne du trajet ne voit ni ton signalement ni cette réponse.'),
+        ReplyOption('security', 'Protéger tes codes',
+            'Garde tes codes de connexion et de paiement pour toi.'),
+        ReplyOption('contact', 'Contacter l’assistance',
+            'Pour toute précision, écris à $supportMailbox en indiquant la date du trajet.'),
+      ];
+    }
+    return [
+      if (widget.incident.category == 'payment')
+        const ReplyOption('payment', 'Vérifier le montant',
+            'Pour vérifier le paiement, comparez le montant de la réservation avec celui du reçu.')
+      else if (widget.incident.category == 'lost_item')
+        const ReplyOption('return', 'Restituer un objet',
+            'Si l’objet est retrouvé, privilégiez un lieu public pour le rendre.')
+      else if (widget.incident.category == 'vehicle')
+        const ReplyOption('plate', 'Vérifier le véhicule',
+            'Avant de monter, vérifiez que le véhicule correspond aux informations de la réservation.')
+      else if (const {'delay', 'no_show_dispute'}.contains(widget.incident.category))
+        const ReplyOption('meeting', 'Lieu et heure',
+            'Vérifiez le lieu et l’heure de départ indiqués dans la réservation.'),
+      const ReplyOption('privacy', 'Protéger les données',
+          'Ne publiez ni coordonnées personnelles ni pièces d’identité dans le suivi du trajet.'),
+      const ReplyOption('contact', 'Contacter l’assistance',
+          'Pour toute précision, écrivez à $supportMailbox en indiquant la date du trajet.'),
+    ];
+  }
+
   String _decision = 'no_action';
   /// Never chosen in advance: the agent says who is at fault (E5).
   String? _fault;
@@ -738,11 +773,14 @@ class _DecisionDialogState extends State<_DecisionDialog> {
         const SizedBox(height: 10),
         TextField(controller: _text, maxLength: 1000, maxLines: 3,
             // The other person never sees a report of danger or of cash asked (founder, 12 December 2026).
-            decoration: const {'safety', 'cash_request'}.contains(widget.incident.category)
+            decoration: _confidential
                 ? const InputDecoration(labelText: 'Explication lue par la personne qui a signalé (facultative)',
                     helperText: 'L’autre personne du trajet ne voit ni ce signalement, ni cette explication.', helperMaxLines: 8)
                 : const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)',
                     helperText: 'Le client et le chauffeur la lisent dans le suivi de cette course.', helperMaxLines: 8)),
+        const SizedBox(height: 8),
+        ReplyChoices(id: 'incident', title: 'Ajouter des phrases', controller: _text, maxLength: 1000, maxBytes: 2000,
+            enabled: true, onChanged: () => setState(() {}), options: _phrases),
         CheckboxListTile(
           key: const Key('decision-definitive'), contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
           value: _last || _definitive, onChanged: _last ? null : (value) => setState(() => _definitive = value ?? false),
