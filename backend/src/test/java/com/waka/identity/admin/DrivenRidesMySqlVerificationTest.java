@@ -158,7 +158,7 @@ class DrivenRidesMySqlVerificationTest {
                         "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver",
                         "admission_document_review", "admission_photo_review", "admission_decision", "driver_document", "vehicle_photo",
                         "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
-                        "identity_session", "identity_nickname", "identity_profile_command", "identity_profile", "identity_video", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
+                        "identity_session", "identity_nickname", "identity_profile_command", "identity_profile", "identity_video", "filing_city", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }

@@ -22,7 +22,11 @@ public final class AdmissionException extends RuntimeException {
         /** Founder, 16 December 2026: an identity document or a licence is accepted with the end date read on it. */
         END_DATE_REQUIRED,
         /** Security review, 13 December 2026: twenty requests waiting per examiner, so the shared list stays readable. */
-        TOO_MANY_PENDING }
+        TOO_MANY_PENDING,
+        /** Founder, 26 December 2026: a file sent for the first time needs the number the team can call the person back on. */
+        CONTACT_NUMBER_REQUIRED,
+        /** Too many changes of one's own number, or too many numbers read by one examiner, in a day. */
+        TOO_MANY_REQUESTS }
     private final Code code;
     public AdmissionException(Code code) { super(code.name(), null, false, false); this.code = code; }
     public Code code() { return code; }

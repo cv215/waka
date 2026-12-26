@@ -34,6 +34,8 @@ L'enregistrement communal des taxis à Yaoundé (QR code, numéro de portière) 
 - Depuis le 25 décembre 2026, l'envoi demande encore moins : l'identité, le permis, cinq informations de la voiture et la photo de l'avant. Le fondateur règle cette liste (K94).
 - Depuis le 26 décembre 2026, cette même liste suffit à tout examinateur pour valider ; le reste se donne après, sans bloquer le chauffeur (K97).
 - Un papier de la voiture qui expire ne bloque jamais : le chauffeur est prévenu quinze jours avant, le lendemain de la date de fin, puis chaque semaine ; l’équipe voit la liste dans « Papiers expirés » (K99). La pièce d’identité et le permis bloquent toujours.
+- Un premier dossier s’envoie avec un numéro de téléphone, WhatsApp de préférence, pour que l’équipe puisse relancer la personne (K100, décision du fondateur du 26 décembre 2026).
+- Chaque document envoyé, validé ou non, reste retrouvable dans l’administration : lot (chauffeurs ou clients), ville, nom, date et résultat (K101).
 
 **Risques signalés au fondateur** (ils ne changent pas sa décision) :
 - Ces exigences reposent sur des sources secondaires.

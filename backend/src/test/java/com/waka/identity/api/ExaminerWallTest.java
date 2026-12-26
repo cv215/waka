@@ -18,7 +18,7 @@ class ExaminerWallTest {
     /** All that an examiner's account may send; a route added later is closed until it is written here and in the wall. */
     private static final Set<String> OPEN = Set.of(
             "POST /api/v1/auth/sessions/{sessionId}/revocations", "PATCH /api/v1/me", "PUT /api/v1/me/nickname", "PUT /api/v1/me/device",
-            "PUT /api/v1/me/connection-zone", "PUT /api/v1/me/notification-language", "POST /api/v1/me/changes", "POST /api/v1/me/push-devices",
+            "PUT /api/v1/me/connection-zone", "PUT /api/v1/me/notification-language", "PUT /api/v1/me/contact-number", "POST /api/v1/me/changes", "POST /api/v1/me/push-devices",
             "POST /api/v1/me/push-devices/forget", "POST /api/v1/me/notification-preferences", "POST /api/v1/me/welcome",
             "POST /api/v1/me/account-deletion-codes", "POST /api/v1/me/account-deletion-codes/{codeId}/verifications",
             "POST /api/v1/me/activity-notifications/opened", "POST /api/v1/me/activity-notifications/trial",

@@ -307,6 +307,7 @@ public final class PersistentDriverApplicationService {
             if (row == null) return new Outcome(null, AdmissionException.Code.NOT_FOUND);
             if (!EDITABLE.contains(row.state)) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
             if (expectedVersion != row.version || row.version == MAX_VERSION) return new Outcome(null, AdmissionException.Code.VERSION_CONFLICT);
+            if (contactMissing.test(account)) return new Outcome(null, AdmissionException.Code.CONTACT_NUMBER_REQUIRED);
             VehicleFields fields = current(account, row, now).vehicleFields();
             Set<String> missing = missing(account, row, fields, now);
             Set<String> answered = declarations.stream().map(Declaration::item).collect(java.util.stream.Collectors.toSet());
@@ -504,6 +505,10 @@ public final class PersistentDriverApplicationService {
     List<DocumentCatalog.Requirement> requirementsOfAuthorizedUse(String category) {
         return catalog.stream().filter(r -> r.waivable() && !r.appliesTo(category, null) && r.appliesTo(category, "authorized_use")).toList();
     }
+    /** K100 (founder, 26 December 2026): a first sending waits for the person's number; without this call, never. */
+    public void useContactNumbers(ContactNumbers numbers) { contactMissing = Objects.requireNonNull(numbers)::missingForFirstSending; }
+    private volatile java.util.function.Predicate<UUID> contactMissing = account -> false;
+
     public DocumentCatalog.Requirement requirement(String code) {
         return catalog.stream().filter(r -> r.code().equals(code)).findFirst().orElse(null);
     }

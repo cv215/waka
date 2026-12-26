@@ -376,6 +376,39 @@ public class LocalAppAssembly {
             AdmissionCrypto crypto, Clock clock) {
         return new PersistentDriverApplicationService(sessions, jdbc, tx, crypto, Duration.ofMinutes(10), clock);
     }
+    /** K100 (founder, 26 December 2026): the number to call a person back on, WhatsApp for preference; its own key. */
+    @Bean com.waka.identity.admission.ContactNumbers contactNumbers(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
+            PersistentDriverApplicationService applications) {
+        var numbers = new com.waka.identity.admission.ContactNumbers(sessions, admin, jdbc, profileCrypto("contact-number"));
+        applications.useContactNumbers(numbers);
+        return numbers;
+    }
+    /** K101 (founder, 26 December 2026): the documents sent, by lot, town and person. */
+    @Bean com.waka.identity.admission.FiledDocuments filedDocuments(PersistentSessionService sessions, PersistentAdminService admin,
+            PersistentDriverApplicationService applications, PersistentProfileService profiles, JdbcTemplate jdbc) {
+        return new com.waka.identity.admission.FiledDocuments(sessions, admin, applications, profiles, jdbc);
+    }
+    /** K102 (founder, 26 December 2026): « une course vient d'être commandée à Douala », to every approved driver. */
+    @Bean com.waka.notifications.OrderedRideNotices orderedRideNotices(PersistentSessionService sessions, JdbcTemplate jdbc, NotificationService notifications,
+            com.waka.controls.ExaminerAccounts examiners) {
+        return new com.waka.notifications.OrderedRideNotices(sessions, jdbc, notifications, examiners::is);
+    }
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService orderedRideRounds(com.waka.notifications.OrderedRideNotices notices, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-ordered-rides");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var round = notices.run(clock.instant());
+                if (round.sent() + round.failed() > 0 || round.stopped()) OperationalEvents.orderNoticeRound(round.sent(), round.failed(), round.stopped());
+            } catch (RuntimeException failure) {
+                OperationalEvents.orderNoticeRoundFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 2, 1, TimeUnit.MINUTES);
+        return executor;
+    }
     /** The drivers' documents and vehicle photos: this folder and these keys never change. */
     @Bean @Primary PrivateFileStore fileStore() throws IOException {
         return new PrivateFileStore(Files.createDirectories(dir.resolve("fichiers-prives")), key("files:enc"), key("files:mac"), "local-1", random);

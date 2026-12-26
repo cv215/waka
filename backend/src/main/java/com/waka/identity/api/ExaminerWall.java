@@ -21,7 +21,7 @@ public final class ExaminerWall implements Consumer<UUID> {
     private static final List<Pattern> OPEN = List.of(
             Pattern.compile("POST /api/v1/auth/sessions/[^/]+/revocations"),
             Pattern.compile("PATCH /api/v1/me"),
-            Pattern.compile("PUT /api/v1/me/(nickname|device|connection-zone|notification-language)"),
+            Pattern.compile("PUT /api/v1/me/(nickname|device|connection-zone|notification-language|contact-number)"),
             Pattern.compile("POST /api/v1/me/(changes|push-devices|push-devices/forget|notification-preferences|welcome|account-deletion-codes)"),
             Pattern.compile("POST /api/v1/me/account-deletion-codes/[^/]+/verifications"),
             // To his own phone only.

@@ -116,7 +116,7 @@ class ActivityNotificationsMySqlVerificationTest {
     @AfterEach void cleanOnlyOurRandomNamespace() {
         if (jdbc != null && gate != null) {
             for (String table : List.of("promotion_use", "monthly_offer", "personal_offer_consent", "promotion", "ride_reservation", "ride_search", "quote", "web_push_key", "activity_notification_sent", "activity_notification_optout", "activity_optout_day", "activity_notification_setting",
-                    "voyage_route_interest", "connection_city", "driver_application", "push_device", "notification_preference", "identity_email_code",
+                    "voyage_route_interest", "filing_city", "connection_city", "driver_application", "push_device", "notification_preference", "identity_email_code",
                     "identity_password_failure", "identity_session_recovery", "identity_session", "identity_account", "identity_session_gate")) {
                 jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
             }

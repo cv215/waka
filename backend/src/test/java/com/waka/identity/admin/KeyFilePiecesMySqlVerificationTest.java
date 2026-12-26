@@ -130,7 +130,7 @@ class KeyFilePiecesMySqlVerificationTest {
                 for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "key_file_piece_setting", "key_file_piece_setting_change", "driver_file_step_setting", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "identity_video", "admission_declaration", "driver_application_command", "driver_application", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                         "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session",
-                        "connection_city", "connection_city_day", "identity_account", "identity_google_token_use", "identity_session_gate")) {
+                        "filing_city", "connection_city", "connection_city_day", "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }

@@ -2033,3 +2033,54 @@ Chaque ligne, exactement : `{"documentId", "applicationId", "category", "firstNa
 **Ordre de mise en ligne.** Le serveur et l'administration ensemble. L'application ne change pas.
 
 Preuves : `DriverAccessServiceTest.aPaperOfTheCarExpiredOrBeingRenewedNeverBlocksWhileOneNeverSentStillDoes`, `DriverPiecesMySqlVerificationTest` (de la validation à l'expiration, au renouvellement et au refus ; qui lit la liste), `CarPaperRemindersMySqlVerificationTest` (les jours, les heures, un seul envoi, la panne, la désinscription), `StaffNoticesMySqlVerificationTest.anExpiredCarPaperIsToldToTheExaminersUntilANewOneIsSent`, `AccountDeletionMySqlVerificationTest`, et côté administration `expired_papers_test.dart`.
+
+### K100 - Le numéro WhatsApp de chaque personne (26 décembre 2026)
+
+Fondateur : « demande le numero actuel de préférence le numero whatsapp actif pour une eventuel relance ». Migration V117 (`contact_number`, `contact_number_rule`, et la sorte `number` dans `people_lookup`).
+
+- **Qui le donne.** Tout le monde à la création du compte. `required` vaut vrai seulement pour un compte créé depuis la mise en ligne de V117 et sans numéro ; les autres sont invités. Un premier dossier chauffeur sans numéro est refusé à l'envoi (`CONTACT_NUMBER_REQUIRED`) ; celui qui a déjà envoyé un dossier n'est jamais arrêté.
+- **Forme gardée** : internationale, `+237` suivi d'un mobile (6 et huit chiffres), ou un numéro étranger de 8 à 15 chiffres. Aucune preuve de possession n'est demandée : le numéro n'ouvre aucun compte et ne reçoit aucun argent. Dix changements par jour.
+- **Qui le lit.** ADMISSION et session administrative, un à la fois, chaque lecture au journal (`CONTACT_NUMBER_READ`). Un examinateur : les personnes dont un dossier a été envoyé, 60 personnes par jour. Le suppléant et le chef examinateur : tout le monde sauf l'équipe, même plafond. Le fondateur : tout le monde, sans plafond. Assistance, finances et marketing : jamais.
+- **Où.** Chiffré (clé `contact-number`), jamais dans un journal technique, jamais montré à un client ou à un chauffeur. Effacé dès la fermeture du compte.
+
+| Route | Corps ou paramètres | Réponse |
+|---|---|---|
+| `GET /api/v1/me/contact-number` | Aucun. | `{"number", "whatsapp", "required"}` ; `number` et `whatsapp` nuls sans numéro. |
+| `PUT /api/v1/me/contact-number` | Exactement `{"number", "whatsapp": "yes" ou "no"}`. | La même réponse ; 400 numéro invalide, 429 au-delà de dix changements. |
+| `GET /api/v1/admin/driver-applications/{applicationId}/contact-number` | Aucun. | `{"number", "whatsapp", "givenAt"}` ; 404 hors de portée, 429 plafond du jour. |
+| `GET /api/v1/admin/people/{accountId}/contact-number` | Aucun. | La même réponse. |
+
+### K101 - Les documents classés par lot, ville et nom (26 décembre 2026)
+
+Fondateur : « ranger et classer et daté et nommé par le nom du chauffeur dans un lot chauffeur + nom de sa ville pareil pour les clients », la ville « prise avec le lieu de connexion et ca reste fixe ». Migration V118 (`filing_city`).
+
+- **Lots.** « Chauffeurs » : un dossier a été envoyé. « Clients » : les autres, qui ont filmé leur vidéo d'identité. Chaque personne est dans un seul lot. Un dossier encore en préparation n'est classé nulle part, ni les photos d'un changement de voiture pas encore envoyé.
+- **Ville.** La première ville de la liste d'où la personne se connecte après la mise en ligne, donnée par la position de son téléphone et écrite une fois. Le départ d'une course ne compte pas : il peut être celui d'un proche. Un lieu hors des villes connues attend la première vraie ville : « Ville inconnue » d'ici là. Les villes de K53, données pour compter sans nom, ne sont pas reprises.
+- **États** : `accepted`, `refused` (refusé ou à corriger), `waiting`, `replaced` (remplacé par la personne avant tout examen). `available` devient faux quand le contenu n'est plus gardé (vidéo, 30 jours après la décision).
+- **Droits** : ADMISSION et session administrative ; jamais ses propres documents, sauf le fondateur ; 100 personnes par jour au plus pour les autres (429). Comptes fermés ou supprimés exclus. Chaque ouverture va au journal (`FILED_DOCUMENTS_READ`), avec le lot et la ville, ou la personne, chaque contenu aussi (`PRIVATE_FILE_READ`, routes existantes).
+- **Nom du fichier**, donné par l'administration au téléchargement : « Douala - Paul Etoa - Permis recto - 2026-12-26 - validé.jpg ».
+
+| Route | Réponse |
+|---|---|
+| `GET /api/v1/admin/filed-documents` | `{"folders": [{"lot", "city", "label", "people", "documents"}]}` |
+| `GET /api/v1/admin/filed-documents/{lot}/{city}` | `{"people": [{"accountId", "name", "documents", "waiting", "refused", "lastSentAt"}], "more"}`, 500 au plus, par nom. |
+| `GET /api/v1/admin/people/{accountId}/filed-documents` | `{"accountId", "name", "lot", "city", "cityLabel", "documents": [{"id", "kind", "code", "label", "state", "sentAt", "decidedAt", "validUntil", "current", "available", "extension"}]}`, le plus récent en tête. |
+
+### K102 - Une course vient d'être commandée (26 décembre 2026)
+
+Fondateur : « met une notification qui signale à tout les chauffeur qu'une course + lieu(ville) a été commandé ». Migration V119 (`driver_order_notice`, colonne `order_alerts`, index des recherches par date).
+
+- **À qui** : chaque chauffeur validé (dossier ouvert ou en service), compte actif, avec un téléphone ou un navigateur inscrit et l'interrupteur allumé (allumé au départ), en ligne ou non.
+- **Quoi** : « Une course vient d’être commandée à Douala », ou le nombre et les villes quand il y en a plusieurs. Ni client, ni lieu, ni prix, ni identifiant. Sorte `ride_ordered`, canal sans sonnerie, gardée 10 minutes au plus par le service de notifications.
+- **Quand** : une ronde par minute ; dix minutes au moins entre deux messages au même chauffeur. L'heure est écrite avant l'envoi : ni redémarrage ni second serveur ne répète.
+- **Anti-abus** : une seule course comptée par client et par demi-heure ; ni une course déjà annulée ; ni la sienne pour un chauffeur ; ni celles du compte d'examen.
+- **À savoir** : la ronde envoie les messages un par un pendant 45 secondes, puis continue à la ronde suivante. Au-delà de quelques milliers de chauffeurs, il faudra envoyer à plusieurs en même temps.
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `GET /api/v1/driver/order-alert-settings` | Aucun. | `{"orderAlerts": true}` |
+| `PUT /api/v1/driver/order-alert-settings` | Exactement `{"orderAlerts": "on" ou "off"}`. | La même réponse. |
+
+**Ordre de mise en ligne (K100 à K102).** Le serveur, l'administration et le site ensemble ; la page de confidentialité part avec le site. L'ancienne application continue de marcher, sauf pour un premier dossier chauffeur : elle ne sait pas demander le numéro.
+
+Preuves : `NumbersAndLotsMySqlVerificationTest`, `OrderedRideNoticesMySqlVerificationTest`, `NumbersAndLotsControllerTest`, `ExaminerWallTest`, `AccountDeletionMySqlVerificationTest`.

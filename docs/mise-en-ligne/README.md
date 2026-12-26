@@ -315,3 +315,9 @@ Dans PowerShell, dans le dossier `WAKA-cv215` :
 - **Ordre.** Le serveur et l'administration ensemble, puis l'application. V114 ajoute une table vide : l'ancien serveur l'ignore, le retour au paquet d'avant est donc possible tant que le compte d'examen est éteint. S'il est allumé, l'éteindre avant de revenir en arrière : l'ancien serveur ne sait pas l'isoler.
 - **Android.** Numéro de version 2 (`pubspec.yaml` et `app_build.dart`) : Google refuse un numéro déjà importé.
 - **Allumer le compte.** Le fondateur crée un compte ordinaire, ouvre sa fiche dans l'administration et allume « Compte d'examen (Google Play) ».
+
+### Numéro WhatsApp, documents classés et annonce des courses (V117 à V119, 26 décembre 2026)
+
+- **Ordre.** Serveur, administration et site ensemble : la page de confidentialité annonce le numéro et la ville de classement, elle ne doit donc jamais arriver après eux.
+- **Retour en arrière.** Les trois migrations ajoutent des tables et une colonne avec une valeur par défaut : le paquet d'avant les ignore.
+- **Play Store.** Le formulaire « Sécurité des données » doit déclarer le numéro de téléphone (collecté, chiffré, non partagé, obligatoire à la création du compte). Les fichiers Android passent à la version 3.

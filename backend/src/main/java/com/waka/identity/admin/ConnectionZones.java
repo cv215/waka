@@ -110,6 +110,9 @@ public final class ConnectionZones {
      * in that town. The row is written (and locked) before it is counted, so that two calls at once count once.
      */
     static boolean write(JdbcTemplate jdbc, String gate, String account, String city, String source, Instant now) {
+        // K101 (founder, 26 December 2026): « la ville est prise avec le lieu de connexion et ca reste fixe », for the lots of documents.
+        // The departure of a ride may be another person's: only the place given by the phone counts.
+        if ("gps".equals(source)) com.waka.identity.admission.FiledDocuments.fix(jdbc, gate, account, city, now);
         // From the phone: not twice within 10 minutes. From a ride: only over another ride's town, or a town from the
         // phone older than 30 days.
         String guard = "gps".equals(source) ? "NOT (source='gps' AND seen_at>?)" : "(source='ride' OR seen_at<?)";

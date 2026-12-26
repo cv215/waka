@@ -207,7 +207,7 @@ class PeopleDirectoryMySqlVerificationTest {
                         "driver_application_command", "driver_application", "privacy_request_command", "privacy_request",
                         "admin_trusted_device", "staff_push_device", "admin_session",
                         "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure", "identity_google_token_use",
-                        "identity_session_recovery", "identity_session", "identity_video", "connection_city", "connection_city_day",
+                        "identity_session_recovery", "identity_session", "identity_video", "filing_city", "connection_city", "connection_city_day",
                         "account_device", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }

@@ -131,7 +131,7 @@ class AdminStatisticsMySqlVerificationTest {
                 for (String table : List.of("admin_statistics_baseline", "promotion_use", "promotion", "referral_link", "admission_decision", "voyage_reservation", "voyage_stop", "voyage",
                         "ride_message", "ride_reservation", "ride_search", "quote", "driver_application", "admin_staff_post", "admin_invitation", "admin_session",
                         "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure", "identity_session_recovery",
-                        "identity_session", "connection_city", "connection_city_day", "identity_account", "identity_google_token_use", "identity_session_gate")) {
+                        "identity_session", "filing_city", "connection_city", "connection_city_day", "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }

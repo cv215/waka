@@ -197,7 +197,8 @@ public final class DriverApplicationController {
             case APPLICATION_ALREADY_OPEN, VERSION_CONFLICT, IDEMPOTENCY_KEY_REUSED, NOT_EDITABLE, INCOMPLETE,
                  REQUIREMENTS_NOT_QUALIFIED, APPROVAL_NOT_AVAILABLE, IDENTITY_VIDEO_REQUIRED, NOT_APPROVED,
                  WITHDRAWAL_PENDING, ALREADY_DECIDED, TOO_MANY_PENDING, PIECE_EXPIRED,
-                 END_DATE_REQUIRED -> HttpStatus.CONFLICT;
+                 END_DATE_REQUIRED, CONTACT_NUMBER_REQUIRED -> HttpStatus.CONFLICT;
+            case TOO_MANY_REQUESTS -> HttpStatus.TOO_MANY_REQUESTS;
             case REPLAY_EXPIRED -> HttpStatus.GONE;
             // E4: an all-empty vehicle never erases a declared one; nothing changed, the app reads the file again.
             // Nor does a vehicle without its registration erase the declared plate (review of 6 December 2026).

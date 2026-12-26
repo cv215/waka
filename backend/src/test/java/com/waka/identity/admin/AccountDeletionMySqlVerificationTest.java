@@ -108,13 +108,13 @@ class AccountDeletionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("driver_file_reminder", "car_paper_reminder", "driver_piece_review", "vehicle_photo", "activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
+                for (String table : List.of("contact_number", "driver_order_notice", "driver_file_reminder", "car_paper_reminder", "driver_piece_review", "vehicle_photo", "activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
                         "push_device", "notification_preference", "identity_nickname", "commercial_link", "commercial", "account_welcome", "voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
                         "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_policy", "subscription_period", "account_deletion",
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
                         "privacy_request", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
-                        "identity_session_recovery", "identity_session", "identity_video", "connection_city", "connection_city_day", "account_device", "monthly_offer", "personal_offer_consent",
+                        "identity_session_recovery", "identity_session", "identity_video", "filing_city", "connection_city", "connection_city_day", "account_device", "monthly_offer", "personal_offer_consent",
                         "promotion", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -917,6 +917,10 @@ class AccountDeletionMySqlVerificationTest {
         jdbc.update("INSERT INTO activity_optout_day (gate_hash,account_id,slot_day,cause) VALUES (?,?,?,'device')", gate, account, now.toLocalDate());
         jdbc.update("INSERT INTO driver_file_reminder (gate_hash,account_id,pushed_on,emailed_on) VALUES (?,?,?,?)", gate, account, now.toLocalDate(), now.toLocalDate());
         jdbc.update("INSERT INTO car_paper_reminder (gate_hash,document_id,account_id,pushed_on) VALUES (?,?,?,?)", gate, UUID.randomUUID().toString(), account, now.toLocalDate());
+        jdbc.update("INSERT INTO contact_number (gate_hash,account_id,key_id,number_cipher,whatsapp,given_at,changed_on,changes) VALUES (?,?,'fixture',?,1,?,?,1)",
+                gate, account, new byte[] { 7, 8, 9 }, now, now.toLocalDate());
+        jdbc.update("INSERT INTO filing_city (gate_hash,account_id,city_code,fixed_at) VALUES (?,?,'DOUALA',?)", gate, account, now);
+        jdbc.update("INSERT INTO driver_order_notice (gate_hash,account_id,told_until) VALUES (?,?,?)", gate, account, now);
         jdbc.update("INSERT INTO voyage_route_interest (gate_hash,account_id,from_city,to_city,searched_at) VALUES (?,?,'DOUALA','YAOUNDE',?)",
                 gate, account, now);
         jdbc.update("INSERT INTO activity_notification_optout (gate_hash,id,kind,cause,created_at) VALUES (?,?,'ride_wish','switch',?)",
@@ -925,7 +929,8 @@ class AccountDeletionMySqlVerificationTest {
         UUID codeId = emails.startDeletion(paul.token, client);
         emails.confirmDeletion(paul.token, client, codeId, mailbox.code(), 0);
         assertEquals("CLOSING", status(paul.account));
-        for (String table : List.of("push_device", "activity_notification_sent", "activity_optout_day", "voyage_route_interest", "driver_file_reminder", "car_paper_reminder")) {
+        for (String table : List.of("push_device", "activity_notification_sent", "activity_optout_day", "voyage_route_interest", "driver_file_reminder", "car_paper_reminder",
+                "contact_number", "filing_city", "driver_order_notice")) {
             assertEquals(0, rows(table, "account_id", account), table + " goes with the closing, without waiting");
         }
 
@@ -935,7 +940,7 @@ class AccountDeletionMySqlVerificationTest {
         // Every notification table that names an account, the ones to come included: not one row of Paul's.
         List<String> tables = jdbc.queryForList("SELECT DISTINCT TABLE_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() "
                 + "AND COLUMN_NAME='account_id' AND (TABLE_NAME LIKE 'activity\\_%' OR TABLE_NAME LIKE '%notification%' OR TABLE_NAME LIKE 'push\\_%' "
-                + "OR TABLE_NAME LIKE 'staff\\_%' OR TABLE_NAME IN ('voyage_route_interest','driver_file_reminder','car_paper_reminder')) ORDER BY TABLE_NAME", String.class);
+                + "OR TABLE_NAME LIKE 'staff\\_%' OR TABLE_NAME IN ('voyage_route_interest','driver_file_reminder','car_paper_reminder','contact_number','filing_city','driver_order_notice')) ORDER BY TABLE_NAME", String.class);
         assertTrue(tables.containsAll(List.of("activity_notification_sent", "activity_optout_day", "notification_preference", "push_device",
                 "staff_notice_mute", "staff_notice_recipient", "staff_push_device", "voyage_route_interest")), tables.toString());
         for (String table : tables) assertEquals(0, rows(table, "account_id", account), table + " keeps nothing of the erased account");

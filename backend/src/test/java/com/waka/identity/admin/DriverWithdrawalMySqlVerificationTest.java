@@ -137,7 +137,7 @@ class DriverWithdrawalMySqlVerificationTest {
                 for (String table : List.of("driver_withdrawal", "admission_decision", "voyage_reservation", "voyage_price", "voyage_stop", "voyage",
                         "driver_application_command", "driver_application", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                         "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session",
-                        "connection_city", "connection_city_day", "identity_account", "identity_google_token_use", "identity_session_gate")) {
+                        "filing_city", "connection_city", "connection_city_day", "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }
