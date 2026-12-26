@@ -232,8 +232,9 @@ void main() {
       server.on('GET /api/v1/admin/privacy-requests', (_) => g.json(200, []));
     });
     await show(tester, s, const Size(360, 740));
-    expect(find.text('Bonjour'), findsOneWidget);
-    expect(find.text('1 à traiter · 1 urgence'), findsOneWidget);
+    expect(find.text('1 à traiter'), findsOneWidget);
+    expect(find.text('1 urgence'), findsOneWidget);
+    expect(find.text('Candidature taxi').hitTestable(), findsOneWidget);
     expect(find.byType(NavigationDestination), findsNWidgets(4));
     expect(find.text('Plus'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'rien ne déborde sur un Android de 360 px');
@@ -291,27 +292,37 @@ void main() {
     expect(find.text('Connectés (30 derniers jours)'), findsNothing, reason: 'sans CONNECTION_ZONES, pas de lecture des connectés');
     expect(tester.takeException(), isNull);
     expect(adminDarkMode.value, isTrue, reason: 'sombre par défaut (fondateur, 10 décembre)');
-    await tester.tap(find.text('Passer en thème clair'));
+    await tester.tap(find.byTooltip('Passer en thème clair'));
     await tester.pumpAndSettle();
     expect(adminDarkMode.value, isFalse);
-    expect(find.text('Passer en thème sombre'), findsOneWidget, reason: 'tout l’écran est reconstruit, les couleurs aussi');
+    expect(find.byTooltip('Passer en thème sombre'), findsOneWidget, reason: 'tout l’écran est reconstruit, les couleurs aussi');
     expect(Theme.of(tester.element(find.text('Activité'))).brightness, Brightness.light);
   });
 
-  testWidgets('ordinateur : la barre latérale groupée, la file et la ligne ouverte à côté', (tester) async {
+  testWidgets('ordinateur : les rubriques groupées, la file et la ligne ouverte à côté', (tester) async {
     final s = await session(tester, ['ASSISTANCE', 'PRIVACY'], (server) {
       server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [incident('behaviour', 'contested', const Duration(hours: 2))]));
       server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
       server.on('GET /api/v1/admin/privacy-requests', (_) => g.json(200, []));
     });
     await show(tester, s, const Size(1440, 900));
+    await tester.tap(find.text('Rubriques'));
+    await tester.pumpAndSettle();
     expect(find.text('Opérations'), findsOneWidget);
-    expect(find.text('Choisis une ligne pour la traiter ici.'), findsOneWidget);
+    expect(find.text('Argent'), findsNothing, reason: 'rubrique réservée aux agents autorisés');
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    final row = find.text('Comportement signalé');
+    expect(row.hitTestable(), findsOneWidget);
+    final initial = tester.getTopLeft(row).dx;
+    expect(initial, greaterThan(200), reason: 'la file est centrée avant l’ouverture d’un dossier');
     await tester.tap(find.text('Comportement signalé'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
     await tester.pumpAndSettle();
     expect(find.text('Incidents'), findsOneWidget, reason: 'l’assistance s’ouvre à droite de la file');
-    expect(find.text('Comportement signalé'), findsOneWidget, reason: 'la file reste visible');
+    expect(row.hitTestable(), findsOneWidget, reason: 'la file reste visible');
+    expect(tester.getTopLeft(row).dx, lessThan(initial));
+    expect(tester.getTopLeft(find.text('Incidents')).dx, greaterThan(tester.getTopRight(row).dx));
   });
 
   testWidgets('une rubrique déjà ouverte revient aussitôt, sans relire le serveur, et des lignes grises à la première lecture', (tester) async {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'account_id.dart';
+import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'models.dart';
 
@@ -245,8 +246,10 @@ class _GrantsPageState extends State<GrantsPage> {
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Donner des accès à un agent', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 4),
-        Text('1. Choisis un membre ou colle son identifiant. Il le trouve dans « Mon identifiant » ou dans l’appli '
-            'sous Compte puis Mes données.', style: Theme.of(context).textTheme.bodySmall),
+        Text('1. Choisis un membre ou colle son identifiant.', style: Theme.of(context).textTheme.titleSmall),
+        AdminHelp(title: 'Où trouver l’identifiant ?', child: Text(
+            'Dans l’administration, ouvre « Mon identifiant » depuis le menu du compte. Dans l’application, '
+            'ouvre Compte puis Mes données.', style: Theme.of(context).textTheme.bodySmall)),
         const SizedBox(height: 12),
         if (pickable.isNotEmpty) ...[
           DropdownButtonFormField<String>(

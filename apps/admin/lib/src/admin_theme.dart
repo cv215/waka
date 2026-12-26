@@ -3,27 +3,70 @@ import 'package:flutter/material.dart';
 import 'device_memory_none.dart' if (dart.library.js_interop) 'device_memory_web.dart' as memory;
 
 /// Opaque surfaces, neutral actions and three status colours paired with words.
-/// The blue accent marks navigation and charts, never an alert.
+/// The mint accent marks navigation and charts, never an alert.
 abstract final class AdminColors {
   /// Founder, 10 December 2026: « le mode sombre en mode par défaut partout ». The whole app is rebuilt when it changes
   /// (see [adminDarkMode]), so every colour below is read again.
   static bool dark = true;
-  static Color get ink => dark ? const Color(0xFFF2F5FB) : const Color(0xFF172031);
-  static Color get paper => dark ? const Color(0xFF101319) : const Color(0xFFF5F7FB);
-  static Color get wash => dark ? const Color(0xFF191E27) : const Color(0xFFFFFFFF);
-  static Color get line => dark ? const Color(0xFF303743) : const Color(0xFFDCE2EC);
-  static Color get chip => dark ? const Color(0xFF282F3B) : const Color(0xFFE8EDF5);
-  static Color get mute => dark ? const Color(0xFFAAB5C6) : const Color(0xFF55637A);
-  static Color get accent => dark ? const Color(0xFF9BB9FF) : const Color(0xFF264FAD);
-  static Color get accentWash => dark ? const Color(0xFF223457) : const Color(0xFFE5EDFF);
-  /// Between [ink] and [mute]: icons of the side menu that are not selected.
-  static Color get soft => dark ? const Color(0xFFC9D2E0) : const Color(0xFF3B485F);
+  static Color get ink => dark ? const Color(0xFFF4F7F6) : const Color(0xFF112324);
+  static Color get paper => dark ? const Color(0xFF0C1416) : const Color(0xFFF3F6F5);
+  static Color get wash => dark ? const Color(0xFF152123) : const Color(0xFFFFFFFF);
+  static Color get line => dark ? const Color(0xFF2B3D3F) : const Color(0xFFDAE4E2);
+  static Color get chip => dark ? const Color(0xFF233537) : const Color(0xFFE5EEEC);
+  static Color get mute => dark ? const Color(0xFFA6B9BB) : const Color(0xFF516769);
+  static Color get accent => dark ? const Color(0xFF71E7C3) : const Color(0xFF00654F);
+  static Color get accentWash => dark ? const Color(0xFF173F39) : const Color(0xFFDBF6ED);
+  /// Between [ink] and [mute]: navigation icons outside the active tab.
+  static Color get soft => dark ? const Color(0xFFCCDBDB) : const Color(0xFF30494A);
   static Color get red => dark ? const Color(0xFFFF7A70) : const Color(0xFFD0190F);
-  static Color get redWash => dark ? const Color(0xFF3A1210) : const Color(0xFFFDE8E6);
+  static Color get redWash => dark ? const Color(0xFF402426) : const Color(0xFFFDE8E6);
   static Color get amber => dark ? const Color(0xFFFFB547) : const Color(0xFF9A5B00);
-  static Color get amberWash => dark ? const Color(0xFF3A2808) : const Color(0xFFFFF2DC);
+  static Color get amberWash => dark ? const Color(0xFF3D301E) : const Color(0xFFFFF2DC);
   static Color get green => dark ? const Color(0xFF4CD38A) : const Color(0xFF0E7A3D);
   static Color get greenWash => dark ? const Color(0xFF0E2E1C) : const Color(0xFFE6F4EA);
+}
+
+/// Only optional explanations go here. Warnings, decisions, amounts and controls
+/// stay in their page's normal layout even when the explanation is closed.
+class AdminHelp extends StatefulWidget {
+  const AdminHelp({super.key, required this.title, required this.child});
+  final String title;
+  final Widget child;
+
+  @override
+  State<AdminHelp> createState() => _AdminHelpState();
+}
+
+class _AdminHelpState extends State<AdminHelp> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(button: true, expanded: _open, child: Material(
+        color: Colors.transparent,
+        child: InkWell(borderRadius: AdminRadii.control, onTap: () => setState(() => _open = !_open),
+          child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(children: [
+              Icon(Icons.help_outline_rounded, size: 18, color: AdminColors.accent),
+              const SizedBox(width: 8),
+              Flexible(child: Text(widget.title, style: text.labelMedium?.copyWith(color: AdminColors.accent))),
+              const SizedBox(width: 6),
+              Icon(_open ? Icons.expand_less : Icons.expand_more, color: AdminColors.accent, size: 20),
+            ]),
+          )),
+        ),
+      )),
+      if (_open) Container(
+        decoration: BoxDecoration(border: Border(left: BorderSide(color: AdminColors.accent, width: 2))),
+        margin: const EdgeInsets.only(left: 8, bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        child: DefaultTextStyle.merge(style: text.bodyMedium?.copyWith(color: AdminColors.soft), child: widget.child),
+      ),
+    ]);
+  }
 }
 
 /// The theme in use, dark unless this browser chose the light one; [WakaAdminApp] rebuilds everything when it changes.

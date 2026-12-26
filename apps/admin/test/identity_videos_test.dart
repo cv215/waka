@@ -237,7 +237,7 @@ void main() {
     });
   }
 
-  testWidgets('statistiques par ville : la définition au-dessus, chaque ville et le total', (tester) async {
+  testWidgets('statistiques par ville : définitions à la demande, chaque ville et le total', (tester) async {
     tester.view.physicalSize = const Size(360, 3200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -248,6 +248,13 @@ void main() {
     expect(server.requests.where((r) => r.url.path == '/api/v1/admin/statistics/cities').single.url.query, isEmpty);
     await tester.scrollUntilVisible(find.text('Toutes les villes'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('Par ville'), findsOneWidget);
+    final help = find.text('Qui est compté par ville ?');
+    expect(help, findsOneWidget);
+    expect(find.textContaining('compté dans la ville de départ'), findsNothing);
+    expect(find.textContaining('chauffeur si son dossier est accepté'), findsNothing);
+    await tester.ensureVisible(help);
+    await tester.tap(help);
+    await tester.pumpAndSettle();
     expect(find.textContaining('compté dans la ville de départ'), findsOneWidget);
     expect(find.textContaining('chauffeur si son dossier est accepté'), findsOneWidget);
     for (final label in ['Yaoundé', 'Douala', 'Autre ville', 'Ville non connue', 'Toutes les villes']) {

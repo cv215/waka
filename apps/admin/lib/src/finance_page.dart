@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'governance_pages.dart' show shortDate;
 import 'models.dart';
@@ -94,39 +95,30 @@ class _FinancePageState extends State<FinancePage> {
   Widget build(BuildContext context) {
     final o = _overview;
     final theme = Theme.of(context);
-    Widget row(String label, int amount, {bool total = false}) => Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16, vertical: total ? 16 : 10),
-      child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 16, runSpacing: 4, children: [
-          Text(label, style: total ? theme.textTheme.titleSmall : theme.textTheme.bodyMedium),
-          Text('$amount F', style: (total ? theme.textTheme.titleLarge : theme.textTheme.titleSmall)
-              ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-        ]),
-    );
+    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
     final controls = MoneyControlsCard(key: _controlsKey, session: s, onMoneyChanged: () => _run(_load),
         onPaused: (paused) { if (paused != _withdrawalsPaused) setState(() => _withdrawalsPaused = paused); });
-    return ListView(padding: const EdgeInsets.all(24), children: [
-      Text('Argent', style: theme.textTheme.headlineSmall),
-      const SizedBox(height: 6),
-      Text('Le total attendu doit égaler la somme des soldes d’encaissement et de retrait chez le prestataire.',
-          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+    return ListView(padding: EdgeInsets.all(side), children: [
+      Semantics(header: true, child: Text('Argent', style: theme.textTheme.headlineSmall)),
       const SizedBox(height: 12),
-      if (_withdrawalsPaused) ...[const SizedBox(height: 16), controls, const SizedBox(height: 16)],
-      if (o != null) ...[
-        Card(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          row('Crédits des clients', o.creditXaf),
-          row('Gains des chauffeurs et parrains', o.earningsXaf),
-          row('Réservé aux prestations en cours', o.heldXaf),
-          row('Retraits en route', o.payoutsInFlightXaf),
-          row('Recettes Ouimoon', o.revenueXaf),
-          if (o.promotionsXaf != 0) row('Offres de lancement payées par Ouimoon', o.promotionsXaf),
-          const Divider(),
-          row('Attendu chez le prestataire', o.expectedAtProviderXaf, total: true),
-        ])),
-      ],
-      const SizedBox(height: 16),
-      _gauge(theme, o),
-      if (!_withdrawalsPaused) ...[const SizedBox(height: 16), controls],
+      // Always mount the checks, even when the ledger fills a small screen. They can report a stop.
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_withdrawalsPaused) ...[controls, const SizedBox(height: 16)],
+        LayoutBuilder(builder: (context, box) {
+          final gauge = _gauge(theme, o);
+          if (o == null) return gauge;
+          final ledger = _ledger(theme, o);
+          if (box.maxWidth < 660 * MediaQuery.textScalerOf(context).scale(15) / 15) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              gauge, const SizedBox(height: 12), ledger,
+            ]);
+          }
+          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: ledger), const SizedBox(width: 16), Expanded(child: gauge),
+          ]);
+        }),
+        if (!_withdrawalsPaused) ...[const SizedBox(height: 16), controls],
+      ]),
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       const Divider(height: 32),
@@ -150,6 +142,49 @@ class _FinancePageState extends State<FinancePage> {
 }
 
 extension on _FinancePageState {
+  Widget _ledger(ThemeData theme, FinanceOverview o) {
+    final text = theme.textTheme;
+    final entries = [
+      ('Crédits des clients', o.creditXaf),
+      ('Gains des chauffeurs et parrains', o.earningsXaf),
+      ('Réservé aux prestations en cours', o.heldXaf),
+      ('Retraits en route', o.payoutsInFlightXaf),
+      ('Recettes Ouimoon', o.revenueXaf),
+      if (o.promotionsXaf != 0) ('Offres de lancement payées par Ouimoon', o.promotionsXaf),
+    ];
+    const figures = [FontFeature.tabularFigures()];
+    return Card(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      DecoratedBox(
+        decoration: BoxDecoration(color: AdminColors.accentWash, borderRadius: AdminRadii.tile),
+        child: Padding(padding: const EdgeInsets.all(16), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(Icons.account_balance_wallet_outlined, color: AdminColors.accent, size: 20),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Registre Ouimoon', style: text.titleSmall?.copyWith(color: AdminColors.accent))),
+            ]),
+            const SizedBox(height: 12),
+            Text('Attendu chez le prestataire', style: text.bodyMedium),
+            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('${o.expectedAtProviderXaf} F',
+                style: text.headlineMedium?.copyWith(fontFeatures: figures))),
+          ],
+        )),
+      ),
+      Padding(padding: const EdgeInsets.all(16), child: LayoutBuilder(builder: (context, box) {
+        final two = box.maxWidth >= 246 * MediaQuery.textScalerOf(context).scale(15) / 15;
+        return Wrap(runSpacing: 14, spacing: 16, children: [
+          for (final (label, amount) in entries)
+            SizedBox(width: two ? (box.maxWidth - 16) / 2 : box.maxWidth,
+              child: MergeSemantics(child: Wrap(direction: Axis.horizontal, alignment: WrapAlignment.spaceBetween,
+                  spacing: 12, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                SizedBox(width: two ? double.infinity : null, child: Text(label, style: text.bodySmall?.copyWith(color: AdminColors.mute))),
+                Text('$amount F', style: text.titleMedium?.copyWith(fontFeatures: figures)),
+              ]))),
+        ]);
+      })),
+    ]));
+  }
+
   Widget _gauge(ThemeData theme, FinanceOverview? o) {
     final b = _balance;
     final name = b == null ? 'le prestataire' : _providers[b.provider] ?? b.provider;
@@ -167,7 +202,7 @@ extension on _FinancePageState {
       lines.add(Text(b.provider == 'none' ? 'Aucun prestataire de paiement n’est branché.'
           : 'Ce prestataire ne donne pas son solde : suis-le dans son tableau de bord.'));
     } else if (b != null && b.readAt == null) {
-      lines.add(const Text('Solde pas encore lu : le prestataire ne répond pas. Réessaie dans une minute.'));
+      lines.add(alert('Solde pas encore lu : le prestataire ne répond pas. Réessaie dans une minute.'));
     } else if (b != null) {
       final available = b.availableXaf!;
       if (b.referenceXaf == 0) {
@@ -185,13 +220,8 @@ extension on _FinancePageState {
           )),
         )));
       }
-      lines.add(Text('En attente : ${francs(b.pendingXaf!)} · bloqué : ${francs(b.frozenXaf!)}', style: theme.textTheme.bodySmall));
-      lines.add(Text([
-        if (b.referenceAt != null) 'départ fixé le ${shortDate(b.referenceAt!)}',
-        'lu le ${shortDate(b.readAt!)}',
-      ].join(' · '), style: theme.textTheme.bodySmall));
       if (!b.fresh) {
-        lines.add(Text('Le prestataire ne répond pas : ce sont les chiffres de la dernière lecture.', style: theme.textTheme.bodySmall));
+        lines.add(alert('Le prestataire ne répond pas : ce sont les chiffres de la dernière lecture.'));
       }
       if (b.frozen) {
         lines.add(alert('Le prestataire bloque ce compte. Contacte-le avant de valider des retraits.'));
@@ -199,6 +229,11 @@ extension on _FinancePageState {
         lines.add(alert('Il reste moins de ${ProviderBalance.lowPercent} % du solde de départ. Prévois une recharge '
             'ou un contact avec le prestataire avant que les retraits ne bloquent.'));
       }
+      lines.add(Text('En attente : ${francs(b.pendingXaf!)} · bloqué : ${francs(b.frozenXaf!)}', style: theme.textTheme.bodySmall));
+      lines.add(Text([
+        if (b.referenceAt != null) 'départ fixé le ${shortDate(b.referenceAt!)}',
+        'lu le ${shortDate(b.readAt!)}',
+      ].join(' · '), style: theme.textTheme.bodySmall));
     }
     if (o != null) {
       lines.add(Padding(padding: const EdgeInsets.only(top: 8),
@@ -211,10 +246,11 @@ extension on _FinancePageState {
     return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Solde chez $name', style: theme.textTheme.titleLarge),
-        const SizedBox(height: 4),
-        Text('Chaque prestataire a sa jauge, calculée depuis son premier solde ou le dernier départ choisi.',
-            style: theme.textTheme.bodySmall),
+        Row(children: [
+          Icon(Icons.account_balance_outlined, size: 20, color: AdminColors.ink),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Solde chez $name', style: theme.textTheme.titleLarge)),
+        ]),
         const SizedBox(height: 8),
         ...lines,
         const SizedBox(height: 8),
@@ -222,6 +258,10 @@ extension on _FinancePageState {
           OutlinedButton(onPressed: _balanceBusy ? null : _readBalance, child: const Text('Relire le solde')),
           if (canRestart) TextButton(onPressed: _balanceBusy ? null : _restart, child: const Text('Repartir du solde actuel')),
         ]),
+        AdminHelp(title: 'Comment lire la jauge ?', child: Text(
+            'Chaque prestataire a sa jauge, calculée depuis son premier solde ou le dernier départ choisi.\n\n'
+            'Le total attendu doit égaler la somme des soldes d’encaissement et de retrait chez le prestataire.',
+            style: theme.textTheme.bodySmall)),
       ],
     )));
   }

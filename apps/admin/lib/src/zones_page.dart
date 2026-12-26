@@ -87,9 +87,8 @@ class _ZonesPageState extends State<ZonesPage> {
           IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
-        Text('Tous les comptes ouverts, dans la ville de leur dernière connexion : en bleu et en vert, ceux qui ont fait au moins '
-            'un trajet dans les 30 derniers jours ; en rose, ceux qui n’en ont fait aucun. Des nombres seulement : aucun nom, '
-            'aucun compte. Chaque consultation de cette page est inscrite au journal.', style: muted),
+        Text('Comptes ouverts par ville de dernière connexion. Activité sur 30 jours. '
+            'Aucun nom ni identifiant. Chaque consultation est inscrite au journal.', style: muted),
         const SizedBox(height: 6),
         SizedBox(height: 2, child: _loading ? const LinearProgressIndicator(minHeight: 2) : null),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Row(children: [
@@ -124,22 +123,19 @@ class _ZonesPageState extends State<ZonesPage> {
           const SizedBox(height: 24),
           Semantics(header: true, child: Text('Ce que disent ces chiffres', style: text.titleMedium)),
           const SizedBox(height: 6),
-          for (final line in const [
-            'Chaque compte ouvert compte, même s’il ne s’est pas connecté depuis longtemps.',
-            'Bleu : un chauffeur (dossier accepté) qui a conduit une course en ville ou un voyage dans les 30 derniers jours. '
-                'Vert : toute autre personne qui a fait une course en ville ou un voyage comme client dans les 30 derniers jours. '
-                'Rose : tous les autres, chauffeurs comme clients, sans aucun trajet dans ces 30 jours.',
-            'Ville : celle où son téléphone a ouvert l’app ; si elle a refusé la position, le départ de sa course. Le téléphone '
-                'n’envoie que le nom de la ville, jamais le point exact.',
-            'Région : celle de la ville. Les personnes d’une autre ville que celles de la liste n’ont pas de région connue (le '
-                'téléphone n’envoie que « autre ville ») : elles comptent dans les totaux, pas sur la carte des régions.',
-            'Zone d’une ville sur la carte : ses communes (arrondissements). Une personne y est comptée quand son téléphone est '
-                'près de son centre : 8 à 20 km selon la ville.',
-            'La ville d’une personne est gardée sans limite de durée : elle change quand la personne se déplace et elle est '
-                'effacée tout de suite si le compte est fermé. Des comptes par jour, par ville et par type de compte, sans aucun '
-                'lien avec une personne, sont aussi gardés pour toujours.',
-          ]) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('· $line', style: muted)),
           Text('Chiffres calculés le ${_moment(view.generatedAt)}.', style: muted),
+          AdminHelp(title: 'Qui est compté ?', child: Text(
+              'Tous les comptes ouverts comptent, même sans connexion récente. Sur les 30 derniers jours, '
+              'le bleu désigne les chauffeurs approuvés qui ont conduit une course ou un voyage. Le vert désigne '
+              'les autres personnes ayant effectué un trajet comme client. Le rose indique les comptes sans trajet.',
+              style: muted)),
+          AdminHelp(title: 'Comment situer les comptes ?', child: Text(
+              'La ville est celle de l’ouverture de l’application ou, si la position a été refusée, celle du départ '
+              'de la course. Le téléphone transmet la ville, jamais le point exact. La carte regroupe les communes '
+              'dans un rayon de 8 à 20 km du centre selon la ville. Les comptes classés « autre ville » figurent '
+              'dans les totaux, mais leur région reste inconnue.', style: muted)),
+          Text('La ville se met à jour lors des déplacements et reste enregistrée jusqu’à la fermeture du compte. '
+              'Les totaux anonymes par jour, ville et type de compte sont conservés sans limite de durée.', style: muted),
         ],
       ],
     );

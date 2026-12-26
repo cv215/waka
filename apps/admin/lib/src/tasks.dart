@@ -419,6 +419,7 @@ class TaskRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final urgent = urgency == Urgency.urgent;
     return Material(
       color: selected ? AdminColors.accentWash : Colors.transparent,
       borderRadius: AdminRadii.tile,
@@ -436,14 +437,15 @@ class TaskRow extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: small ? 10 : 16, vertical: 13),
               child: Row(children: [
                 Container(width: small ? 34 : 38, height: small ? 34 : 38, alignment: Alignment.center,
-                    decoration: BoxDecoration(color: selected ? AdminColors.wash : AdminColors.chip, shape: BoxShape.circle),
-                    child: Icon(icon, size: 20, color: selected ? AdminColors.accent : AdminColors.soft)),
+                    decoration: BoxDecoration(color: urgent ? AdminColors.wash : selected ? AdminColors.accentWash : AdminColors.chip, shape: BoxShape.circle),
+                    child: Icon(icon, size: 20, color: urgent ? AdminColors.red : selected ? AdminColors.accent : AdminColors.soft)),
                 SizedBox(width: small ? 9 : 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   Text(title, style: text.titleSmall),
                   if (detail.isNotEmpty) ...[
                     const SizedBox(height: 3),
-                    Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodySmall?.copyWith(color: AdminColors.mute)),
+                    Text(detail, maxLines: urgent ? null : 2, overflow: urgent ? TextOverflow.visible : TextOverflow.ellipsis,
+                        style: text.bodySmall?.copyWith(color: urgent ? AdminColors.soft : AdminColors.mute)),
                   ],
                   if (compact && pill != null) Padding(padding: const EdgeInsets.only(top: 6), child: UrgencyPill(pill!, urgency)),
                 ])),

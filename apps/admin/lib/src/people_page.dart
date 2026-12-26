@@ -514,8 +514,9 @@ class _PersonSheetViewState extends State<PersonSheetView> {
           if (driver == null && client.earningsXaf != 0) (francs(client.earningsXaf), 'Gains de parrainage'),
         ]),
         const SizedBox(height: 10),
-        Text('Dépensé : payé pour des courses et des places, sans ce qui a été rendu ni ce qui est encore gardé. Argent gardé : payé, '
-            'pas encore versé au chauffeur ni rendu.', style: text.bodySmall),
+        AdminHelp(title: 'Que couvrent ces montants ?', child: Text(
+            'Le montant dépensé exclut les remboursements et l’argent encore gardé. Ce dernier a été payé par le client '
+            'et attend d’être versé au chauffeur ou rendu au client.', style: text.bodySmall)),
       ]),
       _Block('Dernières courses et derniers voyages', [
         if (sheet.latest.isEmpty) Text('Aucune course ni aucun voyage.', style: text.bodyMedium),

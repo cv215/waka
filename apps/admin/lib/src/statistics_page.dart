@@ -239,11 +239,15 @@ class CitiesSection extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(header: true, child: Text('Par ville', style: text.titleLarge)),
       const SizedBox(height: 6),
-      Text('Actifs · Au moins une course terminée ou une place de voyage embarquée sur la période. '
-          'Un client est compté dans la ville de départ de chaque trajet et une seule fois dans le total.', style: text.bodySmall),
-      const SizedBox(height: 8),
-      Text('Connectés · Comptes ouverts et utilisés ces 30 derniers jours, par ville du dernier trajet ou « Ville non connue ». '
-          'Chaque compte est classé chauffeur si son dossier est accepté, client sinon. Mise à jour chaque minute.', style: text.bodySmall),
+      AdminHelp(title: 'Qui est compté par ville ?', child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Actifs · Au moins une course terminée ou une place de voyage embarquée sur la période. '
+              'Un client est compté dans la ville de départ de chaque trajet et une seule fois dans le total.', style: text.bodySmall),
+          const SizedBox(height: 8),
+          Text('Connectés · Comptes ouverts et utilisés ces 30 derniers jours, par ville du dernier trajet ou « Ville non connue ». '
+              'Chaque compte est classé chauffeur si son dossier est accepté, client sinon. Mise à jour chaque minute.', style: text.bodySmall),
+        ],
+      )),
       const SizedBox(height: 12),
       if (message != null) Row(children: [
         Expanded(child: Semantics(liveRegion: true, child: Text(message!))),

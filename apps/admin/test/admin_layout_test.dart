@@ -58,6 +58,33 @@ void main() {
     expect(find.text('Comportement signalé'), findsOneWidget);
   });
 
+  testWidgets('Sur téléphone, ouvrir ou refermer l’aide laisse la sécurité et les erreurs visibles', (tester) async {
+    final s = await w.session(tester, ['ASSISTANCE', 'PRIVACY'], (server) {
+      server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [w.incident('safety', 'open', const Duration(minutes: 2))]));
+      server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/privacy-requests', (_) => g.json(503, {}));
+    });
+    await mount(tester, Workspace(session: s), size: const Size(360, 800), scale: 1.15);
+    final help = find.text('Comment sont classées les demandes ?');
+    final details = find.textContaining('Les plus urgentes passent');
+    void alerts() {
+      expect(find.text('Incident de sécurité').hitTestable(), findsOneWidget);
+      expect(find.text('Urgent'), findsOneWidget);
+      expect(find.textContaining('Données personnelles :').hitTestable(), findsOneWidget);
+    }
+    alerts();
+    expect(details, findsNothing);
+    await tester.tap(help);
+    await settle(tester);
+    alerts();
+    expect(details, findsOneWidget);
+    await tester.tap(help);
+    await settle(tester);
+    alerts();
+    expect(details, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Voyage bloqué sur téléphone : le motif et les deux actions restent disponibles', (tester) async {
     final s = await w.session(tester, ['ASSISTANCE'], (server) {
       server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));
@@ -131,11 +158,14 @@ void main() {
       server.on('GET /api/v1/admin/privacy-requests', (_) => g.json(200, []));
     });
     await mount(tester, Workspace(session: s), size: const Size(700, 320), scale: 1);
-    final sidebar = find.ancestor(of: find.text('Opérations'), matching: find.byType(Scrollable));
-    await tester.scrollUntilVisible(find.text('Se déconnecter'), 100, scrollable: sidebar);
+    await tester.tap(find.byTooltip('Rubriques'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Se déconnecter'), 100, scrollable: find.byType(Scrollable).last);
     await tester.pumpAndSettle();
     expect(find.text('Se déconnecter').hitTestable(), findsOneWidget);
-    expect(find.byTooltip('Notifications'), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Notifications').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -146,8 +176,9 @@ void main() {
     server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
     server.on('GET /api/v1/admin/finance/provider-balance', (_) => g.json(200, finance.balance()));
     await mount(tester, FinancePage(session: s));
-    await tester.scrollUntilVisible(find.text('12346703 F'), 150);
-    await tester.pumpAndSettle();
+    final warning = find.textContaining('Il reste moins de 20 % du solde de départ');
+    expect(warning.hitTestable(), findsOneWidget, reason: 'l’alerte est visible dès l’ouverture');
+    expect(find.textContaining('Chaque prestataire a sa jauge'), findsNothing);
     final reset = find.text('Repartir du solde actuel');
     await tester.scrollUntilVisible(reset, 150);
     await tester.pumpAndSettle();
@@ -156,6 +187,16 @@ void main() {
     await tester.tap(find.text('Annuler'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
+    final help = find.text('Comment lire la jauge ?');
+    await tester.scrollUntilVisible(help, 120);
+    await tester.pumpAndSettle();
+    await tester.tap(help);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chaque prestataire a sa jauge'), findsOneWidget);
+    expect(warning, findsOneWidget);
+    await tester.scrollUntilVisible(find.text('12346703 F'), 150);
+    await tester.pumpAndSettle();
+    expect(find.text('12346703 F').hitTestable(), findsOneWidget);
     expect(server.requests.where((r) => r.url.path.endsWith('/resets')), isEmpty);
     expect(tester.takeException(), isNull);
   });

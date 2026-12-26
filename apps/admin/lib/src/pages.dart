@@ -41,13 +41,13 @@ class AdminHome extends StatelessWidget {
     final wide = MediaQuery.sizeOf(context).width >= 540;
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: wide ? scheme.surfaceContainerLow : scheme.surface,
+      backgroundColor: wide ? scheme.surface : scheme.surfaceContainerLow,
       body: SafeArea(child: Center(child: Container(
         constraints: const BoxConstraints(maxWidth: 484),
         margin: EdgeInsets.symmetric(vertical: wide ? 20 : 0),
         child: Material(
-          color: scheme.surface,
-          shape: wide ? RoundedRectangleBorder(borderRadius: AdminRadii.sheet, side: BorderSide(color: scheme.outlineVariant)) : null,
+          color: scheme.surfaceContainerLow,
+          shape: wide ? const RoundedRectangleBorder(borderRadius: AdminRadii.sheet) : null,
           clipBehavior: Clip.antiAlias,
           child: LoginPanel(session: session),
         ),
@@ -103,7 +103,7 @@ class _LoginPanelState extends State<LoginPanel> {
   // The session can also report a successful confirmation here.
   Widget _message() => Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true,
     child: DecoratedBox(
-      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerLow, borderRadius: AdminRadii.control),
+      decoration: BoxDecoration(color: AdminColors.chip, borderRadius: AdminRadii.control),
       child: Padding(padding: const EdgeInsets.all(12), child: Text(s.error!)),
     ),
   ));
@@ -311,12 +311,12 @@ class _LoginPanelState extends State<LoginPanel> {
         GoogleSignInBox(enabled: !s.busy, onToken: s.signInWithGoogle),
       ],
       if (s.error != null) _message(),
-      const Divider(height: 36),
-      Text('Invitation reçue ? Crée ton compte sur ouimoon.com ou dans l’application avec l’adresse invitée.', style: text.bodySmall),
-      const SizedBox(height: 6),
+      const Divider(height: 24),
       Text(s.api.remembersDevices
           ? 'À l’étape du code, tu pourras choisir de rester connecté.'
           : 'Session non enregistrée. Recharger la page te déconnecte.', style: text.bodySmall),
+      const AdminHelp(title: 'Tu as reçu une invitation ?', child: Text(
+          'Crée ton compte sur ouimoon.com ou dans l’application avec l’adresse invitée, puis connecte-toi ici.')),
     ]));
   }
 }
@@ -375,26 +375,33 @@ class _QueuePageState extends State<QueuePage> {
     if (mounted) await _load();
   }
 
-  // Keep the reading and keyboard order when there is room for two columns.
-  Widget _shortcuts() => LayoutBuilder(builder: (context, constraints) {
-    const gap = 10.0;
-    final minWidth = 340 * MediaQuery.textScalerOf(context).scale(15) / 15;
-    final half = (constraints.maxWidth - gap) / 2;
-    final width = half >= minWidth ? half : constraints.maxWidth;
-    final scheme = Theme.of(context).colorScheme;
-    Widget link(IconData icon, String title, WidgetBuilder page, {Key? key}) => SizedBox(width: width,
-      child: Card(margin: EdgeInsets.zero, child: ListTile(
+  Widget _shortcuts({required bool rail}) => LayoutBuilder(builder: (context, box) {
+    final text = Theme.of(context).textTheme;
+    final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+    final columns = rail || box.maxWidth < 240 * scale ? 1 : box.maxWidth >= 540 * scale ? 4 : 2;
+    Widget link(IconData icon, String title, WidgetBuilder page, {Key? key}) {
+      final symbol = Icon(icon, size: 21, color: AdminColors.accent);
+      return InkWell(
         key: key,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-        minLeadingWidth: 24,
-        horizontalTitleGap: 12,
-        leading: Icon(icon, size: 22, color: scheme.onSurface),
-        title: Text(title),
-        trailing: Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
+        borderRadius: AdminRadii.control,
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: page)),
-      )),
-    );
-    return Wrap(spacing: gap, runSpacing: gap, children: [
+        child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 50), child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 10, horizontal: columns == 1 ? 12 : 6),
+          child: columns == 1 ? Row(children: [
+            symbol,
+            const SizedBox(width: 10),
+            Expanded(child: Text(title, style: text.labelLarge)),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right, size: 17, color: AdminColors.mute),
+          ]) : Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+            symbol,
+            const SizedBox(height: 6),
+            Text(title, textAlign: TextAlign.center, style: text.labelMedium),
+          ]),
+        )),
+      );
+    }
+    final tools = [
       // Founder, 6 December 2026: the identity videos (drivers' and clients') wait in a list of their own.
       link(Icons.video_camera_front_outlined, 'Vidéos d’identité', (_) => IdentityVideosPage(session: s)),
       // Founder, 11 December 2026: each approved driver classes his car on three levels; examiners check it on the photos.
@@ -415,6 +422,32 @@ class _QueuePageState extends State<QueuePage> {
           key: const Key('open-approved-drivers')),
       link(Icons.person_off_outlined, 'Demandes de retrait', (_) => WithdrawalsList(session: s),
           key: const Key('open-withdrawals')),
+    ];
+    Widget group(String title, List<Widget> links) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(12, 14, 12, 4), child: Semantics(header: true,
+          child: Text(title, style: text.labelMedium?.copyWith(color: AdminColors.mute)))),
+      ...links,
+    ]);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(header: true, child: Text('Outils', style: text.titleLarge)),
+      const SizedBox(height: 12),
+      Material(color: AdminColors.wash, borderRadius: AdminRadii.tile, child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rail ? [
+          group('Vérifications', tools.sublist(0, 3)),
+          group('Dossier et véhicule', tools.sublist(3, 6)),
+          group('Chauffeurs', tools.sublist(6)),
+        ] : [
+          for (var i = 0; i < tools.length; i += columns)
+            IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final tool in tools.skip(i).take(columns)) Expanded(child: tool),
+            ])),
+        ]),
+      )),
+      const SizedBox(height: 4),
+      const AdminHelp(title: 'Où vérifier les pièces ?', child: Text(
+          'Ouvre le dossier pour examiner une candidature. Après approbation, les nouveaux documents et photos '
+          'arrivent dans « Pièces à examiner ». Les vidéos d’identité ont leur propre liste.')),
     ]);
   });
 
@@ -424,12 +457,29 @@ class _QueuePageState extends State<QueuePage> {
       return const Padding(padding: EdgeInsets.all(24),
           child: Text('La fonction ADMISSION est nécessaire pour examiner les dossiers.'));
     }
+    return LayoutBuilder(builder: (context, box) {
+      final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+      final side = box.maxWidth < 600 ? 16.0 : 24.0;
+      final split = box.maxWidth >= 740 * scale.clamp(1.0, double.infinity);
+      return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: _files(side: side, split: split)),
+        if (split) SizedBox(width: 300.0 * scale.clamp(1.0, 1.4), child: ListView(
+          primary: false, padding: EdgeInsets.fromLTRB(0, side + 8, side, 32), children: [_shortcuts(rail: true)],
+        )),
+      ]);
+    });
+  }
+
+  Widget _files({required double side, required bool split}) {
     final items = _items, text = Theme.of(context).textTheme, now = DateTime.now();
-    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    final ordered = [...?items]..sort((a, b) => a.submittedAt.compareTo(b.submittedAt));
     return ListView(padding: EdgeInsets.fromLTRB(side, side, side, 32), children: [
       Row(children: [
         Expanded(child: Semantics(header: true, child: Text('Candidatures à examiner', style: text.headlineSmall))),
-        IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
+        const SizedBox(width: 8),
+        IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load,
+            style: IconButton.styleFrom(backgroundColor: AdminColors.accentWash, foregroundColor: AdminColors.accent),
+            icon: const Icon(Icons.refresh)),
       ]),
       if (!s.canManageGrants && _own == null)
         Text('Ton propre dossier n’apparaît pas dans la file.', style: text.bodySmall),
@@ -448,19 +498,26 @@ class _QueuePageState extends State<QueuePage> {
         subtitle: Text('Dossier ${own.category == 'taxi' ? 'taxi' : 'voiture personnelle'} reçu. '
             'Seul un autre membre de l’équipe habilité peut l’examiner.'),
       )),
-      _shortcuts(),
-      const SizedBox(height: 24),
       if (_error != null) Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
-      if (items != null && items.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Column(children: [
-        Icon(Icons.inbox_outlined, size: 32, color: Theme.of(context).colorScheme.onSurfaceVariant),
-        const SizedBox(height: 10),
-        Text(_own == null || s.canManageGrants ? 'Aucun dossier en attente.' : 'Aucun autre dossier en attente.',
-            style: text.bodyMedium, textAlign: TextAlign.center),
+      if (items != null && items.isEmpty) Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: AdminColors.accentWash, borderRadius: AdminRadii.tile),
+        child: Row(children: [
+          Icon(Icons.inbox_outlined, size: 26, color: AdminColors.accent),
+          const SizedBox(width: 12),
+          Expanded(child: Text(_own == null || s.canManageGrants ? 'Aucun dossier en attente.' : 'Aucun autre dossier en attente.',
+              style: text.titleSmall)),
       ])),
       if (items != null && items.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8),
           child: Text('Plus anciens en premier · 50 par page', style: text.bodySmall)),
-      for (final (i, item) in ([...?items]..sort((a, b) => a.submittedAt.compareTo(b.submittedAt))).indexed) ...[
-        if (i > 0) const Divider(indent: 66),
+      for (final (i, item) in ordered.indexed) ...[
+        // On a phone the two oldest applications come first, even when fifty more are loaded.
+        if (!split && i == 2) ...[
+          const SizedBox(height: 20),
+          _shortcuts(rail: false),
+          const SizedBox(height: 16),
+          Semantics(header: true, child: Text('Autres dossiers', style: text.titleMedium)),
+        ] else if (i > 0) const Divider(indent: 66),
         TaskRow(
           icon: item.category == 'taxi' ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
           title: '${item.applicationId == _own?.applicationId ? 'Ton dossier' : 'Dossier'} ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'}',
@@ -473,6 +530,10 @@ class _QueuePageState extends State<QueuePage> {
       if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton(
           key: const Key('queue-next'), onPressed: _loading ? null : () => _load(more: true),
           child: const Text('Voir les 50 dossiers suivants'))),
+      if (!split && ordered.length <= 2) ...[
+        const SizedBox(height: 24),
+        _shortcuts(rail: false),
+      ],
     ]);
   }
 }
