@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -18,6 +20,7 @@ import '../data/platform_login_store.dart';
 import '../data/profile_models.dart';
 import 'account_fields.dart';
 import 'address_help.dart';
+import 'contact_number_offer.dart';
 import 'google_button.dart';
 import 'invitation_code.dart' show keepCodeFromAddress;
 import '../../rides/data/recent_places.dart';
@@ -62,6 +65,11 @@ class _WelcomePageState extends State<WelcomePage> {
   /// read again never sends the client back to the first tab.
   bool _homeShown = false;
 
+  /// The new account that may still owe its number (founder, 26 December 2026): its name just given here, or the app closed
+  /// or without an answer since ([_numberResumed]). [_numberAsked]: not asked twice since the app opened.
+  String? _numberFor;
+  bool _numberResumed = false, _numberAsked = false;
+
   /// « Comment as-tu connu Ouimoon ? » may wait for this account: just signed in here, or left without an answer.
   bool _question = false;
 
@@ -71,6 +79,11 @@ class _WelcomePageState extends State<WelcomePage> {
     _flow.addListener(_changed);
     keepCodeFromAddress();
     doesWelcomeWait().then((waits) { if (waits && mounted && !_homeShown) setState(() => _question = true); });
+    contactNumberWaiting().then((account) {
+      if (account != null && account.isNotEmpty && mounted && !_homeShown && _numberFor == null) {
+        setState(() { _numberFor = account; _numberResumed = true; });
+      }
+    });
     _flow.initialize();
   }
 
@@ -103,6 +116,8 @@ class _WelcomePageState extends State<WelcomePage> {
       _password.clear();
       _homeShown = false;
       _question = false;
+      _numberFor = null;
+      _numberAsked = false;
       _path = null;
     }
     _hadSession = has;
@@ -251,6 +266,12 @@ class _WelcomePageState extends State<WelcomePage> {
       return;
     }
     setState(() => _nameError = null);
+    if (_flow.gateway is ContactNumberGateway && _flow.session != null) {
+      // Before the name is saved: the main screens follow at once.
+      _numberFor = _flow.session!.accountId;
+      _numberResumed = false;
+      unawaited(contactNumberWaits(_numberFor!).catchError((Object _) {}));
+    }
     await _flow.saveDisplayName(name);
     if (mounted && _flow.profileFailure != null) setState(() => _nameError = tr('Le nom n’a pas été enregistré. Réessaie.'));
   }
@@ -274,7 +295,7 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget _buildStep(BuildContext context, Widget? child) {
     final f = _flow;
     if (!f.ready) {
-      return f.failure == null ? const _Splash() : _Step(
+      return f.failure == null ? const _Splash() : AccountStep(
         title: tr('Démarrage impossible'),
         field: Text(_failure() ?? ''),
         action: FilledButton(onPressed: f.busy ? null : f.initialize, child: Text(tr('Réessayer'))),
@@ -283,12 +304,16 @@ class _WelcomePageState extends State<WelcomePage> {
     if (f.session != null) {
       final profile = f.profile;
       final named = profile != null && profile.displayName != null && f.pendingProfile == null;
+      if (f.confirmedNow && named && !_homeShown && _numberFor == f.session!.accountId && f.gateway is ContactNumberGateway) {
+        return ContactNumberStep(login: f, waiting: const _Splash(), resumed: _numberResumed,
+            onDone: () => setState(() { _numberFor = null; _numberAsked = true; }));
+      }
       if (f.confirmedNow && named && !_homeShown && _question && f.gateway is WelcomeGateway) {
         return WelcomeQuestion(login: f, waiting: const _Splash(), onDone: () => setState(() => _question = false));
       }
       if ((f.confirmedNow && (named || _homeShown)) || (_homeShown && f.busy)) {
         _homeShown = true;
-        return widget.home?.call(context, f) ?? HomeShell(login: f);
+        return widget.home?.call(context, f) ?? HomeShell(login: f, askNumber: !_numberAsked);
       }
       if (f.confirmedNow && profile != null && f.pendingProfile == null) return _nameStep(f);
       if (f.busy) return const _Splash();
@@ -405,7 +430,7 @@ class _WelcomePageState extends State<WelcomePage> {
     ],
   );
 
-  Widget _signUpStep(LoginFlow f) => _Step(
+  Widget _signUpStep(LoginFlow f) => AccountStep(
     back: f.busy ? null : () => _choose(null),
     title: tr('Crée ton compte'),
     intro: AddressInClear(controller: _email, label: tr('Ton adresse :'),
@@ -435,7 +460,7 @@ class _WelcomePageState extends State<WelcomePage> {
     ]),
   );
 
-  Widget _signUpCodeStep(LoginFlow f, String address) => _Step(
+  Widget _signUpCodeStep(LoginFlow f, String address) => AccountStep(
     // Back to the address and the password, still typed, to correct them.
     back: f.busy ? null : () { _code.clear(); f.cancelSignUp(); },
     title: tr('Entre le code envoyé à {address}', {'address': address}),
@@ -454,7 +479,7 @@ class _WelcomePageState extends State<WelcomePage> {
     ]),
   );
 
-  Widget _signInStep(LoginFlow f) => _Step(
+  Widget _signInStep(LoginFlow f) => AccountStep(
     back: f.busy ? null : () => _choose(null),
     title: tr('Connecte-toi'),
     subtitle: tr('Avec l’adresse e-mail ou le compte Google de ton compte Ouimoon.'),
@@ -479,7 +504,7 @@ class _WelcomePageState extends State<WelcomePage> {
     ]),
   );
 
-  Widget _resetStep(LoginFlow f) => _Step(
+  Widget _resetStep(LoginFlow f) => AccountStep(
     back: f.busy ? null : () => _choose(_Path.signIn),
     title: tr('Mot de passe oublié'),
     subtitle: tr('Entre l’adresse de ton compte : un code à 6 chiffres va t’y être envoyé.'),
@@ -494,7 +519,7 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget _resetCodeStep(LoginFlow f, String address) {
     final failure = _failure();
     final passwordProblem = f.failure == LoginFailure.passwordRefused;
-    return _Step(
+    return AccountStep(
       back: f.busy ? null : () { _code.clear(); _password.clear(); f.cancelPasswordReset(); },
       title: tr('Entre le code envoyé à {address}', {'address': address}),
       subtitle: tr('Puis choisis ton nouveau mot de passe. Le code est valable 15 minutes.'),
@@ -514,16 +539,16 @@ class _WelcomePageState extends State<WelcomePage> {
     );
   }
 
-  /// A new account: its name is the last step. Chosen « J'ai déjà un compte » with a new Google account, the account has
+  /// A new account: its name, then its number. Chosen « J'ai déjà un compte » with a new Google account, the account has
   /// just been created: the screen says so rather than failing.
-  Widget _nameStep(LoginFlow f) => _Step(
+  Widget _nameStep(LoginFlow f) => AccountStep(
     title: tr('Ton nom complet'),
     subtitle: _path == _Path.signIn
-        ? tr('Ce compte est nouveau : il ne manque que ton nom pour entrer.')
+        ? tr('Ce compte est nouveau : il lui faut ton nom.')
         // The driver app has no driver of its own: there, it is his clients who read his first name.
         : appVariant == AppVariant.driver
-        ? tr('Dernière étape : tes clients verront ton prénom.')
-        : tr('Dernière étape : ton chauffeur verra ce nom.'),
+        ? tr('Tes clients verront ton prénom.')
+        : tr('Ton chauffeur verra ce nom.'),
     field: TextField(
       controller: _name,
       autofocus: true,
@@ -540,49 +565,6 @@ class _WelcomePageState extends State<WelcomePage> {
       if (_path == _Path.signIn) ...[const AcceptedTerms(), const SizedBox(height: 4)],
       FilledButton(onPressed: f.busy ? null : _saveName, child: BusyLabel(tr('C’est parti'), busy: f.busy)),
     ]),
-  );
-}
-
-/// One screen of the sign-up: an optional logo or back arrow, a title, one field, one action at the bottom.
-class _Step extends StatelessWidget {
-  const _Step({required this.title, required this.field, required this.action, this.back, this.subtitle, this.intro});
-  final String title;
-  final String? subtitle;
-  /// In the place of [subtitle], when what it says changes with what is typed.
-  final Widget? intro;
-  final Widget field, action;
-  final VoidCallback? back;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-      // The action stays at the bottom of the screen; on a short screen everything scrolls.
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 480, minHeight: box.maxHeight - 40),
-          child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            SizedBox(height: 48, child: Align(alignment: Alignment.centerLeft, child: back != null
-                ? IconButton(tooltip: tr('Retour'), onPressed: back, icon: const Icon(Icons.arrow_back))
-                : const SizedBox.shrink())),
-            const SizedBox(height: 48),
-            Semantics(header: true, child: Text(title,
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700))),
-            if (subtitle != null) ...[
-              const SizedBox(height: 8),
-              Text(subtitle!, style: Theme.of(context).textTheme.bodyLarge),
-            ],
-            if (intro != null) ...[const SizedBox(height: 8), intro!],
-            const SizedBox(height: 24),
-            field,
-            const Spacer(),
-            const SizedBox(height: 24),
-            action,
-          ])),
-        ),
-      ),
-    ))),
   );
 }
 

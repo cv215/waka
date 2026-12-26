@@ -2,6 +2,23 @@
 // missing here stays in French: test/language_test.dart fails for any tr('…') of lib/ without its English entry.
 // `{name}` parts are kept as they are; the English sentence places them where English needs them.
 const english = <String, String>{
+  // The number the team can call a person back on, and « chaque course commandée » (26 December 2026).
+  'Ton numéro WhatsApp': 'Your WhatsApp number',
+  'Numéro WhatsApp': 'WhatsApp number',
+  'Numéro de téléphone': 'Phone number',
+  'Pour te joindre si ton inscription est bloquée ou si tu as besoin d’aide. Seule l’équipe Ouimoon peut le voir.':
+      'So we can reach you if your sign-up is stuck or if you need help. Only the Ouimoon team can see it.',
+  'J’utilise WhatsApp sur ce numéro': 'I use WhatsApp on this number',
+  'Vérifie ce numéro. Au Cameroun : 9 chiffres, le premier est 6. Ailleurs : + puis l’indicatif du pays.':
+      'Check this number. In Cameroon: 9 digits, starting with 6. Elsewhere: + then the country code.',
+  'Merci, ton numéro est enregistré.': 'Thank you, your number is saved.',
+  'Pas encore donné': 'Not given yet',
+  '{number} (sans WhatsApp)': '{number} (no WhatsApp)',
+  'Il manque ton numéro : l’équipe en a besoin pour te joindre au sujet de ton dossier. Rien n’est perdu.':
+      'Your number is missing: the team needs it to reach you about your application. Nothing is lost.',
+  'Donner mon numéro et envoyer': 'Give my number and send',
+  'Me prévenir de chaque course commandée': 'Tell me about every ride ordered',
+  'Une notification avec la ville, toutes les 10 minutes au plus.': 'A notification with the town, every 10 minutes at most.',
   // The driver's file in a few short steps (K94, 25 December 2026).
   '1 place': '1 seat',
   '4 chiffres, par exemple 2015.': '4 digits, for example 2015.',
@@ -256,8 +273,8 @@ const english = <String, String>{
   'Nouveau mot de passe': 'New password',
   'Changer le mot de passe': 'Change the password',
   'Ton nom complet': 'Your full name',
-  'Ce compte est nouveau : il ne manque que ton nom pour entrer.': 'This account is new: only your name is missing.',
-  'Dernière étape : ton chauffeur verra ce nom.': 'Last step: your driver will see this name.',
+  'Ce compte est nouveau : il lui faut ton nom.': 'This account is new: it needs your name.',
+  'Ton chauffeur verra ce nom.': 'Your driver will see this name.',
   'Prénom Nom': 'First Last',
   'C’est parti': 'Let’s go',
   'Retour': 'Back',
@@ -3482,7 +3499,7 @@ const english = <String, String>{
   'Ton compte est actif.': 'Your account is active.',
   'Tes clients voient ton prénom. Il ne change ni ton adresse ni tes droits.':
       'Your clients see your first name. It changes neither your address nor your rights.',
-  'Dernière étape : tes clients verront ton prénom.': 'Last step: your clients will see your first name.',
+  'Tes clients verront ton prénom.': 'Your clients will see your first name.',
   'Le profil n’est pas chargé. Relis-le avant de le modifier.':
       'The profile is not loaded. Read it again before you change it.',
   'Position toujours refusée. Ouvre l’onglet Conduire : la marche à suivre pour ton téléphone y est écrite.':

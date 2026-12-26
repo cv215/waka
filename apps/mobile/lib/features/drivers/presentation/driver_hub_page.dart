@@ -49,6 +49,9 @@ class _DriverHubPageState extends State<DriverHubPage> {
   /// « Me prévenir des courses près de moi » (founder, 4 and 5 December 2026): null until read, or without the feature.
   bool? _nearby;
   bool _savingNearby = false;
+  /// « Me prévenir de chaque course commandée » (founder, 26 December 2026): the same.
+  bool? _orders;
+  bool _savingOrders = false;
 
   @override
   void initState() {
@@ -107,6 +110,14 @@ class _DriverHubPageState extends State<DriverHubPage> {
         // Unread, the switch is not shown rather than shown wrong.
       }
     }
+    if (gateway is OrderAlertGateway && session != null && client != null && canDriveCityRides(_access)) {
+      try {
+        final on = await (gateway as OrderAlertGateway).orderAlerts(session, client);
+        if (mounted) setState(() => _orders = on);
+      } on PhotoProblem {
+        // The same.
+      }
+    }
   }
 
   Future<void> _changeNearby(bool on) async {
@@ -122,6 +133,22 @@ class _DriverHubPageState extends State<DriverHubPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Le réglage n’a pas pu être enregistré. Réessaie.'))));
     } finally {
       if (mounted) setState(() => _savingNearby = false);
+    }
+  }
+
+  Future<void> _changeOrders(bool on) async {
+    final gateway = _login.gateway, session = _login.session, client = _login.clientInstance;
+    if (gateway is! OrderAlertGateway || session == null || client == null || _savingOrders) return;
+    setState(() { _savingOrders = true; _orders = on; });
+    try {
+      final saved = await (gateway as OrderAlertGateway).changeOrderAlerts(session, client, on);
+      if (mounted) setState(() => _orders = saved);
+    } on PhotoProblem {
+      if (!mounted) return;
+      setState(() => _orders = !on);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Le réglage n’a pas pu être enregistré. Réessaie.'))));
+    } finally {
+      if (mounted) setState(() => _savingOrders = false);
     }
   }
 
@@ -304,6 +331,14 @@ class _DriverHubPageState extends State<DriverHubPage> {
               subtitle: Text(tr('Hors ligne, une notification quand un client cherche près de l’endroit où tu t’es arrêté, pendant 12 h. Seul le quartier est gardé, jamais ta position exacte.')),
             ),
           ],
+          if (_orders != null)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _orders!,
+              onChanged: _savingOrders ? null : _changeOrders,
+              title: Text(tr('Me prévenir de chaque course commandée')),
+              subtitle: Text(tr('Une notification avec la ville, toutes les 10 minutes au plus.')),
+            ),
         ],
         if (changing) ...[
           const SizedBox(height: 20),

@@ -16,6 +16,7 @@ import '../../identity/data/driver_document_models.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/profile_models.dart' show isAcceptableProfileName;
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../identity/presentation/contact_number_page.dart';
 import '../../identity/presentation/identity_camera.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../../identity/presentation/invitation_code.dart';
@@ -111,6 +112,9 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
   /// The file was still his to send, the last time it was read.
   bool _open = false;
   bool _submitting = false;
+  /// Founder, 26 December 2026: a first sending waits for the number the team can call the driver back on. [_numberMissing]:
+  /// read as missing, asked for before the sending. [_numberRefused]: the server said so, and he has not given it yet.
+  bool _numberMissing = false, _numberRefused = false;
   /// What a step holds when it is opened after the sending: only what was missing then.
   List<String> _added = const [];
   /// The photos taken on this screen, to be seen; the server alone keeps them.
@@ -124,6 +128,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
     WidgetsBinding.instance.addObserver(this);
     _file.addListener(_place);
     unawaited(_start());
+    unawaited(_readNumber());
   }
 
   @override
@@ -184,7 +189,10 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
 
   /// The same request again, never a second one: the server then gives its first answer.
   Future<void> _resume() async {
-    if (_flow.pendingApplication != null) await _flow.resumeApplication();
+    if (_flow.pendingApplication != null) {
+      await _flow.resumeApplication();
+      if (_refusedForNumber) _numberRefused = true;
+    }
     await _file.sendHeld();
     if (mounted) setState(_adopt);
   }
@@ -698,6 +706,46 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
 
   // The sending.
 
+  /// In the background: unread, the server says it at the sending.
+  Future<void> _readNumber() async {
+    final gateway = _flow.gateway, session = _flow.session, client = _flow.clientInstance;
+    if (gateway is! ContactNumberGateway || session == null || client == null) return;
+    try {
+      _numberMissing = (await (gateway as ContactNumberGateway).contactNumber(session, client)).number == null;
+    } on PhotoProblem {
+      // An older server never asks for it.
+    }
+  }
+
+  Future<bool> _giveNumber() async {
+    if (_flow.gateway is! ContactNumberGateway || await askContactNumber(context, _flow) == null) return false;
+    if (mounted) setState(() => _numberMissing = _numberRefused = false);
+    return mounted;
+  }
+
+  bool get _refusedForNumber => _flow.applicationFailure == ApplicationFailure.contactNumberRequired;
+
+  /// Sends the file. The number is asked for once per press: before, when it is known to be missing, or on the server's
+  /// refusal, and the file then leaves by itself. The server alone decides whether it can do without.
+  Future<void> _sendFile(Map<String, String> declarations) async {
+    // Refused already: sent again only with the number.
+    if (_numberRefused && !await _giveNumber()) return;
+    final asked = _numberMissing && _flow.application?.state == 'draft';
+    if (asked) await _giveNumber();
+    if (!mounted) return;
+    await _flow.submitApplication(declarations: declarations);
+    if (!mounted || !_refusedForNumber) return;
+    if (!asked && await _giveNumber()) await _flow.submitApplication(declarations: declarations);
+    if (mounted && _refusedForNumber) setState(() => _numberRefused = true);
+  }
+
+  /// The same request again; refused for the number, it becomes a new sending once the number is given.
+  Future<void> _resendFile() async {
+    await _resume();
+    if (mounted) await _file.refresh();
+    if (mounted && _numberRefused) await _submit();
+  }
+
   Future<void> _submit() async {
     if (_submitting) return;
     setState(() => _submitting = true);
@@ -711,7 +759,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
       final plan = _file.plan;
       // An image that did not go through is told on this screen, on its own line.
       if (plan == null || _file.next != null) return;
-      await _flow.submitApplication(declarations: {for (final i in plan.asked) i.code: ?_file.answerOf(i.code)});
+      await _sendFile({for (final i in plan.asked) i.code: ?_file.answerOf(i.code)});
       if (!mounted) return;
       _adopt();
       // The founder changed what is asked meanwhile: the new list shows at once.
@@ -767,7 +815,9 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
     final current = _file.application;
     final (body, bar) = _screen(current);
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final failure = applicationMessage(_flow.applicationFailure);
+    // Said beside the button that repairs it, on the last screen, until the number is given.
+    final failure = _numberRefused && _task == null ? applicationMessage(ApplicationFailure.contactNumberRequired)
+        : _refusedForNumber ? null : applicationMessage(_flow.applicationFailure);
     // A request kept on this phone is not a failure: the driver goes on.
     final waiting = _flow.pendingApplication is VehicleApplicationCommand && !_flow.busy;
     final notice = waiting ? null : failure;
@@ -963,13 +1013,13 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
           tr('Les autres photos et papiers se donnent après l’envoi, quand tu veux.'),
           style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
     ], [
-      if (resend) FilledButton(onPressed: busy ? null : () async { await _resume(); if (mounted) await _file.refresh(); },
-          child: Text(tr('Réessayer l’envoi')))
+      if (resend) FilledButton(onPressed: busy ? null : _resendFile, child: Text(tr('Réessayer l’envoi')))
       else if (!plan.known) reread
       else if (next != null) FilledButton(onPressed: busy ? null : () => _show(next),
           child: Text(back ? tr('Commencer la correction') : tr('Ajouter ce qui manque')))
       else FilledButton(onPressed: busy ? null : _submit,
-          child: Text(_submitting && _file.sending ? tr('Tes photos partent…') : tr('Envoyer mon dossier'))),
+          child: Text(_submitting && _file.sending ? tr('Tes photos partent…')
+              : _numberRefused ? tr('Donner mon numéro et envoyer') : tr('Envoyer mon dossier'))),
     ]);
   }
 
@@ -1047,6 +1097,7 @@ String? applicationMessage(ApplicationFailure? failure) => switch (failure) {
   ApplicationFailure.invalid => tr('Vérifie les informations : années, capacité et places, immatriculation (lettres, chiffres, espace ou tiret).'),
   ApplicationFailure.rejected => tr('Le serveur a refusé ces informations sans les enregistrer. Le dossier a été relu.'),
   ApplicationFailure.incomplete => tr('Le dossier n’a pas pu partir. Relis-le puis appuie de nouveau sur « Envoyer mon dossier ».'),
+  ApplicationFailure.contactNumberRequired => tr('Il manque ton numéro : l’équipe en a besoin pour te joindre au sujet de ton dossier. Rien n’est perdu.'),
   ApplicationFailure.notEditable => tr('Le dossier est en cours d’examen ou fermé : il ne peut pas être modifié maintenant.'),
   ApplicationFailure.vehicleEmpty =>
     tr('Tous les champs du véhicule sont vides : rien n’a été envoyé, ton véhicule déjà enregistré est gardé. Remplis-les pour le modifier.'),

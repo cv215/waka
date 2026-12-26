@@ -619,6 +619,7 @@ class LoginFlow extends ChangeNotifier {
     ApplicationFailure.notFound,
     ApplicationFailure.rejected,
     ApplicationFailure.incomplete,
+    ApplicationFailure.contactNumberRequired,
     ApplicationFailure.notEditable,
     ApplicationFailure.vehicleEmpty,
     ApplicationFailure.registrationCleared,

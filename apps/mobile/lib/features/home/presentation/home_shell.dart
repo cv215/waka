@@ -13,6 +13,7 @@ import '../../identity/data/driver_access_models.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../identity/presentation/contact_number_offer.dart';
 import '../../notifications/data/phone_notifications.dart';
 import '../../notifications/presentation/notifications_page.dart';
 import '../../offers/presentation/offers_page.dart';
@@ -41,8 +42,10 @@ import '../../rides/application/maps_setting.dart';
 /// between Client and Chauffeur at its top.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.login, this.course, this.voyages, this.driver, this.hub,
-      this.readPosition = devicePosition, this.mapBuilder = chosenRideMap});
+      this.readPosition = devicePosition, this.mapBuilder = chosenRideMap, this.askNumber = true});
   final LoginFlow login;
+  /// False when the number the team can call this person back on was already asked for since the app opened.
+  final bool askNumber;
   /// Where the phone is, for its zone when the app opens (tests give a fixed point).
   final ReadPosition readPosition;
   /// The map of the Course tab (tests draw a plain one).
@@ -87,8 +90,18 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     _notificationsReady();
     usefulActions.addListener(_usefulAction);
     appLanguage.addListener(_languageChanged);
-    _askArrival();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openingQuestions());
   }
+
+  /// The ride first, then (founder, 26 December 2026) the number of an account that gave none, once a week at most. The
+  /// screen waits for neither.
+  Future<void> _openingQuestions() async {
+    if (mounted && appVariant.rides) await askArrival(context, widget.login);
+    if (mounted && widget.askNumber) await offerContactNumber(context, widget.login, free: _nothingShown);
+  }
+
+  /// No question, page, search or road is on the screen.
+  bool _nothingShown() => mounted && !arrivalQuestionOpen && !_immersive && !_following && (ModalRoute.of(context)?.isCurrent ?? true);
 
   /// « Es-tu bien arrivé ? » (founder, 16 December 2026): at the opening and at each return to the app, so that the
   /// notification leads to the question wherever the person was.

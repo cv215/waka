@@ -21,6 +21,50 @@ class BusyLabel extends StatelessWidget {
   ]);
 }
 
+/// One screen of the sign-up, and of the number asked later: a back arrow or none, a title, one field, one action at the
+/// bottom.
+class AccountStep extends StatelessWidget {
+  const AccountStep({super.key, required this.title, required this.field, required this.action, this.back, this.subtitle, this.intro});
+  final String title;
+  final String? subtitle;
+  /// In the place of [subtitle], when what it says changes with what is typed.
+  final Widget? intro;
+  final Widget field, action;
+  final VoidCallback? back;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+      // The action stays at the bottom of the screen; on a short screen everything scrolls.
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 480, minHeight: (box.maxHeight - 40).clamp(0, double.infinity)),
+          child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(height: 48, child: Align(alignment: Alignment.centerLeft, child: back != null
+                ? IconButton(tooltip: tr('Retour'), onPressed: back, icon: const Icon(Icons.arrow_back))
+                : const SizedBox.shrink())),
+            const SizedBox(height: 48),
+            Semantics(header: true, child: Text(title,
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700))),
+            if (subtitle != null) ...[
+              const SizedBox(height: 8),
+              Text(subtitle!, style: Theme.of(context).textTheme.bodyLarge),
+            ],
+            if (intro != null) ...[const SizedBox(height: 8), intro!],
+            const SizedBox(height: 24),
+            field,
+            const Spacer(),
+            const SizedBox(height: 24),
+            action,
+          ])),
+        ),
+      ),
+    ))),
+  );
+}
+
 /// The e-mail address, with the keyboard and the autofill of an address.
 class EmailField extends StatelessWidget {
   const EmailField({super.key, required this.controller, this.readOnly = false, this.errorText, this.autofocus = false,

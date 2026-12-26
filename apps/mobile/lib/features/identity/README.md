@@ -1,5 +1,16 @@
 # Connexion Ouimoon - lecture du code dans VS Code
 
+## Évolution du 26 décembre 2026 : le numéro WhatsApp
+
+Le fondateur veut pouvoir relancer quelqu'un dont l'inscription bloque. Ce numéro n'ouvre pas de compte et ne reçoit pas d'argent ; seule l'équipe le voit.
+
+- `data/contact_number_models.dart` lit la réponse du serveur et ramène ce qui est tapé à une seule forme (`+2376…`, ou `+` et 8 à 15 chiffres pour un autre pays).
+- `presentation/contact_number_page.dart` est l'écran, le même partout. Une panne y fait apparaître « Plus tard » : elle n'empêche jamais d'utiliser l'application.
+- `presentation/contact_number_offer.dart` décide quand demander. Nouveau compte : après le nom, obligatoire ; sans réponse en 5 secondes, l'application s'ouvre et redemande à l'ouverture suivante (`ouimoon.contactNumberWaits`). Compte existant : à l'ouverture, sans la retarder, une fois tous les 7 jours au plus (`ouimoon.contactNumberAsked.<compte>`), jamais pendant une course, une recherche ou un voyage.
+- Le numéro n'est gardé ni sur le téléphone ni dans un journal : seules les dates le sont. Un ancien serveur répond 404 et rien ne change.
+
+Un premier dossier chauffeur refusé avec `CONTACT_NUMBER_REQUIRED` ouvre cet écran, puis repart seul (`drivers/presentation/driver_application_page.dart`).
+
 ## Évolution du 4 décembre 2026 : adresse e-mail et mot de passe, ou Google
 
 Décision du fondateur : un compte s'ouvre seulement avec une adresse e-mail et un mot de passe, ou avec Google. Le code par SMS n'est plus utilisé ; les routes `/auth/phone-challenges` et `/me/phone-links` ne sont plus appelées. Les sections plus bas qui parlent du numéro, du code SMS et de `LoginAttempt` sont historiques.

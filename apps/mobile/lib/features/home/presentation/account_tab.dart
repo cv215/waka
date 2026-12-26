@@ -16,12 +16,14 @@ import '../../drivers/presentation/driver_guide_page.dart';
 import '../../drivers/presentation/driver_hub_page.dart';
 import '../../help/presentation/help_page.dart';
 import '../../identity/data/account_email_models.dart';
+import '../../identity/data/contact_number_models.dart';
 import '../../identity/data/driver_access_models.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/profile_models.dart';
 import '../../identity/presentation/account_email_page.dart';
+import '../../identity/presentation/contact_number_page.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../../identity/presentation/invitation_code.dart';
 import '../../identity/presentation/sign_in_methods_page.dart';
@@ -39,10 +41,11 @@ import '../../rides/presentation/car_pictures.dart';
 /// Compte: who you are, then each part of the account in one list; signing out returns to the first screen. Step 7: a
 /// driver sees his profile in service under his name and « Mon profil chauffeur »; the balance stands beside « Mon argent ».
 class AccountTab extends StatefulWidget {
-  const AccountTab({super.key, required this.login, this.visit = 0, this.playRingtone = ringtone.playRingtone,
+  const AccountTab({super.key, required this.login, this.visit = 1, this.playRingtone = ringtone.playRingtone,
       this.ringtones = ringtone.ringtonesPlay});
   final LoginFlow login;
-  /// A new value reads the driver state and the balance again; the rows stay as they are meanwhile.
+  /// A new value reads the driver state and the balance again; the rows stay as they are meanwhile. 0: built behind another
+  /// tab, not opened yet.
   final int visit;
   /// Plays a ringtone of the list, given its index: heard when it is chosen.
   final void Function(int index) playRingtone;
@@ -61,6 +64,8 @@ class _AccountTabState extends State<AccountTab> {
   NicknameView? _nickname;
   /// K81: the account's own address. Null (older server, no answer, no address): nothing is shown.
   AccountEmail? _email;
+  /// K100: the number the team can call this person back on. Null (older server, no answer): no row.
+  ContactNumber? _number;
 
   @override
   void initState() {
@@ -116,8 +121,18 @@ class _AccountTabState extends State<AccountTab> {
         // What was shown stays.
       }
     }
+    Future<void> number() async {
+      // Read when somebody comes to see it, not at each opening of the app.
+      if (gateway is! ContactNumberGateway || widget.visit == 0) return;
+      try {
+        final number = await (gateway as ContactNumberGateway).contactNumber(session, client);
+        if (mounted) setState(() => _number = number);
+      } on PhotoProblem {
+        // What was shown stays.
+      }
+    }
     // All at once (one wait on a slow network); each row is decorated as soon as its own answer comes.
-    await Future.wait([access(), nickname(), balance(), email()]);
+    await Future.wait([access(), nickname(), balance(), email(), number()]);
   }
 
   /// « Chauffeur taxi · actif » for an approved driver, null otherwise.
@@ -132,6 +147,18 @@ class _AccountTabState extends State<AccountTab> {
     };
     return access.category == 'taxi' ? tr('Chauffeur taxi · {state}', {'state': state})
         : tr('Chauffeur particulier · {state}', {'state': state});
+  }
+
+  /// « +237 6 50 00 00 00 », and whether the team can write to it on WhatsApp.
+  static String _numberLine(ContactNumber kept) => switch (kept.number) {
+    null => tr('Pas encore donné'),
+    final number when kept.whatsapp == false => tr('{number} (sans WhatsApp)', {'number': shownContactNumber(number)}),
+    final number => shownContactNumber(number),
+  };
+
+  Future<void> _changeNumber(BuildContext context) async {
+    final saved = await askContactNumber(context, login, current: _number);
+    if (saved != null && mounted) setState(() => _number = saved);
   }
 
   void _open(BuildContext context, Widget page) =>
@@ -196,6 +223,15 @@ class _AccountTabState extends State<AccountTab> {
               Text(tr('Confirmée'), style: theme.textTheme.bodyMedium), const Icon(Icons.chevron_right),
             ]),
             onTap: () => _open(context, AccountEmailPage(login: login)),
+          ),
+        if (_number case final kept?)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.chat_outlined),
+            title: Text(tr('Numéro WhatsApp')),
+            subtitle: Text(_numberLine(kept)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _changeNumber(context),
           ),
         if (gateway is GoogleSignInGateway)
           _row(Icons.key_outlined, tr('Moyens de connexion'), () => _open(context, SignInMethodsPage(login: login))),

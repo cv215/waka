@@ -70,6 +70,11 @@ class ExaminerClient extends LoginClient {
   Future<bool> nearbyAlerts(LoginSession session, String client) async => _alerts;
   @override
   Future<bool> changeNearbyAlerts(LoginSession session, String client, bool on) async => _alerts = on;
+  bool _orders = true;
+  @override
+  Future<bool> orderAlerts(LoginSession session, String client) async => _orders;
+  @override
+  Future<bool> changeOrderAlerts(LoginSession session, String client, bool on) async => _orders = on;
 
   VehicleConditionView? _condition;
   @override

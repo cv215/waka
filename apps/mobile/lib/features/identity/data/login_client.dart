@@ -17,6 +17,7 @@ import 'offer_models.dart';
 import '../../notifications/data/notification_models.dart';
 import '../../home/data/connection_zone.dart' show connectionCities, otherCity;
 import 'commercial_models.dart';
+import 'contact_number_models.dart';
 import 'payment_models.dart';
 import 'privacy_models.dart';
 import 'profile_models.dart';
@@ -43,7 +44,8 @@ class LoginClient
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
         DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway, VoyageArrivalGateway, AccountEmailGateway,
-        EmergencyAlertGateway, DriverRefusalGateway, DriverFileStepsGateway, DrivenRidesGateway, MonthlyOfferGateway, WelcomeGateway {
+        EmergencyAlertGateway, DriverRefusalGateway, DriverFileStepsGateway, DrivenRidesGateway, MonthlyOfferGateway, WelcomeGateway,
+        ContactNumberGateway, OrderAlertGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -130,9 +132,32 @@ class LoginClient
       _nearby(await _photoSend(session, client, 'PUT', '/api/v1/driver/alert-settings', 200, contentType: 'application/json',
           bytes: _json({'nearbyAlerts': on ? 'on' : 'off'})));
 
-  static bool _nearby(Object? value) {
-    if (value is! Map || value.length != 1 || value['nearbyAlerts'] is! bool) throw const PhotoProblem(PhotoFailure.invalidResponse);
-    return value['nearbyAlerts'] as bool;
+  static bool _nearby(Object? value) => _switch(value, 'nearbyAlerts');
+  static bool _switch(Object? value, String name) {
+    if (value is! Map || value.length != 1 || value[name] is! bool) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    return value[name] as bool;
+  }
+
+  @override
+  Future<bool> orderAlerts(LoginSession session, String client) async =>
+      _switch(await _photoSend(session, client, 'GET', '/api/v1/driver/order-alert-settings', 200), 'orderAlerts');
+
+  @override
+  Future<bool> changeOrderAlerts(LoginSession session, String client, bool on) async =>
+      _switch(await _photoSend(session, client, 'PUT', '/api/v1/driver/order-alert-settings', 200, contentType: 'application/json',
+          bytes: _json({'orderAlerts': on ? 'on' : 'off'})), 'orderAlerts');
+
+  @override
+  Future<ContactNumber> contactNumber(LoginSession session, String client) async =>
+      ContactNumber.parse(await _photoSend(session, client, 'GET', '/api/v1/me/contact-number', 200));
+
+  /// Answered or given up as fast as a reading: a new account waits on this screen.
+  @override
+  Future<ContactNumber> giveContactNumber(LoginSession session, String client, String number, {required bool whatsapp}) async {
+    if (!isContactNumber(number)) throw const PhotoProblem(PhotoFailure.invalid);
+    return ContactNumber.parse(await _photoSend(session, client, 'PUT', '/api/v1/me/contact-number', 200, contentType: 'application/json',
+        bytes: _json({'number': number, 'whatsapp': whatsapp ? 'yes' : 'no'}), badRequest: PhotoFailure.invalid,
+        timeout: const Duration(seconds: 8)));
   }
 
   @override
@@ -1052,7 +1077,8 @@ class LoginClient
   /// [maxBytes]: never more is read. 64 KB leaves room for the road of a ride (up to 200 km) that many answers carry.
   Future<Object?> _photoSend(LoginSession session, String client, String method, String path, int expected,
       {String? key, List<int>? bytes, String? contentType, Map<String, String> extra = const {},
-      int maxBytes = 65536, int? alsoExpected, bool deletion = false, Duration? timeout, bool image = false}) async {
+      int maxBytes = 65536, int? alsoExpected, bool deletion = false, Duration? timeout, bool image = false,
+      PhotoFailure badRequest = PhotoFailure.invalidResponse}) async {
     if (_closed || !configuration.isConfigured) throw const PhotoProblem(PhotoFailure.unavailable);
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 3);
     _active.add(http);
@@ -1163,6 +1189,7 @@ class LoginClient
           (413, _) => PhotoFailure.tooLarge,
           (415, _) => PhotoFailure.unsupported,
           (400, 'UNKNOWN_PLACE') => PhotoFailure.unknownPlace,
+          (400, _) => badRequest,
           (422, 'NO_ROAD') => PhotoFailure.noRoute,
           (>= 500, _) => PhotoFailure.unavailable,
           _ => PhotoFailure.invalidResponse,
@@ -1269,6 +1296,7 @@ class LoginClient
           (409, 'IDEMPOTENCY_KEY_REUSED') => ApplicationFailure.keyReused,
           (409, 'APPLICATION_ALREADY_OPEN') => ApplicationFailure.alreadyOpen,
           (409, 'INCOMPLETE') => ApplicationFailure.incomplete,
+          (409, 'CONTACT_NUMBER_REQUIRED') => ApplicationFailure.contactNumberRequired,
           (409, 'NOT_EDITABLE') => ApplicationFailure.notEditable,
           (422, 'VEHICLE_EMPTY') => ApplicationFailure.vehicleEmpty,
           (422, 'REGISTRATION_CLEARED') => ApplicationFailure.registrationCleared,

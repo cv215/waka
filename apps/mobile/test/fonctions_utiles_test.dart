@@ -139,8 +139,8 @@ void main() {
       });
     }
 
-    for (final (app, words) in const [(AppVariant.client, 'Dernière étape : ton chauffeur verra ce nom.'),
-        (AppVariant.driver, 'Dernière étape : tes clients verront ton prénom.')]) {
+    for (final (app, words) in const [(AppVariant.client, 'Ton chauffeur verra ce nom.'),
+        (AppVariant.driver, 'Tes clients verront ton prénom.')]) {
       testWidgets('app ${app.name} : le nom demandé dit qui le verra vraiment', (tester) async {
         variant(app);
         await signedIn(tester, _Profile.new, (login) => WelcomePage(flow: login, animateLaunch: false), before: (s) => s.name = null);

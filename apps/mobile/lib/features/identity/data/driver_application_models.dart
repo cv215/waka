@@ -25,6 +25,8 @@ enum ApplicationFailure {
   rejected,
   /// Submission refused: a vehicle field, a photo or a required document is missing or to correct.
   incomplete,
+  /// A file sent for the first time waits for the number the team can call the person back on (founder, 26 December 2026).
+  contactNumberRequired,
   /// The file is under examination or closed: nothing can be changed now.
   notEditable,
   /// A vehicle without any field would erase the one declared before: refused by the server (422 VEHICLE_EMPTY), and

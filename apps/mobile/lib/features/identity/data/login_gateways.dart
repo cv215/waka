@@ -6,6 +6,7 @@ library;
 import 'account_deletion_models.dart';
 import 'account_email_models.dart';
 import 'commercial_models.dart';
+import 'contact_number_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
@@ -353,6 +354,21 @@ abstract interface class ActivityGateway {
 abstract interface class DriverAlertGateway {
   Future<bool> nearbyAlerts(LoginSession session, String client);
   Future<bool> changeNearbyAlerts(LoginSession session, String client, bool on);
+}
+
+/// K102 (founder, 26 December 2026: « une notification qui signale à tout les chauffeur qu'une course + lieu(ville) a été
+/// commandé »): the driver's switch for it, on unless he turns it off.
+abstract interface class OrderAlertGateway {
+  Future<bool> orderAlerts(LoginSession session, String client);
+  Future<bool> changeOrderAlerts(LoginSession session, String client, bool on);
+}
+
+/// K100 (founder, 26 December 2026): the number the team can call this person back on, WhatsApp for preference. The
+/// account's own only.
+abstract interface class ContactNumberGateway {
+  Future<ContactNumber> contactNumber(LoginSession session, String client);
+  /// [number] whole, as [normalizeContactNumber] gives it.
+  Future<ContactNumber> giveContactNumber(LoginSession session, String client, String number, {required bool whatsapp});
 }
 
 /// Founder, 4 and 5 December 2026: a client's intercity request (towns, day, seats) reaches the drivers who make that
