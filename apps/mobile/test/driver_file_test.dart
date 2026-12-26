@@ -541,17 +541,15 @@ void main() {
     expect(phone.login.pendingApplication, isNull);
   });
 
-  testWidgets('capacité trop petite pour les places déjà envoyées : dit sur le champ qu’il voit', (tester) async {
+  testWidgets('capacité plus petite que les places déjà envoyées : ses places descendent, et c’est écrit avant d’enregistrer', (tester) async {
     final phone = await _phone(tester, (s) => s..vehicle = _car..photos['PH01'] = randomLoginId()..state = 'submitted');
     await _show(tester, phone);
     await _tap(tester, find.byKey(const ValueKey('suite-car')));
     await _fill(tester, 'Capacité totale autorisée', '4');
+    expect(find.text('Tes places pour les passagers passent de 4 à 3 : la capacité compte le chauffeur.'), findsOneWidget);
     await _press(tester, 'Enregistrer');
-    expect(find.text('Au moins 5 : tes 4 places et le chauffeur.'), findsOneWidget);
-    expect(phone.server.vehicle.authorizedTotalCapacity, isNull);
-    await _fill(tester, 'Capacité totale autorisée', '5');
-    await _press(tester, 'Enregistrer');
-    expect(phone.server.vehicle.authorizedTotalCapacity, 5);
+    expect(phone.server.vehicle.authorizedTotalCapacity, 4);
+    expect(phone.server.vehicle.offeredPassengerSeats, 3);
   });
 
   testWidgets('photo et papier arrivés, réseau coupé juste après : « Reçue », jamais « réessaie »', (tester) async {

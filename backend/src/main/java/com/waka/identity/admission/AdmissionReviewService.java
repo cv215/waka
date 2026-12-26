@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -234,19 +235,9 @@ public final class AdmissionReviewService {
                 boolean everything = photosAcceptable && documentsAcceptable && examined.view().missingVehicleFields().isEmpty();
                 // Founder, 6 December 2026: the identity video is required in a driver's file, examined on its own.
                 boolean video = com.waka.identity.files.IdentityVideoService.accepted(jdbc, gate, examined.candidate());
-                if (level == ExaminerLevel.EXAMINER && !(everything && video)) {
-                    List<String> needed = DriverFileSteps.before(jdbc, gate);
-                    // Nothing judged « to correct » goes through, asked before or not.
-                    boolean minimum = photoReviews.stream().allMatch(r -> "acceptable".equals(r.result))
-                            && documentReviews.stream().allMatch(r -> "acceptable".equals(r.result))
-                            && examined.view().missingVehicleFields().stream().noneMatch(needed::contains)
-                            && VIEWS.stream().filter(needed::contains).allMatch(v -> photoReviews.stream().anyMatch(r -> r.view.equals(v)))
-                            && requirements.stream().filter(r -> needed.contains(r.code()))
-                                    .allMatch(r -> waivedCodes.contains(r.code()) || covered(r, documentReviews));
-                    if (!minimum) return new Out<Decision>(null, AdmissionException.Code.INCOMPLETE);
-                    if (!video && needed.contains(PersistentDriverApplicationService.IDENTITY_VIDEO)) {
-                        return new Out<Decision>(null, AdmissionException.Code.IDENTITY_VIDEO_REQUIRED);
-                    }
+                if (level == ExaminerLevel.EXAMINER) {
+                    var refusal = belowMinimum(examined, applicationId, photoReviews, documentReviews, requirements, waivedCodes);
+                    if (refusal != null) return new Out<Decision>(null, refusal);
                 }
                 incomplete = !everything || !video;
                 var person = new HashSet<String>();
@@ -313,6 +304,42 @@ public final class AdmissionReviewService {
         return made;
     }
 
+    /**
+     * K97 (founder, 26 December 2026: « réduit le au stricte minimum »): why an ordinary examiner may not approve, or null.
+     * What is asked before the sending is there and acceptable, without a waiver going round it. Whatever was given besides
+     * is optional, but nothing somebody judged « to correct », earlier or now, goes through in silence, nor a paper out of
+     * date, nor a person whose identity video was refused.
+     */
+    private AdmissionException.Code belowMinimum(PersistentDriverApplicationService.Examined examined, UUID application, List<PhotoReview> photos,
+            List<DocumentReview> documents, List<PersistentDriverApplicationService.RequirementStatus> requirements, Set<String> waived) {
+        List<String> needed = DriverFileSteps.before(jdbc, gate);
+        for (var r : requirements) {
+            if (r.expired() && documents.stream().anyMatch(d -> d.documentId.equals(r.documentId()) && "acceptable".equals(d.result) && d.endDate == null)) {
+                return AdmissionException.Code.PIECE_EXPIRED;
+            }
+        }
+        var judged = PieceReviews.photoJudgements(jdbc, gate, application);
+        boolean photoSentBack = currentPhotos(application).entrySet().stream().anyMatch(photo -> photos.stream().noneMatch(r -> r.view.equals(photo.getKey()))
+                && judged.containsKey(photo.getValue().toString()) && "to_correct".equals(judged.get(photo.getValue().toString()).result()));
+        boolean pieceSentBack = requirements.stream().anyMatch(r -> r.documentId() != null && "to_correct".equals(r.reviewState())
+                && !waived.contains(r.code()) && !covered(r, documents));
+        if (photoSentBack || pieceSentBack || waived.stream().anyMatch(needed::contains)
+                || photos.stream().anyMatch(r -> !"acceptable".equals(r.result)) || documents.stream().anyMatch(r -> !"acceptable".equals(r.result))
+                || examined.view().missingVehicleFields().stream().anyMatch(needed::contains)
+                || VIEWS.stream().filter(needed::contains).anyMatch(v -> photos.stream().noneMatch(r -> r.view.equals(v)))
+                || requirements.stream().anyMatch(r -> needed.contains(r.code()) && !covered(r, documents))) {
+            return AdmissionException.Code.INCOMPLETE;
+        }
+        return videoMissing(examined.candidate(), needed) ? AdmissionException.Code.IDENTITY_VIDEO_REQUIRED : null;
+    }
+
+    /** K97: the identity video is waited for when the founder asks it before, or when the one received was refused. */
+    private boolean videoMissing(UUID candidate, List<String> needed) {
+        if (com.waka.identity.files.IdentityVideoService.accepted(jdbc, gate, candidate)) return false;
+        var current = com.waka.identity.files.IdentityVideoService.forFile(jdbc, gate, candidate);
+        return needed.contains(PersistentDriverApplicationService.IDENTITY_VIDEO) || (current != null && "refused".equals(current.state()));
+    }
+
     /** K97: everything asked before the sending is there; whether it is acceptable is for the decision to say. */
     private boolean minimumReceived(PersistentDriverApplicationService.Examined examined, UUID application, Instant now) {
         List<String> needed = DriverFileSteps.before(jdbc, gate);
@@ -320,8 +347,7 @@ public final class AdmissionReviewService {
                 && currentPhotos(application).keySet().containsAll(VIEWS.stream().filter(needed::contains).toList())
                 && applications.requirementsLocked(examined.candidate(), application, now).stream()
                         .filter(r -> needed.contains(r.code())).allMatch(r -> r.documentId() != null)
-                && (!needed.contains(PersistentDriverApplicationService.IDENTITY_VIDEO)
-                        || com.waka.identity.files.IdentityVideoService.accepted(jdbc, gate, examined.candidate()));
+                && !videoMissing(examined.candidate(), needed);
     }
 
     /**

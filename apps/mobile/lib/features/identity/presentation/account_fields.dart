@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/presentation/language_choice.dart';
@@ -50,11 +51,10 @@ class EmailField extends StatelessWidget {
 const passwordMax = 128, passwordMin = 10;
 
 /// What was typed, in plain words (founder, 26 December 2026: « savoir si le problème c'est une lettre minuscule ou
-/// majuscule mal placé »): the one thing worth looking at, so the line never grows while someone types. A capital lock or
-/// a space at an end first, then what a new password still needs, then where the capitals are. Worked out on the phone from
-/// the typed text alone: nothing here says anything about the right password.
-String passwordNotes(String typed, {bool choosing = false, bool capsLock = false}) {
-  if (capsLock) return tr('Verr. Maj est allumé');
+/// majuscule mal placé »): the one thing worth looking at, so the line never grows while someone types. A space at an end
+/// first, then what a new password still needs, then where the capitals are. Worked out on the phone from the typed text
+/// alone: nothing here says anything about the right password.
+String passwordNotes(String typed, {bool choosing = false}) {
   final letters = typed.characters.toList();
   if (letters.isEmpty) {
     return choosing ? tr('De {min} à {max} caractères', {'min': passwordMin, 'max': passwordMax})
@@ -63,7 +63,7 @@ String passwordNotes(String typed, {bool choosing = false, bool capsLock = false
   if (letters.first.trim().isEmpty) return tr('Attention, espace au début');
   if (letters.last.trim().isEmpty) return tr('Attention, espace à la fin');
   if (letters.length >= passwordMax) return tr('Maximum atteint : {max} caractères', {'max': passwordMax});
-  final left = passwordMin - letters.length;
+  final left = passwordMin - typed.runes.length; // counted as the server does
   if (choosing && left > 0) return left == 1 ? tr('Encore 1 caractère') : tr('Encore {n} caractères', {'n': left});
   final cased = letters.where((c) => c.toUpperCase() != c.toLowerCase()).length;
   if (cased == 0) return '';
@@ -82,12 +82,14 @@ String passwordNotes(String typed, {bool choosing = false, bool capsLock = false
 /// kept outside the field's controller.
 class PasswordField extends StatefulWidget {
   const PasswordField({super.key, required this.controller, this.label, this.newPassword = false,
-      this.readOnly = false, this.errorText, this.onSubmitted});
+      this.hidden = false, this.readOnly = false, this.errorText, this.onSubmitted});
   final TextEditingController controller;
   /// The field’s name; « Mot de passe » when none is given.
   final String? label;
   /// A password being chosen (sign-up, reset): the phone's password manager may propose a strong one.
   final bool newPassword;
+  /// Hidden until the eye is touched: the current password asked again before a change of the account.
+  final bool hidden;
   final bool readOnly;
   final String? errorText;
   final ValueChanged<String>? onSubmitted;
@@ -95,28 +97,34 @@ class PasswordField extends StatefulWidget {
   State<PasswordField> createState() => _PasswordFieldState();
 }
 
-class _PasswordFieldState extends State<PasswordField> {
-  bool _visible = true;
-  bool _capsLock = false;
+class _PasswordFieldState extends State<PasswordField> with WidgetsBindingObserver {
+  /// What the eye was last asked; null until then.
+  bool? _asked;
+  bool _away = false;
 
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_key);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_key);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  /// A computer keyboard with its capitals locked; a phone's own keyboard never says it.
-  bool _key(KeyEvent event) {
-    final on = HardwareKeyboard.instance.lockModesEnabled.contains(KeyboardLockMode.capsLock);
-    if (on != _capsLock && mounted) setState(() => _capsLock = on);
-    return false;
+  /// Out of sight in the phone's list of recent apps (someone goes and reads a code in their e-mail). A browser tells it
+  /// at every loss of focus: nothing is hidden there.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final away = !kIsWeb && state != AppLifecycleState.resumed;
+    if (away != _away && mounted) setState(() => _away = away);
   }
+
+  /// A phone that reads the screen aloud would say every letter: hidden there until the eye is touched.
+  bool get _shown => _asked ?? !(widget.hidden || MediaQuery.accessibleNavigationOf(context));
+  bool get _visible => _shown && !_away;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -140,14 +148,14 @@ class _PasswordFieldState extends State<PasswordField> {
       onSubmitted: widget.onSubmitted,
       decoration: InputDecoration(
         labelText: widget.label ?? tr('Mot de passe'),
-        helperText: passwordNotes(_visible ? typed.text : '', choosing: widget.newPassword, capsLock: _capsLock),
+        helperText: passwordNotes(_visible ? typed.text : '', choosing: widget.newPassword),
         helperMaxLines: 2,
         errorText: widget.errorText,
         errorMaxLines: 3,
         suffixIcon: IconButton(
-          tooltip: _visible ? tr('Masquer le mot de passe') : tr('Afficher le mot de passe'),
-          onPressed: () => setState(() => _visible = !_visible),
-          icon: Icon(_visible ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+          tooltip: _shown ? tr('Masquer le mot de passe') : tr('Afficher le mot de passe'),
+          onPressed: () => setState(() => _asked = !_shown),
+          icon: Icon(_shown ? Icons.visibility_off_outlined : Icons.visibility_outlined),
         ),
       ),
     ),

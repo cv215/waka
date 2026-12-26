@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/features/identity/presentation/account_fields.dart';
 
@@ -19,8 +18,6 @@ void main() {
     expect(passwordNotes('😀Marche'), 'Majuscule : 2e caractère', reason: 'one drawing is one character');
     expect(passwordNotes('marche7 '), 'Attention, espace à la fin');
     expect(passwordNotes(' marche7'), 'Attention, espace au début');
-    expect(passwordNotes('marche', capsLock: true), 'Verr. Maj est allumé');
-    expect(passwordNotes('', capsLock: true), 'Verr. Maj est allumé');
   });
 
   test('un nouveau mot de passe dit sa longueur', () {
@@ -41,16 +38,35 @@ void main() {
     expect(find.text('128/128'), findsOneWidget);
   });
 
-  testWidgets('Verr. Maj allumé sur un clavier d’ordinateur se voit', (tester) async {
-    final typed = TextEditingController(text: 'marche');
+  Future<void> show(WidgetTester tester, {bool hidden = false, bool readAloud = false}) async {
+    final typed = TextEditingController(text: 'Marche-du-matin7');
     addTearDown(typed.dispose);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PasswordField(controller: typed))));
-    expect(find.textContaining('Verr. Maj'), findsNothing);
-    await tester.sendKeyEvent(LogicalKeyboardKey.capsLock);
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(accessibleNavigation: readAloud),
+        child: Scaffold(body: PasswordField(controller: typed, hidden: hidden))))));
+  }
+  bool obscured(WidgetTester tester) => tester.widget<TextField>(find.byType(TextField)).obscureText;
+
+  testWidgets('caché dans la liste des applications ouvertes, revu au retour', (tester) async {
+    await show(tester);
+    expect(obscured(tester), isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
-    expect(find.text('Verr. Maj est allumé'), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.capsLock);
+    expect(obscured(tester), isTrue);
+    expect(find.textContaining('Majuscule'), findsNothing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
-    expect(find.textContaining('Verr. Maj'), findsNothing);
+    expect(obscured(tester), isFalse);
+  });
+
+  testWidgets('lu à voix haute, ou redemandé dans Compte : caché jusqu’à l’œil', (tester) async {
+    for (final aloud in [true, false]) {
+      await show(tester, hidden: !aloud, readAloud: aloud);
+      expect(obscured(tester), isTrue);
+      await tester.tap(find.byTooltip('Afficher le mot de passe'));
+      await tester.pump();
+      expect(obscured(tester), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 }

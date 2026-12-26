@@ -131,7 +131,7 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
     if (methods.password && !_passwordTyped) ...[
       Text(tr('Pour prouver que c’est toi, saisis d’abord le mot de passe de ce compte.')),
       const SizedBox(height: 12),
-      PasswordField(controller: _password, label: tr('Ton mot de passe actuel'), readOnly: _flow.busy,
+      PasswordField(controller: _password, label: tr('Ton mot de passe actuel'), hidden: true, readOnly: _flow.busy,
           errorText: _passwordError ?? (_wrongPassword ? _error : null), onSubmitted: (_) => _passwordDone()),
       const SizedBox(height: 12),
       FilledButton(onPressed: _flow.busy ? null : _passwordDone, child: Text(tr('Continuer'))),

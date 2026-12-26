@@ -135,7 +135,7 @@ Le devis utilise la distance routière de référence du passager, arrondie au m
 - 3,8 places reste le plafond (il est atteint seulement sous 1 000 m, où le VIP vaut 550 F). Le VIP vaut 2,7 à 3,7 places ;
 - c'est un calcul d'après des tarifs lus le 15 décembre 2026, pas un relevé dans l'application Yango. Ne plus annoncer un VIP moins cher que Yango.
 
-À partir de **trois** places, la voiture entière coûte moins que les places du groupe : dès 1 900 m de route avec launch-v9 comme avec launch-v4 (quatre places en dessous), à toute distance avec launch-v8. L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
+À partir de **trois** places, la voiture entière coûte moins que les places du groupe : dès 1 900 m de route avec launch-v9 comme avec launch-v4 (quatre places en dessous), à toute distance avec launch-v8. Avec launch-v10, c'est vrai jusqu'à 12 km environ pour trois places et 19 km environ pour quatre ; plus loin, les places du groupe coûtent moins. L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
 
 **Places de launch-v10, en vigueur pour les nouveaux devis.** 26 décembre 2026 (migration V115, K98) : sous 7 km, celles de launch-v9 ; au-delà, le tableau du fondateur (« on refais le calcul sur cette base pour le partagé ») : 800 F de 7 à 9 km, 900 F de 10 à 14 km, 998 F de 15 à 20 km, 1 100 F de 21 à 24 km, 1 180 F de 25 à 29 km, 1 250 F de 30 à 35 km, puis 70 F de plus tous les 5 km jusqu'à 1 600 F. Le VIP garde les prix et les parts de launch-v9 à chaque distance ; le chauffeur reçoit 85 %.
 

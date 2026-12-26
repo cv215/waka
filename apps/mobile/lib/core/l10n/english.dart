@@ -97,7 +97,8 @@ const english = <String, String>{
   '{v1} places': '{v1} seats',
   'À faire': 'To do',
   'Pas encore lu': 'Not read yet',
-  'Au moins {v1} : tes {seats} places et le chauffeur.': 'At least {v1}: your {seats} seats and the driver.',
+  'Tes places pour les passagers passent de {seats} à {v1} : la capacité compte le chauffeur.':
+      'Your passenger seats go from {seats} to {v1}: the capacity includes the driver.',
   'Écris-le avec des lettres et des chiffres, 40 caractères au plus.': 'Use letters and digits, 40 characters at most.',
   'Galerie': 'Gallery',
   'À photographier': 'To photograph',
@@ -227,7 +228,6 @@ const english = <String, String>{
   'Encore {n} caractères': '{n} more characters',
   'Attention, espace au début': 'Careful, space at the start',
   'Attention, espace à la fin': 'Careful, space at the end',
-  'Verr. Maj est allumé': 'Caps Lock is on',
   'Aucune majuscule': 'No capital letter',
   'Tout est en majuscules': 'All in capitals',
   'Majuscule : 1er caractère': 'Capital letter: character 1',

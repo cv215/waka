@@ -140,8 +140,8 @@ bool isEmailAddress(String value) {
 /// The server's password rules that the phone can check before sending: 10 to 128 characters, at least 4 different
 /// ones, not the address itself. Very common passwords are refused by the server only (422).
 bool isAcceptablePassword(String password, {String? email}) =>
-    password.length >= 10 &&
-    password.length <= 128 &&
+    password.runes.length >= 10 && // counted as the server does
+    password.runes.length <= 128 &&
     password.split('').toSet().length >= 4 &&
     (email == null || password.toLowerCase() != email.trim().toLowerCase());
 

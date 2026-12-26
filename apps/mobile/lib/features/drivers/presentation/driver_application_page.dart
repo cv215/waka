@@ -323,6 +323,15 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
     usageRight: _usageRight,
   );
 
+  /// Once the file is sent, its seats no longer change, except when the capacity written at last allows fewer: how many
+  /// they become then, or null (founder, 26 December 2026: the seats are asked before, the capacity afterwards).
+  int? get _lowered {
+    final car = _file.vehicle, total = int.tryParse(_total.text.trim());
+    final kept = car?.offeredPassengerSeats;
+    if ((_file.application?.editable ?? true) || kept == null || car!.authorizedTotalCapacity != null) return null;
+    return total != null && total >= 2 && total <= 99 && kept > total - 1 ? total - 1 : null;
+  }
+
   /// What was typed and can be kept: a field left empty or half written keeps what the file already holds.
   VehicleData? _keepable() {
     final stored = _file.vehicle;
@@ -336,7 +345,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
       color: pick('color', typed.color, stored.color),
       registration: pick('registration', typed.registration, stored.registration),
       authorizedTotalCapacity: pick('authorizedTotalCapacity', typed.authorizedTotalCapacity, stored.authorizedTotalCapacity),
-      offeredPassengerSeats: pick('offeredPassengerSeats', typed.offeredPassengerSeats, stored.offeredPassengerSeats),
+      offeredPassengerSeats: _lowered ?? pick('offeredPassengerSeats', typed.offeredPassengerSeats, stored.offeredPassengerSeats),
       usageRight: typed.usageRight ?? stored.usageRight,
     ).normalized();
     return kept.acceptable ? kept : null;
@@ -396,13 +405,8 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
     if (_total.text.trim().isNotEmpty && (total == null || total < 2 || total > 99)) {
       errors['authorizedTotalCapacity'] = tr('Nombre de personnes autorisées, chauffeur compris : entre 2 et 99 (souvent 5 pour une berline).');
     }
-    if (seats != null && total != null && !errors.containsKey('authorizedTotalCapacity') && seats > total - 1) {
-      // Seats already kept by the server no longer change once the file is sent: the capacity is what must be right.
-      if (!(_file.application?.editable ?? true) && _file.vehicle?.offeredPassengerSeats != null) {
-        errors['authorizedTotalCapacity'] = tr('Au moins {v1} : tes {seats} places et le chauffeur.', {'v1': seats + 1, 'seats': seats});
-      } else {
-        errors['offeredPassengerSeats'] = tr('Au plus {v1} : la capacité de {total} compte déjà le chauffeur.', {'v1': total - 1, 'total': total});
-      }
+    if (seats != null && total != null && !errors.containsKey('authorizedTotalCapacity') && seats > total - 1 && _lowered == null) {
+      errors['offeredPassengerSeats'] = tr('Au plus {v1} : la capacité de {total} compte déjà le chauffeur.', {'v1': total - 1, 'total': total});
     }
     for (final (field, c) in [('brand', _brand), ('model', _model), ('color', _color)]) {
       final text = _text(c);
@@ -497,7 +501,9 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> with Widg
           onChanged: changed, decoration: label('year', rule: tr('4 chiffres, par exemple 2015.'))),
       if (names.contains('authorizedTotalCapacity')) TextField(controller: _total, keyboardType: TextInputType.number, inputFormatters: digits,
           maxLength: 2, onChanged: changed, decoration: label('authorizedTotalCapacity', text: tr('Capacité totale autorisée'),
-              rule: tr('Nombre de personnes inscrit sur la carte grise, chauffeur compris : de 2 à 99.'))),
+              rule: _lowered == null ? tr('Nombre de personnes inscrit sur la carte grise, chauffeur compris : de 2 à 99.')
+                  : tr('Tes places pour les passagers passent de {seats} à {v1} : la capacité compte le chauffeur.',
+                      {'seats': _file.vehicle!.offeredPassengerSeats!, 'v1': _lowered!}))),
       if (names.contains('usageRight')) DropdownButtonFormField<String>(
         initialValue: _usageRight,
         isExpanded: true,

@@ -170,7 +170,7 @@ class _AccountEmailPageState extends State<AccountEmailPage> {
         EmailField(controller: _email, autofocus: true, readOnly: _flow.busy, errorText: _emailError, label: tr('Nouvelle adresse e-mail')),
         AddressSuggestion(controller: _email, enabled: !_flow.busy, gap: google ? 0 : 16),
         if (!google)
-          PasswordField(controller: _password, label: tr('Ton mot de passe actuel'), readOnly: _flow.busy, errorText: _passwordError,
+          PasswordField(controller: _password, label: tr('Ton mot de passe actuel'), hidden: true, readOnly: _flow.busy, errorText: _passwordError,
               onSubmitted: (_) => _requestChange()),
       ])),
       const SizedBox(height: 16),

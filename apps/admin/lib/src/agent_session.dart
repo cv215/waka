@@ -32,7 +32,7 @@ String messageFor(Object error) {
     'AUTHENTICATION_REQUIRED' => 'La connexion n’est plus valable. Reconnecte-toi.',
     'CONFLICT_OF_INTEREST' => 'Tu ne peux pas examiner ton propre dossier.',
     'APPROVAL_NOT_AVAILABLE' => 'Approbation impossible : une exigence du dossier est encore à confirmer par Ouimoon.',
-    'INCOMPLETE' => 'Approbation impossible : juge « acceptable » tout ce qui est demandé avant l’envoi (Longueur du dossier).',
+    'INCOMPLETE' => 'Approbation impossible : ce qui est demandé avant l’envoi doit être jugé acceptable, et rien ne doit rester « à corriger ».',
     'IDENTITY_VIDEO_REQUIRED' => 'Approbation impossible : la vidéo d’identité du candidat doit d’abord être acceptée.',
     'END_DATE_REQUIRED' => 'Écris la date de fin lue sur la pièce d’identité ou le permis. Si tu ne vois pas ce champ, recharge la page.',
     'PIECE_EXPIRED' => 'La date de fin de validité est passée : demande une correction avec le motif « Expirée ».',

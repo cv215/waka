@@ -362,7 +362,7 @@ class AdmissionReviewMySqlVerificationTest {
         Login candidate = login(candidatePhone);
         UUID app = readyFile(current, candidate, "taxi", "holder", "CD 34-EF", false);
         assertEquals("submitted", current.applications.read(candidate.token, client, app).state(), "sent with identity and licence only");
-        // K97: what the founder places « Avant » is what an ordinary examiner needs; here, every paper of the car.
+        // K97: what the founder places « Avant » is what an ordinary examiner needs, and no waiver goes round it.
         askedBefore(candidate, "registration", "IDENTITY", "DRIVING_LICENCE", "REGISTRATION_CERTIFICATE", "INSURANCE", "TECHNICAL_INSPECTION",
                 "TRANSPORT_LICENCE", "PUBLIC_TRANSPORT_CARD");
         clock.advance(61);
@@ -384,6 +384,10 @@ class AdmissionReviewMySqlVerificationTest {
         for (String code : List.of("REGISTRATION_CERTIFICATE", "INSURANCE", "TECHNICAL_INSPECTION", "TRANSPORT_LICENCE", "PUBLIC_TRANSPORT_CARD")) {
             waivers.add(new AdmissionReviewService.Waiver(code, "TO_PROVIDE_AFTER_START"));
         }
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> current.reviews.decide(agent.token, client, adminToken, app,
+                UUID.randomUUID(), version, "approve", "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"), personDocuments, waivers),
+                "asked before by the founder: no examiner does without it");
+        jdbc.update("DELETE FROM driver_file_step_setting WHERE gate_hash=?", gate); // back « Après »
         var approval = current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), version, "approve",
                 "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"), personDocuments, waivers);
         assertEquals(5, approval.waivers().size());
@@ -2177,6 +2181,66 @@ class AdmissionReviewMySqlVerificationTest {
         assertTrue(approval.waivers().stream().allMatch(w -> "RESPONSIBLE_DECISION".equals(w.reasonCode())));
         assertEquals(Set.of("DRIVER_APPROVED_INCOMPLETE:APPROVED_WITH_WAIVER"), audited(approval.decisionId()));
         assertEquals("active", new com.waka.drivers.DriverAccessService(sessions, current.applications).access(driver.token, client).access());
+    }
+    /** K97: what somebody already refused or sent back never goes through in silence, even when it is only asked afterwards. */
+    @Test void aRefusedVideoOrAPieceSentBackStopsAnOrdinaryExaminerEvenWhenAskedAfterwards() {
+        Login driver = login(candidatePhone);
+        UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "private").applicationId();
+        current.applications.updateVehicle(driver.token, client, app, UUID.randomUUID(), 1,
+                new VehicleFields("Toyota", "Corolla", null, "Grise", "CE 32-TX", null, 4, null));
+        photos.upload(driver.token, client, app, "PH01", UUID.randomUUID(), "image/jpeg", jpeg);
+        photos.upload(driver.token, client, app, "PH03", UUID.randomUUID(), "image/jpeg", jpeg);
+        for (String code : List.of("IDENTITY", "DRIVING_LICENCE", "INSURANCE")) upload(current, driver, app, code);
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        java.util.function.Supplier<AdmissionReviewService.Detail> read = () -> current.reviews.detail(agent.token, client, adminToken, app);
+        // Whatever he leaves out of his decision is still known to the server.
+        interface Attempt { AdmissionReviewService.Decision without(String... silent); }
+        Attempt approve = silent -> {
+            var detail = read.get();
+            var quiet = Set.of(silent);
+            var ids = detail.requirements().stream().filter(r -> quiet.contains(r.code())).map(RequirementStatus::documentId).collect(Collectors.toSet());
+            return current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve",
+                    "APPROVED_WITH_WAIVER", null, allPhotos(detail, "acceptable").stream().filter(p -> !quiet.contains(p.view())).toList(),
+                    allDocuments(detail, "acceptable").stream().filter(d -> !ids.contains(d.documentId())).toList());
+        };
+        // The person of the video is not the one of the card.
+        jdbc.update("INSERT INTO identity_video (gate_hash,id,account_id,current_marker,state,reason_code,container,byte_size,duration_ms,width,height,"
+                + "consent_version,key_id,request_mac,payload_mac,created_at,decided_at,decided_by) VALUES (?,?,?,1,'refused','PERSON_MISMATCH','mp4',4096,8000,1280,720,"
+                + "'identity-video-v1','fixture',?,?,NOW(6),NOW(6),?)",
+                gate, UUID.randomUUID().toString(), driver.account.toString(), "c".repeat(64), "d".repeat(64), agent.account.toString());
+        assertEquals("refused", read.get().identityVideo().state());
+        assertEquals("examiner", read.get().approvalLevel());
+        assertAdmission(AdmissionException.Code.IDENTITY_VIDEO_REQUIRED, approve::without, "a refused video waits for another one");
+        jdbc.update("DELETE FROM identity_video WHERE gate_hash=?", gate);
+        assertEquals("chief", read.get().approvalLevel());
+
+        // The insurance and a photo asked afterwards are sent back; he sends the file again without changing anything.
+        var first = read.get();
+        var judged = first.requirements().stream().filter(r -> r.documentId() != null).map(r -> EndDates.judged(r,
+                r.code().equals("INSURANCE") ? "to_correct" : "acceptable", r.code().equals("INSURANCE") ? "DOCUMENT_FALSIFIED" : null)).toList();
+        current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), first.application().version(), "request_correction",
+                "DOCUMENT_TO_REPLACE", null, first.photos().stream().map(p -> new AdmissionReviewService.PhotoReview(p.view(), p.fileId(),
+                        p.view().equals("PH03") ? "to_correct" : "acceptable", p.view().equals("PH03") ? "PHOTO_VEHICLE_MISMATCH" : null)).toList(), judged);
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), current.applications.readCurrent(driver.token, client).version(),
+                List.of(new PersistentDriverApplicationService.Declaration("INSURANCE", "unable")));
+        assertEquals("chief", read.get().approvalLevel(), "judged again, they would be enough: his page still lets him approve");
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> approve.without("INSURANCE", "PH03"), "both were sent back");
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> approve.without("INSURANCE"), "the insurance was sent back");
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> approve.without("PH03"), "the photo was sent back");
+
+        // An out of date paper is never « acceptable », asked before or not.
+        UUID insurance = documentOf(read.get().requirements(), "INSURANCE");
+        jdbc.update("UPDATE driver_document SET valid_until='2020-01-01' WHERE gate_hash=? AND id=?", gate, insurance.toString());
+        assertAdmission(AdmissionException.Code.PIECE_EXPIRED, approve::without, "out of date");
+        jdbc.update("UPDATE driver_document SET valid_until=? WHERE gate_hash=? AND id=?", nextYear, gate, insurance.toString());
+        assertEquals("submitted", current.applications.read(driver.token, client, app).state(), "nothing was written");
+
+        // Looked at again and found good: approved.
+        assertEquals("approve", approve.without().action());
+        assertEquals("approved", current.applications.read(driver.token, client, app).state());
     }
     private void askedBefore(Login author, String... items) {
         jdbc.update("DELETE FROM driver_file_step_setting WHERE gate_hash=?", gate);

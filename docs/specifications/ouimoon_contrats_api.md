@@ -1973,7 +1973,7 @@ Preuves : `ExaminerWallTest` (chaque route du serveur, une par une), `AccountSus
 Fondateur : « il faut retravailler les papiers demandé pour valider un compte chauffeur […] reduit le au stricte minimum ». Ouimoon n'a pas de moto : la demande vaut pour les comptes chauffeur (taxi et particulier). Aucune migration, aucun champ nouveau.
 
 - **Une seule liste.** Ce qui est demandé avant l'envoi (K94, réglé par le fondateur seul) est aussi ce qu'il faut à un examinateur ordinaire pour valider. Au départ : la carte d'identité, le permis, la photo de l'avant avec la plaque et cinq informations de la voiture. Remettre une pièce dans « Avant » la rend de nouveau obligatoire pour valider, tout de suite, même pour un dossier déjà envoyé.
-- **Le serveur vérifie, dans la même transaction** : chaque information demandée avant est remplie ; chaque photo et chaque pièce demandée avant est jugée acceptable (ou acceptée plus tôt et encore valable) ; rien n'est jugé « à corriger », même demandé après ; la vidéo d'identité n'est attendue que si le fondateur l'a mise dans « Avant ». Sinon `409 INCOMPLETE` ou `IDENTITY_VIDEO_REQUIRED`, et rien n'est écrit.
+- **Le serveur vérifie, dans la même transaction** : chaque information demandée avant est remplie ; chaque photo et chaque pièce demandée avant est jugée acceptable (ou acceptée plus tôt et encore valable) ; aucune dérogation ne contourne une pièce demandée avant ; aucune photo ni pièce jugée « à corriger », maintenant ou lors d'un examen précédent, ne passe sans avoir été rejugée acceptable, même demandée après ; la vidéo d'identité est attendue si le fondateur l'a mise dans « Avant », ou si celle reçue a été refusée. Sinon `409 INCOMPLETE` ou `IDENTITY_VIDEO_REQUIRED`. Un papier périmé jugé acceptable : `409 PIECE_EXPIRED`. Rien n'est écrit.
 - **Toujours obligatoires** : l'identité et le permis, sauf pour le fondateur (K57). Personne d'autre que lui ne valide son propre dossier.
 - **Ce qui manquait est tracé** comme pour le chef examinateur : une dérogation `RESPONSIBLE_DECISION` par papier de la voiture, et `DRIVER_APPROVED_INCOMPLETE` au journal. Le chauffeur roule et envoie le reste depuis « Mes pièces » (K58).
 - **A37** : `approvalLevel` vaut `chief` pour un examinateur ordinaire quand le dossier contient ce minimum : son écran ne demande alors aucun motif pour le reste. Ce n'est qu'un affichage ; le serveur refait tout le contrôle à la décision, d'après le vrai niveau de la personne.
@@ -1981,7 +1981,7 @@ Fondateur : « il faut retravailler les papiers demandé pour valider un compte 
 
 **Ordre de mise en ligne.** Le serveur et l'administration ensemble, puis l'application.
 
-Preuves : `AdmissionReviewMySqlVerificationTest.anyExaminerApprovesWithOnlyWhatIsAskedBeforeTheSending`, `approvalWaitsForAnAcceptedIdentityVideo`, `theDeputyAndTheChiefExaminerApproveWithoutAReasonButNeverWithoutIdentityAndLicence`.
+Après l'envoi, la fiche du véhicule se complète sans se modifier, à une exception près : quand la capacité (demandée après) permet moins de places que celles déclarées avant, les places descendent exactement à la capacité moins le chauffeur (`VehicleFieldsTest`). Preuves : `AdmissionReviewMySqlVerificationTest.anyExaminerApprovesWithOnlyWhatIsAskedBeforeTheSending`, `aRefusedVideoOrAPieceSentBackStopsAnOrdinaryExaminerEvenWhenAskedAfterwards`, `approvalWaitsForAnAcceptedIdentityVideo`, `theDeputyAndTheChiefExaminerApproveWithoutAReasonButNeverWithoutIdentityAndLicence`.
 
 ### K98 - Le tableau du fondateur pour le partagé (26 décembre 2026)
 

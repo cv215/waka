@@ -46,12 +46,20 @@ public record VehicleFields(String brand, String model, Integer year, String col
         return List.copyOf(missing);
     }
 
-    /** True when something is still missing here and every value already known is the same in the other one. */
+    /**
+     * True when something is still missing here and every value already known is the same in the other one. K97: the seats
+     * are asked before the capacity; when it is written at last and allows fewer, they come down to it, never otherwise.
+     */
     boolean completedBy(VehicleFields other) {
         Object[] known = { brand, model, year, color, registration, authorizedTotalCapacity, offeredPassengerSeats, usageRight };
         Object[] next = { other.brand, other.model, other.year, other.color, other.registration, other.authorizedTotalCapacity,
                 other.offeredPassengerSeats, other.usageRight };
-        for (int i = 0; i < known.length; i++) if (known[i] != null && !known[i].equals(next[i])) return false;
+        boolean lowered = authorizedTotalCapacity == null && other.authorizedTotalCapacity != null && offeredPassengerSeats != null
+                && offeredPassengerSeats > other.authorizedTotalCapacity - 1
+                && Integer.valueOf(other.authorizedTotalCapacity - 1).equals(other.offeredPassengerSeats);
+        for (int i = 0; i < known.length; i++) {
+            if (known[i] != null && !known[i].equals(next[i]) && !(lowered && NAMES.get(i).equals("offeredPassengerSeats"))) return false;
+        }
         return !missing().isEmpty();
     }
 
