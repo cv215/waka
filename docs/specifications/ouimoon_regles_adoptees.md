@@ -20,7 +20,7 @@ Taxi et particulier ont les mêmes prix clients, la même commission par réserv
 
 Informations véhicule obligatoires : marque, modèle, année, couleur, immatriculation, capacité totale autorisée, places passagers proposées et titulaire ou droit d’utilisation. Six photos représentent le véhicule inscrit : avant, arrière avec plaque lisible, côté gauche, côté droit, habitacle avant et habitacle arrière.
 
-Les justificatifs nécessaires doivent être vérifiés et valides. Le dépôt seul n’active pas le chauffeur. Un changement de véhicule ou de catégorie nécessite une nouvelle approbation. L’expiration d’une pièce essentielle bloque les nouvelles réservations ; l’assistance traite les engagements existants. Les intitulés administratifs applicables restent à qualifier.
+Les justificatifs nécessaires doivent être vérifiés et valides. Le dépôt seul n’active pas le chauffeur. Un changement de véhicule ou de catégorie nécessite une nouvelle approbation. L’expiration de la pièce d’identité ou du permis bloque les nouvelles réservations ; celle d’un papier de la voiture est rappelée au chauffeur et à l’équipe sans bloquer (K99, fondateur, 26 décembre 2026 : « Prévenir sans bloquer ») ; l’assistance traite les engagements existants. Les intitulés administratifs applicables restent à qualifier.
 
 Sources : dossier §1.1 et §3.1–3.3. Le parcours détaillé d’admission sera traité à 03.04.
 

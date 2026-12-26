@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'email_budget_page.dart' show doualaMoment, emailUsageLine;
+import 'expired_papers_page.dart' show ExpiredCarPaper;
 import 'finance_page.dart' show francs;
 
 export 'finance_page.dart' show francs;
@@ -29,6 +30,9 @@ enum Urgency { urgent, soon, normal }
 
 /// The key of the line that opens « Pièces à examiner ».
 const driverPiecesTask = 'driver-pieces';
+
+/// The key of the line that opens « Papiers expirés ».
+const expiredPapersTask = 'expired-car-papers';
 
 /// How many wait, and whether the list goes on beyond what was read: « 3 », « 50 + ».
 String _many(int n, bool more) => '$n${more ? ' +' : ''}';
@@ -156,6 +160,16 @@ class TaskBoard extends ChangeNotifier {
             title: many ? '${pieces.length}${next == null ? '' : ' +'} pièces à examiner' : 'Pièce à examiner',
             detail: 'Chauffeurs approuvés · ${many ? 'la plus ancienne envoyée' : 'envoyée'} ${waited(oldest, now)}',
             pill: waitedShort(oldest, now), urgency: byAge(oldest, now), at: oldest));
+      }),
+      // K99: nothing is blocked and the server reminds the driver, so never urgent however long it lasts.
+      if (session.canExamine) read('Papiers de voiture', () async {
+        final papers = await api.expiredCarPapers(client, ref, admin);
+        if (papers.isEmpty) return;
+        final oldest = papers.first, many = papers.length > 1;
+        found.add(AdminTask(key: expiredPapersTask, section: AdminSection.applications, icon: Icons.event_busy_outlined,
+            title: many ? '${_many(papers.length, papers.length == ExpiredCarPaper.listed)} papiers de voiture expirés' : 'Papier de voiture expiré',
+            detail: many ? 'Les chauffeurs sont prévenus chaque semaine' : [oldest.name, if (oldest.car.isNotEmpty) oldest.car].join(' · '),
+            pill: waitedShort(oldest.since, now), urgency: Urgency.normal, at: oldest.since));
       }),
       // Founder, 22 December 2026: the home said « Tout est à jour » while the bell alone knew of the five kinds of work below.
       if (session.canExamine) read('Vidéos d’identité', () async {

@@ -44,6 +44,8 @@ class Server {
       return json(200, {'agreed': 0, 'nextAt': '2027-01-01T05:00:00Z', 'months': []});
     }
     if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/driver-pieces') return json(200, {'items': [], 'next': null});
+    // Nor any expired paper of a car (K99).
+    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/expired-car-papers') return json(200, []);
     // 22 December 2026: the home also reads what only the bell knew: nothing waits unless a test says otherwise.
     if (answers == null && request.method == 'GET' && {'/api/v1/admin/identity-videos', '/api/v1/admin/vehicle-conditions',
         '/api/v1/admin/driver-withdrawals', '/api/v1/admin/promotions'}.contains(request.url.path)) {

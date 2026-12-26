@@ -416,6 +416,15 @@ public class LocalAppAssembly {
             PersistentDriverApplicationService applications, JdbcTemplate jdbc, PersistentProfileService profiles) {
         return new com.waka.identity.admission.DriverPieces(sessions, admin, applications, jdbc, profiles);
     }
+    /** K99 (founder, 26 December 2026: « Prévenir sans bloquer »): the papers of the cars, reminded when they expire. */
+    @Bean com.waka.identity.admission.CarPapers carPapers(PersistentSessionService sessions, PersistentAdminService admin,
+            PersistentDriverApplicationService applications, JdbcTemplate jdbc, DataSourceTransactionManager tx, PersistentProfileService profiles) {
+        return new com.waka.identity.admission.CarPapers(sessions, admin, applications, jdbc, tx, profiles);
+    }
+    @Bean com.waka.notifications.CarPaperReminders carPaperReminders(PersistentSessionService sessions, JdbcTemplate jdbc,
+            NotificationService notifications, EmailAccounts emailAccounts, com.waka.identity.admission.CarPapers papers) {
+        return new com.waka.notifications.CarPaperReminders(sessions, jdbc, notifications, emailAccounts, "https://ouimoon.com", papers::of);
+    }
     /** Founder, 13 December 2026: an approved driver is withdrawn on request, decided by the chief examiner or an admin. */
     @Bean com.waka.identity.admission.DriverWithdrawals driverWithdrawals(PersistentSessionService sessions, PersistentAdminService admin,
             JdbcTemplate jdbc, AdmissionCrypto crypto) {
@@ -1181,7 +1190,8 @@ public class LocalAppAssembly {
         return new com.waka.identity.admission.DriverFileSteps(sessions, admin, team, jdbc, crypto);
     }
     /** A round every ten minutes (the service itself keeps to 18:00 to 21:00 in Douala, once a day per person). */
-    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService fileReminderRounds(com.waka.notifications.DriverFileReminders reminders, Clock clock) {
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService fileReminderRounds(com.waka.notifications.DriverFileReminders reminders,
+            com.waka.notifications.CarPaperReminders papers, Clock clock) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "waka-file-reminders");
             thread.setDaemon(true);
@@ -1195,6 +1205,14 @@ public class LocalAppAssembly {
                 }
             } catch (RuntimeException failure) {
                 OperationalEvents.fileReminderRoundFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+            try {
+                var round = papers.run(clock.instant());
+                if (round.pushed() + round.emailed() + round.failed() > 0 || round.stopped()) {
+                    OperationalEvents.paperReminderRound(round.pushed(), round.emailed(), round.failed(), round.stopped());
+                }
+            } catch (RuntimeException failure) {
+                OperationalEvents.paperReminderRoundFailed(failure.getClass().getSimpleName());
             }
         }, 3, 10, TimeUnit.MINUTES);
         return executor;

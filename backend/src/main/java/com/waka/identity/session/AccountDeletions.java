@@ -191,7 +191,7 @@ public final class AccountDeletions {
         // Founder, 13 December 2026: the intercity routes the person looked for go with the closing too; and since
         // 14 December 2026 (« Oui, corrige-les ») everything the activity notifications kept of the person: the ones
         // received and opened, and today's mark that counts a turn-off once (the counts by kind keep no person).
-        for (String table : List.of("voyage_route_interest", "activity_notification_sent", "activity_optout_day", "driver_file_reminder")) {
+        for (String table : List.of("voyage_route_interest", "activity_notification_sent", "activity_optout_day", "driver_file_reminder", "car_paper_reminder")) {
             jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         }
         // K92 (24 December 2026): how the person heard about Ouimoon.
@@ -365,7 +365,7 @@ public final class AccountDeletions {
         // Founder, 13 December 2026: the activity notifications received (the counts by kind lose them) and the routes looked
         // for; 14 December 2026: today's turn-off mark too. Nothing of the notifications is left that leads to the person.
         for (String table : List.of("push_device", "notification_preference", "driver_alert_setting", "driver_alert_area", "driver_presence",
-                "connection_city", "account_device", "activity_notification_sent", "voyage_route_interest", "activity_optout_day", "driver_file_reminder")) {
+                "connection_city", "account_device", "activity_notification_sent", "voyage_route_interest", "activity_optout_day", "driver_file_reminder", "car_paper_reminder")) {
             jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         }
         for (String table : STAFF_NOTICES) jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);

@@ -353,9 +353,12 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals("provisional", granted.access(), "approved private driver before a first service");
         assertEquals("not_started", granted.trial());
         jdbc.update("UPDATE driver_document SET valid_until=? WHERE gate_hash=? AND id=?", java.time.LocalDate.of(2020, 1, 1), gate, newInsurance.toString());
+        assertEquals("provisional", access.access(candidate.token, client).access(), "K99: an expired paper of the car is reminded, never blocking");
+        jdbc.update("UPDATE driver_document SET valid_until=? WHERE gate_hash=? AND account_id=? AND document_type='DRIVING_LICENCE' AND current_marker=1",
+                java.time.LocalDate.of(2020, 1, 1), gate, candidate.account.toString());
         var blocked = access.access(candidate.token, client);
-        assertEquals("new_reservations_blocked", blocked.access(), "an expired essential document blocks new reservations");
-        assertEquals(List.of("INSURANCE"), blocked.documentsToRenew());
+        assertEquals("new_reservations_blocked", blocked.access(), "an expired licence blocks new reservations");
+        assertEquals(List.of("DRIVING_LICENCE"), blocked.documentsToRenew());
     }
 
     @Test void catalogueV2LetsAnAgentApproveAnIncompleteFileWithTracedWaiversButNeverForIdentityOrLicence() {

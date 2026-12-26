@@ -118,7 +118,7 @@ public final class DriverPieces {
             boolean sendable = !plate && !"accepted".equals(state) && !("received".equals(state) && examined);
             result.add(new Piece("document", r.code(), r.document(), r.explanation(), state, last == null ? null : last.reasonCode(),
                     r.validUntil(), examined ? waiting.get(id) : null, examined, sendable,
-                    serving && !basis.waivedCodes().contains(r.code()) && !r.satisfied(), plate));
+                    serving && basis.blockedBy(r), plate));
         }
         return result;
     }
@@ -262,7 +262,8 @@ public final class DriverPieces {
                 : refused(AdmissionException.Code.IDEMPOTENCY_KEY_REUSED);
     }
 
-    private String firstName(UUID account) {
+    private String firstName(UUID account) { return firstName(profiles, account); }
+    static String firstName(PersistentProfileService profiles, UUID account) {
         String name = profiles == null ? null : profiles.displayNameLocked(account);
         return name == null || name.isBlank() ? null : name.trim().split("\\s+")[0];
     }

@@ -47,6 +47,18 @@ enum StaffNoticeKind {
                     + "AND EXISTS (SELECT 1 FROM identity_account acc WHERE acc.gate_hash=c.gate_hash AND acc.id=c.account_id AND acc.status='ACTIVE') "
                     + "AND EXISTS (SELECT 1 FROM driver_application f WHERE f.gate_hash=c.gate_hash AND f.account_id=c.account_id "
                     + "AND f.state='approved' AND (f.serving_marker=1 OR f.open_marker=1))"),
+    /**
+     * K99 (founder, 26 December 2026: « Rappel au chauffeur et à l'équipe »): a paper of the car a driver works with expired
+     * (it ends at midnight in Douala, 23:00 UTC). Nothing is blocked; the line ends when the new one is sent.
+     */
+    CAR_PAPER_EXPIRED(Subject.PIECES, AdminFunction.ADMISSION, "applications", "Papier de voiture expiré", "papiers de voiture expirés",
+            "SELECT r.document_id AS ref,TIMESTAMP(d.valid_until,'23:00:00') AS since,r.account_id AS a FROM car_paper_reminder r "
+                    + "JOIN driver_document d ON d.gate_hash=r.gate_hash AND d.id=r.document_id AND " + com.waka.identity.admission.CarPapers.TO_RENEW
+                    + " WHERE r.gate_hash=? AND d.valid_until<? AND EXISTS (SELECT 1 FROM identity_account acc WHERE acc.gate_hash=r.gate_hash "
+                    + "AND acc.id=r.account_id AND acc.status='ACTIVE') AND EXISTS (SELECT 1 FROM driver_application f WHERE f.gate_hash=r.gate_hash "
+                    + "AND f.account_id=r.account_id AND f.state='approved' AND (f.serving_marker=1 OR f.open_marker=1))") {
+        @Override Object[] values(String gate, Instant now) { return new Object[] { gate, LocalDate.ofInstant(now, StaffNotices.DOUALA) }; }
+    },
     /** Decided by the founder, the deputy or the chief examiner, never by the examiner who asked. */
     DRIVER_REMOVAL(Subject.FILES, AdminFunction.ADMISSION, "applications", "Demande de retrait d’un chauffeur à décider",
             "demandes de retrait de chauffeur à décider",
@@ -217,6 +229,7 @@ enum StaffNoticeKind {
             case DRIVER_PIECE -> "pièce" + s + " à examiner";
             case IDENTITY_VIDEO -> "vidéo" + s + " d’identité";
             case VEHICLE_CONDITION -> "voiture" + s + " à vérifier";
+            case CAR_PAPER_EXPIRED -> "papier" + s + " de voiture expiré" + s;
             case DRIVER_REMOVAL -> "retrait" + s + " de chauffeur à décider";
             case REPORT -> "signalement" + s;
             case PAYMENT_DISPUTE -> "litige" + s + " de paiement";

@@ -8,6 +8,7 @@ import 'admin_api.dart' show ApiProblem;
 import 'admin_theme.dart';
 import 'driver_file_steps_page.dart';
 import 'driver_pieces_page.dart';
+import 'expired_papers_page.dart';
 import 'driver_withdrawals.dart';
 import 'end_date.dart';
 import 'agent_session.dart';
@@ -413,6 +414,9 @@ class _QueuePageState extends State<QueuePage> {
           key: const Key('open-approved-drivers')),
       link(Icons.person_off_outlined, 'Demandes de retrait', (_) => WithdrawalsList(session: s),
           key: const Key('open-withdrawals')),
+      // Founder, 26 December 2026: an expired paper of the car is reminded, never blocking; the team sees who has one.
+      link(Icons.event_busy_outlined, 'Papiers expirés', (_) => ExpiredPapersPage(session: s),
+          key: const Key('open-expired-papers')),
     ];
     Widget group(String title, List<Widget> links) => Column(crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 6, children: [AdminHeading(title), ...links]);

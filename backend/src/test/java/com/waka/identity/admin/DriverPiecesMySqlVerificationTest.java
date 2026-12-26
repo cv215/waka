@@ -5,6 +5,7 @@ import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionException;
 import com.waka.identity.admission.AdmissionReviewService;
+import com.waka.identity.admission.CarPapers;
 import com.waka.identity.admission.DocumentCatalog;
 import com.waka.identity.admission.DriverPieces;
 import com.waka.identity.admission.EndDate;
@@ -89,6 +90,7 @@ class DriverPiecesMySqlVerificationTest {
     private VehiclePhotoService photos;
     private PersistentProfileService profiles;
     private DriverPieces pieces;
+    private CarPapers papers;
     private DriverAccessService access;
     private String gate, otpGate;
     private final String client = UUID.randomUUID().toString();
@@ -131,6 +133,7 @@ class DriverPiecesMySqlVerificationTest {
         profiles = new PersistentProfileService(sessions, jdbc, manager, new ProfileCrypto(keys[9], keys[10], "test-key", random),
                 Duration.ofSeconds(600), clock);
         pieces = new DriverPieces(sessions, admin, applications, jdbc, profiles);
+        papers = new CarPapers(sessions, admin, applications, jdbc, manager, profiles);
         access = new DriverAccessService(sessions, applications);
         BufferedImage image = new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB);
         var out = new ByteArrayOutputStream();
@@ -378,6 +381,86 @@ class DriverPiecesMySqlVerificationTest {
         assertEquals("new_reservations_blocked", driving(amina), "not before an examiner accepted it");
         accept(waiting("DRIVING_LICENCE").pieceId());
         assertEquals("active", driving(amina));
+    }
+
+    /** K99 (founder, 26 December 2026: « Prévenir sans bloquer »): from the expiry to the new paper, he drives all along. */
+    @Test void aPaperOfTheCarAcceptedAtTheApprovalThenExpiredNeverStopsHimAndTheTeamSeesIt() {
+        UUID file = draft(amina, "LT 2045 KA");
+        for (String view : AdmissionReviewService.VIEWS) send(amina, file, "photo", view);
+        send(amina, file, "document", "IDENTITY");
+        send(amina, file, "document", "DRIVING_LICENCE");
+        UUID insurance = send(amina, file, "document", "INSURANCE", UUID.randomUUID(), today().plusDays(20));
+        IdentityVideoFixtures.accepted(jdbc, gate, amina.account, clock.instant());
+        applications.submit(amina.token, client, file, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
+        clock.advance(61);
+        var detail = reviews.detail(examiner.token, client, examinerToken, file);
+        reviews.decide(examiner.token, client, examinerToken, file, UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET", null,
+                detail.photos().stream().map(p -> new AdmissionReviewService.PhotoReview(p.view(), p.fileId(), "acceptable", null)).toList(),
+                detail.requirements().stream().filter(r -> r.documentId() != null).map(r -> EndDates.accepted(r)).toList(),
+                WAIVED.stream().filter(code -> !code.equals("INSURANCE")).map(code -> new AdmissionReviewService.Waiver(code, "TO_PROVIDE_AFTER_START")).toList());
+        profiles.patch(amina.token, client, UUID.randomUUID(), 1, "Amina Nkoulou");
+        assertEquals(List.of(new CarPapers.Paper(insurance, "INSURANCE", today().plusDays(20))), papers.of(amina.account, clock.instant()),
+                "the identity document and the licence are not papers of the car");
+        assertEquals(List.of(), papers.expired(examiner.token, client, examinerToken));
+        assertEquals("active", driving(amina));
+
+        LocalDate last = today().minusDays(3);
+        jdbc.update("UPDATE driver_document SET valid_until=? WHERE gate_hash=? AND id=?", last, gate, insurance.toString());
+        assertEquals("active", driving(amina), "expired: reminded, never blocked");
+        var seen = pieceOf(amina, file, "INSURANCE");
+        assertEquals("expired", seen.state());
+        assertTrue(seen.sendable() && !seen.blocking());
+        assertEquals(List.of(new CarPapers.Expired(insurance, file, "taxi", "Amina", "Marque", "Modele", "Bleu", 2020, "INSURANCE",
+                applications.requirement("INSURANCE").documentFor("taxi"), last, false)), papers.expired(examiner.token, client, examinerToken));
+        assertFalse(papers.expired(examiner.token, client, examinerToken).toString().contains("Amina"));
+
+        // The day itself still counts; the day after does not.
+        jdbc.update("UPDATE driver_document SET valid_until=? WHERE gate_hash=? AND id=?", today(), gate, insurance.toString());
+        assertEquals(List.of(), papers.expired(examiner.token, client, examinerToken));
+        jdbc.update("UPDATE driver_document SET valid_until=? WHERE gate_hash=? AND id=?", last, gate, insurance.toString());
+
+        // He sends the new one: he drives while it is examined, even when it is sent back, and the team's line ends.
+        send(amina, file, "document", "INSURANCE");
+        assertEquals("active", driving(amina), "the one who renews is never worse off than the one who does not");
+        assertFalse(pieceOf(amina, file, "INSURANCE").blocking());
+        assertEquals(List.of(), papers.expired(examiner.token, client, examinerToken));
+        assertEquals(List.of(), papers.of(amina.account, clock.instant()), "received is not accepted: nothing to remind");
+        correct(waiting("INSURANCE").pieceId(), "INSURANCE_NOT_COVERING");
+        assertEquals("active", driving(amina));
+        // Refused, it renewed nothing: any picture sent must not end the reminders nor the team's line.
+        assertEquals(List.of(new CarPapers.Paper(insurance, "INSURANCE", last)), papers.of(amina.account, clock.instant()));
+        assertEquals(List.of(insurance), papers.expired(examiner.token, client, examinerToken).stream().map(CarPapers.Expired::documentId).toList());
+        clock.advance(60);
+        send(amina, file, "document", "INSURANCE");
+        assertEquals(List.of(), papers.expired(examiner.token, client, examinerToken), "being examined");
+        accept(waiting("INSURANCE").pieceId());
+        assertEquals("active", driving(amina));
+        assertEquals(List.of(today().plusYears(1)), papers.of(amina.account, clock.instant()).stream().map(CarPapers.Paper::validUntil).toList(), "the new one alone");
+
+        // The licence still blocks, whatever the papers of the car.
+        jdbc.update("UPDATE driver_document SET valid_until=? WHERE gate_hash=? AND account_id=? AND document_type='DRIVING_LICENCE'", last, gate, amina.account.toString());
+        assertEquals("new_reservations_blocked", driving(amina));
+    }
+
+    @Test void theExpiredPapersAreReadByTheExaminersAloneAndNeverOfAClosedAccountNorAnotherCar() {
+        send(paul, paulsFile, "document", "INSURANCE");
+        accept(waiting("INSURANCE").pieceId());
+        jdbc.update("UPDATE driver_document SET valid_until=? WHERE gate_hash=? AND document_type='INSURANCE'", today().minusDays(1), gate);
+        assertEquals(1, papers.expired(examiner.token, client, examinerToken).size());
+        assertPieces(AdmissionException.Code.INVALID_ADMIN_SESSION, () -> papers.expired(paul.token, client, examinerToken));
+        assertPieces(AdmissionException.Code.INVALID_ADMIN_SESSION, () -> papers.expired(examiner.token, client, "A".repeat(43).toCharArray()));
+        admin.grant(founder.token, client, founderToken, amina.account, AdminFunction.FINANCE, "STAFFING");
+        char[] finances = openSession(amina);
+        assertPieces(AdmissionException.Code.NOT_AUTHORIZED, () -> papers.expired(amina.token, client, finances));
+
+        String key = jdbc.queryForObject("SELECT vehicle_key FROM driver_document WHERE gate_hash=? AND document_type='INSURANCE'", String.class, gate);
+        jdbc.update("UPDATE driver_document SET vehicle_key=? WHERE gate_hash=? AND document_type='INSURANCE'", "f".repeat(64), gate);
+        assertEquals(List.of(), papers.expired(examiner.token, client, examinerToken), "the paper of a car he no longer works with");
+        assertEquals(List.of(), papers.of(paul.account, clock.instant()));
+        jdbc.update("UPDATE driver_document SET vehicle_key=? WHERE gate_hash=? AND document_type='INSURANCE'", key, gate);
+        assertEquals(1, papers.of(paul.account, clock.instant()).size());
+        jdbc.update("UPDATE identity_account SET status='DISABLED' WHERE gate_hash=? AND id=?", gate, paul.account.toString());
+        assertEquals(List.of(), papers.expired(examiner.token, client, examinerToken));
     }
 
     @Test void whatNobodyJudgedAtTheApprovalWaitsForAnExaminerToo() {
@@ -702,8 +785,9 @@ class DriverPiecesMySqlVerificationTest {
         return kind.equals("photo") ? photos.upload(driver.token, client, file, code, key, "image/jpeg", jpeg).fileId()
                 : documents.upload(driver.token, client, file, code, key, "image/jpeg", jpeg, validUntil).documentId();
     }
-    private DriverPieces.Piece piece(String code) {
-        return pieces.pieces(paul.token, client, paulsFile).pieces().stream().filter(p -> p.code().equals(code)).findFirst().orElseThrow();
+    private DriverPieces.Piece piece(String code) { return pieceOf(paul, paulsFile, code); }
+    private DriverPieces.Piece pieceOf(Login driver, UUID file, String code) {
+        return pieces.pieces(driver.token, client, file).pieces().stream().filter(p -> p.code().equals(code)).findFirst().orElseThrow();
     }
     private List<DriverPieces.QueueItem> queue(Login who, char[] token) { return pieces.queue(who.token, client, token, null).items(); }
     private DriverPieces.QueueItem waiting(String code) {

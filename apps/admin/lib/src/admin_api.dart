@@ -7,6 +7,7 @@ import 'commercials_models.dart';
 import 'controls_models.dart';
 import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web.dart' as device;
 import 'driver_withdrawals.dart';
+import 'expired_papers_page.dart' show ExpiredCarPaper;
 import 'incident_context.dart';
 import 'models.dart';
 import 'money_controls.dart' show MoneyControls;
@@ -820,6 +821,11 @@ class AdminApi {
     return DriverPieceItem.parsePage(await _json('GET', '/api/v1/admin/driver-pieces${after == null ? '' : '?after=$after'}', 200,
         session: session, clientRef: clientRef, admin: admin, maxBytes: 131072));
   }
+
+  /// ADMISSION (K99): the expired papers of the cars approved drivers work with, the oldest first.
+  Future<List<ExpiredCarPaper>> expiredCarPapers(ClientSession session, String clientRef, AdminSession admin) async =>
+      ExpiredCarPaper.parseList(await _json('GET', '/api/v1/admin/expired-car-papers', 200, session: session, clientRef: clientRef,
+          admin: admin, maxBytes: 131072));
 
   /// [action]: 'accept', or 'request_correction' with a reason. [key] stays the same when the agent retries.
   Future<void> decideDriverPiece(ClientSession session, String clientRef, AdminSession admin, String key, DriverPieceItem piece,

@@ -124,7 +124,7 @@ class StaffNoticesMySqlVerificationTest {
         List<String> refs = new ArrayList<>(jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=?", String.class, gate));
         for (String table : List.of("admin_invitation", "admin_grant", "promotion", "staff_push_device")) refs.addAll(jdbc.queryForList("SELECT id FROM " + table + " WHERE gate_hash=?", String.class, gate));
         for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-        for (String table : List.of("maps_allowance", "staff_notice_recipient", "staff_notice", "staff_notice_mute", "staff_push_device", "money_seal", "ledger_alarm", "ledger_checkpoint",
+        for (String table : List.of("car_paper_reminder", "maps_allowance", "staff_notice_recipient", "staff_notice", "staff_notice_mute", "staff_push_device", "money_seal", "ledger_alarm", "ledger_checkpoint",
                 "ledger_late_seal", "promotion", "provider_gap", "support_mail_thread", "privacy_request", "payment", "withdrawal", "refund_request", "incident_message", "incident",
                 "voyage_reservation", "voyage_live", "voyage_stop", "voyage", "driver_piece_review", "vehicle_photo", "driver_document", "vehicle_condition", "identity_video",
                 "driver_withdrawal", "driver_application", "account_deletion", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
@@ -155,7 +155,7 @@ class StaffNoticesMySqlVerificationTest {
         clock.advance(StaffNotices.SETTLED.toSeconds());
         notices.run(now());
 
-        var files = Set.of("DRIVER_FILE", "DRIVER_PIECE", "IDENTITY_VIDEO", "VEHICLE_CONDITION");
+        var files = Set.of("DRIVER_FILE", "DRIVER_PIECE", "IDENTITY_VIDEO", "VEHICLE_CONDITION", "CAR_PAPER_EXPIRED");
         var help = Set.of("DANGER", "REPORT", "PAYMENT_DISPUTE", "VOYAGE_BLOCKED", "VOYAGE_SEAT");
         var money = Set.of("PAYMENT_CASE", "REFUND", "PROVIDER_GAP", "WITHDRAWALS_STOPPED");
         assertEquals(files, told(examiner).keySet(), "a removal is decided above him");
@@ -173,7 +173,7 @@ class StaffNoticesMySqlVerificationTest {
         assertEquals(2, told(founder).get("REPORT"), "a behaviour, and a danger the person contests");
         assertEquals(3, told(founder).get("PAYMENT_CASE"), "to check, a payment and a withdrawal without an answer for an hour");
         assertEquals(Set.of("DANGER", "REPORT", "PAYMENT_DISPUTE", "VOYAGE_BLOCKED", "VOYAGE_SEAT", "OFFER_WAITING", "PRIVACY_REQUEST", "TEAM_JOINED",
-                "DRIVER_REMOVAL", "DRIVER_FILE", "DRIVER_PIECE", "IDENTITY_VIDEO", "VEHICLE_CONDITION"), told(deputy).keySet(),
+                "DRIVER_REMOVAL", "DRIVER_FILE", "DRIVER_PIECE", "IDENTITY_VIDEO", "VEHICLE_CONDITION", "CAR_PAPER_EXPIRED"), told(deputy).keySet(),
                 "the deputy: files, assistance, personal data, offers and the team, not the money");
 
         // The same round again, or one by a second server: nothing is told twice.
@@ -193,6 +193,36 @@ class StaffNoticesMySqlVerificationTest {
         assertFalse(told(founder).containsKey("OFFER_REFUSED"), "he refused it himself");
         assertTrue(listed(founder).stream().filter(notice -> notice.kind().equals("OFFER_WAITING")).allMatch(StaffNotices.Notice::done));
         assertNotNull(all);
+    }
+
+    /** K99 (founder, 26 December 2026: « Rappel au chauffeur et à l'équipe »): from midnight in Douala until the new one is sent. */
+    @Test void anExpiredCarPaperIsToldToTheExaminersUntilANewOneIsSent() {
+        Staff founder = staff(signUp(FOUNDER));
+        Staff examiner = member(founder, PAUL, StaffPost.EXAMINATEUR, MEMBRE), finances = member(founder, BRUNO, StaffPost.FINANCES, MEMBRE);
+        UUID driver = signUp(IRENE).account;
+        UUID file = file(driver, "approved");
+        String paper = expiredPaper(driver, now());
+        notices.run(now());
+        assertFalse(told(examiner).containsKey("CAR_PAPER_EXPIRED"), "valid until the end of the day");
+        jdbc.update("UPDATE driver_document SET valid_until=DATE_SUB(valid_until,INTERVAL 1 DAY) WHERE gate_hash=? AND id=?", gate, paper);
+        clock.advance(120);
+        notices.run(now());
+        assertEquals(1, told(examiner).get("CAR_PAPER_EXPIRED"));
+        assertEquals(1, told(founder).get("CAR_PAPER_EXPIRED"));
+        assertFalse(told(finances).containsKey("CAR_PAPER_EXPIRED"));
+        var line = listed(examiner).stream().filter(notice -> notice.kind().equals("CAR_PAPER_EXPIRED")).findFirst().orElseThrow();
+        assertEquals("applications", line.section());
+        assertFalse(line.urgent());
+        jdbc.update("UPDATE driver_document SET current_marker=NULL,superseded_at=? WHERE gate_hash=? AND id=?", at(), gate, paper);
+        clock.advance(120);
+        notices.run(now());
+        assertTrue(listed(examiner).stream().filter(notice -> notice.kind().equals("CAR_PAPER_EXPIRED")).allMatch(StaffNotices.Notice::done), "renewed");
+        // Withdrawn from the drivers: nothing to renew any more.
+        jdbc.update("UPDATE driver_document SET current_marker=1,superseded_at=NULL WHERE gate_hash=? AND id=?", gate, paper);
+        jdbc.update("UPDATE driver_application SET state='withdrawn',open_marker=NULL WHERE gate_hash=? AND id=?", gate, file.toString());
+        clock.advance(120);
+        notices.run(now());
+        assertTrue(listed(examiner).stream().filter(notice -> notice.kind().equals("CAR_PAPER_EXPIRED")).allMatch(StaffNotices.Notice::done));
     }
 
     /**
@@ -750,6 +780,7 @@ class StaffNoticesMySqlVerificationTest {
                 gate, piece.toString(), driver.toString(), approved.toString(), photo.toString(), at());
         video(driver);
         condition(driver);
+        expiredPaper(driver, now().minus(Duration.ofDays(1)));
         removal(driver, third);
         UUID blocked = voyageOf(driver, approved, now().plus(Duration.ofDays(1)), 10), late = voyageOf(driver, approved, now().minus(Duration.ofDays(2)), 0);
         seat(late, third, "confirmed");
@@ -834,6 +865,14 @@ class StaffNoticesMySqlVerificationTest {
     private void condition(UUID account) {
         if (jdbc.queryForList("SELECT id FROM driver_application WHERE gate_hash=? AND account_id=?", String.class, gate, account.toString()).isEmpty()) file(account, "approved");
         jdbc.update("INSERT INTO vehicle_condition (gate_hash,id,account_id,level,state,pending_marker,declared_at) VALUES (?,?,?,3,'pending',1,?)", gate, UUID.randomUUID().toString(), account.toString(), at());
+    }
+    private String expiredPaper(UUID driver, Instant lastDay) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO driver_document (gate_hash,id,account_id,document_type,vehicle_key,current_marker,review_state,valid_until,byte_size,key_id,request_mac,payload_mac,created_at,reviewed_at) "
+                + "VALUES (?,?,?,'INSURANCE',?,1,'accepted',?,5000,'cle',?,?,?,?)", gate, id, driver.toString(), "e".repeat(64),
+                java.time.LocalDate.ofInstant(lastDay, StaffNotices.DOUALA), mac(UUID.fromString(id)), "b".repeat(64), at(), at());
+        jdbc.update("INSERT INTO car_paper_reminder (gate_hash,document_id,account_id) VALUES (?,?,?)", gate, id, driver.toString());
+        return id;
     }
     private UUID removal(UUID driver, UUID asker) {
         UUID id = UUID.randomUUID();

@@ -58,14 +58,15 @@ public final class DriverAccessService {
         if (!"approved".equals(basis.state())) return view(Access.NONE, null, basis, List.of("NOT_APPROVED"), List.of(), now);
         List<String> reasons = new ArrayList<>(), renew = new ArrayList<>();
         for (var requirement : basis.requirements()) {
-            // A document waived at approval (catalogue v2) does not block; it stays "to provide" for the driver.
-            if (basis.waivedCodes().contains(requirement.code())) continue;
+            // A document waived at approval (catalogue v2) does not block; it stays "to provide" for the driver. Nor does a
+            // paper of the car that expired, or that is being renewed (K99).
+            if (!basis.blockedBy(requirement)) continue;
             if (!"established".equals(requirement.status())) {
                 if (!reasons.contains("REQUIREMENTS_NOT_QUALIFIED")) reasons.add("REQUIREMENTS_NOT_QUALIFIED");
             } else if (requirement.expired()) {
                 if (!reasons.contains("DOCUMENT_EXPIRED")) reasons.add("DOCUMENT_EXPIRED");
                 renew.add(requirement.code());
-            } else if (!requirement.satisfied()) {
+            } else {
                 if (!reasons.contains("DOCUMENT_NOT_VALID")) reasons.add("DOCUMENT_NOT_VALID");
                 renew.add(requirement.code());
             }

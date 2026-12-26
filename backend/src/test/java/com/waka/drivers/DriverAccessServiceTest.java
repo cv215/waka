@@ -16,8 +16,8 @@ class DriverAccessServiceTest {
     private final UUID id = UUID.randomUUID();
 
     private static RequirementStatus req(String code, String status, boolean expired, boolean satisfied) {
-        return new RequirementStatus(code, "Document", "Une phrase.", status, "established".equals(status),
-                UUID.randomUUID(), satisfied ? "accepted" : "received", LocalDate.of(2027, 1, 1), expired, satisfied);
+        return new RequirementStatus(code, "Document", "Une phrase.", status,
+                "established".equals(status) && List.of("IDENTITY", "DRIVING_LICENCE").contains(code), UUID.randomUUID(), satisfied ? "accepted" : "received", LocalDate.of(2027, 1, 1), expired, satisfied);
     }
     private AccessBasis basis(String category, String state, RequirementStatus... requirements) {
         return new AccessBasis(id, category, state, List.of(requirements), java.util.Set.of());
@@ -49,16 +49,16 @@ class DriverAccessServiceTest {
                 req("PUBLIC_TRANSPORT_CARD", "established", false, false)), java.util.Set.of("PUBLIC_TRANSPORT_CARD"));
         assertEquals("active", DriverAccessService.evaluate(waived, now).access());
         var other = new AccessBasis(id, "taxi", "approved", List.of(req("PUBLIC_TRANSPORT_CARD", "established", false, false),
-                req("INSURANCE", "established", true, false)), java.util.Set.of("PUBLIC_TRANSPORT_CARD"));
-        assertEquals(List.of("INSURANCE"), DriverAccessService.evaluate(other, now).documentsToRenew());
+                req("DRIVING_LICENCE", "established", true, false)), java.util.Set.of("PUBLIC_TRANSPORT_CARD"));
+        assertEquals(List.of("DRIVING_LICENCE"), DriverAccessService.evaluate(other, now).documentsToRenew());
     }
 
     @Test void anExpiredOrInvalidEssentialDocumentBlocksNewReservations() {
-        var expired = DriverAccessService.evaluate(basis("taxi", "approved", req("IDENTITY", "established", false, true),
-                req("INSURANCE", "established", true, false)), now);
+        var expired = DriverAccessService.evaluate(basis("taxi", "approved", req("INSURANCE", "established", false, true),
+                req("IDENTITY", "established", true, false)), now);
         assertEquals("new_reservations_blocked", expired.access());
         assertEquals(List.of("DOCUMENT_EXPIRED"), expired.reasons());
-        assertEquals(List.of("INSURANCE"), expired.documentsToRenew());
+        assertEquals(List.of("IDENTITY"), expired.documentsToRenew());
         assertNull(expired.basis());
         var unqualified = DriverAccessService.evaluate(basis("private", "approved", req("IDENTITY", "established", false, true),
                 req("PAID_TRANSPORT_AUTHORIZATION", "to_confirm", false, false)), now);
@@ -66,5 +66,20 @@ class DriverAccessServiceTest {
         var toCorrect = DriverAccessService.evaluate(basis("private", "approved", req("DRIVING_LICENCE", "established", false, false)), now);
         assertEquals(List.of("DOCUMENT_NOT_VALID"), toCorrect.reasons());
         assertEquals(List.of("DRIVING_LICENCE"), toCorrect.documentsToRenew());
+    }
+
+    /** K99 (founder, 26 December 2026: « Prévenir sans bloquer »). */
+    @Test void aPaperOfTheCarExpiredOrBeingRenewedNeverBlocksWhileOneNeverSentStillDoes() {
+        var identity = req("IDENTITY", "established", false, true);
+        for (boolean expired : new boolean[] { true, false }) for (String state : List.of("accepted", "received", "to_correct")) {
+            var paper = new RequirementStatus("INSURANCE", "Document", "Une phrase.", "established", false, UUID.randomUUID(), state,
+                    LocalDate.of(2027, 1, 1), expired, false);
+            var view = DriverAccessService.evaluate(basis("taxi", "approved", identity, paper), now);
+            assertEquals("active", view.access(), state + " " + expired);
+            assertEquals(List.of(), view.reasons());
+            assertEquals(List.of(), view.documentsToRenew(), "the applications already installed refuse an open access with a list to renew");
+        }
+        var neverSent = new RequirementStatus("INSURANCE", "Document", "Une phrase.", "established", false, null, null, null, false, false);
+        assertEquals("new_reservations_blocked", DriverAccessService.evaluate(basis("taxi", "approved", identity, neverSent), now).access());
     }
 }

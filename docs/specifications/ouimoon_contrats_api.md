@@ -2012,3 +2012,24 @@ Fondateur : « on refais le calcul sur cette base pour le partagé », avec son 
 **Ordre de mise en ligne.** Le serveur et l'administration ensemble (`firstPricesVersion`), puis l'application.
 
 Preuves : `FoundersSharedTableTest` (chaque ligne du tableau, tous les 50 m ; le VIP et les places sous 7 km au franc près comme `launch-v9` ; 85 % au chauffeur ; reste positif après SasPay et les parrains), `PricingMySqlVerificationTest` (la grille lue en base, la fin de V115 jouée sur des prix déjà choisis), `QuoteMySqlVerificationTest`, `FounderControlsMySqlVerificationTest`, `controls_page_test.dart`.
+
+### K99 - Papier de voiture expiré : prévenir sans bloquer (26 décembre 2026)
+
+Fondateur, par formulaire : « Prévenir sans bloquer (Recommandé) », un rappel au chauffeur et à l'équipe. Migration V116 (table `car_paper_reminder`, aucune ligne insérée).
+
+- **A32, règle d'accès.** Dossier approuvé : seuls l'identité et le permis bloquent les nouvelles courses quand ils expirent ou sont refusés. Un papier de la voiture (assurance, visite technique, carte grise, titres du taxi, autorisation du propriétaire) expiré, renouvelé et en cours d'examen, ou renvoyé à corriger, ne bloque plus, même jugé acceptable lors de la validation. Il bloque encore s'il n'a jamais été envoyé ni mis de côté. `documentsToRenew` reste vide quand l'accès est ouvert : les applications déjà installées refusent le contraire. Dans « Mes pièces », le papier est `expired`, `sendable`, et `blocking` vaut `false`.
+- **Rappel au chauffeur** : quinze jours avant la fin, le lendemain de la date de fin, puis tous les sept jours jusqu'à l'envoi du nouveau ; de 18 h à 21 h à Douala ; un seul message pour tous les papiers du jour, sur le téléphone sans sonnerie et par e-mail (adresse vérifiée, réglage des rappels, lien de désinscription, 50 personnes par jour, budget commun). Le jour est écrit avant l'envoi : ni redémarrage ni second serveur ne le répète. Le message ne dit jamais que le chauffeur peut continuer à rouler : la loi demande une assurance valable.
+- **Un papier refusé ne renouvelle rien.** Pendant l'examen du nouveau papier, le rappel et la ligne de l'équipe attendent ; s'il est refusé, ils reprennent d'après le dernier papier accepté. Envoyer une image quelconque n'éteint donc pas le rappel.
+- **Papier falsifié** : comme depuis K58, une correction demandée n'arrête pas le chauffeur. L'examinateur demande son retrait (« Demandes de retrait »), que le fondateur, le suppléant ou le chef examinateur décide.
+- **Seulement la voiture déclarée** avec laquelle il roule, et seulement un papier accepté qui porte une date de fin. Sans date donnée par le chauffeur, aucun rappel n'est possible.
+- **Équipe** : alerte `CAR_PAPER_EXPIRED` (« Pièces, vidéos et voitures à examiner », jamais urgente), qui se termine à l'envoi du nouveau papier ; une ligne dans « À traiter » ; la liste « Papiers expirés » dans « Candidatures ».
+
+| Route | Corps ou paramètres | Réponse |
+|---|---|---|
+| `GET /api/v1/admin/expired-car-papers` | Aucun paramètre, aucun corps. ADMISSION et session administrative. | 200, une liste, la plus ancienne expiration en tête, 100 au plus. |
+
+Chaque ligne, exactement : `{"documentId", "applicationId", "category", "firstName", "brand", "model", "color", "year", "code", "document", "validUntil", "own"}`. Ni compte, ni plaque, ni téléphone. `no-store`.
+
+**Ordre de mise en ligne.** Le serveur et l'administration ensemble. L'application ne change pas.
+
+Preuves : `DriverAccessServiceTest.aPaperOfTheCarExpiredOrBeingRenewedNeverBlocksWhileOneNeverSentStillDoes`, `DriverPiecesMySqlVerificationTest` (de la validation à l'expiration, au renouvellement et au refus ; qui lit la liste), `CarPaperRemindersMySqlVerificationTest` (les jours, les heures, un seul envoi, la panne, la désinscription), `StaffNoticesMySqlVerificationTest.anExpiredCarPaperIsToldToTheExaminersUntilANewOneIsSent`, `AccountDeletionMySqlVerificationTest`, et côté administration `expired_papers_test.dart`.

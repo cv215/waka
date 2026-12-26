@@ -436,6 +436,15 @@ public final class PersistentDriverApplicationService {
                 Set<String> waivedCodes) {
             this(applicationId, category, state, requirements, waivedCodes, null, null, null);
         }
+        /**
+         * K99 (founder, 26 December 2026: « Prévenir sans bloquer »): once the file is approved, only the identity document
+         * and the licence stop new rides. A paper of the car that expires, is renewed or sent back is reminded
+         * ({@code CarPaperReminders}), never blocking; one that was never sent nor waived still is.
+         */
+        public boolean blockedBy(RequirementStatus requirement) {
+            return !requirement.satisfied() && !waivedCodes.contains(requirement.code())
+                    && !("established".equals(requirement.status()) && !requirement.requiredForSubmission() && requirement.documentId() != null);
+        }
         @Override public String toString() { return "AccessBasis[REDACTED]"; }
     }
 

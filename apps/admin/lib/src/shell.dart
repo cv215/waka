@@ -7,6 +7,7 @@ import 'assistance_pages.dart';
 import 'commercials_page.dart';
 import 'controls_page.dart';
 import 'driver_pieces_page.dart';
+import 'expired_papers_page.dart';
 import 'email_budget_page.dart';
 import 'finance_page.dart' show FinancePage;
 import 'founder_notes_page.dart';
@@ -372,6 +373,8 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
           builder: (_) => ReviewPage(session: s, applicationId: task.applicationId!)));
     } else if (task.key == driverPiecesTask) {
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverPiecesQueuePage(session: s)));
+    } else if (task.key == expiredPapersTask) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ExpiredPapersPage(session: s)));
     } else if (width >= 900 || (width >= 700 && MediaQuery.sizeOf(context).height < 500)) {
       _go(task.section);
       return;
@@ -415,6 +418,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
           onDone: () { setState(() => _selected = null); _board.load(); });
     }
     if (task.key == driverPiecesTask) return DriverPiecesQueuePage(key: ValueKey(task.key), session: s);
+    if (task.key == expiredPapersTask) return ExpiredPapersPage(key: ValueKey(task.key), session: s);
     return KeyedSubtree(key: ValueKey('detail-${task.section}'), child: _framed(_page(task.section)));
   }
 
