@@ -3,25 +3,25 @@ import 'package:flutter/material.dart';
 import 'device_memory_none.dart' if (dart.library.js_interop) 'device_memory_web.dart' as memory;
 
 /// Opaque surfaces, neutral actions and three status colours paired with words.
-/// The mint accent marks navigation and charts, never an alert.
+/// Neutral surfaces and typography distinguish links from status messages.
 abstract final class AdminColors {
   /// Founder, 10 December 2026: « le mode sombre en mode par défaut partout ». The whole app is rebuilt when it changes
   /// (see [adminDarkMode]), so every colour below is read again.
   static bool dark = true;
-  static Color get ink => dark ? const Color(0xFFF4F7F6) : const Color(0xFF112324);
-  static Color get paper => dark ? const Color(0xFF0C1416) : const Color(0xFFF3F6F5);
-  static Color get wash => dark ? const Color(0xFF152123) : const Color(0xFFFFFFFF);
-  static Color get line => dark ? const Color(0xFF2B3D3F) : const Color(0xFFDAE4E2);
-  static Color get chip => dark ? const Color(0xFF233537) : const Color(0xFFE5EEEC);
-  static Color get mute => dark ? const Color(0xFFA6B9BB) : const Color(0xFF516769);
-  static Color get accent => dark ? const Color(0xFF71E7C3) : const Color(0xFF00654F);
-  static Color get accentWash => dark ? const Color(0xFF173F39) : const Color(0xFFDBF6ED);
+  static Color get ink => dark ? const Color(0xFFF6F6F7) : const Color(0xFF1A1B1E);
+  static Color get paper => dark ? const Color(0xFF131416) : const Color(0xFFF7F7F8);
+  static Color get wash => dark ? const Color(0xFF1B1C1F) : const Color(0xFFFFFFFF);
+  static Color get line => dark ? const Color(0xFF333438) : const Color(0xFFE2E3E6);
+  static Color get chip => dark ? const Color(0xFF282A2E) : const Color(0xFFEBECEE);
+  static Color get mute => dark ? const Color(0xFFAEB0B6) : const Color(0xFF5E6068);
+  static Color get accent => ink;
+  static Color get accentWash => chip;
   /// Between [ink] and [mute]: navigation icons outside the active tab.
-  static Color get soft => dark ? const Color(0xFFCCDBDB) : const Color(0xFF30494A);
-  static Color get red => dark ? const Color(0xFFFF7A70) : const Color(0xFFD0190F);
-  static Color get redWash => dark ? const Color(0xFF402426) : const Color(0xFFFDE8E6);
-  static Color get amber => dark ? const Color(0xFFFFB547) : const Color(0xFF9A5B00);
-  static Color get amberWash => dark ? const Color(0xFF3D301E) : const Color(0xFFFFF2DC);
+  static Color get soft => dark ? const Color(0xFFD5D6DA) : const Color(0xFF36373D);
+  static Color get red => dark ? const Color(0xFFFF8C86) : const Color(0xFFB42726);
+  static Color get redWash => dark ? const Color(0xFF382425) : const Color(0xFFFDECEB);
+  static Color get amber => dark ? const Color(0xFFEDC487) : const Color(0xFF875714);
+  static Color get amberWash => dark ? const Color(0xFF322B22) : const Color(0xFFFFF5E3);
   static Color get green => dark ? const Color(0xFF4CD38A) : const Color(0xFF0E7A3D);
   static Color get greenWash => dark ? const Color(0xFF0E2E1C) : const Color(0xFFE6F4EA);
 }
@@ -83,7 +83,7 @@ void toggleAdminTheme() {
 
 abstract final class AdminRadii {
   static const control = BorderRadius.all(Radius.circular(10));
-  static const tile = BorderRadius.all(Radius.circular(16));
+  static const tile = BorderRadius.all(Radius.circular(12));
   static const sheet = BorderRadius.all(Radius.circular(20));
 }
 
@@ -165,7 +165,7 @@ ThemeData buildAdminTheme({bool dark = true}) {
     switchTheme: SwitchThemeData(trackColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected) ? ink : null)),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: AdminColors.wash, surfaceTintColor: Colors.transparent, elevation: 0, height: 68,
+      backgroundColor: AdminColors.wash, surfaceTintColor: Colors.transparent, elevation: 0, height: 64,
       indicatorColor: AdminColors.accentWash, indicatorShape: RoundedRectangleBorder(borderRadius: AdminRadii.control),
       labelTextStyle: WidgetStateProperty.resolveWith((states) => text.labelMedium?.copyWith(fontSize: 12,
           fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,

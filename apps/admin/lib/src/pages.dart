@@ -375,28 +375,21 @@ class _QueuePageState extends State<QueuePage> {
     if (mounted) await _load();
   }
 
-  Widget _shortcuts({required bool rail}) => LayoutBuilder(builder: (context, box) {
+  Widget _shortcuts({required bool rail}) {
     final text = Theme.of(context).textTheme;
-    final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
-    final columns = rail || box.maxWidth < 240 * scale ? 1 : box.maxWidth >= 540 * scale ? 4 : 2;
     Widget link(IconData icon, String title, WidgetBuilder page, {Key? key}) {
-      final symbol = Icon(icon, size: 21, color: AdminColors.accent);
       return InkWell(
         key: key,
         borderRadius: AdminRadii.control,
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: page)),
-        child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 50), child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 10, horizontal: columns == 1 ? 12 : 6),
-          child: columns == 1 ? Row(children: [
-            symbol,
+        child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 8, horizontal: rail ? 12 : 0),
+          child: Row(children: [
+            Icon(icon, size: 20, color: AdminColors.soft),
             const SizedBox(width: 10),
             Expanded(child: Text(title, style: text.labelLarge)),
             const SizedBox(width: 4),
             Icon(Icons.chevron_right, size: 17, color: AdminColors.mute),
-          ]) : Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-            symbol,
-            const SizedBox(height: 6),
-            Text(title, textAlign: TextAlign.center, style: text.labelMedium),
           ]),
         )),
       );
@@ -424,24 +417,23 @@ class _QueuePageState extends State<QueuePage> {
           key: const Key('open-withdrawals')),
     ];
     Widget group(String title, List<Widget> links) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(12, 14, 12, 4), child: Semantics(header: true,
+      Padding(padding: EdgeInsets.fromLTRB(rail ? 12 : 0, 12, 0, 2), child: Semantics(header: true,
           child: Text(title, style: text.labelMedium?.copyWith(color: AdminColors.mute)))),
       ...links,
     ]);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Semantics(header: true, child: Text('Outils', style: text.titleLarge)),
-      const SizedBox(height: 12),
-      Material(color: AdminColors.wash, borderRadius: AdminRadii.tile, child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rail ? [
+      if (rail) ...[
+        Semantics(header: true, child: Text('Outils', style: text.titleLarge)),
+        const SizedBox(height: 12),
+      ],
+      Material(color: rail ? AdminColors.wash : Colors.transparent, borderRadius: AdminRadii.tile, child: Padding(
+        padding: EdgeInsets.all(rail ? 4 : 0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           group('Vérifications', tools.sublist(0, 3)),
+          const Divider(),
           group('Dossier et véhicule', tools.sublist(3, 6)),
+          const Divider(),
           group('Chauffeurs', tools.sublist(6)),
-        ] : [
-          for (var i = 0; i < tools.length; i += columns)
-            IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final tool in tools.skip(i).take(columns)) Expanded(child: tool),
-            ])),
         ]),
       )),
       const SizedBox(height: 4),
@@ -449,7 +441,7 @@ class _QueuePageState extends State<QueuePage> {
           'Ouvre le dossier pour examiner une candidature. Après approbation, les nouveaux documents et photos '
           'arrivent dans « Pièces à examiner ». Les vidéos d’identité ont leur propre liste.')),
     ]);
-  });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -461,19 +453,32 @@ class _QueuePageState extends State<QueuePage> {
       final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
       final side = box.maxWidth < 600 ? 16.0 : 24.0;
       final split = box.maxWidth >= 740 * scale.clamp(1.0, double.infinity);
+      if (!split) {
+        // A short queue takes just the space it needs. Even with several pages of files, the tools
+        // remain directly below it and scroll independently, never between applications.
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ConstrainedBox(constraints: BoxConstraints(maxHeight: box.maxHeight * 0.60),
+              child: _files(side: side, compact: true)),
+          const Divider(),
+          Expanded(child: ColoredBox(color: AdminColors.wash, child: ListView(
+            primary: false, padding: EdgeInsets.fromLTRB(side, 0, side, 24),
+            children: [_shortcuts(rail: false)],
+          ))),
+        ]);
+      }
       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(child: _files(side: side, split: split)),
-        if (split) SizedBox(width: 300.0 * scale.clamp(1.0, 1.4), child: ListView(
+        Expanded(child: _files(side: side, compact: false)),
+        SizedBox(width: 300.0 * scale.clamp(1.0, 1.4), child: ListView(
           primary: false, padding: EdgeInsets.fromLTRB(0, side + 8, side, 32), children: [_shortcuts(rail: true)],
         )),
       ]);
     });
   }
 
-  Widget _files({required double side, required bool split}) {
+  Widget _files({required double side, required bool compact}) {
     final items = _items, text = Theme.of(context).textTheme, now = DateTime.now();
     final ordered = [...?items]..sort((a, b) => a.submittedAt.compareTo(b.submittedAt));
-    return ListView(padding: EdgeInsets.fromLTRB(side, side, side, 32), children: [
+    return ListView(shrinkWrap: compact, padding: EdgeInsets.fromLTRB(side, side, side, compact ? 12 : 32), children: [
       Row(children: [
         Expanded(child: Semantics(header: true, child: Text('Candidatures à examiner', style: text.headlineSmall))),
         const SizedBox(width: 8),
@@ -511,13 +516,7 @@ class _QueuePageState extends State<QueuePage> {
       if (items != null && items.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8),
           child: Text('Plus anciens en premier · 50 par page', style: text.bodySmall)),
       for (final (i, item) in ordered.indexed) ...[
-        // On a phone the two oldest applications come first, even when fifty more are loaded.
-        if (!split && i == 2) ...[
-          const SizedBox(height: 20),
-          _shortcuts(rail: false),
-          const SizedBox(height: 16),
-          Semantics(header: true, child: Text('Autres dossiers', style: text.titleMedium)),
-        ] else if (i > 0) const Divider(indent: 66),
+        if (i > 0) const Divider(indent: 66),
         TaskRow(
           icon: item.category == 'taxi' ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
           title: '${item.applicationId == _own?.applicationId ? 'Ton dossier' : 'Dossier'} ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'}',
@@ -530,10 +529,6 @@ class _QueuePageState extends State<QueuePage> {
       if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton(
           key: const Key('queue-next'), onPressed: _loading ? null : () => _load(more: true),
           child: const Text('Voir les 50 dossiers suivants'))),
-      if (!split && ordered.length <= 2) ...[
-        const SizedBox(height: 24),
-        _shortcuts(rail: false),
-      ],
     ]);
   }
 }

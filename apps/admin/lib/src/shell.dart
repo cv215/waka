@@ -445,8 +445,9 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
 
   NavigationDestination _destination(AdminSection section) {
     final info = _infos[section]!;
-    final count = section == AdminSection.tasks ? _board.tasks?.length ?? 0 : 0;
-    Widget badge(IconData icon) => Badge(isLabelVisible: count > 0, backgroundColor: _board.urgent > 0 ? AdminColors.red : AdminColors.ink,
+    final count = section == AdminSection.tasks && _section != AdminSection.today && _section != AdminSection.tasks
+        ? _board.tasks?.length ?? 0 : 0;
+    Widget badge(IconData icon) => Badge(isLabelVisible: count > 0, backgroundColor: AdminColors.ink,
         textColor: AdminColors.paper, label: Text(count > 99 ? '99+' : '$count'), child: Icon(icon));
     return NavigationDestination(icon: badge(info.icon), selectedIcon: badge(info.selected), label: info.short);
   }
@@ -557,7 +558,7 @@ class _TopBar extends StatelessWidget {
         border: Border(bottom: BorderSide(color: AdminColors.line))), child: Center(child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1480),
       child: Padding(padding: EdgeInsets.symmetric(horizontal: desktop ? 24 : 12),
-        child: SizedBox(height: desktop && !short ? 76 : 58, child: Row(children: [
+        child: SizedBox(height: desktop && !short ? 66 : 54, child: Row(children: [
       if (desktop) ...[
         const SizedBox(width: 174, child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: Wordmark()))),
         const SizedBox(width: 20),
@@ -601,7 +602,7 @@ class _TopBar extends StatelessWidget {
 }
 
 /// Every link comes from sectionsFor. Both navigation layouts show the same
-/// waiting counts, including the urgent colour plus a spoken description.
+/// waiting counts. Neutral totals must never be confused with the number of urgent items.
 class _SectionCount extends StatelessWidget {
   const _SectionCount(this.section, this.board);
   final AdminSection section;
@@ -615,7 +616,7 @@ class _SectionCount extends StatelessWidget {
     final urgent = all ? board.urgent : board.tasks?.where((t) => t.section == section && t.urgency == Urgency.urgent).length ?? 0;
     return Padding(padding: const EdgeInsets.only(left: 6), child: Semantics(
         label: '$n à traiter, $urgent en urgence', excludeSemantics: true,
-        child: UrgencyPill('$n', urgent > 0 ? Urgency.urgent : Urgency.normal)));
+        child: Text('$n', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AdminColors.mute))));
   }
 }
 
@@ -646,7 +647,7 @@ class _DesktopNav extends StatelessWidget {
             child: Container(padding: const EdgeInsets.symmetric(horizontal: 14), height: 46, child: Row(children: [
               Text(info.label, style: text.titleSmall?.copyWith(fontSize: 14,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? AdminColors.accent : AdminColors.soft)),
-              _SectionCount(section, board),
+              if (current != AdminSection.today && current != section) _SectionCount(section, board),
             ])),
           ),
         ));
@@ -674,154 +675,36 @@ class _SectionGrid extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
     final text = Theme.of(context).textTheme;
     final space = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
-    final columns = space >= 725 ? 3 : space >= 320 ? 2 : 1;
-    final width = (box.maxWidth - 8 * (columns - 1)) / columns;
+    final columns = space >= 780 ? 3 : space >= 520 ? 2 : 1;
+    final width = (box.maxWidth - 16 * (columns - 1)) / columns;
     Widget item(AdminSection section) {
       final info = _infos[section]!;
       final selected = current == section;
-      final icon = Icon(selected ? info.selected : info.icon, color: AdminColors.accent, size: 20);
-      final title = Text(info.label, style: text.titleSmall?.copyWith(fontSize: 14));
-      final count = _SectionCount(section, board);
       return SizedBox(width: width, child: Semantics(selected: selected, button: true, child: Material(
-        color: selected ? AdminColors.accentWash : AdminColors.wash, borderRadius: AdminRadii.control,
+        color: selected ? AdminColors.chip : Colors.transparent, borderRadius: AdminRadii.control,
         child: InkWell(onTap: () => Navigator.pop(context, section), borderRadius: AdminRadii.control,
-          child: Padding(padding: const EdgeInsets.all(12), child: width < 214
-            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [icon, const Spacer(), count]),
-                const SizedBox(height: 8),
-                title,
-              ])
-            : Row(children: [icon, const SizedBox(width: 10), Expanded(child: title), count])),
+          child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Row(children: [
+              Icon(selected ? info.selected : info.icon, color: selected ? AdminColors.ink : AdminColors.mute, size: 20),
+              const SizedBox(width: 12),
+              Expanded(child: Text(info.label, style: text.titleSmall)),
+              _SectionCount(section, board),
+              if (selected) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.check, size: 18)),
+            ]),
+          )),
         ),
       )));
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final group in _groups)
         if (group.$2.any(sections.contains)) ...[
-          Padding(padding: const EdgeInsets.only(top: 14, bottom: 10), child: Text(group.$1, style: text.titleMedium)),
-          Wrap(spacing: 8, runSpacing: 8, children: [for (final section in group.$2.where(sections.contains)) item(section)]),
+          Padding(padding: const EdgeInsets.fromLTRB(8, 12, 0, 8),
+              child: Semantics(header: true, child: Text(group.$1, style: text.labelMedium?.copyWith(color: AdminColors.mute)))),
+          const Divider(),
+          Wrap(spacing: 16, children: [for (final section in group.$2.where(sections.contains)) item(section)]),
         ],
     ]);
-  });
-}
-
-/// Decorative road pattern. It has no connection to real positions, routes or map services.
-class _RouteArt extends CustomPainter {
-  const _RouteArt();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width / 296 < size.height / 180 ? size.width / 296 : size.height / 180;
-    canvas.save();
-    canvas.translate(size.width - 380 * s, (size.height - 180 * s) / 2);
-    canvas.scale(s);
-    canvas.save();
-    canvas.translate(236, 82);
-    canvas.rotate(-0.34);
-    final road = Paint()..color = const Color(0xB8F4FFF1)..strokeWidth = 2;
-    final block = Paint()..color = const Color(0x407DD9B8);
-    for (var x = -6; x <= 6; x++) {
-      for (var y = -5; y <= 5; y++) {
-        final lot = Rect.fromLTWH(x * 56.0 + 4, y * 35.0 + 4, 48, 27);
-        if ((x + 2 * y) % 4 == 0) canvas.drawRRect(RRect.fromRectAndRadius(lot, const Radius.circular(4)), block);
-      }
-      final dx = x * 56.0;
-      canvas.drawLine(Offset(dx, -210), Offset(dx, 210), road..strokeWidth = x % 3 == 0 ? 6 : 2);
-    }
-    for (var y = -5; y <= 5; y++) {
-      final dy = y * 35.0;
-      canvas.drawLine(Offset(-330, dy), Offset(330, dy), road..strokeWidth = y.isEven ? 2 : 5);
-    }
-    canvas.restore();
-    final river = Path()..moveTo(361, -30)..cubicTo(363, 48, 234, 93, 316, 205);
-    canvas.drawPath(river, Paint()..style = PaintingStyle.stroke..strokeWidth = 27..color = const Color(0xFF85D8C6));
-    final route = Path()..moveTo(97, 140)..lineTo(167, 115)..quadraticBezierTo(175, 112, 172, 103)
-      ..lineTo(163, 78)..quadraticBezierTo(160, 69, 169, 66)..lineTo(220, 48)
-      ..quadraticBezierTo(228, 45, 231, 53)..lineTo(244, 89)..quadraticBezierTo(247, 97, 255, 94)..lineTo(326, 69);
-    final pen = Paint()..style = PaintingStyle.stroke..strokeWidth = 10..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round..color = const Color(0xFFF9FFF7);
-    canvas.drawPath(route, pen);
-    canvas.drawPath(route, pen..strokeWidth = 5..color = const Color(0xFF103D35));
-    final dark = Paint()..color = const Color(0xFF103D35);
-    final white = Paint()..color = const Color(0xFFFFFFFF);
-    canvas.drawCircle(const Offset(97, 140), 9, dark);
-    canvas.drawCircle(const Offset(97, 140), 4, white);
-    final pin = Path()..moveTo(326, 69)..cubicTo(321, 63, 308, 49, 308, 39)
-      ..arcToPoint(const Offset(344, 39), radius: const Radius.circular(18))
-      ..cubicTo(344, 49, 331, 63, 326, 69)..close();
-    canvas.drawPath(pin, dark);
-    canvas.drawCircle(const Offset(326, 39), 7, white);
-    canvas.translate(197, 56);
-    canvas.rotate(-0.34);
-    RRect box(double w, double h, double r) => RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset.zero, width: w, height: h), Radius.circular(r));
-    canvas.drawRRect(box(37, 22, 7), dark);
-    canvas.drawRRect(box(33, 18, 5), Paint()..color = const Color(0xFFFFC363));
-    canvas.drawRRect(box(23, 15, 4), dark);
-    canvas.drawRRect(box(12, 14, 3), Paint()..color = const Color(0xFFFFD882));
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_RouteArt oldDelegate) => false;
-}
-
-class _DayHeader extends StatelessWidget {
-  const _DayHeader({required this.date, required this.total, required this.urgent, required this.partial, required this.onTap});
-  final String date;
-  final int? total;
-  final int urgent;
-  final bool partial;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-    const mint = Color(0xFFB4F1D9), dark = Color(0xFF0F342D);
-    final text = Theme.of(context).textTheme;
-    final compact = box.maxWidth < 480;
-    final largeText = MediaQuery.textScalerOf(context).scale(14) > 17;
-    final inset = compact ? 18.0 : 28.0;
-    final number = total;
-    return Material(color: mint, borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias, child: Stack(children: [
-      Positioned.fill(child: ExcludeSemantics(child: Align(alignment: Alignment.centerRight, child: FractionallySizedBox(
-        widthFactor: compact ? 0.48 : 0.58, heightFactor: 1, child: ClipRect(child: ShaderMask(
-          shaderCallback: (rect) => const LinearGradient(colors: [Colors.transparent, Colors.white], stops: [0, 0.34]).createShader(rect),
-          blendMode: BlendMode.dstIn,
-          child: const CustomPaint(painter: _RouteArt()),
-        )),
-      )))),
-      Padding(padding: EdgeInsets.all(inset), child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(date, style: text.labelMedium?.copyWith(color: dark)),
-          SizedBox(height: compact ? 6 : 10),
-          if (number == null) Text('Chargement…', style: text.titleLarge?.copyWith(color: dark))
-          else InkWell(onTap: onTap, borderRadius: AdminRadii.control,
-            child: ConstrainedBox(constraints: BoxConstraints(minHeight: 48, maxWidth: box.maxWidth * (compact ? 0.57 : 0.54)),
-              child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown,
-                child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
-                  Text('$number à traiter', style: text.headlineMedium?.copyWith(color: dark,
-                      fontSize: compact ? 32 : 46, letterSpacing: -1.5, height: 1.15)),
-                  SizedBox(width: compact ? 6 : 10),
-                  Icon(Icons.arrow_forward_rounded, color: dark, size: compact ? 24 : 34),
-                ]),
-              )),
-            )),
-          if (number != null) ...[
-            SizedBox(height: compact ? 6 : 14),
-            Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(color: urgent > 0 ? const Color(0xFF761F26) : dark, borderRadius: BorderRadius.circular(20)),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(urgent > 0 || partial ? Icons.error_outline_rounded : Icons.check_circle_outline, size: 16, color: Colors.white),
-                const SizedBox(width: 6),
-                Flexible(child: Text(urgent > 0 ? '$urgent urgence${urgent == 1 ? '' : 's'}'
-                    : partial ? 'Lecture incomplète' : number == 0 ? 'Rien n’attend. Tout est à jour.' : 'Aucune urgence',
-                    style: text.labelMedium?.copyWith(color: Colors.white, fontSize: largeText ? 12 : 13))),
-              ]),
-            ),
-          ],
-        ],
-      )),
-    ]));
   });
 }
 
@@ -838,88 +721,110 @@ class TodayPage extends StatelessWidget {
     final s = board.session, tasks = board.tasks, finance = board.finance, team = board.team;
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final total = tasks?.length ?? 0, urgent = board.urgent;
-    final tiles = <Widget>[
-      if (s.canFinance)
-        _StatTile(icon: Icons.account_balance_wallet_outlined, label: 'Solde attendu',
-            value: finance == null ? '' : francs(finance.expectedAtProviderXaf),
-            foot: finance == null ? '' : finance.openCases == 0 ? 'Prestataire · 0 dossier'
-                : 'Prestataire · ${finance.openCases} dossier${finance.openCases == 1 ? '' : 's'} ouvert${finance.openCases == 1 ? '' : 's'}',
-            alert: (finance?.openCases ?? 0) > 0, onTap: () => onGo(AdminSection.finance)),
+    final invitations = team?.invitations.where((i) => i.state == 'pending').length ?? 0;
+    final links = <Widget>[
       if (s.canExamine)
-        _StatTile(icon: Icons.badge_outlined, label: 'Candidatures', value: tasks == null ? '' : '${board.count(AdminSection.applications)}',
-            foot: 'À examiner', onTap: () => onGo(AdminSection.applications)),
+        _Shortcut(label: 'Candidatures', value: tasks == null ? '' : grouped(board.count(AdminSection.applications)),
+            onTap: () => onGo(AdminSection.applications)),
       if (s.canAssist)
-        _StatTile(icon: Icons.support_agent_outlined, label: 'Assistance', value: tasks == null ? '' : '${board.count(AdminSection.assistance)}',
-            foot: 'Incidents et voyages', onTap: () => onGo(AdminSection.assistance)),
+        _Shortcut(label: 'Assistance', value: tasks == null ? '' : grouped(board.count(AdminSection.assistance)),
+            onTap: () => onGo(AdminSection.assistance)),
       if (team != null)
-        _StatTile(icon: Icons.groups_outlined, label: 'Équipe', value: '${team.members.length}',
-            foot: () {
-              final waiting = team.invitations.where((i) => i.state == 'pending').length;
-              return waiting == 0 ? 'Membre${team.members.length == 1 ? '' : 's'}'
-                  : '$waiting invitation${waiting == 1 ? '' : 's'} en attente';
-            }(), onTap: () => onGo(AdminSection.team)),
+        _Shortcut(label: 'Équipe', value: grouped(team.members.length),
+            note: invitations == 0 ? null : '$invitations invitation${invitations > 1 ? 's' : ''} en attente',
+            onTap: () => onGo(AdminSection.team)),
+      if (s.canFinance)
+        _Shortcut(label: 'Solde attendu', value: finance == null ? '' : francs(finance.expectedAtProviderXaf),
+            note: finance == null || finance.openCases == 0 ? null
+                : '${finance.openCases} dossier${finance.openCases > 1 ? 's ouverts' : ' ouvert'}',
+            alert: (finance?.openCases ?? 0) > 0, onTap: () => onGo(AdminSection.finance)),
     ];
     final activity = _activity(board, onGo);
-    final top = (tasks ?? const <AdminTask>[]).take(narrow ? 3 : 5).toList();
-    final work = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _DayHeader(date: _today(board.now), total: tasks?.length, urgent: urgent, partial: board.problems.isNotEmpty,
-          onTap: () => onGo(AdminSection.tasks)),
-      if (board.problems.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        if (total == 0) Text('Une partie n’a pas pu être lue.', style: text.titleSmall?.copyWith(color: AdminColors.red)),
-        for (final problem in board.problems) _Problem(problem),
-      ],
-      if (tasks != null && tasks.isEmpty && board.problems.isEmpty) const _AllClear(),
-      if (tasks == null && board.loading) LoadingRows(count: narrow ? 3 : 4),
-      if (top.isNotEmpty) ...[
-        const SizedBox(height: 14),
-        for (final (i, task) in top.indexed) ...[
-          if (i > 0 && task.urgency != Urgency.urgent && top[i - 1].urgency != Urgency.urgent)
-            const Divider(indent: 58),
-          _WorkItem(task: task, onTap: () => onOpen(task)),
-        ],
-        if (total > top.length) ...[
+    final partial = board.problems.isNotEmpty;
+    final showSummary = activity != null || links.isNotEmpty;
+    return LayoutBuilder(builder: (context, box) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final split = showSummary && box.maxWidth >= 940 * scale.clamp(1.0, 1.5);
+      final side = narrow ? 14.0 : split ? 32.0 : 24.0;
+      final limit = split ? 8 : narrow ? urgent.clamp(2, 3) : 4;
+      final top = (tasks ?? const <AdminTask>[]).take(limit).toList();
+      final work = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _QueueHeading(total: tasks?.length, urgent: urgent, partial: partial, onTap: () => onGo(AdminSection.tasks)),
+        if (partial) ...[
+          if (total == 0) Text('Une partie n’a pas pu être lue.', style: text.titleSmall?.copyWith(color: AdminColors.red)),
+          for (final problem in board.problems) _Problem(problem),
           const SizedBox(height: 8),
-          OutlinedButton.icon(onPressed: () => onGo(AdminSection.tasks), icon: const Icon(Icons.arrow_forward_rounded, size: 19),
-              iconAlignment: IconAlignment.end, label: Text('Tout voir ($total)')),
         ],
-      ],
-    ]);
-    final summary = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (tiles.isNotEmpty) ...[
-        Text('Opérations', style: text.titleLarge),
-        const SizedBox(height: 12),
-        _Panel(child: Column(children: [
-          for (final (i, tile) in tiles.indexed) ...[
-            if (i > 0) const Divider(indent: 56, endIndent: 18),
-            tile,
+        if (tasks == null && board.loading) LoadingRows(count: narrow ? 2 : 4),
+        if (top.isNotEmpty) _Panel(child: Column(children: [
+          for (final (i, task) in top.indexed) ...[
+            if (i > 0) const Divider(indent: 14, endIndent: 14),
+            _WorkItem(task: task, onTap: () => onOpen(task)),
           ],
         ])),
-      ],
-      if (activity != null) ...[
-        if (tiles.isNotEmpty) const SizedBox(height: 16),
-        activity,
-      ],
-    ]);
-    return LayoutBuilder(builder: (context, box) {
-      final wide = box.maxWidth >= 920 && MediaQuery.textScalerOf(context).scale(14) <= 18;
-      final side = narrow ? 14.0 : wide ? 36.0 : 24.0;
-      final showSummary = activity != null || tiles.isNotEmpty;
+      ]);
+      final summary = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (links.isNotEmpty) ...[
+          if (!narrow) Align(alignment: Alignment.centerLeft, child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56), child: Align(alignment: Alignment.centerLeft,
+                child: Text('Accès directs', style: text.titleLarge)))),
+          _Shortcuts(links),
+        ],
+        if (activity != null) ...[
+          if (links.isNotEmpty) SizedBox(height: narrow ? 8 : 18),
+          activity,
+        ],
+      ]);
       return RefreshIndicator(onRefresh: board.load, color: AdminColors.ink, child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(side, narrow ? 14 : 32, side, 36),
+        padding: EdgeInsets.fromLTRB(side, narrow ? 12 : 24, side, 24),
         children: [
-          if (wide && showSummary) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(flex: 56, child: work),
-            const SizedBox(width: 36),
-            Expanded(flex: 44, child: summary),
+          Text(_today(board.now), style: text.bodySmall?.copyWith(fontWeight: FontWeight.w500)),
+          if (split) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(flex: 55, child: work),
+            const SizedBox(width: 28),
+            Expanded(flex: 45, child: summary),
           ]) else ...[
             work,
-            if (showSummary) ...[const SizedBox(height: 24), summary],
+            if (showSummary) ...[SizedBox(height: narrow ? 14 : 12), summary],
           ],
         ],
       ));
     });
+  });
+}
+
+class _QueueHeading extends StatelessWidget {
+  const _QueueHeading({required this.total, required this.urgent, required this.partial, required this.onTap});
+  final int? total;
+  final int urgent;
+  final bool partial;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+    final text = Theme.of(context).textTheme;
+    final small = box.maxWidth < 430;
+    final clear = total == 0 && !partial;
+    final title = total == null ? 'Chargement…' : clear ? 'Rien à traiter' : total == 0 ? 'À traiter' : '$total à traiter';
+    return Material(color: Colors.transparent, child: InkWell(onTap: onTap, borderRadius: AdminRadii.control,
+      child: ConstrainedBox(constraints: BoxConstraints(minHeight: small ? 50 : 56), child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(children: [
+          Expanded(child: Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(title, style: small ? text.titleLarge : text.headlineSmall,
+                semanticsLabel: clear ? 'Rien n’attend. Tout est à jour.' : null),
+            if (urgent > 0)
+              Text('$urgent urgence${urgent == 1 ? '' : 's'}', style: text.titleSmall?.copyWith(color: AdminColors.red)),
+          ])),
+          if (total != null && total! > 0) ...[
+            const SizedBox(width: 4),
+            Text('Tout voir', style: text.labelMedium),
+          ],
+          Icon(Icons.chevron_right_rounded, size: 20, color: AdminColors.soft),
+        ]),
+      )),
+    ));
   });
 }
 
@@ -930,15 +835,8 @@ class _WorkItem extends StatelessWidget {
   final bool selected;
 
   @override
-  Widget build(BuildContext context) {
-    final urgent = task.urgency == Urgency.urgent;
-    return Padding(padding: EdgeInsets.only(bottom: urgent ? 8 : 0), child: Material(
-      color: urgent ? AdminColors.redWash : Colors.transparent,
-      borderRadius: AdminRadii.tile,
-      child: TaskRow(icon: task.icon, title: task.title, detail: task.detail, pill: task.pill, urgency: task.urgency,
-          selected: selected, onTap: onTap),
-    ));
-  }
+  Widget build(BuildContext context) => TaskRow(icon: task.icon, title: task.title, detail: task.detail, pill: task.pill,
+      urgency: task.urgency, selected: selected, onTap: onTap);
 }
 
 class _Panel extends StatelessWidget {
@@ -953,39 +851,58 @@ class _Panel extends StatelessWidget {
   );
 }
 
-class _StatTile extends StatelessWidget {
-  const _StatTile({required this.icon, required this.label, required this.value, required this.foot, required this.onTap,
-      this.alert = false});
-  final IconData icon;
-  final String label, value, foot;
+/// One group of shortcuts. Labels, figures and any warnings share the full tap area.
+class _Shortcuts extends StatelessWidget {
+  const _Shortcuts(this.links);
+  final List<Widget> links;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+    final space = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
+    final cols = space >= 630 ? 4 : space >= 275 ? 2 : 1;
+    return _Panel(child: Column(children: [
+      for (int i = 0; i < links.length; i += cols) ...[
+        if (i > 0) const Divider(indent: 12, endIndent: 12),
+        Row(children: [
+          for (int j = i; j < i + cols && j < links.length; j++) ...[
+            if (j != i) const SizedBox(height: 38, child: VerticalDivider(width: 1)),
+            Expanded(child: links[j]),
+          ],
+        ]),
+      ],
+    ]));
+  });
+}
+
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({required this.label, required this.value, required this.onTap, this.note, this.alert = false});
+  final String label, value;
+  final String? note;
   final bool alert;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(onTap: onTap, borderRadius: AdminRadii.tile,
-    child: LayoutBuilder(builder: (context, box) {
-      final text = Theme.of(context).textTheme;
-      final compact = box.maxWidth < 340 * MediaQuery.textScalerOf(context).scale(14) / 14;
-      final amount = value.isEmpty ? const LoadingBar(width: 48, height: 20) : FittedBox(
-        fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
-        child: Text(value, style: text.titleLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])));
-      return Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13), child: Row(children: [
-        Icon(icon, size: 21, color: alert ? AdminColors.amber : AdminColors.accent),
-        const SizedBox(width: 14),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: text.titleSmall),
-          if (compact) amount,
-          if (foot.isNotEmpty) Text(foot, style: text.bodySmall?.copyWith(color: alert ? AdminColors.amber : AdminColors.mute)),
-        ])),
-        if (!compact) ...[
-          const SizedBox(width: 8),
-          ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * 0.41), child: amount),
-        ],
-        const SizedBox(width: 6),
-        Icon(Icons.chevron_right_rounded, size: 18, color: AdminColors.mute),
-      ]));
-    }),
-  );
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final mobile = MediaQuery.sizeOf(context).width < 600;
+    return InkWell(onTap: onTap, borderRadius: AdminRadii.control,
+      child: Padding(padding: EdgeInsets.symmetric(horizontal: mobile ? 12 : 16, vertical: mobile ? 9 : 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text(label, style: text.labelMedium?.copyWith(color: AdminColors.soft))),
+            Icon(Icons.chevron_right_rounded, size: 17, color: AdminColors.mute),
+          ]),
+          SizedBox(height: mobile ? 2 : 5),
+          if (value.isEmpty) const LoadingBar(width: 48, height: 22)
+          else FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+            child: Text(value, style: (mobile ? text.titleLarge : text.headlineSmall)?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()]))),
+          if (note != null) Padding(padding: const EdgeInsets.only(top: 3),
+            child: Text(note!, style: text.bodySmall?.copyWith(color: alert ? AdminColors.amber : AdminColors.mute))),
+        ]),
+      ),
+    );
+  }
 }
 
 /// The same seven daily counts, grouped under shared period labels. Active clients
@@ -1002,7 +919,6 @@ Widget? _activity(TaskBoard board, ValueChanged<AdminSection> onGo) {
         Expanded(child: Text('Activité', style: text.titleLarge)),
         if (readsWeek) Flexible(child: Align(alignment: Alignment.centerRight, child: Text('Heure de Douala', textAlign: TextAlign.end, style: text.bodySmall))),
       ])),
-      const SizedBox(height: 8),
       if (readsWeek) _Panel(child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Column(children: [
         const _ActivityRow(),
         for (final (key, label) in const [
@@ -1015,10 +931,10 @@ Widget? _activity(TaskBoard board, ValueChanged<AdminSection> onGo) {
         ],
       ]))),
       if (readsZones) ...[
-        if (readsWeek) const SizedBox(height: 14),
+        if (readsWeek) const SizedBox(height: 10),
         _Panel(child: InkWell(onTap: () => onGo(AdminSection.zones), borderRadius: AdminRadii.tile,
-          child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [
-            Icon(Icons.place_outlined, color: AdminColors.accent, size: 22),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), child: Row(children: [
+            Icon(Icons.place_outlined, color: AdminColors.mute, size: 19),
             const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Connectés (30 derniers jours)', style: text.labelMedium),
@@ -1048,7 +964,8 @@ class _ActivityRow extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
     final text = Theme.of(context).textTheme;
     final days = values, heading = label == null;
-    final compact = box.maxWidth < 380 || MediaQuery.textScalerOf(context).scale(14) > 16;
+    final space = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
+    final compact = space < 430;
     final today = days?.last, yesterday = days == null ? null : days.length > 1 ? days[days.length - 2] : 0;
     final total = !sum || days == null ? null : days.fold<int>(0, (a, b) => a + b);
     final trend = today == null || yesterday == null ? '' : today > yesterday ? '↑' : today < yesterday ? '↓' : '=';
@@ -1065,19 +982,16 @@ class _ActivityRow extends StatelessWidget {
       ));
     }
     return Semantics(label: rowLabel, button: !heading, excludeSemantics: rowLabel != null, onTap: onTap,
-      child: InkWell(onTap: onTap, borderRadius: AdminRadii.control, child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16, vertical: heading ? 10 : 13),
+      child: InkWell(onTap: onTap, borderRadius: AdminRadii.control, child: Container(
+        constraints: BoxConstraints(minHeight: heading ? 30 : 48),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 16, vertical: 6),
         child: Row(children: [
-          Expanded(flex: 7, child: heading ? const SizedBox.shrink() : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label!, style: text.labelMedium),
-            if (days != null) ...[
-              const SizedBox(height: 6),
-              SizedBox(width: 72, child: _MiniBars(days)),
-            ],
-          ])),
-          cell(compact ? 'Ce jour' : 'Aujourd’hui', today, highlight: true),
+          Expanded(flex: 8, child: heading ? const SizedBox.shrink() : Text(label!, style: text.labelMedium)),
+          if (space >= 430)
+            SizedBox(width: 56, child: days == null ? null : _MiniBars(days)),
+          cell(space < 275 ? 'Jour' : compact ? 'Ce jour' : 'Aujourd’hui', today, highlight: true),
           cell('Hier', yesterday),
-          cell('7 jours', total),
+          cell(space < 325 ? '7 j' : '7 jours', total),
         ]),
       )),
     );
@@ -1141,11 +1055,9 @@ class _TasksPageState extends State<TasksPage> {
     final shown = (all ?? const <AdminTask>[]).where((t) => _filter == null || t.section == _filter).toList();
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final side = narrow ? 16.0 : 24.0;
-    Widget chip(String label, AdminSection? kind, int count) => Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(label: Text(count > 0 ? '$label · $count' : label), selected: _filter == kind, showCheckmark: false,
-          onSelected: (_) => setState(() => _filter = kind)),
-    );
+    Widget chip(String label, AdminSection? kind, int count) => ChoiceChip(
+        label: Text(count > 0 ? '$label · $count' : label), selected: _filter == kind, showCheckmark: false,
+        onSelected: (_) => setState(() => _filter = kind));
     return RefreshIndicator(onRefresh: board.load, color: AdminColors.ink, child: ListView(
       padding: EdgeInsets.fromLTRB(side, narrow ? 12 : 28, side, 32),
       children: [
@@ -1160,20 +1072,19 @@ class _TasksPageState extends State<TasksPage> {
         const SizedBox(height: 2),
         for (final problem in board.problems) _Problem(problem),
         if (kinds.length > 1) ...[
-          const SizedBox(height: 14),
-          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, children: [
             chip('Tout', null, 0),
             for (final kind in kinds) chip(_infos[kind]!.short, kind, board.count(kind)),
-          ])),
+          ]),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         SizedBox(height: 2, child: board.loading ? const LinearProgressIndicator(minHeight: 2) : null),
         const SizedBox(height: 6),
         if (all != null && shown.isEmpty && board.problems.isEmpty) const _AllClear(),
         if (all == null && board.loading) const LoadingRows(count: 5),
         for (final (i, task) in shown.indexed) ...[
-          if (i > 0 && task.urgency != Urgency.urgent && shown[i - 1].urgency != Urgency.urgent)
-            const Divider(indent: 58),
+          if (i > 0) const Divider(indent: 14, endIndent: 14),
           _WorkItem(task: task, selected: task.key == widget.selected, onTap: () => widget.onOpen(task)),
         ],
         if (all != null && all.isNotEmpty) ...[

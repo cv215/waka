@@ -405,7 +405,7 @@ class UrgencyPill extends StatelessWidget {
   }
 }
 
-/// A row of a work list: a tile with the kind of work, the title, one line of detail, the pill and a chevron.
+/// Status and age stay next to the title. Details use the full line on a phone.
 class TaskRow extends StatelessWidget {
   const TaskRow({super.key, required this.icon, required this.title, required this.detail, this.pill, this.urgency = Urgency.normal,
       this.onTap, this.selected = false});
@@ -427,30 +427,37 @@ class TaskRow extends StatelessWidget {
         onTap: onTap,
         borderRadius: AdminRadii.tile,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 68),
+          constraints: const BoxConstraints(minHeight: 52),
           child: LayoutBuilder(builder: (context, box) {
-            // A very narrow phone (Galaxy Fold closed, first iPhone SE): the pill goes under the text, which keeps its width.
-            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-            final compact = box.maxWidth < 318 * scale;
-            final small = box.maxWidth < 420;
+            final space = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
+            final narrow = space < 335;
+            final stacked = space < 265;
+            final status = pill == null ? null : urgency == Urgency.normal
+                ? Text(pill!, style: text.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))
+                : UrgencyPill(pill!, urgency);
             return Padding(
-              padding: EdgeInsets.symmetric(horizontal: small ? 10 : 16, vertical: 13),
+              padding: EdgeInsets.symmetric(horizontal: narrow ? 10 : 14, vertical: 10),
               child: Row(children: [
-                Container(width: small ? 34 : 38, height: small ? 34 : 38, alignment: Alignment.center,
-                    decoration: BoxDecoration(color: urgent ? AdminColors.wash : selected ? AdminColors.accentWash : AdminColors.chip, shape: BoxShape.circle),
-                    child: Icon(icon, size: 20, color: urgent ? AdminColors.red : selected ? AdminColors.accent : AdminColors.soft)),
-                SizedBox(width: small ? 9 : 12),
+                if (!narrow) ...[
+                  Icon(icon, size: 20, color: urgent ? AdminColors.red : AdminColors.mute),
+                  const SizedBox(width: 12),
+                ] else if (urgent) ...[
+                  Container(width: 3, height: 24, decoration: BoxDecoration(color: AdminColors.red, borderRadius: AdminRadii.control)),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(title, style: text.titleSmall),
+                  Row(children: [
+                    Expanded(child: Text(title, style: text.titleSmall)),
+                    if (status != null && !stacked) ...[const SizedBox(width: 6), status],
+                  ]),
+                  if (stacked && status != null) Padding(padding: const EdgeInsets.only(top: 4), child: status),
                   if (detail.isNotEmpty) ...[
                     const SizedBox(height: 3),
                     Text(detail, maxLines: urgent ? null : 2, overflow: urgent ? TextOverflow.visible : TextOverflow.ellipsis,
                         style: text.bodySmall?.copyWith(color: urgent ? AdminColors.soft : AdminColors.mute)),
                   ],
-                  if (compact && pill != null) Padding(padding: const EdgeInsets.only(top: 6), child: UrgencyPill(pill!, urgency)),
                 ])),
-                if (!compact && pill != null) ...[const SizedBox(width: 8), UrgencyPill(pill!, urgency)],
-                if (onTap != null) Padding(padding: const EdgeInsets.only(left: 4),
+                if (onTap != null) Padding(padding: const EdgeInsets.only(left: 6),
                     child: Icon(Icons.chevron_right_rounded, size: 18, color: AdminColors.mute)),
               ]),
             );

@@ -85,6 +85,43 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Accueil mobile : les urgences, les accès et les chiffres restent à portée de main', (tester) async {
+    final s = await w.session(tester, ['HABILITATIONS', 'ADMISSION', 'ASSISTANCE', 'STATISTICS', 'TEAM', 'FINANCE'], (server) {
+      server.on('GET /api/v1/admin/work-items', (_) => g.json(200, {
+        'items': [w.application('taxi', const Duration(days: 3)), w.application('private', const Duration(hours: 4))], 'next': null,
+      }));
+      server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [w.incident('safety', 'open', const Duration(minutes: 27))]));
+      server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/finance/overview', (_) => g.json(200, finance.overview(credit: 184000)));
+      server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/team', (_) => g.json(200, {'members': [], 'invitations': [], 'assignable': []}));
+      server.on('GET /api/v1/admin/statistics', (_) => g.json(200, stats.statistics(7)));
+    });
+    await mount(tester, Workspace(session: s), size: const Size(390, 844), scale: 1);
+    expect(find.text('Clients actifs').hitTestable(), findsOneWidget);
+    expect(tester.getSize(find.bySemanticsLabel('Clients actifs, aujourd’hui 4, hier 2')).height, greaterThanOrEqualTo(48));
+    tester.view.physicalSize = const Size(320, 568);
+    await settle(tester);
+    for (final label in ['3 à traiter', '2 urgences', 'Incident de sécurité', 'Candidature taxi',
+        'Solde attendu', 'Assistance', 'Candidatures', 'Tout voir']) {
+      expect(find.text(label).hitTestable(), findsOneWidget, reason: label);
+    }
+    await tester.tap(find.text('Tout voir'));
+    await settle(tester);
+    expect(find.text('Candidature voiture'), findsOneWidget);
+    expect(find.text('Incident de sécurité'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Argent').hitTestable(), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Assistance · 1'));
+    await settle(tester);
+    expect(find.text('Incident de sécurité'), findsOneWidget);
+    expect(find.text('Candidature voiture'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Tout'));
+    await settle(tester);
+    expect(find.text('Candidature voiture'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Voyage bloqué sur téléphone : le motif et les deux actions restent disponibles', (tester) async {
     final s = await w.session(tester, ['ASSISTANCE'], (server) {
       server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));

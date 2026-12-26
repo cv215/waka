@@ -215,7 +215,7 @@ void main() {
       });
       await tester.pumpWidget(const SizedBox());
       await show(tester, s, const Size(360, 740));
-      expect(find.text('Rien n’attend. Tout est à jour.'), broken ? findsNothing : findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Rien n’attend. Tout est à jour.')), broken ? findsNothing : findsOneWidget);
       expect(find.text('Rien à traiter'), broken ? findsNothing : findsOneWidget);
       expect(find.textContaining('Contrôles de l’argent : '), broken ? findsOneWidget : findsNothing);
       if (broken) expect(find.text('Une partie n’a pas pu être lue.'), findsOneWidget);
