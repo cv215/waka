@@ -43,7 +43,7 @@ void main() {
   test('chaque poste voit ses rubriques, et quatre onglets au plus sur téléphone', () async {
     final (_, founder, _) = await g.ready(['ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM']);
     final all = sectionsFor(founder);
-    expect(all.first, AdminSection.today, reason: 'le fondateur commence par « Aujourd’hui »');
+    expect(all.first, AdminSection.today, reason: 'le fondateur commence par « Accueil »');
     expect(phoneOrder(all).take(3), [AdminSection.today, AdminSection.tasks, AdminSection.team]);
 
     final (_, examiner, _) = await g.ready(['ADMISSION']);
@@ -59,10 +59,11 @@ void main() {
 
   test('E6 : chaque poste ouvre ses outils, et « Aucun accès pour le moment » seulement sans aucune fonction', () async {
     Future<List<AdminSection>> of(List<String> functions) async => sectionsFor((await g.ready(functions)).$2);
-    expect(await of(['STATISTICS', 'PROMOTIONS', 'TEAM']), [AdminSection.promotions, AdminSection.statistics, AdminSection.team],
+    // K103: whoever may read figures starts on them.
+    expect(await of(['STATISTICS', 'PROMOTIONS', 'TEAM']), [AdminSection.today, AdminSection.promotions, AdminSection.statistics, AdminSection.team],
         reason: 'responsable marketing : Offres, Statistiques, Équipe');
-    expect(await of(['STATISTICS', 'PROMOTIONS']), [AdminSection.promotions, AdminSection.statistics], reason: 'membre marketing');
-    expect(await of(['STATISTICS', 'MEDIA', 'TEAM']), [AdminSection.statistics, AdminSection.media, AdminSection.team],
+    expect(await of(['STATISTICS', 'PROMOTIONS']), [AdminSection.today, AdminSection.promotions, AdminSection.statistics], reason: 'membre marketing');
+    expect(await of(['STATISTICS', 'MEDIA', 'TEAM']), [AdminSection.today, AdminSection.statistics, AdminSection.media, AdminSection.team],
         reason: 'responsable publicité : plus seulement « Équipe »');
     expect(await of(['MEDIA']), [AdminSection.media], reason: 'membre design ou graphisme');
     expect(await of(['FINANCE', 'PROMOTION_APPROVAL']), contains(AdminSection.commercials), reason: 'responsable des Finances');
@@ -76,15 +77,19 @@ void main() {
     expect(sectionsFor(AgentSession(g.Server().api())), [AdminSection.upcoming], reason: 'aucune fonction de travail');
   });
 
-  testWidgets('téléphone : un responsable publicité arrive sur ses statistiques, avec trois onglets', (tester) async {
+  testWidgets('téléphone : un responsable publicité arrive sur les chiffres de la plateforme, avec quatre onglets', (tester) async {
     final s = await session(tester, ['STATISTICS', 'MEDIA', 'TEAM'], (server) {
       server.on('GET /api/v1/admin/statistics', (_) => g.json(200, st.statistics(30)));
       server.on('GET /api/v1/admin/media', (_) => g.json(200, []));
       server.on('GET /api/v1/admin/team', (_) => g.json(200, {'members': [], 'invitations': [], 'assignable': []}));
     });
     await show(tester, s, const Size(360, 740));
-    expect(find.text('Du 6 novembre au 5 décembre 2026'), findsOneWidget, reason: 'la première rubrique : Statistiques');
-    expect(find.byType(NavigationDestination), findsNWidgets(3));
+    expect(find.text('Nouveaux inscrits').hitTestable(), findsOneWidget, reason: 'K103 : les chiffres d’abord');
+    expect(find.byType(NavigationDestination), findsNWidgets(4));
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Statistiques')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.pumpAndSettle();
+    expect(find.text('Du 6 novembre au 5 décembre 2026'), findsOneWidget, reason: 'la rubrique complète reste là');
     expect(find.text('Aucun accès pour le moment'), findsNothing);
     await tester.tap(find.text('Médiathèque'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
@@ -215,6 +220,9 @@ void main() {
       });
       await tester.pumpWidget(const SizedBox());
       await show(tester, s, const Size(360, 740));
+      await tester.scrollUntilVisible(find.text(broken ? 'Une partie n’a pas pu être lue.' : 'Rien à traiter'), 160,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
       expect(find.bySemanticsLabel(RegExp('Rien n’attend. Tout est à jour.')), broken ? findsNothing : findsOneWidget);
       expect(find.text('Rien à traiter'), broken ? findsNothing : findsOneWidget);
       expect(find.textContaining('Contrôles de l’argent : '), broken ? findsOneWidget : findsNothing);
@@ -222,7 +230,7 @@ void main() {
     }
   });
 
-  testWidgets('téléphone : le fondateur arrive sur « Aujourd’hui », quatre onglets, le reste sous « Plus »', (tester) async {
+  testWidgets('téléphone : le fondateur arrive sur « Accueil », quatre onglets, le reste sous « Plus »', (tester) async {
     final s = await session(tester, ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM'], (server) {
       server.on('GET /api/v1/admin/work-items', (_) => g.json(200, {'items': [application('taxi', const Duration(days: 2))], 'next': null}));
       server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));
@@ -232,8 +240,12 @@ void main() {
       server.on('GET /api/v1/admin/privacy-requests', (_) => g.json(200, []));
     });
     await show(tester, s, const Size(360, 740));
+    // K103: the figures come first; the emergency is said at once, and its line waits under them.
+    expect(find.text('1 urgence').hitTestable(), findsOneWidget);
+    expect(find.text('45\u00a0230 F').hitTestable(), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Candidature taxi'), 160, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     expect(find.text('1 à traiter'), findsOneWidget);
-    expect(find.text('1 urgence'), findsOneWidget);
     expect(find.text('Candidature taxi').hitTestable(), findsOneWidget);
     expect(find.byType(NavigationDestination), findsNWidgets(4));
     expect(find.text('Plus'), findsOneWidget);

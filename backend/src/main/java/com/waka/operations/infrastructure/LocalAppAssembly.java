@@ -937,6 +937,8 @@ public class LocalAppAssembly {
     }
     /** E6: the statistics of the marketing and advertising posts (STATISTICS), counts only. */
     @Bean AdminStatistics adminStatistics(PersistentAdminService admin) { return new AdminStatistics(admin); }
+    /** K103 (founder, 26 December 2026): the figures at the top of the administration, by right. */
+    @Bean com.waka.identity.admin.AdminOverview adminOverview(PersistentAdminService admin) { return new com.waka.identity.admin.AdminOverview(admin); }
     /** Founder, 13 December 2026: the reset of a category of statistics (STATISTICS_RESET); nothing is deleted. */
     @Bean com.waka.identity.admin.StatisticsBaselines statisticsBaselines(PersistentAdminService admin) {
         return new com.waka.identity.admin.StatisticsBaselines(admin);

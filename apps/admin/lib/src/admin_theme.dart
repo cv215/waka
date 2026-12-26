@@ -31,8 +31,9 @@ abstract final class AdminColors {
 /// Only optional explanations go here. Warnings, decisions, amounts and controls
 /// stay in their page's normal layout even when the explanation is closed.
 class AdminHelp extends StatefulWidget {
-  const AdminHelp({super.key, required this.title, required this.child});
+  const AdminHelp({super.key, required this.title, required this.child, this.icon = Icons.help_outline_rounded});
   final String title;
+  final IconData icon;
   final Widget child;
 
   @override
@@ -53,7 +54,7 @@ class _AdminHelpState extends State<AdminHelp> {
           child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(children: [
-              Icon(Icons.help_outline_rounded, size: 18, color: AdminColors.accent),
+              Icon(widget.icon, size: 18, color: AdminColors.accent),
               const SizedBox(width: 8),
               Expanded(child: Text(widget.title, style: text.labelMedium?.copyWith(color: AdminColors.accent))),
               const SizedBox(width: 6),

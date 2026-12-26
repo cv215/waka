@@ -99,14 +99,26 @@ void main() {
       server.on('GET /api/v1/admin/statistics', (_) => g.json(200, stats.statistics(7)));
     });
     await mount(tester, Workspace(session: s), size: const Size(390, 844), scale: 1);
-    expect(find.text('Clients actifs').hitTestable(), findsOneWidget);
+    final page = find.byType(Scrollable).first;
+    Future<void> reach(Finder target) async {
+      await tester.scrollUntilVisible(target, 90, scrollable: page);
+      await tester.pumpAndSettle();
+    }
+    // K103: the figures come first, the emergencies are said beside their title, and all that was here follows.
+    expect(find.textContaining('Solde d’Ouimoon').hitTestable(), findsOneWidget);
+    expect(find.text('2 urgences').hitTestable(), findsOneWidget);
+    await reach(find.text('Clients actifs'));
     expect(tester.getSize(find.bySemanticsLabel('Clients actifs, aujourd’hui 4, hier 2')).height, greaterThanOrEqualTo(48));
     tester.view.physicalSize = const Size(320, 568);
     await settle(tester);
-    for (final label in ['3 à traiter', '2 urgences', 'Incident de sécurité', 'Candidature taxi',
-        'Solde attendu', 'Assistance', 'Candidatures', 'Tout voir']) {
+    tester.state<ScrollableState>(page).position.jumpTo(0);
+    await settle(tester);
+    for (final label in ['3 à traiter', 'Incident de sécurité', 'Candidature taxi', 'Candidatures', 'Assistance', 'Solde attendu']) {
+      await reach(find.text(label));
       expect(find.text(label).hitTestable(), findsOneWidget, reason: label);
     }
+    await tester.scrollUntilVisible(find.text('Tout voir'), -90, scrollable: page);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Tout voir'));
     await settle(tester);
     expect(find.text('Candidature voiture'), findsOneWidget);
@@ -177,7 +189,9 @@ void main() {
       }));
     });
     await mount(tester, Workspace(session: s));
-    expect(find.text('Candidature voiture'), findsOneWidget);
+    // K103: the figures first, then the work.
+    await tester.scrollUntilVisible(find.text('Candidature voiture'), 160);
+    await tester.pumpAndSettle();
     expect(find.text('3 j'), findsOneWidget);
     await tester.scrollUntilVisible(find.text(francs(12346703)), 160);
     await tester.pumpAndSettle();

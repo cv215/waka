@@ -8,6 +8,7 @@ import 'finance_page.dart' show francs;
 
 export 'finance_page.dart' show francs;
 import 'models.dart';
+import 'overview_models.dart' show OverviewPeriod;
 
 /// Where a task is handled: one section of the administration per kind of work.
 enum AdminSection { today, tasks, controls, applications, assistance, people, supportMail, finance, promotions, commercials, privacy, statistics, zones, media, team, grants,
@@ -99,6 +100,8 @@ class TaskBoard extends ChangeNotifier {
   StatisticsView? _week;
   ConnectionZonesView? _zones;
   int _generation = 0;
+  /// The length of time chosen at the top of the home page, kept while this agent works.
+  OverviewPeriod period = OverviewPeriod.week;
 
   List<AdminTask>? get tasks => _tasks;
   List<String> get problems => List.unmodifiable(_problems);

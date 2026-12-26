@@ -333,10 +333,12 @@ void main() {
     expect(board.problems, isEmpty);
     board.dispose();
 
-    expect(sectionsFor(s).first, AdminSection.tasks, reason: 'avec d’autres outils, l’alerte se voit en arrivant');
+    // K103: who reads the figures arrives on « Accueil », where the same list follows them.
+    expect(sectionsFor(s).first, AdminSection.today, reason: 'avec d’autres outils, l’alerte se voit en arrivant');
     expect(sectionsFor(s), contains(AdminSection.emailBudget));
     Future<List<AdminSection>> of(List<String> functions) async => sectionsFor((await tester.runAsync(() => g.ready(functions)))!.$2);
     expect(await of(['EMAIL_BUDGET']), [AdminSection.emailBudget], reason: 'seule fonction : la page elle-même montre l’alerte');
+    expect((await of(['MEDIA', 'TEAM', 'EMAIL_BUDGET'])).first, AdminSection.tasks, reason: 'sans les chiffres : la liste d’abord');
     expect(await of(['STATISTICS', 'MEDIA', 'TEAM']), isNot(contains(AdminSection.emailBudget)), reason: 'jamais sans la fonction');
   });
 
