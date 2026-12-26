@@ -16,6 +16,8 @@ Application Flutter web distincte, réservée aux agents habilités. Fonctions r
 4. **Habilitations** : liste des habilitations actives (et retirées sur demande), attribution à un autre compte actif avec un motif, retrait motivé. Ton propre identifiant de compte est affiché pour qu'un collègue puisse te l'attribuer ; personne ne peut s'attribuer ni se retirer une habilitation.
 5. **Journal d'audit** : actions sensibles de la plus récente à la plus ancienne, filtrables par objet. Seulement des références et des codes, jamais de contenu.
 6. **Équipe** (`TEAM`, K42) : les membres visibles, les invitations en attente, un formulaire d'invitation par adresse e-mail limité aux postes que le serveur autorise, « Changer de poste » et « Retirer de l'équipe » avec confirmation. Chaque envoi demande une confirmation qui nomme le poste et ce qu'il ouvre. Une personne dont les outils ne sont pas encore prêts (statistiques, médiathèque) voit « Tes outils arrivent bientôt ».
+7. **Documents classés** (`ADMISSION`, K101) : ouverts depuis Candidatures. Deux lots, Chauffeurs et Clients, puis la ville de première connexion, la personne et chacun de ses documents, examiné ou non, avec son résultat et ses dates. Un document se lit ou se télécharge seulement à l'appui (chaque lecture est au journal), sous un nom comme `Douala - Paul Etoa - Permis de conduire - 2026-12-26 - validé.jpg`. Une vidéo effacée garde sa ligne.
+8. **Le joindre** (`ADMISSION`, K100) : dans un dossier de chauffeur et dans la fiche d'une personne, « Voir son numéro » lit le numéro donné à Ouimoon (lecture au journal, nombre limité par jour), puis ouvre WhatsApp avec un message proposé, ou l'appel. Rien n'est envoyé par l'administration elle-même.
 
 ## Sécurité
 

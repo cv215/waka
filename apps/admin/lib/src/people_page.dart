@@ -5,6 +5,7 @@ import 'account_sheet.dart';
 import 'admin_api.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
+import 'contact_number.dart' show ContactNumberCard;
 import 'email_budget_page.dart' show retryIn;
 import 'finance_page.dart' show francs;
 import 'models.dart';
@@ -478,6 +479,9 @@ class _PersonSheetViewState extends State<PersonSheetView> {
         AccountSheetCard(key: _accountBlock, session: s, known: sheet.account, onChanged: widget.onChanged),
       ]),
       const SizedBox(height: 12),
+      // Founder, 26 December 2026: call this person back, for the agents who also examine the files.
+      if (s.canExamine && sheet.accountId != s.client?.accountId) Padding(padding: const EdgeInsets.only(bottom: 10), child: ContactNumberCard(
+          key: ValueKey('contact-${sheet.accountId}'), session: s, accountId: sheet.accountId, fileState: driver?.fileState)),
       if (driver != null) _Block('Chauffeur', [
         _Fact('Catégorie', driver.taxi ? 'Taxi' : 'Voiture personnelle'),
         _Fact('Dossier', '${driverFileStates[driver.fileState]}'

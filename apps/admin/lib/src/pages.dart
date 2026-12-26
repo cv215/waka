@@ -6,11 +6,13 @@ import 'package:flutter/services.dart';
 import 'account_id.dart';
 import 'admin_api.dart' show ApiProblem;
 import 'admin_theme.dart';
+import 'contact_number.dart' show ContactNumberCard;
 import 'driver_file_steps_page.dart';
 import 'driver_pieces_page.dart';
 import 'expired_papers_page.dart';
 import 'driver_withdrawals.dart';
 import 'end_date.dart';
+import 'filed_documents_page.dart';
 import 'agent_session.dart';
 import 'google_sign_in_box.dart';
 import 'identity_videos_page.dart';
@@ -417,6 +419,9 @@ class _QueuePageState extends State<QueuePage> {
       // Founder, 26 December 2026: an expired paper of the car is reminded, never blocking; the team sees who has one.
       link(Icons.event_busy_outlined, 'Papiers expirés', (_) => ExpiredPapersPage(session: s),
           key: const Key('open-expired-papers')),
+      // Founder, 26 December 2026: every document sent, by lot (drivers, clients), town and person, examined or not.
+      link(Icons.folder_copy_outlined, 'Documents classés', (_) => FiledDocumentsPage(session: s),
+          key: const Key('open-filed-documents')),
     ];
     Widget group(String title, List<Widget> links) => Column(crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 6, children: [AdminHeading(title), ...links]);
@@ -426,10 +431,13 @@ class _QueuePageState extends State<QueuePage> {
       const SizedBox(height: 18),
       group('Dossier et véhicule', tools.sublist(3, 6)),
       const SizedBox(height: 18),
-      group('Chauffeurs', tools.sublist(6)),
+      group('Chauffeurs', tools.sublist(6, 9)),
+      const SizedBox(height: 18),
+      group('Chauffeurs et clients', tools.sublist(9)),
       const SizedBox(height: 6),
       const AdminHelp(title: 'Où vérifier les pièces ?', child: Text(
-          'Avant approbation, ouvre le dossier. Après, utilise « Pièces à examiner ». Les vidéos ont leur propre liste.')),
+          'Avant approbation, ouvre le dossier. Après, utilise « Pièces à examiner ». Les vidéos ont leur propre liste. '
+          'Pour retrouver un document déjà envoyé, ouvre « Documents classés ».')),
     ]);
   }
 
@@ -963,6 +971,11 @@ class _ReviewPageState extends State<ReviewPage> {
           for (final line in missing) '• $line',
           if (detail.state == 'submitted') 'Dossier modifiable pendant l’examen.',
         ].join('\n')),
+      ],
+      // Founder, 26 December 2026: call the driver back; never for one's own file.
+      if (!detail.own) ...[
+        const SizedBox(height: 16),
+        ContactNumberCard(key: ValueKey('contact-${widget.applicationId}'), session: s, applicationId: widget.applicationId, fileState: detail.state),
       ],
       if (photos.isNotEmpty) ...[
         const Divider(height: 36),

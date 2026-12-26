@@ -4,10 +4,12 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import 'commercials_models.dart';
+import 'contact_number.dart' show ContactNumber;
 import 'controls_models.dart';
 import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web.dart' as device;
 import 'driver_withdrawals.dart';
 import 'expired_papers_page.dart' show ExpiredCarPaper;
+import 'filed_documents.dart';
 import 'incident_context.dart';
 import 'models.dart';
 import 'money_controls.dart' show MoneyControls;
@@ -826,6 +828,32 @@ class AdminApi {
   Future<List<ExpiredCarPaper>> expiredCarPapers(ClientSession session, String clientRef, AdminSession admin) async =>
       ExpiredCarPaper.parseList(await _json('GET', '/api/v1/admin/expired-car-papers', 200, session: session, clientRef: clientRef,
           admin: admin, maxBytes: 131072));
+
+  /// ADMISSION (founder, 26 December 2026): the number to call a person back, of a driver's file or of an account. Read only
+  /// on a press: the server writes each reading to the journal and limits them.
+  Future<ContactNumber> contactNumber(ClientSession session, String clientRef, AdminSession admin, {String? applicationId, String? accountId}) async {
+    if ((applicationId == null) == (accountId == null)) throw const ApiProblem(400, null);
+    final path = applicationId != null ? 'driver-applications/${uuid(applicationId)}' : 'people/${uuid(accountId)}';
+    return ContactNumber.parse(await _json('GET', '/api/v1/admin/$path/contact-number', 200, session: session, clientRef: clientRef, admin: admin));
+  }
+
+  /// ADMISSION (founder, 26 December 2026): the documents filed by lot and town, then by person. Their content is read with
+  /// [image] and [identityVideoContent].
+  Future<List<FiledFolder>> filedFolders(ClientSession session, String clientRef, AdminSession admin) async =>
+      FiledFolder.parseList(await _json('GET', _filed, 200, session: session, clientRef: clientRef, admin: admin, maxBytes: 131072));
+
+  Future<FiledPeople> filedPeople(ClientSession session, String clientRef, AdminSession admin, String lot, String city) async {
+    if (!filedLots.containsKey(lot) || !filedCityPattern.hasMatch(city)) throw const ApiProblem(400, null);
+    return FiledPeople.parse(await _json('GET', '$_filed/$lot/$city', 200, session: session, clientRef: clientRef, admin: admin, maxBytes: 524288));
+  }
+
+  Future<FiledSheet> filedOf(ClientSession session, String clientRef, AdminSession admin, String accountId) async {
+    final sheet = FiledSheet.parse(await _json('GET', '/api/v1/admin/people/${uuid(accountId)}/filed-documents', 200, session: session,
+        clientRef: clientRef, admin: admin, maxBytes: 524288));
+    if (sheet.accountId != accountId) throw const ResponseShapeError();
+    return sheet;
+  }
+  static const _filed = '/api/v1/admin/filed-documents';
 
   /// [action]: 'accept', or 'request_correction' with a reason. [key] stays the same when the agent retries.
   Future<void> decideDriverPiece(ClientSession session, String clientRef, AdminSession admin, String key, DriverPieceItem piece,
