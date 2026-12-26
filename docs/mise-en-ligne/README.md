@@ -305,3 +305,9 @@ Dans PowerShell, dans le dossier `WAKA-cv215` :
 - Sur https://ouimoon.com : le bouton « Continuer avec Google » est sous « Continuer ».
 - Sur Android : installer le nouvel APK, puis toucher **Continuer avec Google**. Le téléphone doit avoir un compte Google.
 - Sur https://admin.ouimoon.com : « Se connecter avec Google », puis le code de l'application d'authentification.
+
+### Compte d'examen et empreinte (V114, 26 décembre 2026)
+
+- **Ordre.** Le serveur et l'administration ensemble, puis l'application. V114 ajoute une table vide : l'ancien serveur l'ignore, le retour au paquet d'avant est donc possible tant que le compte d'examen est éteint. S'il est allumé, l'éteindre avant de revenir en arrière : l'ancien serveur ne sait pas l'isoler.
+- **Android.** Numéro de version 2 (`pubspec.yaml` et `app_build.dart`) : Google refuse un numéro déjà importé.
+- **Allumer le compte.** Le fondateur crée un compte ordinaire, ouvre sa fiche dans l'administration et allume « Compte d'examen (Google Play) ».
