@@ -5,6 +5,7 @@ import 'admin_api.dart' show ApiProblem;
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'email_budget_page.dart' show doualaMoment;
+import 'examiner_switch.dart';
 import 'models.dart';
 
 /// Founder, 19 December 2026 (« Les 4 corrections »): the sheet of one account, found by its identifier (the person reads
@@ -210,6 +211,8 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
                 : FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError),
                     onPressed: _busy ? null : () => _decide(sheet, lift: false), child: const Text('Suspendre le compte')))),
+        // Founder, 25 December 2026: he alone, never shown to the assistance.
+        if (s.canManageGrants) ExaminerSwitch(key: ValueKey('examen-${sheet.accountId}'), session: s, accountId: sheet.accountId),
         if (sheet.history.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text('Historique', style: theme.textTheme.titleSmall),

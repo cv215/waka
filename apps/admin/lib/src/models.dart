@@ -1960,6 +1960,22 @@ const accountReasonMax = 300;
 
 /// Founder, 19 December 2026: the sheet of one account for the assistance. [state]: active, suspended or closing.
 /// [blockedBy]: why this agent may neither suspend nor lift now (SELF, FOUNDER, FOUNDER_DECISION, CLOSING), null when he may.
+/// K96: whether the account is the one of Google Play's examiner, or why it cannot be ([blockedBy]).
+class ExaminerState {
+  const ExaminerState(this.accountId, this.examiner, this.blockedBy, this.changedAt);
+  final String accountId;
+  final bool examiner;
+  final String? blockedBy;
+  final DateTime? changedAt;
+  static const _blocks = {'SELF', 'TEAM', 'DRIVER', 'NOT_ACTIVE', 'BUSY', 'MONEY'};
+  factory ExaminerState.parse(Object? value) {
+    final m = exact(value, {'accountId', 'examiner', 'blockedBy', 'changedAt'});
+    final on = m['examiner'], blocked = m['blockedBy'], at = m['changedAt'];
+    if (on is! bool || (blocked != null && (on || !_blocks.contains(blocked)))) throw const ResponseShapeError();
+    return ExaminerState(uuid(m['accountId']), on, blocked as String?, at == null ? null : instant(at));
+  }
+}
+
 class AccountSheet {
   const AccountSheet(this.accountId, this.state, this.driver, this.team, this.suspension, this.rides, this.voyages, this.payments,
       this.blockedBy, this.history);

@@ -397,6 +397,15 @@ class AdminApi {
     return sheet;
   }
 
+  /// K96 (founder only): reads whether [accountId] is an examiner's account, or changes it when [on] is given. Asked twice
+  /// for the same thing, the server changes nothing more.
+  Future<ExaminerState> examiner(ClientSession session, String clientRef, AdminSession admin, String accountId, {bool? on}) async {
+    final state = ExaminerState.parse(await _json(on == null ? 'GET' : 'PUT', '/api/v1/admin/accounts/${uuid(accountId)}/examiner', 200,
+        session: session, clientRef: clientRef, admin: admin, body: on == null ? null : {'examiner': on}));
+    if (state.accountId != accountId || (on != null && state.examiner != on)) throw const ResponseShapeError();
+    return state;
+  }
+
   /// Suspends the account ([lift] false) or lifts its suspension, with the agent's reason. The same [key] with the same
   /// reason is the same decision: a retry after a lost answer never decides twice.
   Future<AccountSheet> decideSuspension(ClientSession session, String clientRef, AdminSession admin, String accountId, String key,
