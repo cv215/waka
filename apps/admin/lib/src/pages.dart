@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'account_id.dart';
 import 'admin_api.dart' show ApiProblem;
+import 'admin_theme.dart';
 import 'driver_file_steps_page.dart';
 import 'driver_pieces_page.dart';
 import 'driver_withdrawals.dart';
@@ -23,7 +24,7 @@ import 'voyage_seats_page.dart';
 
 export 'shell.dart' show Workspace, Wordmark;
 
-/// The sign-in steps on a plain white page, then the administration itself (see shell.dart).
+/// The sign-in steps, then the administration itself (see shell.dart).
 class AdminHome extends StatelessWidget {
   const AdminHome({super.key, required this.session});
   final AgentSession session;
@@ -33,14 +34,26 @@ class AdminHome extends StatelessWidget {
     animation: session,
     builder: (context, _) => session.step == AgentStep.ready
         ? Workspace(session: session)
-        : Scaffold(body: SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Padding(padding: EdgeInsets.fromLTRB(24, 18, 24, 0), child: Wordmark()),
-            Expanded(child: Center(child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: LoginPanel(session: session),
-            ))),
-          ]))),
+        : _signIn(context),
   );
+
+  Widget _signIn(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 540;
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      backgroundColor: wide ? scheme.surfaceContainerLow : scheme.surface,
+      body: SafeArea(child: Center(child: Container(
+        constraints: const BoxConstraints(maxWidth: 484),
+        margin: EdgeInsets.symmetric(vertical: wide ? 20 : 0),
+        child: Material(
+          color: scheme.surface,
+          shape: wide ? RoundedRectangleBorder(borderRadius: AdminRadii.sheet, side: BorderSide(color: scheme.outlineVariant)) : null,
+          clipBehavior: Clip.antiAlias,
+          child: LoginPanel(session: session),
+        ),
+      ))),
+    );
+  }
 }
 
 class LoginPanel extends StatefulWidget {
@@ -71,10 +84,36 @@ class _LoginPanelState extends State<LoginPanel> {
     }
   }
 
+  // The logo scrolls with the form so every field stays reachable with a keyboard open.
+  Widget _panel(String title, String help, List<Widget> fields) {
+    final text = Theme.of(context).textTheme;
+    return ListView(shrinkWrap: true, padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 540 ? 20 : 32), children: [
+      const Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: Wordmark())),
+      const SizedBox(height: 28),
+      Semantics(header: true, child: Text(title, style: text.headlineSmall)),
+      if (help.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text(help, style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      ],
+      const SizedBox(height: 20),
+      ...fields,
+    ]);
+  }
+
+  // The session can also report a successful confirmation here.
+  Widget _message() => Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true,
+    child: DecoratedBox(
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerLow, borderRadius: AdminRadii.control),
+      child: Padding(padding: const EdgeInsets.all(12), child: Text(s.error!)),
+    ),
+  ));
+
   @override
   Widget build(BuildContext context) {
     if (s.step == AgentStep.starting) {
-      return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      return const SingleChildScrollView(padding: EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        FittedBox(fit: BoxFit.scaleDown, child: Wordmark()),
+        SizedBox(height: 24),
         CircularProgressIndicator(),
         SizedBox(height: 16),
         Text('Ouverture de l’administration…'),
@@ -82,11 +121,11 @@ class _LoginPanelState extends State<LoginPanel> {
     }
     if (s.step == AgentStep.signIn || s.step == AgentStep.reset) return _credentials(context);
     final (title, help, label, action) = switch (s.step) {
-      AgentStep.secondFactor => ('Second facteur', 'Saisis le code à 6 chiffres affiché par ton application d’authentification '
-          '(Google Authenticator, Microsoft Authenticator…). Première connexion : affiche d’abord le QR code.',
+      AgentStep.secondFactor => ('Second facteur', 'Saisis les 6 chiffres de ton application d’authentification. '
+          'À la première connexion, affiche d’abord le QR code.',
           'Code de l’application', 'Ouvrir l’administration'),
-      AgentStep.enrollment => ('Première configuration', 'Dans ton application d’authentification, touche « + » puis « Scanner un QR code », '
-          'vise le carré ci-dessous, puis saisis le premier code à 6 chiffres qu’elle affiche.',
+      AgentStep.enrollment => ('Première configuration', 'Dans ton application d’authentification, touche « + », '
+          'scanne ce QR code et saisis le premier code à 6 chiffres.',
           'Premier code de l’application', 'Confirmer'),
       _ => ('', '', '', ''),
     };
@@ -100,24 +139,21 @@ class _LoginPanelState extends State<LoginPanel> {
       _input.clear();
     }
 
-    return ListView(padding: const EdgeInsets.all(24), shrinkWrap: true, children: [
-      Text(title, style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 8),
-      Text(help),
+    final text = Theme.of(context).textTheme;
+    return _panel(title, help, [
       if (s.enrollment != null) ...[
-        const SizedBox(height: 16),
         Center(child: Semantics(
           label: 'QR code de configuration de l’application d’authentification',
           image: true,
           child: QrSquare(data: s.enrollment!.uri, size: 232),
         )),
         const SizedBox(height: 12),
-        const Text('Le QR code ne passe pas ? Choisis « Saisir une clé » dans l’application et recopie (affichée une seule fois, '
-            'ne la note nulle part ailleurs) :'),
+        const Text('Sans QR code, choisis « Saisir une clé ». Elle ne s’affiche qu’une fois. Ne la note nulle part ailleurs.'),
+        const SizedBox(height: 6),
         SelectableText(s.enrollment!.secret, style: const TextStyle(fontFamily: 'monospace', fontSize: 18)),
-        const Text('Type : basé sur le temps, 6 chiffres, 30 secondes.'),
+        Text('Basé sur le temps · 6 chiffres · 30 secondes', style: text.bodySmall),
+        const SizedBox(height: 16),
       ],
-      const SizedBox(height: 16),
       TextField(
         controller: _input,
         decoration: InputDecoration(labelText: label),
@@ -132,8 +168,8 @@ class _LoginPanelState extends State<LoginPanel> {
           value: s.rememberDevice,
           onChanged: s.busy ? null : (value) => s.setRememberDevice(value ?? false),
           title: const Text('Rester connecté sur cet appareil'),
-          subtitle: const Text('Ni mot de passe ni code pendant 30 jours d’utilisation (90 jours au plus). '
-              'À ne pas cocher sur un ordinateur partagé.'),
+          subtitle: const Text('Jamais sur un appareil partagé. Accès sans mot de passe ni code '
+              'jusqu’à 30 jours d’inactivité ou 90 jours au total.'),
         ),
       const SizedBox(height: 12),
       FilledButton(onPressed: s.busy ? null : submit, child: _busyLabel(action)),
@@ -158,17 +194,17 @@ class _LoginPanelState extends State<LoginPanel> {
         TextButton(onPressed: s.busy ? null : () { _input.clear(); s.backToSecondFactor(); },
             child: const Text('Mon application est déjà configurée')),
       ],
-      if (s.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(s.error!))),
+      if (s.error != null) _message(),
       if (s.client != null) ...[
-        const SizedBox(height: 16),
+        const Divider(height: 36),
         AccountIdLine(s.client!.accountId, label: 'Ton identifiant de compte'),
         const SizedBox(height: 4),
-        const Text('Si le fondateur te le demande pour te donner un accès, copie-le et envoie-le-lui. Ce n’est pas un mot de passe.'),
+        Text('Transmets-le au fondateur s’il te le demande. Ce n’est pas un mot de passe.', style: text.bodySmall),
       ],
-      const SizedBox(height: 24),
+      const SizedBox(height: 12),
       Text(s.api.remembersDevices
-          ? 'Sans « Rester connecté », rien n’est conservé dans ce navigateur : recharger la page impose de se reconnecter.'
-          : 'Rien n’est conservé dans ce navigateur : recharger la page impose de se reconnecter.'),
+          ? 'Sans « Rester connecté », recharger la page te déconnecte.'
+          : 'Session non enregistrée. Recharger la page te déconnecte.', style: text.bodySmall),
     ]);
   }
 
@@ -217,18 +253,14 @@ class _LoginPanelState extends State<LoginPanel> {
     }
 
     final (title, help, action) = !reset
-        ? ('Connexion agent', 'Saisis l’adresse e-mail et le mot de passe de ton compte Ouimoon.', 'Se connecter')
+        ? ('Connexion agent', '', 'Se connecter')
         : !codeSent
-        ? ('Mot de passe oublié', 'Saisis l’adresse de ton compte : un code à 6 chiffres va t’y être envoyé.', 'Recevoir un code')
+        ? ('Mot de passe oublié', 'Tu recevras un code à 6 chiffres à l’adresse de ton compte.', 'Recevoir un code')
         : s.confirmingAddress
-        ? ('Confirmer ton adresse', 'Saisis le code à 6 chiffres envoyé à ${s.resetEmail}, puis ton mot de passe : le même '
-            'qu’avant ou un nouveau.', 'Confirmer mon adresse')
-        : ('Nouveau mot de passe', 'Saisis le code envoyé à ${s.resetEmail}, puis ton nouveau mot de passe.', 'Changer le mot de passe');
-    return AutofillGroup(child: ListView(padding: const EdgeInsets.all(24), shrinkWrap: true, children: [
-      Text(title, style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 8),
-      Text(help),
-      const SizedBox(height: 16),
+        ? ('Confirmer ton adresse', 'Code envoyé à ${s.resetEmail}. Garde le même mot de passe ou choisis-en un nouveau.', 'Confirmer mon adresse')
+        : ('Nouveau mot de passe', 'Code envoyé à ${s.resetEmail}.', 'Changer le mot de passe');
+    final text = Theme.of(context).textTheme;
+    return AutofillGroup(child: _panel(title, help, [
       if (!codeSent) ...[
         TextField(
           key: const ValueKey('email'),
@@ -241,7 +273,7 @@ class _LoginPanelState extends State<LoginPanel> {
           onSubmitted: (_) => reset ? submit() : null,
           decoration: const InputDecoration(labelText: 'Adresse e-mail', counterText: ''),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
       ],
       if (reset && codeSent) ...[
         TextField(
@@ -253,37 +285,38 @@ class _LoginPanelState extends State<LoginPanel> {
           inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
           decoration: const InputDecoration(labelText: 'Code à 6 chiffres'),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
       ],
       if (!reset) _passwordField(label: 'Mot de passe', newPassword: false, onSubmitted: submit),
       if (reset && codeSent)
         _passwordField(label: s.confirmingAddress ? 'Mot de passe' : 'Nouveau mot de passe', newPassword: true, onSubmitted: submit),
-      const SizedBox(height: 12),
+      const SizedBox(height: 20),
       FilledButton(onPressed: s.busy ? null : submit, child: _busyLabel(action)),
       if (!reset)
-        Align(alignment: Alignment.centerLeft, child: TextButton(
+        Center(child: TextButton(
           onPressed: s.busy ? null : () { _password.clear(); s.startReset(); },
           child: const Text('Mot de passe oublié ?'),
         )),
       if (reset)
-        Align(alignment: Alignment.centerLeft, child: TextButton(
+        Center(child: TextButton(
           onPressed: s.busy ? null : () { _input.clear(); _password.clear(); s.backToSignIn(); },
           child: const Text('Retour à la connexion'),
         )),
       if (!reset && googleSignInConfigured) ...[
-        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('ou', textAlign: TextAlign.center)),
+        Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(children: [
+          const Expanded(child: Divider()),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('ou', style: text.bodySmall)),
+          const Expanded(child: Divider()),
+        ])),
         GoogleSignInBox(enabled: !s.busy, onToken: s.signInWithGoogle),
       ],
-      if (s.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(s.error!))),
-      const SizedBox(height: 24),
-      Text('Invité(e) dans l’équipe ? Crée d’abord ton compte Ouimoon (sur ouimoon.com ou dans l’application) avec l’adresse '
-          'qui a reçu l’invitation, puis connecte-toi ici.',
-          style: Theme.of(context).textTheme.bodySmall),
+      if (s.error != null) _message(),
+      const Divider(height: 36),
+      Text('Invitation reçue ? Crée ton compte sur ouimoon.com ou dans l’application avec l’adresse invitée.', style: text.bodySmall),
       const SizedBox(height: 6),
       Text(s.api.remembersDevices
-          ? 'Après le code de ton application d’authentification, tu pourras choisir « Rester connecté sur cet appareil ».'
-          : 'Rien n’est conservé dans ce navigateur : recharger la page impose de se reconnecter.',
-          style: Theme.of(context).textTheme.bodySmall),
+          ? 'À l’étape du code, tu pourras choisir de rester connecté.'
+          : 'Session non enregistrée. Recharger la page te déconnecte.', style: text.bodySmall),
     ]));
   }
 }
@@ -342,113 +375,96 @@ class _QueuePageState extends State<QueuePage> {
     if (mounted) await _load();
   }
 
+  // Keep the reading and keyboard order when there is room for two columns.
+  Widget _shortcuts() => LayoutBuilder(builder: (context, constraints) {
+    const gap = 10.0;
+    final minWidth = 340 * MediaQuery.textScalerOf(context).scale(15) / 15;
+    final half = (constraints.maxWidth - gap) / 2;
+    final width = half >= minWidth ? half : constraints.maxWidth;
+    final scheme = Theme.of(context).colorScheme;
+    Widget link(IconData icon, String title, WidgetBuilder page, {Key? key}) => SizedBox(width: width,
+      child: Card(margin: EdgeInsets.zero, child: ListTile(
+        key: key,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+        minLeadingWidth: 24,
+        horizontalTitleGap: 12,
+        leading: Icon(icon, size: 22, color: scheme.onSurface),
+        title: Text(title),
+        trailing: Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: page)),
+      )),
+    );
+    return Wrap(spacing: gap, runSpacing: gap, children: [
+      // Founder, 6 December 2026: the identity videos (drivers' and clients') wait in a list of their own.
+      link(Icons.video_camera_front_outlined, 'Vidéos d’identité', (_) => IdentityVideosPage(session: s)),
+      // Founder, 11 December 2026: each approved driver classes his car on three levels; examiners check it on the photos.
+      link(Icons.directions_car_outlined, 'États des voitures', (_) => VehicleConditionsPage(session: s)),
+      // Founder, 16 December 2026: an approved driver sends the pieces he lacked; he keeps driving meanwhile.
+      link(Icons.fact_check_outlined, 'Pièces à examiner', (_) => DriverPiecesQueuePage(session: s),
+          key: const Key('open-driver-pieces')),
+      // Founder, 25 December 2026: he alone chooses what a driver gives before sending his file.
+      link(Icons.format_list_numbered_outlined, 'Longueur du dossier chauffeur', (_) => DriverFileStepsPage(session: s),
+          key: const Key('open-file-steps')),
+      // Founder, 24 December 2026: the team chooses the pieces the daily reminder names first.
+      link(Icons.priority_high_outlined, 'Pièces importantes de la relance', (_) => KeyFilePiecesPage(session: s),
+          key: const Key('open-key-pieces')),
+      // Founder, 11 December 2026: the passenger seats of a minibus or a coach, for voyages only (up to 30).
+      link(Icons.airport_shuttle_outlined, 'Places des voyages', (_) => VoyageSeatsPage(session: s)),
+      // Founder, 13 December 2026: an approved driver is withdrawn on request, decided by the chief examiner or an admin.
+      link(Icons.verified_user_outlined, 'Chauffeurs approuvés', (_) => ApprovedDriversList(session: s),
+          key: const Key('open-approved-drivers')),
+      link(Icons.person_off_outlined, 'Demandes de retrait', (_) => WithdrawalsList(session: s),
+          key: const Key('open-withdrawals')),
+    ]);
+  });
+
   @override
   Widget build(BuildContext context) {
     if (!s.canExamine) {
       return const Padding(padding: EdgeInsets.all(24),
-          child: Text('Ta session est ouverte, mais tu n’as pas la fonction ADMISSION : aucun dossier à examiner.'));
+          child: Text('La fonction ADMISSION est nécessaire pour examiner les dossiers.'));
     }
     final items = _items, text = Theme.of(context).textTheme, now = DateTime.now();
     final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
-    return ListView(padding: EdgeInsets.fromLTRB(side, 24, side, 32), children: [
+    return ListView(padding: EdgeInsets.fromLTRB(side, side, side, 32), children: [
       Row(children: [
-        Expanded(child: Text('Candidatures à examiner', style: text.headlineSmall)),
+        Expanded(child: Semantics(header: true, child: Text('Candidatures à examiner', style: text.headlineSmall))),
         IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      Text('La plus ancienne en tête, 50 par page.${s.canManageGrants ? '' : ' Ton propre dossier n’apparaît jamais ici.'}', style: text.bodySmall),
-      const SizedBox(height: 12),
+      if (!s.canManageGrants && _own == null)
+        Text('Ton propre dossier n’apparaît pas dans la file.', style: text.bodySmall),
+      const SizedBox(height: 16),
       // Founder, 16 December 2026 (« fais moi voir mon propre dossier », « Voir et valider, moi seul »).
-      if (_own case final own?) Card(key: const Key('own-application-waiting'), child: s.canManageGrants ? ListTile(
+      if (_own case final own?) Card(key: const Key('own-application-waiting'), margin: const EdgeInsets.only(bottom: 16),
+          child: s.canManageGrants ? ListTile(
         leading: const Icon(Icons.person_pin_outlined),
         title: const Text('Ton propre dossier'),
-        subtitle: Text('Dossier ${own.category == 'taxi' ? 'taxi' : 'voiture personnelle'}, en attente. Toi seul peux décider du tien : '
-            'ouvre-le pour le voir et le valider.'),
+        subtitle: Text('${own.category == 'taxi' ? 'Taxi' : 'Voiture personnelle'} en attente. Toi seul peux valider ton dossier.'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _open(own.applicationId),
       ) : ListTile(
         leading: const Icon(Icons.hourglass_top_outlined),
         title: const Text('Ton dossier est en attente'),
-        subtitle: Text('Ton dossier ${own.category == 'taxi' ? 'taxi' : 'voiture personnelle'} est bien arrivé. Personne '
-            'n’examine le sien : un autre membre de l’équipe, avec l’accès aux candidatures, doit le décider.'),
+        subtitle: Text('Dossier ${own.category == 'taxi' ? 'taxi' : 'voiture personnelle'} reçu. '
+            'Seul un autre membre de l’équipe habilité peut l’examiner.'),
       )),
-      // Founder, 6 December 2026: the identity videos (drivers' and clients') wait in a list of their own.
-      Card(child: ListTile(
-        leading: const Icon(Icons.video_camera_front_outlined),
-        title: const Text('Vidéos d’identité'),
-        subtitle: const Text('Chaque personne se filme avec sa carte d’identité : accepter, ou refuser avec un motif.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => IdentityVideosPage(session: s))),
-      )),
-      // Founder, 11 December 2026: each approved driver classes his car on three levels; examiners check it on the photos.
-      Card(child: ListTile(
-        leading: const Icon(Icons.directions_car_outlined),
-        title: const Text('États des voitures'),
-        subtitle: const Text('Chaque chauffeur classe sa voiture (Correct, Bon, Excellent) : valider d’après les photos, ou refuser avec un motif.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VehicleConditionsPage(session: s))),
-      )),
-      // Founder, 16 December 2026: an approved driver sends the pieces he lacked; he keeps driving meanwhile.
-      Card(child: ListTile(
-        key: const Key('open-driver-pieces'),
-        leading: const Icon(Icons.fact_check_outlined),
-        title: const Text('Pièces à examiner'),
-        subtitle: const Text('Pièces et photos envoyées après l’approbation : accepter, ou demander une correction avec un motif.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverPiecesQueuePage(session: s))),
-      )),
-      // Founder, 25 December 2026: he alone chooses what a driver gives before sending his file.
-      Card(child: ListTile(
-        key: const Key('open-file-steps'),
-        leading: const Icon(Icons.format_list_numbered_outlined),
-        title: const Text('Longueur du dossier chauffeur'),
-        subtitle: const Text('Ce qui est demandé avant l’envoi du dossier, et ce qui est demandé après.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverFileStepsPage(session: s))),
-      )),
-      // Founder, 24 December 2026: the team chooses the pieces the daily reminder names first.
-      Card(child: ListTile(
-        key: const Key('open-key-pieces'),
-        leading: const Icon(Icons.priority_high_outlined),
-        title: const Text('Pièces importantes de la relance'),
-        subtitle: const Text('Les pièces citées en premier, chaque soir, à ceux qui n’ont pas fini leur dossier.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KeyFilePiecesPage(session: s))),
-      )),
-      // Founder, 11 December 2026: the passenger seats of a minibus or a coach, for voyages only (up to 30).
-      Card(child: ListTile(
-        leading: const Icon(Icons.airport_shuttle_outlined),
-        title: const Text('Places des voyages'),
-        subtitle: const Text('Minibus et cars : fixer le nombre de places proposées en voyage, d’après la carte grise (30 au plus).'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VoyageSeatsPage(session: s))),
-      )),
-      // Founder, 13 December 2026: an approved driver is withdrawn on request, decided by the chief examiner or an admin.
-      Card(child: ListTile(
-        key: const Key('open-approved-drivers'),
-        leading: const Icon(Icons.verified_user_outlined),
-        title: const Text('Chauffeurs approuvés'),
-        subtitle: const Text('Retrouver un chauffeur, voir son dossier, demander son retrait avec un motif.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ApprovedDriversList(session: s))),
-      )),
-      Card(child: ListTile(
-        key: const Key('open-withdrawals'),
-        leading: const Icon(Icons.person_off_outlined),
-        title: const Text('Demandes de retrait'),
-        subtitle: const Text('Le chef examinateur ou un administrateur accepte ou refuse ; personne ne décide de sa propre demande.'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WithdrawalsList(session: s))),
-      )),
-      const SizedBox(height: 12),
-      if (_error != null) Text(_error!),
-      if (items != null && items.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 24),
-          child: Text(_own == null || s.canManageGrants ? 'Aucun dossier en attente.' : 'Aucun autre dossier en attente.', textAlign: TextAlign.center)),
+      _shortcuts(),
+      const SizedBox(height: 24),
+      if (_error != null) Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      if (items != null && items.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Column(children: [
+        Icon(Icons.inbox_outlined, size: 32, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        const SizedBox(height: 10),
+        Text(_own == null || s.canManageGrants ? 'Aucun dossier en attente.' : 'Aucun autre dossier en attente.',
+            style: text.bodyMedium, textAlign: TextAlign.center),
+      ])),
+      if (items != null && items.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8),
+          child: Text('Plus anciens en premier · 50 par page', style: text.bodySmall)),
       for (final (i, item) in ([...?items]..sort((a, b) => a.submittedAt.compareTo(b.submittedAt))).indexed) ...[
         if (i > 0) const Divider(indent: 66),
         TaskRow(
           icon: item.category == 'taxi' ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
           title: '${item.applicationId == _own?.applicationId ? 'Ton dossier' : 'Dossier'} ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'}',
-          detail: 'Envoyé ${waited(item.submittedAt, now)} · version ${item.version}',
+          detail: 'Version ${item.version}',
           pill: waitedShort(item.submittedAt, now),
           urgency: byAge(item.submittedAt, now),
           onTap: () => _open(item.applicationId),

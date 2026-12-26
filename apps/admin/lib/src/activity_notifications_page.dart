@@ -208,6 +208,7 @@ class _ActivitySettingsCardState extends State<ActivitySettingsCard> {
     final at = view.updatedAt;
     final valid = ActivitySettings.valid(c.perDay, c.startHour, c.endHour, c.weeklyRidesMin);
     Widget hours(String label, int value, int from, int to, void Function(int) changed) => DropdownButtonFormField<int>(
+      isExpanded: true,
       initialValue: value,
       decoration: InputDecoration(labelText: label),
       items: [for (var h = from; h <= to; h++) DropdownMenuItem(value: h, child: Text(hourLabel(h)))],
@@ -232,19 +233,21 @@ class _ActivitySettingsCardState extends State<ActivitySettingsCard> {
         ),
       ]),
       const SizedBox(height: 14),
-      Row(children: [
-        Expanded(child: hours('À partir de', c.startHour, view.earliestHour, view.latestHour - 2,
-            (h) => _pick(view, startHour: h))),
-        const SizedBox(width: 12),
-        Expanded(child: hours('Jusqu’à', c.endHour, view.earliestHour + 2, view.latestHour, (h) => _pick(view, endHour: h))),
-      ]),
+      LayoutBuilder(builder: (context, box) {
+        final start = hours('À partir de', c.startHour, view.earliestHour, view.latestHour - 2, (h) => _pick(view, startHour: h));
+        final end = hours('Jusqu’à', c.endHour, view.earliestHour + 2, view.latestHour, (h) => _pick(view, endHour: h));
+        if (box.maxWidth < 300 * MediaQuery.textScalerOf(context).scale(14) / 14) {
+          return Column(children: [start, const SizedBox(height: 12), end]);
+        }
+        return Row(children: [Expanded(child: start), const SizedBox(width: 12), Expanded(child: end)]);
+      }),
       const SizedBox(height: 14),
       TextField(
         controller: _rides,
         enabled: !_busy,
         keyboardType: TextInputType.number,
         maxLength: 7,
-        decoration: const InputDecoration(labelText: 'Chiffres de la semaine : à partir de combien de trajets', counterText: '',
+        decoration: const InputDecoration(labelText: 'Seuil de trajets par semaine', counterText: '', helperMaxLines: 5,
             helperText: 'Le nombre de trajets d’une ville en 7 jours n’est annoncé qu’au-dessus de ce seuil.'),
         onChanged: (value) {
           final n = int.tryParse(value.trim());

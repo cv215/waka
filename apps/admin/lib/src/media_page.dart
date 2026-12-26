@@ -477,6 +477,7 @@ class _UploadDialogState extends State<_UploadDialog> {
   Widget build(BuildContext context) {
     final kind = switch (widget.type) { 'image/png' => 'Image PNG', 'image/jpeg' => 'Image JPEG', _ => 'PDF' };
     return AlertDialog(
+      scrollable: true,
       title: const Text('Ajouter à la médiathèque'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('$kind · ${sizeLabel(widget.size)}', style: Theme.of(context).textTheme.bodySmall),

@@ -270,7 +270,7 @@ class _ControlsPageState extends State<ControlsPage> {
           IconButton(tooltip: 'Actualiser', onPressed: _loading || _busy ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
-        Text('Ce que tu décides pour toute l’application. Une course en cours et un prix déjà accepté ne changent jamais.',
+        Text('Les courses en cours et les prix déjà acceptés restent inchangés.',
             style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 10),
         SizedBox(height: 2, child: _loading || _busy ? const LinearProgressIndicator(minHeight: 2) : null),
@@ -303,8 +303,18 @@ class _ControlsPageState extends State<ControlsPage> {
     color: AdminColors.wash,
     borderRadius: AdminRadii.tile,
     child: Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(title, style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 4),
+      Row(children: [
+        Icon(switch (part) {
+          'subscription' => Icons.event_repeat_outlined,
+          'services' => Icons.tune_rounded,
+          'prices' => Icons.sell_outlined,
+          'message' => Icons.campaign_outlined,
+          _ => Icons.phone_android_outlined,
+        }, size: 20, color: AdminColors.accent),
+        const SizedBox(width: 10),
+        Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
+      ]),
+      const SizedBox(height: 12),
       ...children,
       if (_said?.$1 == part) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(_said!.$2, style: Theme.of(context).textTheme.titleSmall))),
@@ -325,7 +335,7 @@ class _ControlsPageState extends State<ControlsPage> {
       Text(!now.active ? 'Éteint' : started ? 'Allumé : $price pour 30 jours' : 'Commence le ${doualaDay(now.startsAt!)}',
           style: text.titleLarge),
       const SizedBox(height: 4),
-      Text(!now.active ? 'Personne ne paie. Les particuliers conduisent librement, comme les taxis.'
+      Text(!now.active ? 'Les particuliers peuvent conduire gratuitement.'
           : !started ? '$price pour 30 jours, après ${daysLabel(now.trialDays)} d’essai gratuit pour tous.'
           : _now.isBefore(now.trialUntil!) ? 'Essai gratuit pour tous jusqu’au ${doualaDay(now.trialUntil!)}, puis abonnement obligatoire.'
           : 'Sans abonnement payé, un particulier ne reçoit plus de course.', style: text.bodyMedium),
@@ -356,13 +366,18 @@ class _ControlsPageState extends State<ControlsPage> {
             style: service.paused ? text.bodySmall?.copyWith(color: AdminColors.amber, fontWeight: FontWeight.w600) : text.bodySmall),
       );
     }
-    return _tile('services', 'Ce qui est ouvert', [for (final code in controlServices) row(code)]);
+    return _tile('services', 'Services', [
+      for (final (i, code) in controlServices.indexed) ...[
+        if (i > 0) const Divider(),
+        row(code),
+      ],
+    ]);
   }
 
   Widget _priceList(PricesView prices) {
     final text = Theme.of(context).textTheme, at = prices.changedAt;
     return _tile('prices', 'Prix des courses en ville', [
-      Text(at == null ? 'Les prix du 26 décembre 2026, jamais changés d’ici.' : 'Changés le ${doualaMoment(at)}, heure de Douala.',
+      Text(at == null ? 'Tarifs initiaux du 26 décembre 2026.' : 'Changés le ${doualaMoment(at)}, heure de Douala.',
           style: text.bodySmall),
       const SizedBox(height: 10),
       PriceTable(trips: prices.trips),
@@ -381,7 +396,7 @@ class _ControlsPageState extends State<ControlsPage> {
   Widget _messages(ControlsView view) {
     final text = Theme.of(context).textTheme;
     return _tile('message', 'Message à tout le monde', [
-      Text('En haut de l’application, par notification, ou les deux.', style: text.bodySmall),
+      Text('Bandeau, notification ou les deux.', style: text.bodySmall),
       if (_form == 'message') MessageForm(pushesLeft: view.pushesLeftToday, pushConfigured: view.pushConfigured, busy: _busy,
           onSubmit: _write, onClose: () => _open(null))
       else _buttons([FilledButton(onPressed: _busy ? null : () => _open('message'), child: const Text('Écrire un message'))]),
@@ -430,7 +445,7 @@ class _ControlsPageState extends State<ControlsPage> {
       ]));
     }
     return _tile('android', 'Versions Android', [
-      Text('Le « code de version » de la Play Console, à régler après chaque publication sur le Play Store.', style: text.bodySmall),
+      Text('Après chaque publication, reporte le code de version de la Play Console.', style: text.bodySmall),
       for (final app in controlApps) row(app),
     ]);
   }

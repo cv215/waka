@@ -71,6 +71,7 @@ Future<void> showMyIdentity(BuildContext context, AgentSession session) {
   final client = session.client;
   if (client == null) return Future.value();
   return showDialog<void>(context: context, builder: (context) => AlertDialog(
+    scrollable: true,
     title: const Text('Mon identifiant'),
     content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

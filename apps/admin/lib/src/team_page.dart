@@ -258,6 +258,7 @@ class _TeamPageState extends State<TeamPage> {
 
   Future<bool?> _confirm({required String title, required List<String> lines, required String action, bool destructive = false}) =>
       showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(title),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           for (final line in lines) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(line)),
@@ -580,6 +581,7 @@ class _PostDialogState extends State<_PostDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Changer de poste'),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('${widget.member.email ?? 'Cette personne'} · aujourd’hui ${postLabel(widget.member.post, widget.member.level)}.'),

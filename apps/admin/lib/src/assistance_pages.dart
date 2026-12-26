@@ -480,8 +480,9 @@ class _AssistancePageState extends State<AssistancePage> {
         Expanded(child: Text('Incidents', style: theme.textTheme.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load, incidents: true), icon: const Icon(Icons.refresh)),
       ]),
-      const Text('La liste ne montre aucun nom : « Voir les comptes et le trajet » les affiche, et cette lecture est inscrite au journal. '
-          'Une décision ne déplace aucun argent : un remboursement passe par la finance.'),
+      Text('« Voir les comptes et le trajet » révèle les noms et laisse une trace au journal. '
+          'Seule la finance effectue les remboursements.', style: theme.textTheme.bodySmall),
+      const SizedBox(height: 12),
       if (_alertsMessage != null) Text(_alertsMessage!, style: TextStyle(color: theme.colorScheme.error)),
       if (_incidentMessage != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(_incidentMessage!))),
@@ -532,10 +533,10 @@ class _AssistancePageState extends State<AssistancePage> {
       const SizedBox(height: 12),
       if (voyages != null && voyages.isEmpty) const Text('Aucun voyage bloqué.'),
       for (final v in voyages ?? const <LockedVoyage>[])
-        Card(child: ListTile(
-          title: Text('Voyage ${v.voyageId.substring(0, 8)} · départ ${shortDate(v.departureAt)}'),
-          subtitle: Text('${v.failures} codes erronés'),
-          trailing: Wrap(spacing: 4, children: [
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Voyage ${v.voyageId.substring(0, 8)} · départ ${shortDate(v.departureAt)}', style: theme.textTheme.titleSmall),
+          Text('${v.failures} codes erronés', style: theme.textTheme.bodySmall),
+          Wrap(spacing: 4, children: [
             TextButton(onPressed: _busy ? null : () => _run(() => _openDriver(v.voyageId)), child: const Text('Fiche du chauffeur')),
             TextButton(
               onPressed: _busy || !reasonPattern.hasMatch(_reason.text.trim()) ? null : () => _run(() async {
@@ -546,7 +547,7 @@ class _AssistancePageState extends State<AssistancePage> {
               child: const Text('Débloquer'),
             ),
           ]),
-        )),
+        ]))),
       const Divider(height: 32),
       // Founder, 19 December 2026 (« Les 4 corrections »): suspending an account, and lifting it.
       AccountSheetCard(key: const ValueKey('fiche-compte'), session: s),

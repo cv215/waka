@@ -154,14 +154,14 @@ class _GrantsPageState extends State<GrantsPage> {
     }
     final functions = [for (final f in grantableFunctions) if (_chosen.contains(f)) f];
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      scrollable: true,
       title: const Text('Donner ces accès ?'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('À : ${_name(account)}'),
         SelectableText(account, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
         const Text('Vérifie l’identifiant en entier avant de confirmer.'),
-        const SizedBox(height: 8),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         for (final f in functions) Text('• ${functionLabels[f]}'),
         const SizedBox(height: 12),
         Text('Motif : ${grantReasons[_reason]}. L’agent devra aussi activer une application d’authentification '
@@ -237,16 +237,16 @@ class _GrantsPageState extends State<GrantsPage> {
         Expanded(child: Text('Accès des agents', style: Theme.of(context).textTheme.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      const Text('Tu es le super administrateur : toi seul donnes et retires les accès. Un agent ne voit que les parties '
-          'que tu lui ouvres. Chaque accès donné ou retiré est daté, motivé et inscrit au journal.'),
+      Text('Seul le super administrateur gère les accès. Le journal conserve la date et le motif de chaque changement.',
+          style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 12),
       AccountIdLine(own, label: 'Ton identifiant'),
       const SizedBox(height: 16),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Donner des accès à un agent', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 4),
-        const Text('1. Choisis la personne dans ton équipe, ou colle son identifiant. Elle le trouve dans l’administration '
-            '(menu de son compte, « Mon identifiant ») ou dans l’application Ouimoon (Compte, puis Mes données).'),
+        Text('1. Choisis un membre ou colle son identifiant. Il le trouve dans « Mon identifiant » ou dans l’appli '
+            'sous Compte puis Mes données.', style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 12),
         if (pickable.isNotEmpty) ...[
           DropdownButtonFormField<String>(
@@ -264,7 +264,7 @@ class _GrantsPageState extends State<GrantsPage> {
         TextField(controller: _account, onChanged: (_) => setState(() {}), decoration: const InputDecoration(
             labelText: 'Identifiant du compte de l’agent')),
         const SizedBox(height: 12),
-        const Text('2. Coche seulement ce dont il a besoin :'),
+        Text('2. Coche uniquement les accès nécessaires', style: Theme.of(context).textTheme.titleSmall),
         for (final f in grantableFunctions)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
@@ -276,6 +276,7 @@ class _GrantsPageState extends State<GrantsPage> {
           ),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
+          isExpanded: true,
           initialValue: _reason,
           decoration: const InputDecoration(labelText: '3. Motif'),
           items: [for (final r in grantReasons.entries) DropdownMenuItem(value: r.key, child: Text(r.value))],
@@ -330,12 +331,14 @@ class _ReasonDialogState extends State<_ReasonDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Retirer cet accès ?'),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('« ${functionLabels[widget.grant.function]} » pour l’agent ${shortAccount(widget.grant.accountId)}…. '
           'Il le perd tout de suite.'),
       const SizedBox(height: 12),
       DropdownButtonFormField<String>(
+        isExpanded: true,
         initialValue: _reason,
         decoration: const InputDecoration(labelText: 'Motif'),
         items: [for (final r in revokeReasons.entries) DropdownMenuItem(value: r.key, child: Text(r.value))],

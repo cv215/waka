@@ -233,7 +233,7 @@ void main() {
     });
     await show(tester, s, const Size(360, 740));
     expect(find.text('Bonjour'), findsOneWidget);
-    expect(find.textContaining('1 chose attend, dont 1 urgente'), findsOneWidget);
+    expect(find.text('1 à traiter · 1 urgence'), findsOneWidget);
     expect(find.byType(NavigationDestination), findsNWidgets(4));
     expect(find.text('Plus'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'rien ne déborde sur un Android de 360 px');
@@ -278,9 +278,16 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
     await tester.pumpAndSettle();
     expect(find.text('Activité'), findsOneWidget);
-    expect(find.text('Courses terminées aujourd’hui'), findsOneWidget);
-    expect(find.text('↑ hier 5 · 7 jours 31 courses'), findsOneWidget, reason: 'aujourd’hui 10 contre 5 hier, 31 sur la semaine');
-    expect(find.text('Clients actifs aujourd’hui'), findsOneWidget);
+    // The period labels are shared by all four lines. Verify each value on its own row.
+    final rides = find.bySemanticsLabel('Courses terminées, aujourd’hui 10, hier 5, 7 jours 31');
+    expect(rides, findsOneWidget);
+    for (final value in ['Courses terminées', '↑ 10', '5', '31']) {
+      expect(find.descendant(of: rides, matching: find.text(value)), findsOneWidget);
+    }
+    final active = find.bySemanticsLabel('Clients actifs, aujourd’hui 4, hier 2');
+    expect(active, findsOneWidget);
+    expect(find.descendant(of: active, matching: find.text('–')), findsOneWidget,
+        reason: 'les clients actifs de plusieurs jours ne se cumulent pas');
     expect(find.text('Connectés (30 derniers jours)'), findsNothing, reason: 'sans CONNECTION_ZONES, pas de lecture des connectés');
     expect(tester.takeException(), isNull);
     expect(adminDarkMode.value, isTrue, reason: 'sombre par défaut (fondateur, 10 décembre)');

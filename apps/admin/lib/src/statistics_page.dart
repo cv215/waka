@@ -163,7 +163,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
           IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _refresh, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
-        Text('Les chiffres de tout Ouimoon, sans aucune donnée personnelle. Jours à l’heure de Douala, aujourd’hui compris.',
+        Text('Chiffres globaux sans données personnelles · Heure de Douala, aujourd’hui inclus',
             style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 16),
         // The period scopes everything below it: tiles, charts and table.
@@ -239,13 +239,11 @@ class CitiesSection extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(header: true, child: Text('Par ville', style: text.titleLarge)),
       const SizedBox(height: 6),
-      Text('Client actif : au moins un trajet (course en ville terminée ou place de voyage embarquée) dans les 7, 30 ou 90 '
-          'derniers jours, compté dans la ville de départ. Quelqu’un d’actif dans deux villes compte dans chacune, et une '
-          'seule fois dans le total.', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
-      const SizedBox(height: 4),
-      Text('Connecté : compte ouvert, utilisé dans les 30 derniers jours, compté dans la ville de son dernier trajet '
-          '(sinon « Ville non connue ») ; chauffeur si son dossier est accepté, client sinon. Chiffres mis à jour chaque minute.',
-          style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
+      Text('Actifs · Au moins une course terminée ou une place de voyage embarquée sur la période. '
+          'Un client est compté dans la ville de départ de chaque trajet et une seule fois dans le total.', style: text.bodySmall),
+      const SizedBox(height: 8),
+      Text('Connectés · Comptes ouverts et utilisés ces 30 derniers jours, par ville du dernier trajet ou « Ville non connue ». '
+          'Chaque compte est classé chauffeur si son dossier est accepté, client sinon. Mise à jour chaque minute.', style: text.bodySmall),
       const SizedBox(height: 12),
       if (message != null) Row(children: [
         Expanded(child: Semantics(liveRegion: true, child: Text(message!))),
@@ -317,7 +315,8 @@ class _Figures extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-    final columns = box.maxWidth >= 640 ? 4 : 2;
+    final available = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
+    final columns = available >= 640 ? 4 : available < 264 ? 1 : 2;
     final tiles = [
       for (final f in _figures) _Figure(label: f.$2, value: view == null ? null : grouped(view!.totals[f.$1]!),
           foot: f.$1 == 'ridesCancelled' && view != null
@@ -350,7 +349,7 @@ class _Figure extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.labelMedium?.copyWith(color: AdminColors.mute)),
+        Text(label, style: text.labelMedium?.copyWith(color: AdminColors.soft)),
         const SizedBox(height: 4),
         // Not read yet: a grey bar the height of the figure, so nothing jumps when it arrives.
         if (value == null) const SizedBox(height: 34, child: Align(alignment: Alignment.centerLeft, child: LoadingBar(width: 64, height: 24)))
@@ -358,7 +357,7 @@ class _Figure extends StatelessWidget {
         else FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value!, maxLines: 1,
             style: TextStyle(fontSize: 28, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: AdminColors.ink))),
         const SizedBox(height: 2),
-        Text(foot, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodySmall),
+        Text(foot, style: text.bodySmall),
       ]),
     ));
   }
@@ -504,9 +503,8 @@ class _DailyBarsState extends State<DailyBars> {
         ),
         const SizedBox(height: 6),
         ExcludeSemantics(child: Padding(padding: EdgeInsets.only(left: gutter), child: Row(children: [
-          Text(shortDayLabel(days.first), style: tickStyle),
-          const Spacer(),
-          Text(shortDayLabel(days.last), style: tickStyle),
+          Expanded(child: Text(shortDayLabel(days.first), style: tickStyle)),
+          Expanded(child: Text(shortDayLabel(days.last), style: tickStyle, textAlign: TextAlign.end)),
         ]))),
       ]),
     );

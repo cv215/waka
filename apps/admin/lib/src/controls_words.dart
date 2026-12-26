@@ -13,17 +13,17 @@ class ServiceWords {
 }
 
 const serviceWords = {
-  'rides': ServiceWords('Courses en ville', 'Voir un prix et commander une course, partagée ou VIP.',
+  'rides': ServiceWords('Courses en ville', 'Devis et commandes, en partagé ou VIP',
       'Plus de nouvelle commande, partagée ou VIP. Les courses en cours vont jusqu’à leur fin et restent payées.'),
-  'vip': ServiceWords('VIP', 'Commander la voiture pour soi.',
+  'vip': ServiceWords('VIP', 'Voiture privatisée',
       'Plus de nouvelle course VIP. Les places partagées restent ouvertes, et les VIP en cours vont jusqu’à leur fin.'),
-  'voyages': ServiceWords('Voyages entre villes', 'Publier un trajet et réserver une place.',
+  'voyages': ServiceWords('Voyages entre villes', 'Publication et réservation',
       'Plus de nouveau trajet ni de nouvelle réservation. Les places déjà réservées restent valables.'),
-  'sign_ups': ServiceWords('Nouveaux comptes', 'Créer un compte, passager ou chauffeur.',
+  'sign_ups': ServiceWords('Nouveaux comptes', 'Inscription des passagers et chauffeurs',
       'Plus de nouveau compte. Les personnes qui en ont déjà un se connectent comme d’habitude.'),
-  'top_ups': ServiceWords('Recharges du crédit', 'Ajouter de l’argent avec Mobile Money.',
+  'top_ups': ServiceWords('Recharges du crédit', 'Via Mobile Money',
       'Plus de nouvelle recharge. Celles déjà demandées vont au bout, et payer une course reste possible.'),
-  'withdrawals': ServiceWords('Retraits', 'Envoyer son argent vers son numéro Mobile Money.',
+  'withdrawals': ServiceWords('Retraits', 'Vers le numéro Mobile Money',
       'Plus de nouveau retrait. Ceux déjà demandés vont au bout, et l’argent reste sur les comptes.'),
 };
 

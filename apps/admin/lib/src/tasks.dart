@@ -142,7 +142,7 @@ class TaskBoard extends ChangeNotifier {
           found.add(AdminTask(key: 'application:${item.applicationId}', section: AdminSection.applications,
               icon: item.category == 'taxi' ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
               title: item.category == 'taxi' ? 'Candidature taxi' : 'Candidature voiture',
-              detail: 'Envoyée ${waited(item.submittedAt, now)}${item.version > 1 ? ' · version ${item.version}' : ''}',
+              detail: item.version > 1 ? 'Version ${item.version}' : '',
               pill: waitedShort(item.submittedAt, now), urgency: byAge(item.submittedAt, now), at: item.submittedAt,
               applicationId: item.applicationId));
         }
@@ -221,7 +221,7 @@ class TaskBoard extends ChangeNotifier {
               icon: safety ? Icons.health_and_safety_outlined : Icons.support_agent_outlined,
               title: incidentTitles[i.category]!,
               detail: [reservationKindLabels[i.reservationKind]!, if (!contested) incidentStateLabels[i.state]!,
-                '${contested ? 'Ouvert' : 'ouvert'} ${waited(i.createdAt, now)}',
+                if (safety || late || contested) '${contested ? 'Ouvert' : 'ouvert'} ${waited(i.createdAt, now)}',
                 if (first.$4 != null && first.$4!.trim().isNotEmpty) '$who : ${first.$4!.trim()}'].join(' · '),
               pill: safety ? 'Urgent' : late ? 'En retard' : contested ? 'Contesté' : waitedShort(i.createdAt, now),
               urgency: safety || late ? Urgency.urgent : contested ? Urgency.soon : byAge(i.createdAt, now), at: i.createdAt,
@@ -397,7 +397,7 @@ class UrgencyPill extends StatelessWidget {
       Urgency.normal => (AdminColors.mute, AdminColors.chip),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
       child: Text(text, maxLines: 1, style: TextStyle(color: fg, fontSize: 13, fontWeight: FontWeight.w700,
           fontFeatures: const [FontFeature.tabularFigures()])),
@@ -420,7 +420,7 @@ class TaskRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Material(
-      color: selected ? AdminColors.wash : Colors.transparent,
+      color: selected ? AdminColors.accentWash : Colors.transparent,
       borderRadius: AdminRadii.tile,
       child: InkWell(
         onTap: onTap,
@@ -429,25 +429,29 @@ class TaskRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 68),
           child: LayoutBuilder(builder: (context, box) {
             // A very narrow phone (Galaxy Fold closed, first iPhone SE): the pill goes under the text, which keeps its width.
-            final compact = box.maxWidth < 340;
+            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final compact = box.maxWidth < 318 * scale;
+            final small = box.maxWidth < 420;
             return Padding(
-            padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12, vertical: 10),
-            child: Row(children: [
-              Container(width: 40, height: 40, alignment: Alignment.center,
-                  decoration: BoxDecoration(color: AdminColors.chip, borderRadius: AdminRadii.tile),
-                  child: Icon(icon, size: 22, color: AdminColors.ink)),
-              SizedBox(width: compact ? 10 : 14),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.titleSmall),
-                const SizedBox(height: 2),
-                Text(detail, maxLines: compact ? 2 : 1, overflow: TextOverflow.ellipsis, style: text.bodySmall),
-                if (compact && pill != null) Padding(padding: const EdgeInsets.only(top: 6), child: UrgencyPill(pill!, urgency)),
-              ])),
-              if (!compact && pill != null) ...[const SizedBox(width: 10), UrgencyPill(pill!, urgency)],
-              if (onTap != null) Padding(padding: const EdgeInsets.only(left: 4),
-                  child: Icon(Icons.chevron_right_rounded, color: AdminColors.mute)),
-            ]),
-          );
+              padding: EdgeInsets.symmetric(horizontal: small ? 10 : 16, vertical: 13),
+              child: Row(children: [
+                Container(width: small ? 34 : 38, height: small ? 34 : 38, alignment: Alignment.center,
+                    decoration: BoxDecoration(color: selected ? AdminColors.wash : AdminColors.chip, shape: BoxShape.circle),
+                    child: Icon(icon, size: 20, color: selected ? AdminColors.accent : AdminColors.soft)),
+                SizedBox(width: small ? 9 : 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(title, style: text.titleSmall),
+                  if (detail.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodySmall?.copyWith(color: AdminColors.mute)),
+                  ],
+                  if (compact && pill != null) Padding(padding: const EdgeInsets.only(top: 6), child: UrgencyPill(pill!, urgency)),
+                ])),
+                if (!compact && pill != null) ...[const SizedBox(width: 8), UrgencyPill(pill!, urgency)],
+                if (onTap != null) Padding(padding: const EdgeInsets.only(left: 4),
+                    child: Icon(Icons.chevron_right_rounded, size: 18, color: AdminColors.mute)),
+              ]),
+            );
           }),
         ),
       ),

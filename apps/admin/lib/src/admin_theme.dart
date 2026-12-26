@@ -2,21 +2,22 @@ import 'package:flutter/material.dart';
 
 import 'device_memory_none.dart' if (dart.library.js_interop) 'device_memory_web.dart' as memory;
 
-/// The administration's own tokens (founder, 4 December 2026: "comme celles d'Uber", then direction B « File de
-/// travail »): black actions on white paper, three neutral greys, and three signal colours that always come with a
-/// word (never the colour alone). Solid surfaces only: the liquid glass stays in the app, above its map.
+/// Opaque surfaces, neutral actions and three status colours paired with words.
+/// The blue accent marks navigation and charts, never an alert.
 abstract final class AdminColors {
   /// Founder, 10 December 2026: « le mode sombre en mode par défaut partout ». The whole app is rebuilt when it changes
   /// (see [adminDarkMode]), so every colour below is read again.
   static bool dark = true;
-  static Color get ink => dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
-  static Color get paper => dark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
-  static Color get wash => dark ? const Color(0xFF141414) : const Color(0xFFF6F6F6);
-  static Color get line => dark ? const Color(0xFF2E2E2E) : const Color(0xFFE2E2E2);
-  static Color get chip => dark ? const Color(0xFF242424) : const Color(0xFFEEEEEE);
-  static Color get mute => dark ? const Color(0xFFA6A6A6) : const Color(0xFF5E5E5E);
+  static Color get ink => dark ? const Color(0xFFF2F5FB) : const Color(0xFF172031);
+  static Color get paper => dark ? const Color(0xFF101319) : const Color(0xFFF5F7FB);
+  static Color get wash => dark ? const Color(0xFF191E27) : const Color(0xFFFFFFFF);
+  static Color get line => dark ? const Color(0xFF303743) : const Color(0xFFDCE2EC);
+  static Color get chip => dark ? const Color(0xFF282F3B) : const Color(0xFFE8EDF5);
+  static Color get mute => dark ? const Color(0xFFAAB5C6) : const Color(0xFF55637A);
+  static Color get accent => dark ? const Color(0xFF9BB9FF) : const Color(0xFF264FAD);
+  static Color get accentWash => dark ? const Color(0xFF223457) : const Color(0xFFE5EDFF);
   /// Between [ink] and [mute]: icons of the side menu that are not selected.
-  static Color get soft => dark ? const Color(0xFFCCCCCC) : const Color(0xFF333333);
+  static Color get soft => dark ? const Color(0xFFC9D2E0) : const Color(0xFF3B485F);
   static Color get red => dark ? const Color(0xFFFF7A70) : const Color(0xFFD0190F);
   static Color get redWash => dark ? const Color(0xFF3A1210) : const Color(0xFFFDE8E6);
   static Color get amber => dark ? const Color(0xFFFFB547) : const Color(0xFF9A5B00);
@@ -37,10 +38,9 @@ void toggleAdminTheme() {
   memory.writeThemeChoice(adminDarkMode.value ? 'dark' : 'light');
 }
 
-/// Radii: 8 for controls, 12 for tiles and cards, 20 for sheets and dialogs.
 abstract final class AdminRadii {
-  static const control = BorderRadius.all(Radius.circular(8));
-  static const tile = BorderRadius.all(Radius.circular(12));
+  static const control = BorderRadius.all(Radius.circular(10));
+  static const tile = BorderRadius.all(Radius.circular(16));
   static const sheet = BorderRadius.all(Radius.circular(20));
 }
 
@@ -54,8 +54,8 @@ ThemeData buildAdminTheme({bool dark = true}) {
     tertiaryContainer: AdminColors.amberWash, onTertiaryContainer: dark ? Color(0xFFFFD9A0) : Color(0xFF5C3700),
     surface: paper, onSurface: ink, onSurfaceVariant: AdminColors.mute,
     surfaceContainerLowest: paper, surfaceContainerLow: AdminColors.wash,
-    surfaceContainer: dark ? const Color(0xFF1A1A1A) : const Color(0xFFF3F3F3),
-    surfaceContainerHigh: AdminColors.chip, surfaceContainerHighest: dark ? Color(0xFF2C2C2C) : Color(0xFFE8E8E8),
+    surfaceContainer: AdminColors.wash,
+    surfaceContainerHigh: AdminColors.chip, surfaceContainerHighest: AdminColors.line,
     outline: dark ? Color(0xFF7A7A7A) : Color(0xFF8E8E8E), outlineVariant: AdminColors.line,
     error: AdminColors.red, onError: paper, errorContainer: AdminColors.redWash,
     onErrorContainer: dark ? const Color(0xFFFFDAD6) : const Color(0xFF7A0E08),
@@ -63,8 +63,7 @@ ThemeData buildAdminTheme({bool dark = true}) {
   );
   final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: dark ? Brightness.dark : Brightness.light,
       fontFamily: 'Manrope');
-  // Five sizes: 28 titles, 20 section titles, 16 reading, 15 rows and buttons, 13 secondary. Weight and colour carry the
-  // rest of the hierarchy; large titles are tightened slightly, as printed headlines are.
+  // Keep the reading size consistent between the queue, forms and secondary pages.
   final t = base.textTheme;
   final text = t.copyWith(
     headlineMedium: t.headlineMedium?.copyWith(fontSize: 30, height: 1.12, fontWeight: FontWeight.w700, letterSpacing: -0.6),
@@ -77,7 +76,7 @@ ThemeData buildAdminTheme({bool dark = true}) {
     bodySmall: t.bodySmall?.copyWith(fontSize: 13, height: 1.4, color: AdminColors.mute),
     labelLarge: t.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
     labelMedium: t.labelMedium?.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
-  ).apply(bodyColor: ink, displayColor: ink);
+  );
   return base.copyWith(
     textTheme: text,
     // The same short page change everywhere, phone or computer (the admin is a web page: no iPhone swipe to keep).
@@ -98,8 +97,8 @@ ThemeData buildAdminTheme({bool dark = true}) {
       errorBorder: UnderlineInputBorder(borderRadius: AdminRadii.control, borderSide: BorderSide(color: AdminColors.red, width: 2)),
       focusedErrorBorder: UnderlineInputBorder(borderRadius: AdminRadii.control, borderSide: BorderSide(color: AdminColors.red, width: 2)),
     ),
-    cardTheme: CardThemeData(elevation: 0, color: AdminColors.wash, margin: EdgeInsets.symmetric(vertical: 6),
-        shape: RoundedRectangleBorder(borderRadius: AdminRadii.tile)),
+    cardTheme: CardThemeData(elevation: 0, color: AdminColors.wash, margin: const EdgeInsets.symmetric(vertical: 6),
+        shape: RoundedRectangleBorder(borderRadius: AdminRadii.tile, side: BorderSide(color: AdminColors.line))),
     listTileTheme: ListTileThemeData(titleTextStyle: text.titleSmall, subtitleTextStyle: text.bodySmall,
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.tile)),
     chipTheme: ChipThemeData(backgroundColor: AdminColors.chip, selectedColor: ink, side: BorderSide.none,
@@ -123,13 +122,13 @@ ThemeData buildAdminTheme({bool dark = true}) {
     switchTheme: SwitchThemeData(trackColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected) ? ink : null)),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: paper, surfaceTintColor: Colors.transparent, elevation: 0, height: 64,
-      indicatorColor: AdminColors.chip, indicatorShape: RoundedRectangleBorder(borderRadius: AdminRadii.control),
+      backgroundColor: AdminColors.wash, surfaceTintColor: Colors.transparent, elevation: 0, height: 68,
+      indicatorColor: AdminColors.accentWash, indicatorShape: RoundedRectangleBorder(borderRadius: AdminRadii.control),
       labelTextStyle: WidgetStateProperty.resolveWith((states) => text.labelMedium?.copyWith(fontSize: 12,
           fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
-          color: states.contains(WidgetState.selected) ? ink : AdminColors.mute)),
+          color: states.contains(WidgetState.selected) ? AdminColors.accent : AdminColors.mute)),
       iconTheme: WidgetStateProperty.resolveWith((states) =>
-          IconThemeData(size: 24, color: states.contains(WidgetState.selected) ? ink : AdminColors.mute)),
+          IconThemeData(size: 23, color: states.contains(WidgetState.selected) ? AdminColors.accent : AdminColors.mute)),
     ),
     dialogTheme: DialogThemeData(backgroundColor: paper, surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.sheet), titleTextStyle: text.titleLarge),

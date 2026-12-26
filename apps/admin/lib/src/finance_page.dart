@@ -94,25 +94,34 @@ class _FinancePageState extends State<FinancePage> {
   Widget build(BuildContext context) {
     final o = _overview;
     final theme = Theme.of(context);
-    Widget row(String label, int amount) => ListTile(dense: true, title: Text(label), trailing: Text('$amount F'));
+    Widget row(String label, int amount, {bool total = false}) => Padding(
+      padding: EdgeInsets.symmetric(horizontal: 16, vertical: total ? 16 : 10),
+      child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 16, runSpacing: 4, children: [
+          Text(label, style: total ? theme.textTheme.titleSmall : theme.textTheme.bodyMedium),
+          Text('$amount F', style: (total ? theme.textTheme.titleLarge : theme.textTheme.titleSmall)
+              ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        ]),
+    );
     final controls = MoneyControlsCard(key: _controlsKey, session: s, onMoneyChanged: () => _run(_load),
         onPaused: (paused) { if (paused != _withdrawalsPaused) setState(() => _withdrawalsPaused = paused); });
     return ListView(padding: const EdgeInsets.all(24), children: [
       Text('Argent', style: theme.textTheme.headlineSmall),
-      const Text('Ce que le registre Ouimoon attend chez le prestataire doit égaler la somme des soldes réels de ses services '
-          '(encaissement et retraits) dans son tableau de bord.'),
+      const SizedBox(height: 6),
+      Text('Le total attendu doit égaler la somme des soldes d’encaissement et de retrait chez le prestataire.',
+          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      const SizedBox(height: 12),
       if (_withdrawalsPaused) ...[const SizedBox(height: 16), controls, const SizedBox(height: 16)],
       if (o != null) ...[
-        Card(child: Column(children: [
+        Card(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           row('Crédits des clients', o.creditXaf),
           row('Gains des chauffeurs et parrains', o.earningsXaf),
-          row('Argent gardé pour des prestations en cours', o.heldXaf),
+          row('Réservé aux prestations en cours', o.heldXaf),
           row('Retraits en route', o.payoutsInFlightXaf),
           row('Recettes Ouimoon', o.revenueXaf),
           if (o.promotionsXaf != 0) row('Offres de lancement payées par Ouimoon', o.promotionsXaf),
           const Divider(),
-          ListTile(title: const Text('Attendu chez le prestataire'),
-              trailing: Text('${o.expectedAtProviderXaf} F', style: theme.textTheme.titleLarge)),
+          row('Attendu chez le prestataire', o.expectedAtProviderXaf, total: true),
         ])),
       ],
       const SizedBox(height: 16),
@@ -122,8 +131,9 @@ class _FinancePageState extends State<FinancePage> {
           child: Semantics(liveRegion: true, child: Text(_message!))),
       const Divider(height: 32),
       Text('À régler', style: theme.textTheme.headlineSmall),
-      const Text('Un montant qui ne correspond pas, ou une opération sans statut final après une heure. Vérifie d’abord '
-          'dans le tableau de bord du prestataire, puis décide. Une décision contraire à ce que dit le prestataire est refusée.'),
+      const SizedBox(height: 6),
+      Text('Montant incohérent ou opération sans statut final après 1 h. Vérifie le tableau de bord du prestataire avant de décider. '
+          'Une décision contraire sera refusée.', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
       if (_cases != null && _cases!.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Rien à régler.')),
       for (final c in _cases ?? const <FinanceCase>[])
         Card(child: ListTile(
@@ -202,8 +212,9 @@ extension on _FinancePageState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('Solde chez $name', style: theme.textTheme.titleLarge),
-        const Text('Ce que l’API du prestataire annonce, comparé au solde de départ. Chaque prestataire a sa propre jauge : '
-            'en changeant de prestataire, elle repart de son premier solde.'),
+        const SizedBox(height: 4),
+        Text('Chaque prestataire a sa jauge, calculée depuis son premier solde ou le dernier départ choisi.',
+            style: theme.textTheme.bodySmall),
         const SizedBox(height: 8),
         ...lines,
         const SizedBox(height: 8),
@@ -231,6 +242,7 @@ class _RestartDialogState extends State<_RestartDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Repartir du solde actuel'),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Text('Le solde lu maintenant devient le nouveau départ de la jauge, par exemple après une recharge. '

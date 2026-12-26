@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Include the glyphs Flutter requests for platform-adaptive controls on the web.
+  cupertino_icons: 1.0.9
   # Textes automatiques de Flutter en français (compteur de caractères, « Retour », dates) : sans eux, l'administration
   # affichait « 1000 characters remaining » (simulation de course du 11 décembre 2026). Fourni avec Flutter.
   flutter_localizations:
@@ -30,6 +32,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - web/icons/Icon-192.png
   # Manrope (licence SIL OFL, fichier joint) : la même police que l'application, servie avec le site, sans appel à Google.
   fonts:
     - family: Manrope
