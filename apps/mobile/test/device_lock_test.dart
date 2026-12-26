@@ -177,7 +177,8 @@ void main() {
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
-    await appLock.forget();
+    // The choice is written on the phone's disk, outside the simulated clock of this check.
+    await tester.runAsync(appLock.forget);
     await tester.pumpAndSettle();
     expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse, reason: 'signed out: the next person chooses');
   });
