@@ -86,7 +86,7 @@ class AdminPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: AdminColors.wash, clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(borderRadius: AdminRadii.tile, side: BorderSide(color: AdminColors.line)),
+    shape: const RoundedRectangleBorder(borderRadius: AdminRadii.tile),
     child: Padding(padding: EdgeInsets.all(padding), child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: gap, children: children,

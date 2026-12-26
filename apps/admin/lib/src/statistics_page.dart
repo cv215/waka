@@ -420,7 +420,7 @@ class _ChartColors {
   const _ChartColors(this.bar, this.selected, this.grid, this.surface);
   final Color bar, selected, grid, surface;
   static _ChartColors get light => _ChartColors(const Color(0xFF1D5FD6), const Color(0xFF0E3D7E), AdminColors.line, AdminColors.paper);
-  static const dark = _ChartColors(Color(0xFF338CED), Color(0xFF84B9F3), Color(0xFF383838), Color(0xFF191919));
+  static const dark = _ChartColors(Color(0xFF338CED), Color(0xFF84B9F3), Color(0xFF333333), Color(0xFF000000));
 }
 
 class _DailyBarsState extends State<DailyBars> {

@@ -4,27 +4,28 @@ import 'device_memory_none.dart' if (dart.library.js_interop) 'device_memory_web
 
 part 'admin_sections.dart';
 
-/// Opaque surfaces, neutral actions and three status colours paired with words.
-/// Neutral surfaces and typography distinguish links from status messages.
+/// The colours of the Ouimoon app itself (founder, 26 December 2026: « respecte le nouveau design de Ouimoon »): pure black
+/// or white grounds, neutral greys without a tint, black and white actions. Same values as `waka_theme.dart` in the app;
+/// three status colours, always paired with words.
 abstract final class AdminColors {
   /// Founder, 10 December 2026: « le mode sombre en mode par défaut partout ». The whole app is rebuilt when it changes
   /// (see [adminDarkMode]), so every colour below is read again.
   static bool dark = true;
-  static Color get ink => dark ? const Color(0xFFF6F6F7) : const Color(0xFF1A1B1E);
-  static Color get paper => dark ? const Color(0xFF131416) : const Color(0xFFF7F7F8);
-  static Color get wash => dark ? const Color(0xFF1B1C1F) : const Color(0xFFFFFFFF);
-  static Color get line => dark ? const Color(0xFF333438) : const Color(0xFFE2E3E6);
-  static Color get chip => dark ? const Color(0xFF282A2E) : const Color(0xFFEBECEE);
-  static Color get mute => dark ? const Color(0xFFAEB0B6) : const Color(0xFF5E6068);
+  static Color get ink => dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
+  static Color get paper => dark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+  static Color get wash => dark ? const Color(0xFF121212) : const Color(0xFFF6F6F6);
+  static Color get line => dark ? const Color(0xFF333333) : const Color(0xFFE2E2E2);
+  static Color get chip => dark ? const Color(0xFF262626) : const Color(0xFFEEEEEE);
+  static Color get mute => dark ? const Color(0xFFB3B3B3) : const Color(0xFF5E5E5E);
   static Color get accent => ink;
   static Color get accentWash => chip;
   /// Between [ink] and [mute]: navigation icons outside the active tab.
-  static Color get soft => dark ? const Color(0xFFD5D6DA) : const Color(0xFF36373D);
-  static Color get red => dark ? const Color(0xFFFF8C86) : const Color(0xFFB42726);
+  static Color get soft => dark ? const Color(0xFFD6D6D6) : const Color(0xFF333333);
+  static Color get red => dark ? const Color(0xFFFF8A80) : const Color(0xFFD0190F);
   static Color get redWash => dark ? const Color(0xFF382425) : const Color(0xFFFDECEB);
   static Color get amber => dark ? const Color(0xFFEDC487) : const Color(0xFF875714);
   static Color get amberWash => dark ? const Color(0xFF322B22) : const Color(0xFFFFF5E3);
-  static Color get green => dark ? const Color(0xFF4CD38A) : const Color(0xFF0E7A3D);
+  static Color get green => dark ? const Color(0xFF3CCB7F) : const Color(0xFF0A7A3B);
   static Color get greenWash => dark ? const Color(0xFF0E2E1C) : const Color(0xFFE6F4EA);
 }
 
@@ -85,10 +86,11 @@ void toggleAdminTheme() {
   memory.writeThemeChoice(adminDarkMode.value ? 'dark' : 'light');
 }
 
+/// The corners of the app: 8 for buttons and fields, 12 for cards, 16 for dialogs.
 abstract final class AdminRadii {
-  static const control = BorderRadius.all(Radius.circular(10));
+  static const control = BorderRadius.all(Radius.circular(8));
   static const tile = BorderRadius.all(Radius.circular(12));
-  static const sheet = BorderRadius.all(Radius.circular(20));
+  static const sheet = BorderRadius.all(Radius.circular(16));
 }
 
 ThemeData buildAdminTheme({bool dark = true}) {
@@ -144,22 +146,23 @@ ThemeData buildAdminTheme({bool dark = true}) {
       errorBorder: UnderlineInputBorder(borderRadius: AdminRadii.control, borderSide: BorderSide(color: AdminColors.red, width: 2)),
       focusedErrorBorder: UnderlineInputBorder(borderRadius: AdminRadii.control, borderSide: BorderSide(color: AdminColors.red, width: 2)),
     ),
+    // As in the app: a card is a plain block, without a frame.
     cardTheme: CardThemeData(elevation: 0, color: AdminColors.wash, margin: const EdgeInsets.symmetric(vertical: 6),
-        shape: RoundedRectangleBorder(borderRadius: AdminRadii.tile, side: BorderSide(color: AdminColors.line))),
+        shape: const RoundedRectangleBorder(borderRadius: AdminRadii.tile)),
     listTileTheme: ListTileThemeData(titleTextStyle: text.titleSmall, subtitleTextStyle: text.bodySmall,
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.tile)),
     chipTheme: ChipThemeData(backgroundColor: AdminColors.chip, selectedColor: ink, side: BorderSide.none,
         labelStyle: text.labelMedium, secondaryLabelStyle: text.labelMedium?.copyWith(color: paper), checkmarkColor: paper,
-        shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6)),
+        shape: const RoundedRectangleBorder(borderRadius: AdminRadii.control), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6)),
     segmentedButtonTheme: SegmentedButtonThemeData(style: SegmentedButton.styleFrom(
-        selectedBackgroundColor: ink, selectedForegroundColor: paper, side: BorderSide(color: AdminColors.line),
+        backgroundColor: AdminColors.chip, selectedBackgroundColor: ink, selectedForegroundColor: paper, side: BorderSide.none,
         minimumSize: const Size(0, 44), textStyle: text.labelMedium,
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.control))),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(48, 52),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), shape: const RoundedRectangleBorder(borderRadius: AdminRadii.control),
         textStyle: text.labelLarge)),
     outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48),
-        foregroundColor: ink, backgroundColor: AdminColors.chip, side: BorderSide(color: AdminColors.line),
+        foregroundColor: ink, backgroundColor: AdminColors.chip, side: BorderSide.none,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), textStyle: text.labelLarge,
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.control))),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: ink, minimumSize: Size(44, 44),
@@ -170,7 +173,7 @@ ThemeData buildAdminTheme({bool dark = true}) {
     switchTheme: SwitchThemeData(trackColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected) ? ink : null)),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: AdminColors.wash, surfaceTintColor: Colors.transparent, elevation: 0, height: 64,
+      backgroundColor: paper, surfaceTintColor: Colors.transparent, elevation: 0, height: 64,
       indicatorColor: AdminColors.accentWash, indicatorShape: RoundedRectangleBorder(borderRadius: AdminRadii.control),
       labelTextStyle: WidgetStateProperty.resolveWith((states) => text.labelMedium?.copyWith(fontSize: 12,
           fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
@@ -181,7 +184,7 @@ ThemeData buildAdminTheme({bool dark = true}) {
     dialogTheme: DialogThemeData(backgroundColor: paper, surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.sheet), titleTextStyle: text.titleLarge),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: paper, surfaceTintColor: Colors.transparent, showDragHandle: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20)))),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16)))),
     popupMenuTheme: PopupMenuThemeData(color: paper, surfaceTintColor: Colors.transparent, textStyle: text.bodyMedium,
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.tile)),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: ink, linearTrackColor: AdminColors.chip),

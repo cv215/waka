@@ -481,7 +481,7 @@ class TaskRow extends StatelessWidget {
                   Container(
                     constraints: BoxConstraints(minHeight: 40, maxWidth: box.maxWidth * 0.34),
                     decoration: BoxDecoration(color: urgent ? AdminColors.ink : AdminColors.chip,
-                        borderRadius: AdminRadii.control, border: Border.all(color: urgent ? AdminColors.ink : AdminColors.line)),
+                        borderRadius: AdminRadii.control, border: urgent ? Border.all(color: AdminColors.ink) : null),
                     padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
                     child: Text(action, textAlign: TextAlign.center, style: text.labelMedium?.copyWith(
                         fontWeight: FontWeight.w700, color: urgent ? AdminColors.paper : AdminColors.ink)),

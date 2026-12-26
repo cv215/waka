@@ -24,9 +24,9 @@ Widget _command(IconData icon, String label) => Row(mainAxisSize: MainAxisSize.m
 ]);
 
 ButtonStyle _actionStyle({bool primary = false}) => TextButton.styleFrom(
-    backgroundColor: primary ? AdminColors.ink : AdminColors.paper,
+    backgroundColor: primary ? AdminColors.ink : AdminColors.chip,
     foregroundColor: primary ? AdminColors.paper : AdminColors.ink,
-    side: BorderSide(color: primary ? AdminColors.ink : AdminColors.line),
+    side: BorderSide.none,
     minimumSize: const Size(48, 48));
 
 
