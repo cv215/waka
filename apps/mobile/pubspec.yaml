@@ -1,7 +1,7 @@
 name: waka_mobile
 description: "Application Android Ouimoon pour clients et chauffeurs"
 publish_to: 'none'
-version: 0.1.0+4
+version: 0.1.0+5
 
 environment:
   sdk: ^3.13.5
@@ -47,6 +47,14 @@ flutter:
   assets:
     - assets/photos/
     - assets/carte/
+    # The driver's Android app only (28 December 2026): the recordings and the public street names its voice says. The
+    # website serves the same files from web/, the passenger app has no use for them.
+    - path: web/guide-cm-v1/
+      flavors:
+        - driver
+    - path: web/guide-cm-v1/serena/
+      flavors:
+        - driver
   fonts:
     - family: Manrope
       fonts:

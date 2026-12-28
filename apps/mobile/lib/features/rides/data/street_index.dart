@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 
 import '../../identity/data/ride_models.dart';
@@ -16,8 +18,16 @@ class StreetIndex {
   static int area(RidePoint point) =>
       (point.latitude * 2).floor() * 100 + (point.longitude * 2).floor();
 
+  /// The website asks its own server. Ouimoon Chauffeur on Android carries the files (pubspec.yaml): no data used, and
+  /// the names are there without a network. The passenger app has neither the files nor the voice.
+  static Future<Uint8List?> _file(int id) async {
+    if (!kIsWeb) return Uint8List.sublistView(await rootBundle.load('web/guide-cm-v1/$id.json'));
+    final result = await http.get(Uri.base.resolve('/guide-cm-v1/$id.json')).timeout(const Duration(seconds: 9));
+    return result.statusCode == 200 ? result.bodyBytes : null;
+  }
+
   Future<bool> load(RidePoint point) async {
-    if (!kIsWeb || point.latitude < 1.3 || point.latitude > 13.7 ||
+    if (point.latitude < 1.3 || point.latitude > 13.7 ||
         point.longitude < 8 || point.longitude > 16.5) {
       return false;
     }
@@ -27,10 +37,10 @@ class StreetIndex {
       return false;
     }
     try {
-      final result = await http.get(Uri.base.resolve('/guide-cm-v1/$id.json'))
-          .timeout(const Duration(seconds: 9));
-      if (result.statusCode != 200) return false;
-      read(id, utf8.decode(result.bodyBytes));
+      final file = await _file(id);
+      if (file == null) return false;
+      // Yaoundé weighs more than a megabyte: read apart, so that the map never jumps on a small phone.
+      _keep(id, await compute(_decode, file));
       return true;
     } on Object {
       return false;
@@ -42,7 +52,11 @@ class StreetIndex {
     }
   }
 
-  void read(int id, String json) {
+  void read(int id, String json) => _keep(id, _streetsOf(json));
+
+  static List<_Street> _decode(Uint8List file) => _streetsOf(utf8.decode(file));
+
+  static List<_Street> _streetsOf(String json) {
     final streets = <_Street>[];
     for (final row in (jsonDecode(json) as List).cast<List>()) {
       if (row.length < 4 || row.length.isOdd) continue;
@@ -50,6 +64,10 @@ class StreetIndex {
       if (name.isEmpty || name.length > 76) continue;
       streets.add(_Street(name, row[1] as int, row.skip(2).cast<int>().toList()));
     }
+    return streets;
+  }
+
+  void _keep(int id, List<_Street> streets) {
     if (_areas.length >= 5) _areas.remove(_areas.keys.first);
     _areas[id] = streets;
   }

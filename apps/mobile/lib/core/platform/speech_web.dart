@@ -26,7 +26,7 @@ void stopDriverVoice() {
 bool speak(String text, {required bool english}) {
   stopDriverVoice();
   final request = _request;
-  final offer = !english && (text.startsWith('Nouvelle course') || text.startsWith('Départ près de'));
+  final offer = !english && isRideOffer(text);
   bool local({bool retry = true}) {
     if (request != _request) return false;
     try {
@@ -53,10 +53,7 @@ bool speak(String text, {required bool english}) {
       return true;
     }
     if (english || offer) return false;
-    final fallback = text.startsWith('Tourne à gauche') ? 'left'
-        : text.startsWith('Tourne à droite') ? 'right'
-        : text.startsWith('Tu es arrivé au point') ? 'arrive'
-        : text.startsWith('Tu es arrivé à la destination') ? 'end' : null;
+    final fallback = recordedFallback(text);
     if (fallback == null) return false;
     return _play(fallback, request);
   }

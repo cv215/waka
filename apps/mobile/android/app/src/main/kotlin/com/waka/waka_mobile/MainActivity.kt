@@ -43,6 +43,7 @@ class MainActivity : FlutterActivity() {
     private var ride: Triple<String, String, Long>? = null
     /** Who asked whether the owner holds the phone, while Android's question is on the screen. */
     private var owner: MethodChannel.Result? = null
+    private var voice: DriverVoice? = null
     private val ringSound get() = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
     private val ringUse = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
@@ -92,6 +93,7 @@ class MainActivity : FlutterActivity() {
         unregisterReceiver(stopRinging)
         ringEnds.removeCallbacksAndMessages(null)
         notifications?.cancel(NEW_RIDE)
+        voice?.close()
         super.onDestroy()
     }
 
@@ -129,6 +131,9 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+        voice = DriverVoice(applicationContext, ::ringsBehind).also {
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ouimoon/voice").setMethodCallHandler(it)
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ouimoon/device_lock").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -209,6 +214,11 @@ class MainActivity : FlutterActivity() {
         ride = Triple(title, text, end)
         // Rings again until he looks, as a call does; the notification leaves by itself when the time to answer is over.
         show(title, text, end, rings = true)
+    }
+
+    /** Phone locked or another app in front: the ride rings until he looks, and nothing is said over it. */
+    private fun ringsBehind() = !inFront && notifications?.activeNotifications.orEmpty().any {
+        it.id == NEW_RIDE && it.notification.flags and Notification.FLAG_INSISTENT != 0
     }
 
     private fun show(title: String, text: String, end: Long, rings: Boolean) {
