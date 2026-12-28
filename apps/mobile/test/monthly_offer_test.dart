@@ -93,8 +93,8 @@ void main() {
     expect(find.text('Ton bilan'), findsOneWidget);
     expect(find.text('Janvier'), findsOneWidget);
     expect(find.text('3 courses, surtout partagées'), findsOneWidget);
-    expect(find.text('1\u202f040 F'), findsOneWidget);
-    expect(find.text('100 F économisés'), findsOneWidget);
+    expect(find.text('1\u202f040\u00a0F'), findsOneWidget);
+    expect(find.text('100\u00a0F économisés'), findsOneWidget);
     expect(find.text('20 courses, surtout VIP · 1 voyage'), findsOneWidget);
     expect(find.text('Aucune remise pour le moment. La prochaine sera calculée le 1er février, selon tes courses du mois.'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -102,7 +102,7 @@ void main() {
 
   testWidgets('la remise du mois se voit en premier ; l’arrêter demande d’abord, car elle est perdue', (tester) async {
     final gateway = await open(tester, active: true, offer: january);
-    expect(find.text('−100 F'), findsOneWidget);
+    expect(find.text('−100\u00a0F'), findsOneWidget);
     expect(find.text('Sur ta prochaine course · Jusqu’au 31 janvier'), findsOneWidget);
     expect(find.text('Aucune offre pour le moment'), findsNothing);
     expect(find.textContaining('c’est Ouimoon qui paie'), findsOneWidget);
@@ -117,7 +117,7 @@ void main() {
     await tester.tap(find.text('Arrêter'));
     await settle(tester);
     expect(gateway.asked, [false]);
-    expect(find.text('−100 F'), findsNothing);
+    expect(find.text('−100\u00a0F'), findsNothing);
     expect(find.text('Ton bilan'), findsNothing);
   });
 

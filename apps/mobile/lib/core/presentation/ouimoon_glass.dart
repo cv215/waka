@@ -9,6 +9,9 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 /// lifted off the map by a soft shadow, as in the demo and as Uber does. Nothing of the map shows through: the text is
 /// as readable on a busy street as on an empty one, and no phone pays for a blur.
 ///
+/// At night, one step lighter than the black of the pages and of the map, so that it has an edge (review of 28 December
+/// 2026: the words behind the tab bar looked cut in two).
+///
 /// The name stays for the screens that already use it; it no longer means glass.
 class OuimoonGlass extends StatelessWidget {
   const OuimoonGlass({super.key, required this.child, this.radius = 28, this.padding = EdgeInsets.zero});
@@ -29,7 +32,8 @@ class OuimoonGlass extends StatelessWidget {
     final shape = BorderRadius.circular(radius);
     // In a browser the map is a page element under Flutter: the shield keeps a tap on the surface off the map.
     return MapShield(child: DecoratedBox(
-      decoration: BoxDecoration(color: theme.colorScheme.surface, borderRadius: shape,
+      decoration: BoxDecoration(borderRadius: shape,
+          color: theme.brightness == Brightness.dark ? theme.colorScheme.surfaceContainer : theme.colorScheme.surface,
           boxShadow: shadows(dark: theme.brightness == Brightness.dark)),
       child: ClipRRect(borderRadius: shape, child: Padding(padding: padding, child: child)),
     ));

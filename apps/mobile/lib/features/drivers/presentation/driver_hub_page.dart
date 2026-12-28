@@ -213,6 +213,10 @@ class _DriverHubPageState extends State<DriverHubPage> {
 
   static String _name(String category) => category == 'taxi' ? tr('Taxi') : tr('Particulier');
 
+  /// Everything given and not sent yet: « À compléter » above « Tout est prêt » said two opposite things.
+  String _fileState(String state) => state == 'draft' && _file.read && (_file.plan?.known ?? false) && _file.left == 0
+      ? tr('À envoyer') : _state(state);
+
   static String _state(String state) => switch (state) {
     'draft' => tr('À compléter'),
     'submitted' => tr('En cours d’examen'),
@@ -344,9 +348,9 @@ class _DriverHubPageState extends State<DriverHubPage> {
           const SizedBox(height: 20),
           Text(tr('Changement de situation'), style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
-          _profileCard(theme, _name(file.requestedCategory), _state(file.state), onTap: _openFile),
+          _profileCard(theme, _name(file.requestedCategory), _fileState(file.state), onTap: _openFile),
         ] else if (file != null && !approved) ...[
-          _profileCard(theme, _name(file.requestedCategory), _state(file.state), selected: true, onTap: _openFile),
+          _profileCard(theme, _name(file.requestedCategory), _fileState(file.state), selected: true, onTap: _openFile),
           const SizedBox(height: 8),
           // K82: a correction asked reads as such, with what to do next; the reason leads the file itself.
           if (file.state != 'draft') Text(file.state == 'correction_requested'
@@ -420,6 +424,7 @@ class _DriverHubPageState extends State<DriverHubPage> {
   );
 
   Widget _profileCard(ThemeData theme, String title, String state, {bool selected = false, VoidCallback? onTap}) => Card(
+    margin: const EdgeInsets.only(bottom: 8),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium),
         side: BorderSide(color: selected ? theme.colorScheme.primary : theme.colorScheme.outlineVariant, width: selected ? 2 : 1)),
     child: ListTile(

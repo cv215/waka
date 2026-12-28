@@ -55,7 +55,7 @@ void main() {
   testWidgets('sonne une fois à deux minutes du départ, une fois quand le taxi est là, jamais deux fois', (tester) async {
     final rung = <int>[];
     final (login, server) = await _signedIn(tester,
-        before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 240; });
+        before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 240; server.way = null; });
     await _openRide(tester, login, rung);
     expect(find.text('Ton chauffeur arrive dans 4 min'), findsOneWidget);
     expect(rung, isEmpty, reason: 'still four minutes away');
@@ -85,6 +85,17 @@ void main() {
     await _nextReading(tester);
     expect(find.text('Arrivée dans 2 min'), findsOneWidget);
     expect(rung, [0, 0], reason: 'nothing on board: the passenger is in the car');
+  });
+
+  testWidgets('la sonnerie suit les minutes de l’écran : la route dessinée, pas l’estimation du serveur', (tester) async {
+    final rung = <int>[];
+    final (login, server) = await _signedIn(tester, before: (server) {
+      server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 400; server.way = RideFixture.roadOf(700);
+    });
+    await _openRide(tester, login, rung);
+    await _nextReading(tester);
+    expect(find.text('Ton chauffeur arrive dans 2 min'), findsOneWidget, reason: '700 m of road at 25 km/h');
+    expect(rung, [0], reason: 'he reads two minutes: the phone rings now');
   });
 
   testWidgets('avant le paiement, le temps restant ne fait pas sonner', (tester) async {
@@ -134,7 +145,7 @@ void main() {
     expect(opened, isEmpty, reason: 'nothing to open before an order');
     server.searchState = 'matched';
     server.rideState = 'confirmed';
-    await tester.tap(find.text('Commander · 370 F'));
+    await tester.tap(find.text('Commander · 370\u00a0F'));
     await settle(tester);
     expect(opened, ['touch']);
     await tester.tap(find.text('LT 123 AB'));

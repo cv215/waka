@@ -57,7 +57,7 @@ class _PassengersPageState extends State<PassengersPage> {
     final advance = arrival.advanceXaf ?? 0, rest = p.driverXaf! - advance;
     return switch (arrival.state) {
       'paid' => tr('Arrivé · {driverXaf} F reçus', {'driverXaf': p.driverXaf}),
-      'asked' when due != null => tr('Arrivé · {rest} F bloqués jusqu’à sa réponse, {time} au plus tard sauf problème', {'rest': rest, 'time': clockTime(due)}),
+      'asked' when due != null => tr('Arrivé · {rest} F bloqués jusqu’à sa réponse, {time} au plus tard sauf problème', {'rest': rest, 'time': voyageHour(due)}),
       _ => tr('À bord · {advance} F reçus, {rest} F à l’arrivée', {'advance': advance, 'rest': rest}),
     };
   }

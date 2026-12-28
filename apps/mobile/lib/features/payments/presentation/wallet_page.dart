@@ -307,9 +307,9 @@ class _WalletPageState extends State<WalletPage> {
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              pocket(tr('Crédit Ouimoon'), wallet.creditXaf, tr('Paie tes courses · frais au retrait')),
+              pocket(tr('Crédit Ouimoon'), wallet.creditXaf, tr('Pour payer tes courses. Frais au retrait.')),
               const SizedBox(width: 12),
-              pocket(tr('Mes gains'), wallet.earningsXaf, tr('Chauffeur, parrainage · frais au retrait')),
+              pocket(tr('Mes gains'), wallet.earningsXaf, tr('Conduite et parrainage. Frais au retrait.')),
             ]),
           ),
           if (_held case final held? when held.totalXaf > 0)

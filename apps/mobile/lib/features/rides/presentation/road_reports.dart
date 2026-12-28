@@ -20,9 +20,6 @@ String roadKindLabel(String kind) => switch (kind) {
   _ => tr('Signalement'),
 };
 
-/// The button « Signaler sur la route », the same in the three themes (a warning colour).
-const roadOrange = Color(0xFFF59E0B);
-
 /// The reports the map draws, passed down to it without changing every map's signature; [onTap] opens one.
 class RoadMarks extends InheritedWidget {
   const RoadMarks({super.key, required this.reports, required this.onTap, required super.child});
@@ -61,7 +58,8 @@ String spokenDistance(double metres) {
   return tr('{n} kilomètres', {'n': decimalText(km, 1)});
 }
 
-/// The one button: a round warning button on the side of the map, a thumb away, that opens the four kinds.
+/// The one button: a round button on the side of the map, a thumb away, that opens the four kinds. In the ink of the theme:
+/// amber is a traffic jam on this map, never a button.
 class RoadReportButton extends StatelessWidget {
   const RoadReportButton({super.key, required this.onReport, this.enabled = true});
   final ValueChanged<String> onReport;
@@ -72,7 +70,7 @@ class RoadReportButton extends StatelessWidget {
     button: true,
     label: tr('Signaler sur la route'),
     child: Material(
-      color: roadOrange,
+      color: Theme.of(context).colorScheme.onSurface,
       shape: const CircleBorder(),
       elevation: 4,
       child: InkWell(
@@ -81,8 +79,8 @@ class RoadReportButton extends StatelessWidget {
           final kind = await chooseRoadKind(context);
           if (kind != null) onReport(kind);
         },
-        child: const SizedBox(width: 56, height: 56,
-            child: Icon(Icons.campaign_rounded, color: Color(0xFF1A1200), size: 28)),
+        child: SizedBox(width: 56, height: 56,
+            child: Icon(Icons.campaign_rounded, color: Theme.of(context).colorScheme.surface, size: 28)),
       ),
     ),
   );
@@ -116,7 +114,7 @@ Future<String?> chooseRoadKind(BuildContext context) => showModalBottomSheet<Str
       Row(children: [choice('traffic'), choice('accident')]),
       Row(children: [choice('check'), choice('camera')]),
       Padding(padding: const EdgeInsets.fromLTRB(6, 8, 6, 0), child: Text(
-          tr('Les autres chauffeurs sont prévenus dès que deux chauffeurs ont signalé la même chose. Personne ne sait qui a signalé.'),
+          tr('Les autres chauffeurs sont prévenus dès que deux chauffeurs ont signalé la même chose. Un « ? » sur la carte : un seul l’a signalé, à confirmer. Personne ne sait qui a signalé.'),
           style: theme.textTheme.bodySmall)),
     ])));
   },

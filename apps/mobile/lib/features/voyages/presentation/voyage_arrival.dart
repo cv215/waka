@@ -73,7 +73,7 @@ class ArrivalQuestion extends StatelessWidget {
         Text(reported ? tr('Problème signalé : l’argent de ton chauffeur est bloqué, l’assistance décide. Si tout est réglé, dis que tu es arrivé.')
             : due == null ? tr('Ton oui paie ton chauffeur. Un problème ? Signale-le avant.')
             : tr('Ton oui paie ton chauffeur. Sans réponse ni signalement, il est payé {when}.',
-                {'when': tr('{day} à {time}', {'day': _dayLabel(due.toLocal()).toLowerCase(), 'time': clockTime(due)})}),
+                {'when': tr('{day} à {time}', {'day': _dayLabel(due.toLocal()).toLowerCase(), 'time': voyageHour(due)})}),
             style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
         const SizedBox(height: 10),
         FilledButton.icon(onPressed: busy ? null : onConfirm, icon: const Icon(Icons.check), label: Text(tr('Je suis bien arrivé'))),
@@ -169,7 +169,7 @@ class _SeatMeetingCardState extends State<SeatMeetingCard> {
     final pickup = meeting.pickup, state = pickup?.state, strong = theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600);
     return Padding(padding: const EdgeInsets.only(top: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (state == 'accepted') ...[
-        Text(tr('Ton chauffeur passe te chercher à {time}', {'time': clockTime(pickup!.pickupAt!)}), style: strong),
+        Text(tr('Ton chauffeur passe te chercher à {time}', {'time': voyageHour(pickup!.pickupAt!)}), style: strong),
         if (pickup.place != null) Text(pickup.place!, style: soft),
         Text(tr('Donne-lui ton code quand tu montes.'), style: soft),
       ] else if (meeting.place != null) ...[
@@ -285,7 +285,7 @@ class _DriverMeetingsCardState extends State<DriverMeetingsCard> {
     if (hour == null || !mounted) return;
     final at = pickupMoment(hour, boards);
     if (at.isAfter(boards.toLocal()) || at.isBefore(boards.toLocal().subtract(const Duration(hours: 3))) || at.isBefore(DateTime.now())) {
-      setState(() => _message = tr('Choisis une heure à venir, dans les 3 h avant le départ de {time}.', {'time': clockTime(boards)}));
+      setState(() => _message = tr('Choisis une heure à venir, dans les 3 h avant le départ de {time}.', {'time': voyageHour(boards)}));
       return;
     }
     await _call((gateway, session, client) => gateway.answerPickup(session, client, _id, pickup.reservationId, at.toUtc()));
@@ -313,14 +313,14 @@ class _DriverMeetingsCardState extends State<DriverMeetingsCard> {
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.place_outlined),
           title: Text(meetings.places[i] ?? stops[i].place),
-          subtitle: Text(meetings.places[i] == null ? tr('Précise le lieu exact du rendez-vous') : '${stops[i].place} · ${clockTime(stops[i].plannedAt)}'),
+          subtitle: Text(meetings.places[i] == null ? tr('Précise le lieu exact du rendez-vous') : '${stops[i].place} · ${voyageHour(stops[i].plannedAt)}'),
           trailing: now.isAfter(stops[i].plannedAt.add(const Duration(hours: 12))) ? null
               : TextButton(onPressed: _busy ? null : () => _place(i, meetings.places[i]), child: Text(tr(meetings.places[i] == null ? 'Préciser' : 'Changer'))),
         ),
       for (final pickup in meetings.pickups) ...[
         const Divider(),
         if (pickup.state == 'accepted') ...[
-          Text(tr('Tu passes chercher un passager à {time}', {'time': clockTime(pickup.pickupAt!)}), style: theme.textTheme.bodyLarge),
+          Text(tr('Tu passes chercher un passager à {time}', {'time': voyageHour(pickup.pickupAt!)}), style: theme.textTheme.bodyLarge),
           if (pickup.place != null) Text(pickup.place!, style: soft),
           Text(tr('Demande-lui son code quand il monte.'), style: soft),
         ] else ...[

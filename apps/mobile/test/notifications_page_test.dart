@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/app_variant.dart';
 import 'package:waka_mobile/core/presentation/preference_store.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
@@ -129,6 +130,17 @@ void main() {
     await ringForRides(login, phone: PhoneFixture());
     await ringForRides(login, phone: PhoneFixture(available: false, answer: phoneToken));
     expect(gateway.registered, hasLength(1));
+  });
+
+  testWidgets('chez le chauffeur, la page parle de ses courses, pas de « chauffeurs près de toi »', (tester) async {
+    final before = appVariant;
+    addTearDown(() => appVariant = before);
+    appVariant = AppVariant.driver;
+    final (login, _) = await signedIn(tester);
+    await tester.pumpWidget(MaterialApp(home: NotificationsPage(login: login, phone: PhoneFixture())));
+    await settle(tester);
+    expect(find.textContaining('Nouvelles courses, messages et demandes de voyage'), findsOneWidget);
+    expect(find.textContaining('chauffeurs près de toi'), findsNothing);
   });
 
   testWidgets('« Activité et bons plans » : la permission est demandée au moment d’activer, puis le téléphone est inscrit (fondateur, '

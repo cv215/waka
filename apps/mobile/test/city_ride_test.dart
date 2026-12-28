@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
@@ -12,6 +14,7 @@ import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/rides/presentation/road_reports.dart' show metresBetween;
 import 'package:waka_mobile/features/rides/application/maps_setting.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 
@@ -142,6 +145,14 @@ class RideFixture extends PayFixture implements RideGateway, DriverWayGateway {
   Future<CityRideView> cityRide(LoginSession s, String c, String id) async => CityRideView.parse(rideJson());
   /// The road of the driver on his way (null: none), and whether the server refuses to answer.
   List<RidePoint>? way = const [RidePoint(3.87, 11.52), RidePoint(3.868, 11.518)];
+  /// A road of [metres] from the car to where it goes, one bend on the way: the minutes are counted on it.
+  static List<RidePoint> roadOf(double metres, {bool aboard = false}) {
+    const car = RidePoint(3.87, 11.52), pickup = RidePoint(3.8667, 11.5167), dropoff = RidePoint(3.8935, 11.509);
+    final goal = aboard ? dropoff : pickup, straight = metresBetween(car, goal);
+    final aside = math.sqrt(metres * metres - straight * straight) / 2 / straight;
+    final up = goal.latitude - car.latitude, right = goal.longitude - car.longitude;
+    return [car, RidePoint(car.latitude + up / 2 + right * aside, car.longitude + right / 2 - up * aside), goal];
+  }
   bool wayFails = false;
   @override
   Future<List<RidePoint>?> driverWay(LoginSession s, String c, String id) async {
@@ -399,6 +410,7 @@ void main() {
     expect(_guidance?.$1, isTrue);
     server.rideState = 'boarded';
     server.etaSeconds = 600;
+    server.way = RideFixture.roadOf(4100, aboard: true);
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
     expect(_guidance?.$2, const RidePoint(3.8935, 11.509));
@@ -496,9 +508,9 @@ void main() {
     expect([server.lastNear?.latitude, server.lastNear?.longitude], [3.8667, 11.5167], reason: 'the search is told where the phone is');
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
-    expect(find.text('370 F'), findsOneWidget);
-    expect(find.text('4 625 F'), findsOneWidget, reason: 'both prices at once');
-    expect(find.text('Commander · 370 F'), findsOneWidget);
+    expect(find.text('370\u00a0F'), findsOneWidget);
+    expect(find.text('4 625\u00a0F'), findsOneWidget, reason: 'both prices at once');
+    expect(find.text('Commander · 370\u00a0F'), findsOneWidget);
     expect(find.textContaining('3,7 km'), findsOneWidget);
     expect(find.text('carte DA client:3'), findsOneWidget, reason: 'the trip by road');
     expect(server.rideCalls.where((c) => c.startsWith('quote:')),
@@ -507,14 +519,14 @@ void main() {
 
     await tester.tap(find.text('VIP'));
     await settle(tester);
-    expect(find.text('Commander · 4 625 F'), findsOneWidget);
+    expect(find.text('Commander · 4 625\u00a0F'), findsOneWidget);
     await tester.tap(find.text('Partagé'));
     await tester.tap(find.byKey(const ValueKey('personnes-2')));
     await settle(tester);
-    expect(find.text('Commander · 740 F'), findsOneWidget, reason: 'two places, priced again by the server');
+    expect(find.text('Commander · 740\u00a0F'), findsOneWidget, reason: 'two places, priced again by the server');
 
     server.searchState = 'searching';
-    await tester.tap(find.text('Commander · 740 F'));
+    await tester.tap(find.text('Commander · 740\u00a0F'));
     await tester.pump();
     await tester.pump();
     expect(find.text('Recherche d’un chauffeur…'), findsOneWidget);
@@ -522,7 +534,7 @@ void main() {
     expect(find.text('Ma position'), findsOneWidget);
     expect(find.text('Destination'), findsOneWidget);
     expect(find.text('Bastos'), findsOneWidget);
-    expect(find.text('Partagé · 740 F'), findsOneWidget);
+    expect(find.text('Partagé · 740\u00a0F'), findsOneWidget);
     expect(find.text('Annuler'), findsOneWidget);
     expect(find.text('carte DA client:3'), findsOneWidget);
     server.searchState = 'matched';
@@ -534,11 +546,11 @@ void main() {
     // Founder, 16 December 2026 (his tester: « est-ce que le chauffeur peut ne plus venir ? »): said just above the button.
     final promise = find.text('Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.');
     expect(promise, findsOneWidget);
-    expect(tester.getBottomLeft(promise).dy, lessThanOrEqualTo(tester.getTopLeft(find.widgetWithText(FilledButton, 'Payer 370 F')).dy));
-    await tester.tap(find.text('Payer 370 F'));
+    expect(tester.getBottomLeft(promise).dy, lessThanOrEqualTo(tester.getTopLeft(find.widgetWithText(FilledButton, 'Payer 370\u00a0F')).dy));
+    await tester.tap(find.text('Payer 370\u00a0F'));
     await settle(tester);
     expect(find.text('Payer la course'), findsOneWidget);
-    expect(find.text('Montant : 370 F'), findsOneWidget, reason: 'the amount is the server ride price');
+    expect(find.text('Montant : 370\u00a0F'), findsOneWidget, reason: 'the amount is the server ride price');
   });
 
   testWidgets('aCaughtLineNeverChangesMap : le tracé d’un prix demandé pour Google disparaît quand la carte passe sur Ouimoon (relecture du 20 décembre 2026)', (tester) async {
@@ -558,7 +570,7 @@ void main() {
   testWidgets('VIP en pause (fondateur, 21 décembre 2026) : la place partagée garde son prix et son bouton, le VIP le dit', (tester) async {
     final (_, server) = await _open(tester, before: (s) => s.paused.add('vip'));
     await _pinDestination(tester);
-    expect(find.text('Commander · 370 F'), findsOneWidget);
+    expect(find.text('Commander · 370\u00a0F'), findsOneWidget);
     expect(find.textContaining('en pause pour le moment'), findsOneWidget);
     // Touched all the same: the shared seat stays the choice, nothing is ordered at a price that does not exist.
     await tester.tap(find.text('VIP'));
@@ -600,7 +612,7 @@ void main() {
     expect(_field(tester, 'champ-depart'), 'Poste centrale');
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
-    expect(find.text('Commander · 370 F'), findsOneWidget, reason: 'one touch on a recent place gives the prices');
+    expect(find.text('Commander · 370\u00a0F'), findsOneWidget, reason: 'one touch on a recent place gives the prices');
     expect(server.rideCalls.last, startsWith('quote:vip:1:{latitude: 3.8667, longitude: 11.5167}'));
   });
 
@@ -649,7 +661,7 @@ void main() {
     _centre!(const RidePoint(3.8935, 11.509));
     await tester.tap(find.text('Confirmer la destination'));
     await settle(tester);
-    expect(find.text('Commander · 370 F'), findsOneWidget);
+    expect(find.text('Commander · 370\u00a0F'), findsOneWidget);
     expect(server.rideCalls.last, endsWith('{latitude: 3.8935, longitude: 11.509}'));
     await tester.tap(find.byTooltip('Retour'));
     await settle(tester);
@@ -728,19 +740,19 @@ void main() {
     server.offline = true;
     await _pinDestination(tester);
     expect(find.text('Pas de connexion'), findsOneWidget);
-    expect(find.text('Commander · 370 F'), findsNothing, reason: 'no price without the server');
+    expect(find.text('Commander · 370\u00a0F'), findsNothing, reason: 'no price without the server');
     server.offline = false;
     await tester.tap(find.text('Réessayer'));
     await settle(tester);
     expect(find.text('Pas de connexion'), findsNothing);
-    expect(find.text('Commander · 370 F'), findsOneWidget);
+    expect(find.text('Commander · 370\u00a0F'), findsOneWidget);
   });
 
   testWidgets('aucun chauffeur à temps : « Chercher encore » relance une nouvelle recherche', (tester) async {
     final (_, server) = await _open(tester);
     await _pinDestination(tester);
     server.searchState = 'expired';
-    await tester.tap(find.text('Commander · 370 F'));
+    await tester.tap(find.text('Commander · 370\u00a0F'));
     await settle(tester);
     expect(find.text('Aucun chauffeur disponible pour l’instant.'), findsOneWidget);
     expect(find.text('Partagé · une place'), findsOneWidget, reason: 'what was ordered stays in view');
@@ -795,7 +807,7 @@ void main() {
 
   testWidgets('« arrive dans 4 min » se met à jour tout seul, puis à bord « Arrivée dans 10 min »', (tester) async {
     final (_, server) = await _open(tester, pollEvery: const Duration(seconds: 1),
-        before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 240; });
+        before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 240; server.way = null; });
     expect(find.text('Ton chauffeur arrive dans 4 min'), findsOneWidget);
     server.etaSeconds = 150;
     await tester.pump(const Duration(seconds: 1));
@@ -803,6 +815,7 @@ void main() {
     expect(find.text('Ton chauffeur arrive dans 3 min'), findsOneWidget, reason: 'without a touch, at the next reading');
     server.rideState = 'boarded';
     server.etaSeconds = 600;
+    server.way = RideFixture.roadOf(4100, aboard: true);
     await tester.pump(const Duration(seconds: 1));
     await settle(tester);
     expect(find.text('Arrivée dans 10 min'), findsOneWidget);
@@ -844,7 +857,7 @@ void main() {
     await _pinDestination(tester);
     server.searchState = 'matched';
     server.rideState = 'confirmed';
-    await tester.tap(find.text('Commander · 370 F'));
+    await tester.tap(find.text('Commander · 370\u00a0F'));
     await settle(tester);
     expect(find.text('Ton chauffeur arrive'), findsOneWidget);
     await tester.tap(find.text('Annuler la course'));
@@ -858,7 +871,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Annuler la course'));
     await settle(tester);
     expect(find.text('Course annulée.'), findsOneWidget);
-    expect(find.text('370 F · remboursé : 370 F'), findsOneWidget);
+    expect(find.text('370\u00a0F · remboursé : 370\u00a0F'), findsOneWidget);
     await tester.tap(find.text('Nouvelle course'));
     await settle(tester);
     expect(find.text('Où vas-tu ?'), findsOneWidget);
@@ -886,9 +899,9 @@ void main() {
       await _open(tester, size: size, inShell: true, theme: buildWakaTheme(), before: (server) => server.inProgress = true);
       _fullyVisible(tester, 'Chauffeur trouvé : paie pour confirmer');
       _fullyVisible(tester, 'Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.');
-      final pay = tester.getRect(find.widgetWithText(FilledButton, 'Payer 370 F'));
+      final pay = tester.getRect(find.widgetWithText(FilledButton, 'Payer 370\u00a0F'));
       expect(pay.bottom, lessThanOrEqualTo(tester.getRect(find.byType(FloatingTabs)).top), reason: 'the whole button above the tabs');
-      _fullyVisible(tester, 'Payer 370 F');
+      _fullyVisible(tester, 'Payer 370\u00a0F');
     });
   }
 
@@ -903,12 +916,12 @@ void main() {
         await font.load();
       });
       await _open(tester, size: size, inShell: true, theme: buildWakaTheme(),
-          before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 170; });
+          before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 170; server.way = RideFixture.roadOf(1100); });
       _fullyVisible(tester, 'Ton chauffeur arrive dans 3 min');
-      _fullyVisible(tester, '370 F gardés par Ouimoon');
+      _fullyVisible(tester, '370\u00a0F gardés par Ouimoon');
       _fullyVisible(tester, 'Montrer mon QR code');
       _fullyVisible(tester, 'LT 123 AB');
-      expect(tester.getSize(find.ancestor(of: find.text('370 F gardés par Ouimoon'), matching: find.byType(InkWell)).first).height, greaterThanOrEqualTo(40));
+      expect(tester.getSize(find.ancestor(of: find.text('370\u00a0F gardés par Ouimoon'), matching: find.byType(InkWell)).first).height, greaterThanOrEqualTo(40));
       expect(tester.takeException(), isNull);
     });
   }
@@ -918,19 +931,19 @@ void main() {
       final (_, server) = await _open(tester, size: size, inShell: true);
       server.belowYango = true;
       await _pinDestination(tester);
-      expect(find.text('280 F'), findsOneWidget);
-      expect(find.text('650 F'), findsOneWidget);
+      expect(find.text('280\u00a0F'), findsOneWidget);
+      expect(find.text('650\u00a0F'), findsOneWidget);
       expect(find.text('Moins cher pour ton groupe'), findsNothing);
       await tester.ensureVisible(find.byKey(const ValueKey('personnes-2')));
       await tester.tap(find.byKey(const ValueKey('personnes-2')));
       await settle(tester);
-      expect(find.text('Moins cher pour ton groupe'), findsNothing, reason: '560 F for two places, 650 F the car');
+      expect(find.text('Moins cher pour ton groupe'), findsNothing, reason: '560\u00a0F for two places, 650\u00a0F the car');
       await tester.ensureVisible(find.byKey(const ValueKey('personnes-3')));
       await tester.tap(find.byKey(const ValueKey('personnes-3')));
       await settle(tester);
-      expect(find.text('840 F'), findsOneWidget);
+      expect(find.text('840\u00a0F'), findsOneWidget);
       expect(find.text('Moins cher pour ton groupe'), findsOneWidget);
-      expect(find.text('Commander · 840 F'), findsOneWidget, reason: 'advice only: the client keeps his choice');
+      expect(find.text('Commander · 840\u00a0F'), findsOneWidget, reason: 'advice only: the client keeps his choice');
       // Founder, 25 December 2026: four people at most, three behind and one in front.
       expect(find.byKey(const ValueKey('personnes-4')), findsOneWidget);
       expect(find.byKey(const ValueKey('personnes-5')), findsNothing);
@@ -989,13 +1002,13 @@ void main() {
     await _pinDestination(tester);
     expect(tester.widget<RidePreview3D>(find.byType(RidePreview3D)).active, isFalse);
     server.searchState = 'searching';
-    await tester.tap(find.text('Commander · 370 F'));
+    await tester.tap(find.text('Commander · 370\u00a0F'));
     for (var i = 0; i < 4; i++) { await tester.pump(const Duration(milliseconds: 100)); }
     final view = tester.widget<RidePreview3D>(find.byType(RidePreview3D));
     expect(view.active, isTrue);
     expect(view.bottom, greaterThan(140));
     expect(_guidance?.$1, isFalse, reason: 'no driver fix yet');
-    expect(find.text('Partagé · 370 F'), findsOneWidget);
+    expect(find.text('Partagé · 370\u00a0F'), findsOneWidget);
     expect(find.text('Point sur la carte'), findsOneWidget);
     await tester.tap(find.byTooltip('Afficher les onglets'));
     await tester.pump();

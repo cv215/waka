@@ -157,12 +157,12 @@ const darkMapStyle = '['
 
 /// The pickup on the map: a black ring with a white heart; the destination: a black square with a white heart (the
 /// two ends of the line in the search box, as on Uber). White at night, so they stand out on the dark map.
-Future<BitmapDescriptor> _endMark({required bool square, required bool night}) async {
+Future<BitmapDescriptor> _endMark({required bool square, required bool night, double width = 24}) async {
   final recorder = ui.PictureRecorder();
   paintEndMark(Canvas(recorder), square: square, night: night);
   final image = await recorder.endRecording().toImage(48, 48);
   final png = await image.toByteData(format: ui.ImageByteFormat.png);
-  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 24, height: 24);
+  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: width, height: width);
 }
 
 /// The drawing itself, on a 48 × 48 canvas.
@@ -907,7 +907,8 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
   void _drawEnds(bool night) {
     if (_endsNight == night) return;
     _endsNight = night;
-    _endMark(square: false, night: night).then((icon) { if (mounted && _endsNight == night) setState(() => _start = icon); });
+    // A driver waiting for a ride: his own place, larger than the meeting points of the others.
+    _endMark(square: false, night: night, width: RoadMarks.maybeOf(context) == null ? 24 : 38).then((icon) { if (mounted && _endsNight == night) setState(() => _start = icon); });
     _endMark(square: true, night: night).then((icon) { if (mounted && _endsNight == night) setState(() => _end = icon); });
   }
 

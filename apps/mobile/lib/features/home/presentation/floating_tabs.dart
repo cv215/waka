@@ -87,7 +87,7 @@ class _FloatingTabsState extends State<FloatingTabs> {
                 child: ExcludeSemantics(child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
                   decoration: BoxDecoration(
-                    color: i == selected ? scheme.onSurface.withValues(alpha: 0.08) : Colors.transparent,
+                    color: i == selected ? scheme.onSurface.withValues(alpha: scheme.brightness == Brightness.dark ? 0.16 : 0.08) : Colors.transparent,
                     borderRadius: BorderRadius.circular(26),
                     border: Border.all(color: _keyboard && _focused == i ? scheme.onSurface : Colors.transparent, width: 2),
                   ),

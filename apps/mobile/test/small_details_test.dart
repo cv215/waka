@@ -34,17 +34,17 @@ void main() {
   tearDown(() => appLanguage.value = AppLanguage.fr);
 
   test('une somme s’écrit partout pareil, dans une phrase comme seule', () {
-    expect(francs(420), '420 F');
-    expect(francs(1600), '1\u202f600 F');
-    expect(francs(1250000), '1\u202f250\u202f000 F');
-    expect(francs(-1600), '-1\u202f600 F');
-    expect(tr('Tu gagnes {driverXaf} F. Réponds vite.', {'driverXaf': 1600}), 'Tu gagnes 1\u202f600 F. Réponds vite.');
-    expect(tr('Gagne {xaf} F en {year}', {'xaf': 12000, 'year': 2026}), 'Gagne 12\u202f000 F en 2026', reason: 'a year is not a sum');
-    expect(tr('entre {min} et {max} F', {'min': 2000, 'max': 200000}), 'entre 2\u202f000 et 200\u202f000 F');
-    expect(tr('entre {min} et {max} F', {'max': 200000, 'min': 2000}), 'entre 2\u202f000 et 200\u202f000 F');
+    expect(francs(420), '420\u00a0F');
+    expect(francs(1600), '1\u202f600\u00a0F');
+    expect(francs(1250000), '1\u202f250\u202f000\u00a0F');
+    expect(francs(-1600), '-1\u202f600\u00a0F');
+    expect(tr('Tu gagnes {driverXaf} F. Réponds vite.', {'driverXaf': 1600}), 'Tu gagnes 1\u202f600\u00a0F. Réponds vite.');
+    expect(tr('Gagne {xaf} F en {year}', {'xaf': 12000, 'year': 2026}), 'Gagne 12\u202f000\u00a0F en 2026', reason: 'a year is not a sum');
+    expect(tr('entre {min} et {max} F', {'min': 2000, 'max': 200000}), 'entre 2\u202f000 et 200\u202f000\u00a0F');
+    expect(tr('entre {min} et {max} F', {'max': 200000, 'min': 2000}), 'entre 2\u202f000 et 200\u202f000\u00a0F');
     expect(tr('{n} Francs', {'n': 1600}), '1600 Francs', reason: 'only the sign F');
     appLanguage.value = AppLanguage.en;
-    expect(tr('Tu gagnes {driverXaf} F. Réponds vite.', {'driverXaf': 1600}), 'You earn 1\u202f600 F. Answer quickly.');
+    expect(tr('Tu gagnes {driverXaf} F. Réponds vite.', {'driverXaf': 1600}), 'You earn 1\u202f600\u00a0F. Answer quickly.');
   });
 
   test('« 1 place », « 3 places », en anglais aussi', () {

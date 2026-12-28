@@ -53,8 +53,8 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
           if (v.times case final times?)
             for (var i = 1; i < v.stops.length - 1; i++)
               if (times[i].waitMinutes > 0)
-                Text(tr('{place} : arrivée {at}, reprise {leaves}', {'place': v.stops[i].place, 'at': clockTime(times[i].arrivesAt),
-                  'leaves': clockTime(v.stops[i].plannedAt)}), style: theme.textTheme.bodyMedium),
+                Text(tr('{place} : arrivée {at}, reprise {leaves}', {'place': v.stops[i].place, 'at': voyageHour(times[i].arrivesAt),
+                  'leaves': voyageHour(v.stops[i].plannedAt)}), style: theme.textTheme.bodyMedium),
         ]))),
         if (_plan case final plan?)
           RoadCard(plan: plan, from: _from, to: _to, mapBuilder: widget.mapBuilder, arrival: v.times == null ? null : v.arrivesAt(_to)),

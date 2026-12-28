@@ -247,8 +247,11 @@ class _PayDialogState extends State<PayDialog> {
   @override
   Widget build(BuildContext context) {
     final payment = _payment, wallet = _wallet;
+    Widget choice(String value, String label) => RadioListTile<String>(value: value, title: Text(label), contentPadding: EdgeInsets.zero,
+        visualDensity: const VisualDensity(vertical: -2));
     return AlertDialog(
-      title: Text(widget.title ?? tr('Payer')),
+      title: Text(payment?.state == 'succeeded' && (payment!.applied || _topup)
+          ? _topup ? tr('Recharge faite') : tr('C’est payé') : widget.title ?? tr('Payer')),
       content: DialogBody(notice: _message, asked: _asked, children: [
         Text(tr('Montant : {amountXaf} F', {'amountXaf': widget.amountXaf}), style: Theme.of(context).textTheme.titleMedium),
         if (_topup) Text(tr('Aucun frais à la recharge.')),
@@ -259,18 +262,19 @@ class _PayDialogState extends State<PayDialog> {
             onChanged: (value) => setState(() => _method = value!),
             child: Column(children: [
               for (final entry in operatorLabels.entries)
-                RadioListTile<String>(value: entry.key, title: Text(entry.value)),
+                choice(entry.key, entry.value),
+              // Right under the operators: seen without scrolling on a small phone.
+              if (operatorLabels.containsKey(_method))
+                Padding(padding: const EdgeInsets.only(top: 4), child: TextField(controller: _phone, keyboardType: TextInputType.phone,
+                    maxLength: 16, decoration: InputDecoration(labelText: tr('Numéro qui paie'), hintText: '6XX XX XX XX', counterText: ''))),
               if (!_topup) ...[
-                RadioListTile<String>(value: 'credit', title: Text(wallet == null ? tr('Mon crédit Ouimoon')
-                    : tr('Mon crédit Ouimoon ({creditXaf} F)', {'creditXaf': wallet.creditXaf}))),
-                RadioListTile<String>(value: 'earnings', title: Text(wallet == null ? tr('Mes gains')
-                    : tr('Mes gains ({earningsXaf} F)', {'earningsXaf': wallet.earningsXaf}))),
+                choice('credit', wallet == null ? tr('Mon crédit Ouimoon')
+                    : tr('Mon crédit Ouimoon ({creditXaf} F)', {'creditXaf': wallet.creditXaf})),
+                choice('earnings', wallet == null ? tr('Mes gains')
+                    : tr('Mes gains ({earningsXaf} F)', {'earningsXaf': wallet.earningsXaf})),
               ],
             ]),
           ),
-          if (operatorLabels.containsKey(_method))
-            TextField(controller: _phone, keyboardType: TextInputType.phone, maxLength: 16,
-                decoration: InputDecoration(labelText: tr('Numéro qui paie (6XXXXXXXX)'))),
         ],
         if (payment != null && _existing && payment.pending && payment.paymentId == _givenUp)
           Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(tr('Mobile Money a déjà été sollicité autant que possible pour ce paiement : personne d’autre ne recevra de demande pour l’instant. Attends la réponse, ou paie avec ton crédit Ouimoon.')))
@@ -300,8 +304,9 @@ class _PayDialogState extends State<PayDialog> {
         TextButton(onPressed: () => Navigator.of(context).pop(payment), child: Text(payment == null ? tr('Annuler') : tr('Fermer'))),
         if (payment == null) FilledButton(onPressed: _busy ? null : _pay, child: Text(tr('Payer {amountXaf} F', {'amountXaf': widget.amountXaf}))),
         if (payment != null && payment.pending && payment.checkoutUrl != null)
-          OutlinedButton(onPressed: () => _openPage(payment.checkoutUrl!), child: Text(tr('Ouvrir la page de paiement'))),
-        if (payment != null && payment.pending) FilledButton(onPressed: _busy ? null : _check, child: Text(tr('Vérifier'))),
+          FilledButton(onPressed: () => _openPage(payment.checkoutUrl!), child: Text(tr('Ouvrir la page de paiement'))),
+        // Ouimoon already checks by itself: never the first thing to do.
+        if (payment != null && payment.pending) OutlinedButton(onPressed: _busy ? null : _check, child: Text(tr('Vérifier'))),
         // Refused or cancelled on the phone (wrong number, not enough money): nothing was taken, try again here.
         if (payment != null && payment.state == 'failed')
           FilledButton(onPressed: _busy ? null : () => setState(() { _payment = null; _polls = 0; _newKey(); _existing = false; _openedFor = null; }),

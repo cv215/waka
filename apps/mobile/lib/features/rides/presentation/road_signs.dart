@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 
 /// Founder, 28 December 2026: each kind of alert has its own sign on the map, told in one look by its colour and by its
 /// outline (in full sun, or by who does not tell the colours apart): a jam is an amber square with cars in line, an
-/// accident a red burst with a car knocked askew, a road check a blue badge, a speed camera a violet disc with a camera.
+/// accident a red burst with a car knocked askew, a road check a blue badge, a speed camera a violet
+/// diamond with a camera (never a disc: the hotels and the shops of the map are discs, some of them violet).
 /// The colour no longer says « confirmed »: a report by one driver only carries a small « ? ».
 Color roadKindColour(String kind) => switch (kind) {
   'traffic' => const Color(0xFFF59E0B),
@@ -56,11 +57,16 @@ void paintRoadSign(Canvas canvas, String kind, {required bool confirmed}) {
     case 'check':
       canvas.drawPath(_star(const Offset(24, 23.2), 5, 9.6, 4.1), ink);
     case 'camera':
+      canvas.save();
+      canvas.translate(24, 24);
+      canvas.scale(.86);
+      canvas.translate(-24, -23.9);
       canvas.drawPath(Path.combine(PathOperation.union,
           Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(12.4, 18, 23.2, 15.4), const Radius.circular(3.4))),
           Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(18.6, 14.4, 10.8, 7), const Radius.circular(2.2)))), ink);
       canvas.drawCircle(const Offset(24, 25.6), 5.5, Paint()..color = colour);
       canvas.drawCircle(const Offset(24, 25.6), 2.5, ink);
+      canvas.restore();
     default:
       canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(22, 13, 4, 14), const Radius.circular(2)), ink);
       canvas.drawCircle(const Offset(24, 32.6), 2.5, ink);
@@ -80,6 +86,16 @@ Path _outline(String kind) => switch (kind) {
     ..cubicTo(15, 39.4, 8.6, 32, 8.6, 22)
     ..lineTo(8.6, 9.6)
     ..cubicTo(14.4, 9.4, 19.6, 8, 24, 4.6)
+    ..close(),
+  'camera' => Path()
+    ..moveTo(20.6, 4.9)
+    ..quadraticBezierTo(24, 1.5, 27.4, 4.9)
+    ..lineTo(43.1, 20.6)
+    ..quadraticBezierTo(46.5, 24, 43.1, 27.4)
+    ..lineTo(27.4, 43.1)
+    ..quadraticBezierTo(24, 46.5, 20.6, 43.1)
+    ..lineTo(4.9, 27.4)
+    ..quadraticBezierTo(1.5, 24, 4.9, 20.6)
     ..close(),
   _ => Path()..addOval(Rect.fromCircle(center: const Offset(24, 24), radius: 18.6)),
 };

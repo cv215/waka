@@ -155,13 +155,14 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
       indicatorShape: RoundedRectangleBorder(borderRadius: small),
       surfaceTintColor: Colors.transparent,
     ),
+    // At night a black sheet on a dimmed black page had no edge: one step lighter.
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: scheme.surface,
+      backgroundColor: dark ? scheme.surfaceContainer : scheme.surface,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(OuimoonRadius.large))),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: scheme.surface,
+      backgroundColor: dark ? scheme.surfaceContainer : scheme.surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.large)),
     ),

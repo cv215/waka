@@ -251,7 +251,7 @@ void main() {
     await tester.tap(find.text('Terminer la course'));
     await settle(tester);
     expect(find.text('Terminer loin de l’arrivée ?'), findsOneWidget);
-    expect(find.textContaining('tes 333 F'), findsOneWidget);
+    expect(find.textContaining('tes 333\u00a0F'), findsOneWidget);
     await tester.tap(find.text('Continuer la course'));
     await settle(tester);
     expect(server.driverCalls, isNot(contains('action:finish:-')));
@@ -303,12 +303,12 @@ void main() {
     expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
     await tester.tap(find.text('Activité'));
     await settle(tester);
-    await tester.tap(find.textContaining('450 F'));
+    await tester.tap(find.textContaining('450\u00a0F'));
     await settle(tester);
     expect(find.text('Dire si je suis bien arrivé'), findsNothing, reason: 'another ride');
     await tester.pageBack();
     await settle(tester);
-    await tester.tap(find.textContaining('320 F'));
+    await tester.tap(find.textContaining('320\u00a0F'));
     await settle(tester);
     await tester.tap(find.text('Dire si je suis bien arrivé'));
     await settle(tester);
@@ -323,8 +323,8 @@ void main() {
       _row(role: 'driver', driverXaf: 279), {..._row(role: 'driver', state: 'disputed', driverXaf: 333), 'reservationId': _incident}, _row()]);
     await tester.pumpWidget(MaterialApp(home: WalletPage(login: login)));
     await settle(tester);
-    expect(find.text('279 F attendent la réponse de ton client.'), findsOneWidget);
-    expect(find.text('333 F attendent la décision de l’assistance.'), findsOneWidget);
+    expect(find.text('279\u00a0F attendent la réponse de ton client.'), findsOneWidget);
+    expect(find.text('333\u00a0F attendent la décision de l’assistance.'), findsOneWidget);
   });
 
   testWidgets('Mon argent : plusieurs courses qui attendent font une ligne, pas une chacune', (tester) async {
@@ -333,8 +333,8 @@ void main() {
       _row(role: 'driver', state: 'disputed', driverXaf: 333), _row(id: _incident, role: 'driver', state: 'disputed', driverXaf: 195)]);
     await tester.pumpWidget(MaterialApp(home: WalletPage(login: login)));
     await settle(tester);
-    expect(find.text('474 F attendent la réponse de tes clients.'), findsOneWidget);
-    expect(find.text('528 F attendent la décision de l’assistance.'), findsOneWidget);
+    expect(find.text('474\u00a0F attendent la réponse de tes clients.'), findsOneWidget);
+    expect(find.text('528\u00a0F attendent la décision de l’assistance.'), findsOneWidget);
     expect(find.textContaining('attendent'), findsNWidgets(2));
   });
 }

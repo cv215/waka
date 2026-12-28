@@ -22,7 +22,7 @@ Map<String, Object?> months(List<Object?> list) => {'agreed': 7, 'nextAt': '2027
 void main() {
   const path = 'GET /api/v1/admin/monthly-offers', decide = 'POST /api/v1/admin/monthly-offers/$offerId/decisions';
 
-  test('lecture stricte : plus du cinquième de ce qui est rapporté, plus de 500 000 F ou un compte en trop sont refusés', () {
+  test('lecture stricte : plus du cinquième de ce qui est rapporté, plus de 500 000\u00a0F ou un compte en trop sont refusés', () {
     final good = MonthlyCampaign.parse(campaign());
     expect((good.offeredXaf, good.mayDecide, good.offers), (450, true, 3));
     expect(MonthlyCampaign.parse(campaign(state: 'none')).id, isNull);
@@ -58,14 +58,14 @@ void main() {
     expect(find.text('7 passagers ont activé « Mes offres sur mesure ». Prochain calcul : le 1er février à 6 h, heure du Cameroun.'), findsOneWidget);
     expect(find.text('Janvier 2027'), findsOneWidget);
     expect(find.text('En attente d’accord'), findsOneWidget);
-    expect(find.text('450 F au plus'), findsOneWidget);
-    expect(find.text('3 passagers · 5 courses · 200 F au plus pour une même personne'), findsOneWidget);
-    expect(find.text('4 passagers ont rapporté 2\u202f500 F à Ouimoon en décembre, frais de paiement déduits'), findsOneWidget);
+    expect(find.text('450\u00a0F au plus'), findsOneWidget);
+    expect(find.text('3 passagers · 5 courses · 200\u00a0F au plus pour une même personne'), findsOneWidget);
+    expect(find.text('4 passagers ont rapporté 2\u202f500\u00a0F à Ouimoon en décembre, frais de paiement déduits'), findsOneWidget);
 
     await tester.tap(find.text('Accorder la remise'));
     await tester.pumpAndSettle();
     expect(find.text('Accorder la remise de janvier\u00a0?'), findsOneWidget);
-    expect(find.textContaining('Ouimoon paiera 450 F au plus'), findsOneWidget);
+    expect(find.textContaining('Ouimoon paiera 450\u00a0F au plus'), findsOneWidget);
     await tester.tap(find.text('Annuler'));
     await settle(tester);
     expect(sent(server), isEmpty);
@@ -75,7 +75,7 @@ void main() {
     await settle(tester);
     expect(find.text('Remise accordée.'), findsOneWidget);
     expect(find.text('En cours'), findsOneWidget);
-    expect(find.text('100 F utilisés sur 450 F au plus'), findsOneWidget);
+    expect(find.text('100\u00a0F utilisés sur 450\u00a0F au plus'), findsOneWidget);
     expect(find.text('1 course avec la remise'), findsOneWidget);
     expect(find.text('Accorder la remise'), findsNothing);
 
@@ -136,7 +136,7 @@ void main() {
     }))!;
     final own = await found(['HABILITATIONS', 'PROMOTION_APPROVAL']);
     expect(own.map((t) => (t.title, t.section)), [('Remise du mois à accorder', AdminSection.promotions)]);
-    expect(own.single.detail, startsWith('450 F au plus · calculée'));
+    expect(own.single.detail, startsWith('450\u00a0F au plus · calculée'));
     expect(await found(['PROMOTION_APPROVAL', 'FINANCE']), isEmpty);
   });
 }

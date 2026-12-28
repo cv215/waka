@@ -127,7 +127,7 @@ class _UrgencySheetState extends State<_UrgencySheet> {
         ? (Icons.error_outline, ouimoonError, teamAlertFailure(problem, retrying: team.sending))
         : team.sending ? (Icons.sync, theme.colorScheme.onSurfaceVariant, tr('On prévient l’équipe Ouimoon…'))
         : told != null ? (Icons.check_circle_outline, theme.colorScheme.primary, [
-            tr('L’équipe Ouimoon est prévenue ({hour}).', {'hour': TimeOfDay.fromDateTime(told.toLocal()).format(context)}),
+            tr('L’équipe Ouimoon est prévenue ({hour}).', {'hour': clockTime(told.toLocal())}),
             if (team.located) tr('Elle a reçu ta position.') else if (!team.locating) tr('Elle n’a pas ta position : ton téléphone ne l’a pas donnée.'),
           ].join(' '))
         : (null, null, null);

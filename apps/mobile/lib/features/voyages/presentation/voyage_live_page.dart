@@ -220,7 +220,7 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
       ],
       if (standing != null)
         line(tr('Escale à {place} : reprise de la route vers {hour}.',
-            {'place': live.stops[standing].place, 'hour': clockTime(live.timings[standing].expectedLeave)})),
+            {'place': live.stops[standing].place, 'hour': voyageHour(live.timings[standing].expectedLeave)})),
       if (live.stillSince != null)
         line(tr('La voiture est à l’arrêt depuis {time}.', {'time': roadTimeText(now.difference(live.stillSince!))})),
       if (own)
@@ -242,9 +242,9 @@ String _expected(VoyageLive live, int goal, String place) {
   }
   final timing = live.timings[goal];
   return timing.expectedArrival.difference(timing.arrivesAt).inMinutes.abs() < 1
-      ? tr('Arrivée à {place} vers {at}', {'place': place, 'at': clockTime(timing.arrivesAt)})
+      ? tr('Arrivée à {place} vers {at}', {'place': place, 'at': voyageHour(timing.arrivesAt)})
       : tr('Arrivée à {place} vers {at} (prévu {planned})',
-          {'place': place, 'at': clockTime(timing.expectedArrival), 'planned': clockTime(timing.arrivesAt)});
+          {'place': place, 'at': voyageHour(timing.expectedArrival), 'planned': voyageHour(timing.arrivesAt)});
 }
 
 /// « Je repars d’Edéa », « Je repars de Douala ».
@@ -463,7 +463,7 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
     return [
       Text(tr('Tu es en route'), style: theme.textTheme.titleMedium),
       if (at?.arrivedAt != null)
-        Text(tr('Escale à {place} : reprise de la route vers {hour}.', {'place': stops[next!].place, 'hour': clockTime(at!.expectedLeave)}),
+        Text(tr('Escale à {place} : reprise de la route vers {hour}.', {'place': stops[next!].place, 'hour': voyageHour(at!.expectedLeave)}),
             style: theme.textTheme.bodyLarge)
       else if (arrival != null)
         Text(tr('{place} dans environ {time} (vers {hour})', {'place': stops[goal].place, 'time': roadTimeText(arrival.left),

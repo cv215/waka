@@ -201,7 +201,7 @@ void main() {
     await tester.runAsync(board.load);
     expect(board.problems, isEmpty);
     final tasks = board.tasks!;
-    expect(tasks.map((t) => t.title), ['Remboursement · 1\u202f500 F', 'Retard signalé', 'Objet oublié']);
+    expect(tasks.map((t) => t.title), ['Remboursement · 1\u202f500\u00a0F', 'Retard signalé', 'Objet oublié']);
     expect(tasks.first.detail, startsWith('Course en ville · chauffeur en tort · décidé il y a 2 j'));
     expect(tasks.first.section, AdminSection.finance);
     expect(tasks.first.urgency, Urgency.urgent, reason: 'deux jours d’attente : rouge, comme le reste');
@@ -263,7 +263,7 @@ void main() {
     await show(tester, s, const Size(360, 740));
     // K103: the figures come first; the emergency is said at once, and its line waits under them.
     expect(find.text('1 urgence').hitTestable(), findsOneWidget);
-    expect(find.text('45\u00a0230 F').hitTestable(), findsOneWidget);
+    expect(find.text('45\u00a0230\u00a0F').hitTestable(), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Candidature taxi'), 160, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     expect(find.text('1 à traiter'), findsOneWidget);

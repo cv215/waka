@@ -143,7 +143,7 @@ void main() {
     gps.complete(const RidePoint(3.8667, 11.5167));
     await settle(tester);
     expect(server.rideCalls.where((c) => c.startsWith('quote:')), hasLength(2), reason: 'both prices, as soon as the pickup is known');
-    expect(find.text('Commander · 370 F'), findsOneWidget);
+    expect(find.text('Commander · 370\u00a0F'), findsOneWidget);
   });
 
   testWidgets('passager : après un changement de personnes, revenir redemande les prix au lieu de laisser « … »', (tester) async {
@@ -157,7 +157,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Confirmer la destination'));
     await settle(tester);
-    expect(find.text('Commander · 370 F'), findsOneWidget);
+    expect(find.text('Commander · 370\u00a0F'), findsOneWidget);
     // Back to the search (the trip above the map), three people, then the arrow back.
     await tester.tap(find.bySemanticsLabel(RegExp('Changer le trajet')));
     await settle(tester);
@@ -167,7 +167,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Retour'));
     await settle(tester);
-    expect(find.text('Commander · 1 110 F'), findsOneWidget);
+    expect(find.text('Commander · 1 110\u00a0F'), findsOneWidget);
     expect(server.rideCalls.where((c) => c.startsWith('quote:shared:3')), hasLength(1));
   });
 
@@ -339,7 +339,7 @@ void main() {
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(operatorLabels['cm.orange']!));
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)'), '2500');
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)'), '2500');
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '690000031');
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);

@@ -76,7 +76,7 @@ void main() {
         server.on('POST /api/v1/admin/voyage-reservations/$id/settlements', (_) => g.json(200, _seat(id: id)));
       });
       Iterable posts() => server.requests.where((r) => r.url.path.endsWith('/settlements'));
-      expect(find.textContaining('Douala → Yaoundé · 6${nb}000 F'), findsOneWidget);
+      expect(find.textContaining('Douala → Yaoundé · 6${nb}000\u00a0F'), findsOneWidget);
       // « Passager absent » only when the car left.
       expect(find.textContaining('jamais démarré'), outcome == 'absent' ? findsNothing : findsOneWidget);
       expect(find.widgetWithText(OutlinedButton, 'Passager absent'), outcome == 'absent' ? findsOneWidget : findsNothing);
@@ -126,7 +126,7 @@ void main() {
     final board = TaskBoard(s);
     await tester.runAsync(board.load);
     expect(board.problems, isEmpty);
-    expect(board.tasks!.map((t) => t.title), everyElement('Voyage à régler · 6${nb}000 F'));
+    expect(board.tasks!.map((t) => t.title), everyElement('Voyage à régler · 6${nb}000\u00a0F'));
     expect(board.tasks!.map((t) => t.section).toSet(), {AdminSection.assistance});
     board.dispose();
   });

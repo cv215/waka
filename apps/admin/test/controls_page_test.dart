@@ -101,7 +101,7 @@ void main() {
       ('un abonnement allumé sans premier jour', {...view, 'subscription': _subscription(active: true)}),
       ('un abonnement éteint avec un premier jour', {...view, 'subscription': _subscription(starts: '2026-12-21T09:00:00Z',
         until: '2026-12-28T09:00:00Z')}),
-      ('un prix sous 500 F', {...view, 'subscription': _subscription(price: 499)}),
+      ('un prix sous 500\u00a0F', {...view, 'subscription': _subscription(price: 499)}),
       ('une version obligatoire jamais publiée', _controls(minimum: 4, latest: 3)),
       ('quatre notifications restantes', _controls(pushes: 4)),
       ('un message sans texte', _controls(messages: [_message(fr: '  ')])),
@@ -126,7 +126,7 @@ void main() {
     expect(words('prices', 'seats:10:vip:-5:prix-1'), 'Prix : places +10 %, VIP -5 %');
     expect(words('prices', 'restored:launch-v10'), 'Retour aux prix du 26 décembre');
     expect(words('prices', 'restored:launch-v9'), 'Retour aux prix du 26 décembre', reason: 'the same day, before the table of the seats');
-    expect(words('prices', 'restored:launch-v8'), 'Retour aux prix du 25 décembre', reason: 'the day before, 480 F for 4.5 km');
+    expect(words('prices', 'restored:launch-v8'), 'Retour aux prix du 25 décembre', reason: 'the day before, 480\u00a0F for 4.5 km');
     expect(words('prices', 'restored:launch-v7'), 'Retour aux prix du 21 décembre', reason: 'an older line keeps its date');
     expect(words('prices', 'restored:prix-1'), 'Retour aux prix d’avant');
     expect(doualaMidnight(DateTime(2027, 1, 1)), DateTime.utc(2026, 12, 31, 23));
@@ -186,7 +186,7 @@ void main() {
     await _tap(tester, _button('Allumer l’abonnement'));
     await _tap(tester, find.widgetWithText(ChoiceChip, francs(2000)));
     await _tap(tester, find.widgetWithText(ChoiceChip, '14 jours'));
-    expect(find.textContaining('${francs(24000)} tous les 30 jours'), findsOneWidget, reason: '12 chauffeurs à 2 000 F');
+    expect(find.textContaining('${francs(24000)} tous les 30 jours'), findsOneWidget, reason: '12 chauffeurs à 2 000\u00a0F');
     await _tap(tester, _button('Continuer'));
     expect(find.text('Allumer l’abonnement ?'), findsOneWidget);
     expect(find.textContaining('commence tout de suite'), findsOneWidget);
@@ -266,7 +266,7 @@ void main() {
     await _open(tester, s);
     await _tap(tester, _button('Changer les prix'));
     expect(tester.widget<FilledButton>(_button('Voir les nouveaux prix')).onPressed, isNull, reason: 'aucun pourcentage choisi');
-    expect(find.textContaining('jamais sous 300 F, ni le VIP sous 1\u202f000 F'), findsOneWidget,
+    expect(find.textContaining('jamais sous 300\u00a0F, ni le VIP sous 1\u202f000\u00a0F'), findsOneWidget,
         reason: 'the least of 26 December 2026');
     expect(find.textContaining('Le chauffeur reçoit toujours au moins 85 % du prix, au franc près'), findsOneWidget,
         reason: '« 85 % partout », whatever the percentage');
@@ -322,7 +322,7 @@ void main() {
     }
     await _open(tester, s);
     await _tap(tester, find.widgetWithText(OutlinedButton, 'Prix du 26 décembre'));
-    expect(find.textContaining('580 F la place'), findsOneWidget);
+    expect(find.textContaining('580\u00a0F la place'), findsOneWidget);
     await _tap(tester, _button('Revenir'));
     await settle(tester);
     expect(jsonDecode(_sent(server).single.body), {'from': 'prix-2'});

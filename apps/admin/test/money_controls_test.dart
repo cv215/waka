@@ -134,12 +134,12 @@ void main() {
     var changed = 0;
     final server = await _open(tester, [controls(paused: true, alarms: [alarm()])], changed: () => changed++);
     expect(find.text('Retraits arrêtés : l’historique de l’argent a été modifié'), findsOneWidget);
-    expect(find.text('En tout : 900\u202f000 F, sur 1 compte.'), findsOneWidget);
+    expect(find.text('En tout : 900\u202f000\u00a0F, sur 1 compte.'), findsOneWidget);
     expect(find.textContaining('Historique de l’argent intact'), findsNothing);
     server.on('POST /api/v1/admin/finance/controls/reopenings', (_) => g.json(200, controls()));
     await tester.tap(find.text('Rouvrir les retraits'));
     await tester.pumpAndSettle();
-    expect(find.text('Argent ajouté sans passer par l’application : 900\u202f000 F, sur 1 compte.'), findsOneWidget);
+    expect(find.text('Argent ajouté sans passer par l’application : 900\u202f000\u00a0F, sur 1 compte.'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'vérifié');
     await tester.tap(find.text('Rouvrir'));
     await tester.pumpAndSettle();
@@ -179,11 +179,11 @@ void main() {
     expect(answer, findsOneWidget);
     expect(tester.getRect(answer).bottom, lessThan(700), reason: 'visible sans faire défiler');
     expect(tester.getRect(answer).top, greaterThan(0));
-    expect(find.text('En tout : 1\u202f800\u202f000 F, sur 1 compte.'), findsOneWidget);
+    expect(find.text('En tout : 1\u202f800\u202f000\u00a0F, sur 1 compte.'), findsOneWidget);
     expect(changed, 0);
     await tester.tap(find.text('Rouvrir les retraits'));
     await tester.pumpAndSettle();
-    expect(find.text('Argent ajouté sans passer par l’application : 1\u202f800\u202f000 F, sur 1 compte.'), findsOneWidget);
+    expect(find.text('Argent ajouté sans passer par l’application : 1\u202f800\u202f000\u00a0F, sur 1 compte.'), findsOneWidget);
     await tester.tap(find.text('Retirer cet argent'));
     await tester.tap(find.text('Rouvrir'));
     await _settle(tester);
@@ -199,7 +199,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rouvrir les retraits'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('application : 45\u202f000\u202f000 F'), findsOneWidget);
+    expect(find.textContaining('application : 45\u202f000\u202f000\u00a0F'), findsOneWidget);
     expect(find.textContaining('Fais vérifier le serveur avant de choisir.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -224,7 +224,7 @@ void main() {
     expect(find.textContaining('Seul le super administrateur peut rouvrir'), findsOneWidget);
     expect(find.text('Rouvrir les retraits'), findsNothing);
     expect(find.text('Argent sorti de SasPay, inconnu d’Ouimoon'), findsOneWidget);
-    expect(find.textContaining('SasPay : 70\u202f000 F'), findsOneWidget);
+    expect(find.textContaining('SasPay : 70\u202f000\u00a0F'), findsOneWidget);
     expect(find.text('Vérifié, classer'), findsNothing);
   });
 

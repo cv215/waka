@@ -202,7 +202,7 @@ void main() {
     expect(find.text('Samuel Ondoa'), findsNWidgets(2), reason: 'the list stays beside the sheet');
     for (final text in ['Marie', 'E-mail et mot de passe, Google', '18 décembre 2026', '21 décembre 2026 à 08:05', 'iPhone, icône d’accueil : 21 décembre 2026 à 08:05\nOrdinateur : 19 décembre 2026 à 08:05',
       'Voiture personnelle', 'Validé, envoyé le 10 décembre 2026', 'Kia Rio, 2018, grise', 'LT 455-CD', '3', 'Jusqu’au 11 janvier 2027',
-      'Aucun abonnement payé', '41', '9 000 F', '112 000 F', '103 000 F', '17', '45 600 F', '1 250 F', '2 750 F',
+      'Aucun abonnement payé', '41', '9 000\u00a0F', '112 000\u00a0F', '103 000\u00a0F', '17', '45 600\u00a0F', '1 250\u00a0F', '2 750\u00a0F',
       'Vérifié, se termine par 31', 'Signalements contre cette personne',
       'Yaoundé, gare de Mvan vers Douala, Akwa']) {
       expect(find.text(text), findsWidgets, reason: text);

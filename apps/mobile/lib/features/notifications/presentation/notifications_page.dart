@@ -12,6 +12,7 @@ import '../../rides/presentation/arrival_question.dart' show arrivalQuestionOpen
 import '../data/notification_models.dart';
 import '../data/phone_notifications.dart';
 import '../data/web_push.dart' show webPushUnsubscribe;
+import '../../../core/app_variant.dart';
 import '../../../core/presentation/language_choice.dart';
 
 /// « Notifications » in the account (K45): « Activité et bons plans » on this phone or browser (founder, 13 December
@@ -132,7 +133,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
       busy: _busy,
       title: tr('Notifications'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(tr('Ouimoon te fait signe quand c’est utile : des chauffeurs près de toi, des places libres sur un trajet que tu as cherché, la pluie qui arrive. Quelques notifications par jour, jamais la nuit.'), style: muted),
+        Text(!appVariant.rides ? tr('Nouvelles courses, messages et demandes de voyage : Ouimoon te prévient. Les rappels sont rares, jamais la nuit.')
+            : tr('Ouimoon te fait signe quand c’est utile : des chauffeurs près de toi, des places libres sur un trajet que tu as cherché, la pluie qui arrive. Quelques notifications par jour, jamais la nuit.'), style: muted),
         const SizedBox(height: 12),
         if (preferences == null && _error == null) const LinearProgressIndicator(),
         if (preferences != null) ...[

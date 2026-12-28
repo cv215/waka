@@ -128,7 +128,7 @@ class OverviewSectionState extends State<OverviewSection> with AutomaticKeepAliv
 
   static String _clock(DateTime at) {
     final douala = at.toUtc().add(const Duration(hours: 1));
-    return '${douala.hour}\u00a0h\u00a0${'${douala.minute}'.padLeft(2, '0')}';
+    return '${'${douala.hour}'.padLeft(2, '0')}:${'${douala.minute}'.padLeft(2, '0')}';
   }
 
   static String _comparison(PlatformOverview view) {

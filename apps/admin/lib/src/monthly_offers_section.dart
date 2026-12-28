@@ -97,7 +97,7 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
       ],
       const AdminHelp(title: 'Calcul de la remise', child: Text(
         'Les courses du mois précédent servent de base. Maximum 20 % du revenu généré par passager inscrit '
-        'et 500 000 F au total.')),
+        'et 500 000\u00a0F au total.')),
     ]);
   }
 

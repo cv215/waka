@@ -108,7 +108,7 @@ bool _enabled(WidgetTester tester, String label) =>
 void main() {
   testWidgets('un solde à retirer passe d’abord : aucun code n’est envoyé', (tester) async {
     final (login, gateway) = await _open(tester, (g) { g.credit = 2500; g.blocker = 'MONEY_TO_WITHDRAW'; });
-    expect(find.textContaining('Il te reste 2\u202f500 F sur ton compte. Retire-les d’abord'), findsOneWidget);
+    expect(find.textContaining('Il te reste 2\u202f500\u00a0F sur ton compte. Retire-les d’abord'), findsOneWidget);
     expect(find.text('Recevoir le code par e-mail'), findsNothing);
     expect(gateway.codes, isEmpty);
     await tester.pumpWidget(const SizedBox());
@@ -117,9 +117,9 @@ void main() {
 
   testWidgets('un petit solde : il faut y renoncer, un code faux ne ferme rien, le bon ferme et déconnecte', (tester) async {
     final (login, gateway) = await _open(tester, (g) { g.credit = 1500; g.earnings = 400; });
-    expect(find.textContaining('Il te reste 1\u202f900 F (crédit 1\u202f500 F, gains 400 F)'), findsOneWidget);
+    expect(find.textContaining('Il te reste 1\u202f900\u00a0F (crédit 1\u202f500\u00a0F, gains 400\u00a0F)'), findsOneWidget);
     expect(_enabled(tester, 'Recevoir le code par e-mail'), isFalse, reason: 'rien sans le renoncement écrit');
-    await _tap(tester, 'Je renonce à ces 1\u202f900 F');
+    await _tap(tester, 'Je renonce à ces 1\u202f900\u00a0F');
     await _tap(tester, 'Recevoir le code par e-mail');
     expect(gateway.codes, hasLength(1));
 
@@ -141,17 +141,17 @@ void main() {
 
   testWidgets('le solde change avant la confirmation : le nouveau montant est montré, rien n’est fermé sans nouvel accord', (tester) async {
     final (login, gateway) = await _open(tester, (g) { g.credit = 1500; g.arrivesBeforeConfirmation = 300; });
-    await _tap(tester, 'Je renonce à ces 1\u202f500 F');
+    await _tap(tester, 'Je renonce à ces 1\u202f500\u00a0F');
     await _tap(tester, 'Recevoir le code par e-mail');
     await tester.enterText(find.byType(TextField), _rightCode);
     await _tap(tester, 'Supprimer mon compte');
     expect(gateway.closed, isFalse);
     expect(login.session, isNotNull);
     expect(find.textContaining('Ton solde a changé'), findsOneWidget);
-    expect(find.text('Je renonce à ces 1\u202f800 F'), findsOneWidget);
+    expect(find.text('Je renonce à ces 1\u202f800\u00a0F'), findsOneWidget);
     expect(_enabled(tester, 'Supprimer mon compte'), isFalse, reason: 'la case est décochée');
 
-    await _tap(tester, 'Je renonce à ces 1\u202f800 F');
+    await _tap(tester, 'Je renonce à ces 1\u202f800\u00a0F');
     await _tap(tester, 'Supprimer mon compte');
     expect(gateway.confirmations.single.renounceXaf, 1800);
     expect(gateway.codes, hasLength(1), reason: 'le même code sert encore');
@@ -244,7 +244,7 @@ void main() {
     gateway.blocker = 'MONEY_TO_WITHDRAW';
     await _tap(tester, 'Vérifier de nouveau');
     expect(find.textContaining('Un client conteste le paiement'), findsNothing);
-    expect(find.textContaining('Il te reste 3\u202f500 F sur ton compte. Retire-les d’abord'), findsOneWidget);
+    expect(find.textContaining('Il te reste 3\u202f500\u00a0F sur ton compte. Retire-les d’abord'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

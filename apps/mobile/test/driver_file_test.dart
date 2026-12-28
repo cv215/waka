@@ -466,6 +466,21 @@ void main() {
     expect(find.text('Étape 2 sur 4'), findsOneWidget);
   });
 
+  testWidgets('« Devenir chauffeur » : tout est donné, rien n’est parti : « À envoyer », jamais « À compléter »', (tester) async {
+    for (final whole in [false, true]) {
+      final phone = await _phone(tester, (s) {
+        s.vehicle = _car;
+        if (!whole) return;
+        s.photos['PH01'] = randomLoginId();
+        for (final c in ['IDENTITY', 'DRIVING_LICENCE']) { s.papers[c] = randomLoginId(); }
+      });
+      await tester.pumpWidget(MaterialApp(home: DriverHubPage(key: ValueKey(whole), login: phone.login)));
+      await settle(tester);
+      expect(find.textContaining('À envoyer'), whole ? findsWidgets : findsNothing, reason: '$whole');
+      expect(find.textContaining('À compléter'), whole ? findsNothing : findsWidgets, reason: '$whole');
+    }
+  });
+
   testWidgets('« Devenir chauffeur » pendant l’examen : on lui dit qu’il peut ajouter le reste ; dossier complet, plus rien', (tester) async {
     final phone = await _phone(tester, (s) {
       s..vehicle = _car..photos['PH01'] = randomLoginId()..state = 'submitted';

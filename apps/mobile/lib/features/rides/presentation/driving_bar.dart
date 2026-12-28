@@ -133,9 +133,12 @@ class DrivingBar extends StatelessWidget {
                 Wrap(spacing: 7, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   Text(drivingMinutes(time), style: figures),
                   Text(shortDistance(metres), style: quiet?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w800)),
-                  Container(padding: const EdgeInsets.only(left: 7),
-                    decoration: BoxDecoration(border: Border(left: BorderSide(color: scheme.outlineVariant))),
-                    child: Text(clockTime(DateTime.now().add(time)), style: quiet)),
+                  // Its own sign: alone on the second line of a narrow phone, it still says what it is.
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.schedule_rounded, size: 15, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 4),
+                    Text(clockTime(DateTime.now().add(time)), style: quiet),
+                  ]),
                 ])
               else
                 Text(tr('Guidage en cours'), style: theme.textTheme.titleLarge),
@@ -155,7 +158,9 @@ class DrivingBar extends StatelessWidget {
                 backgroundColor: scheme.onSurface, foregroundColor: scheme.surface,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
             onPressed: onStop, child: largeText ? const Icon(Icons.close_rounded) :
-                SizedBox(width: 58, child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Arrêter')))))),
+                // It stops the guidance, never the ride: said in full.
+                SizedBox(width: 72, child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Arrêter le guidage').replaceFirst(' ', '\n'),
+                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, height: 1.2, fontWeight: FontWeight.w700)))))),
         ])),
         if (progress != null && waiting == null)
           Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8), child: LinearProgressIndicator(
@@ -236,9 +241,6 @@ String drivingMinutes(Duration time) {
   final minutes = (time.inSeconds / 60).ceil().clamp(1, 24 * 60);
   return minutes < 60 ? '$minutes min' : '${minutes ~/ 60} h ${(minutes % 60).toString().padLeft(2, '0')}';
 }
-
-/// « 14:32 », the same in both languages.
-String clockTime(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
 
 /// Tells the size its child really takes, after each layout that changes it.
 class SizeReporter extends SingleChildRenderObjectWidget {

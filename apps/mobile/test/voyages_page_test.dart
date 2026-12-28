@@ -297,12 +297,12 @@ void main() {
   testWidgets('réserver le trajet complet : prix du chauffeur, paiement demandé dans les 3 minutes', (tester) async {
     final (login, gateway) = await show(tester);
     expect(find.text('Yaoundé – Edéa – Douala'), findsOneWidget);
-    expect(find.text('6 000 F'), findsOneWidget, reason: 'the whole trip, on the card');
+    expect(find.text('6 000\u00a0F'), findsOneWidget, reason: 'the whole trip, on the card');
     expect(find.textContaining('Paul · Toyota Hiace · 4 places'), findsOneWidget);
     await tester.tap(find.text('Yaoundé – Edéa – Douala'));
     await tester.pumpAndSettle();
-    expect(find.text('Total : 6 000 F (6 000 F la place).'), findsOneWidget);
-    await tester.tap(find.text('Réserver · 6 000 F'));
+    expect(find.text('Total : 6 000\u00a0F (6 000\u00a0F la place).'), findsOneWidget);
+    await tester.tap(find.text('Réserver · 6 000\u00a0F'));
     await settle(tester);
     expect(gateway.reserved.single, endsWith(':0-2:1'));
     expect(find.textContaining('Tes places sont gardées 3 minutes : paie maintenant.'), findsOneWidget);
@@ -311,7 +311,7 @@ void main() {
   });
 
   testWidgets('le détail d’un voyage aux heures calculées : l’arrivée et la reprise de la route à chaque escale', (tester) async {
-    expect(clockTime(DateTime(2026, 12, 23, 9, 25)), '9 h 25');
+    expect(voyageHour(DateTime(2026, 12, 23, 9, 25)), '9 h 25');
     final (login, gateway) = await show(tester);
     await tester.tap(find.text('Yaoundé – Edéa – Douala'));
     await tester.pumpAndSettle();
@@ -324,7 +324,7 @@ void main() {
     await tester.tap(find.text('Yaoundé – Edéa – Douala'));
     await tester.pumpAndSettle();
     final reached = departure.add(const Duration(hours: 2, minutes: 30)), leaves = departure.add(const Duration(hours: 3));
-    expect(find.text('Edéa : arrivée ${clockTime(reached)}, reprise ${clockTime(leaves)}'), findsOneWidget);
+    expect(find.text('Edéa : arrivée ${voyageHour(reached)}, reprise ${voyageHour(leaves)}'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -341,7 +341,7 @@ void main() {
     expect(find.textContaining('Gratuit jusqu’à 12 h avant le départ'), findsOneWidget);
     await tester.tap(find.text('Annuler la réservation'));
     await settle(tester);
-    expect(find.text('Réservation annulée : 10 200 F remboursés (frais 15 %).'), findsOneWidget);
+    expect(find.text('Réservation annulée : 10 200\u00a0F remboursés (frais 15 %).'), findsOneWidget);
     expect(find.textContaining('482913'), findsNothing, reason: 'a cancelled reservation no longer shows its code');
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -442,7 +442,7 @@ void main() {
     login.dispose();
   });
 
-  testWidgets('publier : un prix par paire d’arrêts, plafonné à 10 000 F', (tester) async {
+  testWidgets('publier : un prix par paire d’arrêts, plafonné à 10 000\u00a0F', (tester) async {
     var calls = 0;
     final (login, gateway) = await show(tester, pick: (_, {initial, earliest}) async => tomorrowAt(6 + 4 * calls++));
     await tester.tap(find.text('Mes voyages'));
@@ -453,7 +453,7 @@ void main() {
     final price = find.widgetWithText(TextField, 'Yaoundé – Douala (F)');
     await tester.enterText(price, '10001');
     await tester.pump();
-    expect(find.text('Chaque prix va de 1 à 10 000 F la place.'), findsOneWidget);
+    expect(find.text('Chaque prix va de 1 à 10 000\u00a0F la place.'), findsOneWidget);
     await tester.enterText(price, '6000');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
@@ -645,7 +645,7 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
     await settle(tester);
     expect(find.text('Passager embarqué : 2 places.'), findsOneWidget);
-    expect(find.text('Embarqué · 10 800 F pour toi'), findsOneWidget);
+    expect(find.text('Embarqué · 10 800\u00a0F pour toi'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -682,7 +682,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Déclarer absent'));
     await settle(tester);
     expect(gateway.absents, hasLength(1));
-    expect(find.text('Passager déclaré absent : 30 % retenus, 1 800 F pour toi, le reste lui est remboursé.'), findsOneWidget);
+    expect(find.text('Passager déclaré absent : 30 % retenus, 1 800\u00a0F pour toi, le reste lui est remboursé.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

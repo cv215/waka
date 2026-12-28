@@ -33,7 +33,7 @@ import '../../notifications/presentation/notifications_page.dart' show rememberV
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/boarding_qr.dart';
 import '../../../core/net/single_flight.dart';
-import '../../rides/presentation/car_pictures.dart' show CarPicture;
+import '../../rides/presentation/car_pictures.dart' show CarPicture, carColourName;
 import '../../rides/presentation/city_ride_page.dart' show CarSilhouette, ReadPosition, RideMapBuilder, RidePath, carPaint, chosenRideMap, devicePosition;
 import '../data/voyage_beacon.dart';
 import '../data/voyage_eta.dart';
@@ -75,7 +75,7 @@ Widget _urgencyBar(EmergencyTrip? trip) => SafeArea(top: false, child: Padding(p
 String _when(DateTime value) => activityMoment(value);
 String _hour(DateTime value) => value.toLocal().toString().substring(11, 16);
 /// Founder, 22 December 2026: a calculated time as said aloud, « 9 h 25 » (« 9:25 » in English), at the phone's time.
-String clockTime(DateTime at) {
+String voyageHour(DateTime at) {
   final local = at.toLocal();
   return tr('{hour} h {minutes}', {'hour': local.hour, 'minutes': local.minute.toString().padLeft(2, '0')});
 }
@@ -88,8 +88,8 @@ String stopoverLength(int minutes) {
 /// A calculated time of a voyage, with its day when it is not the departure's (« sam. 15, 2 h 10 »).
 String _onTheDay(DateTime at, DateTime departure) {
   final day = at.toLocal(), start = departure.toLocal();
-  if (day.year == start.year && day.month == start.month && day.day == start.day) return clockTime(at);
-  return '${_weekdays[day.weekday - 1]} ${day.day}, ${clockTime(at)}';
+  if (day.year == start.year && day.month == start.month && day.day == start.day) return voyageHour(at);
+  return '${_weekdays[day.weekday - 1]} ${day.day}, ${voyageHour(at)}';
 }
 /// The trip time between two stops, from the times the driver planned (founder, 11 December 2026: « le temps de
 /// trajet »): « 45 min », « 4 h », « 4 h 30 ».
@@ -671,7 +671,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
         appBar: AppBar(
           title: Text(tr('Voyages')),
           actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh))],
-          bottom: TabBar(isScrollable: true, tabs: [for (final (label, _) in tabs) Tab(text: label)]),
+          bottom: TabBar(isScrollable: true, tabAlignment: TabAlignment.start,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 12), tabs: [for (final (label, _) in tabs) Tab(text: label)]),
         ),
         body: Column(children: [
           BusyNotice(busy: _busy),
@@ -752,7 +753,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
             ? tr('Aucun voyage à venir pour l’instant.') : tr('Aucun voyage pour cette recherche.')))),
       if (widget.login.gateway is VoyageRequestGateway) ...[
         if (shown.isEmpty) const SizedBox(height: 20),
-        _askCard(theme, shown.isEmpty),
+        _askCard(theme, shown.isEmpty && (_day != null || _fromText.text.trim().isNotEmpty || _toText.text.trim().isNotEmpty)),
       ],
       for (final (v, (a, b)) in shown)
         Card(child: InkWell(
@@ -789,7 +790,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
         Text(tr('Publie ta demande : les chauffeurs qui font ce trajet sont prévenus, et toi aussi dès qu’un voyage y répond.'),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 12),
-        OutlinedButton.icon(onPressed: _busy ? null : _openRequest, icon: const Icon(Icons.campaign_outlined),
+        OutlinedButton.icon(onPressed: _busy ? null : _openRequest, icon: const Icon(Icons.post_add_rounded),
             label: Text(tr('Publier une demande'))),
       ]))),
       if (open.isNotEmpty) ...[

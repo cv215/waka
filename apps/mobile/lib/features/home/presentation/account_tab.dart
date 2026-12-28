@@ -189,7 +189,7 @@ class _AccountTabState extends State<AccountTab> {
           UnconfirmedEmailNotice(account: _email!, onOpen: (start) => _open(context, AccountEmailPage(login: login, start: start))),
         // Founder, 12 December 2026: the driver sees this first name or nickname, never the full name.
         if (gateway is NicknameGateway && appVariant.rides)
-          _row(Icons.badge_outlined, tr('Comment le chauffeur t’appelle'), () => _editNickname(context), detail: _nickname?.shown),
+          _row(Icons.record_voice_over_outlined, tr('Comment le chauffeur t’appelle'), () => _editNickname(context), detail: _nickname?.shown),
         if (gateway is PaymentGateway)
           _row(Icons.account_balance_wallet_outlined, tr('Mon argent'), () => _open(context, WalletPage(login: login)),
               detail: _balance == null ? null : francs(_balance!), beside: _heldXaf == 0 ? null : tr('+ {xaf} F gardés', {'xaf': _heldXaf})),
@@ -287,7 +287,8 @@ class _AccountTabState extends State<AccountTab> {
     showDragHandle: true,
     builder: (context) => ValueListenableBuilder<WakaThemeChoice>(
       valueListenable: wakaThemeChoice,
-      builder: (context, choice, _) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      builder: (context, choice, _) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text(tr('Apparence'), style: Theme.of(context).textTheme.titleLarge)),
         for (final c in WakaThemeChoice.values)
           ListTile(
             leading: Icon(choice == c ? Icons.radio_button_checked : Icons.radio_button_off),

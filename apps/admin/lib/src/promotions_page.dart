@@ -306,11 +306,11 @@ class _NewOfferDialogState extends State<_NewOfferDialog> {
     final error = label.length < 3 || label.length > 80 ? 'Le nom affiché compte 3 à 80 caractères.'
         : _kind == 'code' && !RegExp(r'^[A-Z0-9]{4,20}$').hasMatch(code) ? 'Le code compte 4 à 20 lettres ou chiffres.'
         : value == null || (_discount == 'percent' ? value < 1 || value > 100 : value < 50 || value > 50000)
-            ? (_discount == 'percent' ? 'Le pourcentage va de 1 à 100.' : 'Le montant va de 50 à 50 000 F.')
-        : cap == null || cap < 50 || cap > 50000 ? 'Le plafond par course va de 50 à 50 000 F.'
+            ? (_discount == 'percent' ? 'Le pourcentage va de 1 à 100.' : 'Le montant va de 50 à 50 000\u00a0F.')
+        : cap == null || cap < 50 || cap > 50000 ? 'Le plafond par course va de 50 à 50 000\u00a0F.'
         : rides == null || rides < 1 || rides > 10 ? 'De 1 à 10 courses par client.'
         : _uses.text.trim().isNotEmpty && (uses == null || uses < 1) ? 'Le nombre d’utilisations est un nombre entier, ou vide.'
-        : budget == null || budget < 1000 || budget > maxPromotionBudgetXaf ? 'Le budget va de 1 000 à 500 000 F.'
+        : budget == null || budget < 1000 || budget > maxPromotionBudgetXaf ? 'Le budget va de 1 000 à 500 000\u00a0F.'
         : null;
     if (error != null) { setState(() => _error = error); return; }
     final end = DateTime(_end.year, _end.month, _end.day, 23, 59).toUtc();
@@ -371,7 +371,7 @@ class _NewOfferDialogState extends State<_NewOfferDialog> {
         if (_discount == 'percent') field(_cap, 'Plafond par course', suffix: 'F'),
         field(_rides, 'Courses par client', helper: 'De 1 à 10'),
         field(_uses, 'Nombre total d’utilisations (facultatif)', helper: 'Vide : seul le budget limite l’offre.'),
-        field(_budget, 'Budget total payé par Ouimoon', suffix: 'F', helper: '500 000 F maximum. Arrêt automatique au plafond.'),
+        field(_budget, 'Budget total payé par Ouimoon', suffix: 'F', helper: '500 000\u00a0F maximum. Arrêt automatique au plafond.'),
         const SizedBox(height: 12),
         OutlinedButton.icon(onPressed: _pickEnd, icon: const Icon(Icons.event_outlined),
             label: Text('Jusqu’au ${_end.day.toString().padLeft(2, '0')}/${_end.month.toString().padLeft(2, '0')}/${_end.year}')),

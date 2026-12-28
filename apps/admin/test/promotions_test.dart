@@ -71,7 +71,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Budget total payé par Ouimoon'), '500001');
     await tester.tap(find.text('Demander l’accord'));
     await tester.pump();
-    expect(find.text('Le budget va de 1 000 à 500 000 F.'), findsOneWidget);
+    expect(find.text('Le budget va de 1 000 à 500 000\u00a0F.'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Budget total payé par Ouimoon'), '200000');
     await tester.tap(find.text('Demander l’accord'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -83,7 +83,7 @@ void main() {
       'budgetXaf': '200000', 'startsAt': ''});
     expect(find.textContaining('est en ligne et inscrite au journal'), findsOneWidget);
     expect(find.text('Active'), findsOneWidget);
-    expect(find.textContaining('1\u202f000 F engagés sur 200\u202f000 F'), findsOneWidget);
+    expect(find.textContaining('1\u202f000\u00a0F engagés sur 200\u202f000\u00a0F'), findsOneWidget);
 
     await tester.tap(find.text('Suspendre'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -126,7 +126,7 @@ void main() {
     await settle();
     expect(find.text('Nouvelle offre'), findsNothing);
     expect(find.text('En attente d’accord'), findsNWidgets(2));
-    expect(find.text('Budget demandé : 200\u202f000 F au plus'), findsNWidgets(2));
+    expect(find.text('Budget demandé : 200\u202f000\u00a0F au plus'), findsNWidgets(2));
     await tester.tap(find.text('Accorder').first);
     await tester.pumpAndSettle();
     expect(find.textContaining('commencera tout de suite'), findsOneWidget);

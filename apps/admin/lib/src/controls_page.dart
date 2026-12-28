@@ -202,7 +202,7 @@ class _ControlsPageState extends State<ControlsPage> {
   /// Those of [firstPricesVersion], however many changes came after.
   Future<void> _firstPrices() async {
     final ok = await _confirm('Revenir aux prix du 26 décembre ?', const [
-      'Les prix du 26 décembre 2026 reviennent pour les prochaines courses : 580 F la place et 1\u202f260 F le VIP pour 4,5 km.',
+      'Les prix du 26 décembre 2026 reviennent pour les prochaines courses : 580\u00a0F la place et 1\u202f260\u00a0F le VIP pour 4,5 km.',
       'Un prix déjà affiché ou une course en cours ne change pas.',
     ], 'Revenir');
     if (!ok || !mounted) return;

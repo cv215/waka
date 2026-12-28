@@ -90,7 +90,7 @@ class _WithdrawalMinimumCardState extends State<WithdrawalMinimumCard> {
           'Passagers et chauffeurs pourront retirer à partir de ${francs(xaf)}, au lieu de ${francs(view.xaf)}, frais compris. '
               'Cela vaut dès maintenant.',
           if (xaf < view.xaf)
-            'Sur un petit retrait, la part fixe des frais pèse plus : environ 100 F par MTN et 50 F par Orange.'
+            'Sur un petit retrait, la part fixe des frais pèse plus : environ 100\u00a0F par MTN et 50\u00a0F par Orange.'
           else
             'Une personne qui a moins de ${francs(xaf)} ne pourra plus les retirer avant d’atteindre cette somme. Si elle supprime '
                 'son compte, elle y renonce.',
@@ -161,8 +161,8 @@ class _WithdrawalMinimumCardState extends State<WithdrawalMinimumCard> {
             : 'Changé le ${doualaMoment(at)}, heure de Douala, par ${view.updatedBy}.', style: text.bodySmall),
         const Text('La plus petite somme qu’un passager ou un chauffeur peut retirer, frais compris.'),
         Wrap(spacing: 8, runSpacing: 4, children: [
-          for (final usual in _usual) ActionChip(label: Text(francs(usual)),
-              onPressed: _busy ? null : () => setState(() => _sum.text = '$usual')),
+          for (final usual in _usual) ChoiceChip(label: Text(francs(usual)), selected: xaf == usual,
+              onSelected: _busy ? null : (_) => setState(() => _sum.text = '$usual')),
         ]),
         TextField(
           key: const ValueKey('withdrawal-minimum-field'),

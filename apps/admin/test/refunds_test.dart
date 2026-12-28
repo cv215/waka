@@ -72,7 +72,7 @@ void main() {
     expect((r.reservationKind, r.fault, r.version, r.fromDriverXaf, r.fromOuimoonXaf, r.creditable), ('ride', 'driver', 4, 900, 600, true));
     expect(RefundItem.parse(refund(fault: 'none')).fromOuimoonXaf, 1500);
     expect(RefundItem.parse(refund(amount: 1000, paid: 2000, refunded: 1500)).creditable, isFalse,
-        reason: 'un autre remboursement crédité depuis : il ne reste que 500 F');
+        reason: 'un autre remboursement crédité depuis : il ne reste que 500\u00a0F');
     for (final bad in <Map<String, Object?>>[
       {...refund(), 'clientName': 'Paul Etoa'},
       {...refund(), 'driverPhone': '+237670000000'},
@@ -160,25 +160,25 @@ void main() {
         reason: 'the totals appearing above the queue must not rebuild it (and lose its idempotency keys)');
     expect(server.requests.firstWhere((r) => r.url.path == '/api/v1/admin/refunds').url.query, 'state=pending');
     expect(find.text('Remboursements à étudier'), findsOneWidget);
-    expect(find.text('1\u202f500 F · Course en ville'), findsOneWidget);
-    expect(find.text('3\u202f000 F · Voyage'), findsOneWidget);
+    expect(find.text('1\u202f500\u00a0F · Course en ville'), findsOneWidget);
+    expect(find.text('3\u202f000\u00a0F · Voyage'), findsOneWidget);
     expect(find.text('En tort : le chauffeur'), findsNWidgets(2));
     expect(find.text('En tort : personne (panne, erreur d’Ouimoon)'), findsOneWidget);
-    expect(find.text('Payé par le client : 9\u202f000 F'), findsOneWidget);
-    expect(find.text('Déjà rendu : 1\u202f000 F'), findsOneWidget);
-    expect(find.text('Part du chauffeur : 2\u202f250 F'), findsOneWidget);
+    expect(find.text('Payé par le client : 9\u202f000\u00a0F'), findsOneWidget);
+    expect(find.text('Déjà rendu : 1\u202f000\u00a0F'), findsOneWidget);
+    expect(find.text('Part du chauffeur : 2\u202f250\u00a0F'), findsOneWidget);
     expect(find.textContaining('Motif du service client : OBJET_NON_RENDU · le '), findsNWidgets(3));
-    expect(find.textContaining('Il ne reste que 500 F à rendre au client'), findsOneWidget);
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Créditer 1\u202f000 F')).onPressed, isNull,
+    expect(find.textContaining('Il ne reste que 500\u00a0F à rendre au client'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Créditer 1\u202f000\u00a0F')).onPressed, isNull,
         reason: 'au-dessus de ce qui reste à rendre : seulement « Refuser »');
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Créditer 1\u202f500 F')).onPressed, isNotNull);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Créditer 1\u202f500\u00a0F')).onPressed, isNotNull);
 
     await tester.tap(find.text('Accordés'));
     await _settle(tester);
     expect(server.requests.lastWhere((r) => r.url.path == '/api/v1/admin/refunds').url.query, 'state=approved');
-    expect(find.text('800 F · Voyage'), findsOneWidget);
-    expect(find.text('1\u202f500 F · Course en ville'), findsNothing);
-    expect(find.widgetWithText(FilledButton, 'Créditer 800 F'), findsNothing, reason: 'un remboursement accordé est définitif');
+    expect(find.text('800\u00a0F · Voyage'), findsOneWidget);
+    expect(find.text('1\u202f500\u00a0F · Course en ville'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Créditer 800\u00a0F'), findsNothing, reason: 'un remboursement accordé est définitif');
     expect(find.widgetWithText(OutlinedButton, 'Refuser'), findsNothing);
 
     await tester.tap(find.text('Refusés'));
@@ -195,10 +195,10 @@ void main() {
       server.on('POST /api/v1/admin/refunds/$id/approvals', (_) => g.json(200, outcome(item, driver: 900, revenue: 600, replay: true)));
     });
     final overviewReads = server.requests.where((r) => r.url.path.endsWith('/finance/overview')).length;
-    await _credit(tester, '1\u202f500 F');
+    await _credit(tester, '1\u202f500\u00a0F');
     expect(find.textContaining('Pas de réponse fiable du serveur'), findsOneWidget);
-    expect(find.text('1\u202f500 F · Course en ville'), findsOneWidget, reason: 'rien n’est relu tant que l’issue est inconnue');
-    await _credit(tester, '1\u202f500 F');
+    expect(find.text('1\u202f500\u00a0F · Course en ville'), findsOneWidget, reason: 'rien n’est relu tant que l’issue est inconnue');
+    await _credit(tester, '1\u202f500\u00a0F');
     final posts = _posts(server, '/approvals').toList();
     expect(posts, hasLength(2));
     expect(posts.map((p) => jsonDecode(p.body)), everyElement({'expectedVersion': 4}));
@@ -206,7 +206,7 @@ void main() {
     expect(posts.last.headers['Idempotency-Key'], posts.first.headers['Idempotency-Key'],
         reason: 'la même clé : le client n’est jamais crédité deux fois');
     expect(posts.last.headers['X-Waka-Admin-Session'], g.adminToken);
-    expect(find.text('1\u202f500 F crédités : 900 F repris sur les gains du chauffeur, 600 F payés par Ouimoon. '
+    expect(find.text('1\u202f500\u00a0F crédités : 900\u00a0F repris sur les gains du chauffeur, 600\u00a0F payés par Ouimoon. '
         'C’est inscrit au journal.'), findsOneWidget, reason: 'les montants de la réponse du serveur (200 : la même clé rejouée)');
     expect(find.text('Aucun remboursement à étudier.'), findsOneWidget);
     expect(server.requests.where((r) => r.url.path.endsWith('/finance/overview')).length, overviewReads + 1,
@@ -229,20 +229,20 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await open('1\u202f500 F');
-    expect(find.text('Repris sur les gains du chauffeur : 1\u202f500 F'), findsOneWidget);
+    await open('1\u202f500\u00a0F');
+    expect(find.text('Repris sur les gains du chauffeur : 1\u202f500\u00a0F'), findsOneWidget);
     expect(find.textContaining('Payé par Ouimoon'), findsNothing);
     expect(find.text('S’il a déjà tout retiré, ses prochaines courses comblent la différence.'), findsOneWidget);
     await close();
 
-    await open('2\u202f000 F');
-    expect(find.text('Repris sur les gains du chauffeur : 900 F'), findsOneWidget);
-    expect(find.text('Payé par Ouimoon : 1\u202f100 F'), findsOneWidget);
-    expect(find.text('Au-delà de sa part de 900 F, Ouimoon paie le reste.'), findsOneWidget);
+    await open('2\u202f000\u00a0F');
+    expect(find.text('Repris sur les gains du chauffeur : 900\u00a0F'), findsOneWidget);
+    expect(find.text('Payé par Ouimoon : 1\u202f100\u00a0F'), findsOneWidget);
+    expect(find.text('Au-delà de sa part de 900\u00a0F, Ouimoon paie le reste.'), findsOneWidget);
     await close();
 
-    await open('3\u202f000 F');
-    expect(find.text('Payé par Ouimoon : 3\u202f000 F'), findsOneWidget);
+    await open('3\u202f000\u00a0F');
+    expect(find.text('Payé par Ouimoon : 3\u202f000\u00a0F'), findsOneWidget);
     expect(find.textContaining('Repris sur les gains du chauffeur'), findsNothing);
     expect(find.textContaining('(voyage)'), findsOneWidget);
     await close();
@@ -324,12 +324,12 @@ void main() {
     int reads() => server.requests.where((r) => r.url.path == '/api/v1/admin/refunds').length;
     for (final e in codes.entries) {
       final before = reads();
-      await _credit(tester, '1\u202f500 F');
+      await _credit(tester, '1\u202f500\u00a0F');
       expect(find.text(e.value.$2), findsOneWidget, reason: e.key);
       expect(reads(), before + (e.value.$3 ? 1 : 0), reason: '${e.key} : liste relue ou non');
     }
     expect(_posts(server, '/approvals'), hasLength(codes.length));
-    expect(find.widgetWithText(FilledButton, 'Créditer 1\u202f500 F'), findsOneWidget,
+    expect(find.widgetWithText(FilledButton, 'Créditer 1\u202f500\u00a0F'), findsOneWidget,
         reason: 'trajet pas encore fini, compte inactif : la demande reste à étudier et pourra être créditée plus tard');
     expect(find.textContaining('NOT_ACTIVE'), findsNothing, reason: 'jamais le code brut du serveur');
   });
@@ -345,7 +345,7 @@ void main() {
     expect(find.text('Aucun remboursement à étudier.'), findsOneWidget);
     await tester.tap(find.text('Refusés'));
     await _settle(tester);
-    expect(find.text('1\u202f200 F · Course en ville'), findsOneWidget);
+    expect(find.text('1\u202f200\u00a0F · Course en ville'), findsOneWidget);
     expect(find.text('Remplacée par une autre demande sur la même réservation'), findsOneWidget);
     expect(find.text('Motif du refus : PREUVE_INSUFFISANTE'), findsOneWidget);
     expect(find.textContaining('SUPERSEDED'), findsNothing, reason: 'jamais le code brut du serveur');
@@ -360,10 +360,10 @@ void main() {
       server.on('POST /api/v1/admin/refunds/$driverOnly/approvals', (_) => g.json(201, outcome(first)));
       server.on('POST /api/v1/admin/refunds/$ouimoonOnly/approvals', (_) => g.json(201, outcome(second)));
     });
-    await _credit(tester, '2\u202f000 F');
-    expect(find.text('2\u202f000 F crédités : 2\u202f000 F repris sur les gains du chauffeur. C’est inscrit au journal.'), findsOneWidget);
-    await _credit(tester, '1 F');
-    expect(find.text('1 F crédité : 1 F payé par Ouimoon. C’est inscrit au journal.'), findsOneWidget);
+    await _credit(tester, '2\u202f000\u00a0F');
+    expect(find.text('2\u202f000\u00a0F crédités : 2\u202f000\u00a0F repris sur les gains du chauffeur. C’est inscrit au journal.'), findsOneWidget);
+    await _credit(tester, '1\u00a0F');
+    expect(find.text('1\u00a0F crédité : 1\u00a0F payé par Ouimoon. C’est inscrit au journal.'), findsOneWidget);
   });
 
   testWidgets('une réponse de crédit qui ne correspond pas : issue inconnue, la même clé au nouvel essai', (tester) async {
@@ -375,7 +375,7 @@ void main() {
       server.on('POST /api/v1/admin/refunds/$id/approvals', (_) => g.json(201, {...item, 'state': 'approved'}));
     });
     for (var attempt = 0; attempt < 3; attempt++) {
-      await _credit(tester, '1\u202f500 F');
+      await _credit(tester, '1\u202f500\u00a0F');
       expect(find.textContaining('Pas de réponse fiable du serveur'), findsOneWidget, reason: 'essai $attempt');
     }
     final keys = _posts(server, '/approvals').map((p) => p.headers['Idempotency-Key']).toSet();
@@ -399,13 +399,13 @@ void main() {
       refund(amount: 800, paid: 0, share: 0),
       refund(kind: 'voyage', amount: 900, paid: 900, refunded: 900, share: 810),
     ]]);
-    expect(find.text('Payé par le client : 0 F'), findsOneWidget);
+    expect(find.text('Payé par le client : 0\u00a0F'), findsOneWidget);
     expect(find.text('Le client n’a rien payé via Ouimoon pour cette réservation : rien ne peut être crédité. '
         'Refuse la demande avec un motif.'), findsOneWidget);
     expect(find.text('Tout ce que le client a payé lui a déjà été rendu : ce montant ne peut plus être crédité. '
         'Refuse la demande avec un motif.'), findsOneWidget);
-    expect(find.textContaining('Il ne reste que 0 F'), findsNothing);
-    for (final amount in ['800 F', '900 F']) {
+    expect(find.textContaining('Il ne reste que 0\u00a0F'), findsNothing);
+    for (final amount in ['800\u00a0F', '900\u00a0F']) {
       expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Créditer $amount')).onPressed, isNull, reason: amount);
     }
     expect(tester.widgetList<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Refuser')).map((b) => b.onPressed != null),
@@ -429,13 +429,13 @@ void main() {
       refund(amount: 1250000, paid: 1500000, share: 1350000),
       refund(kind: 'voyage', amount: 1000, paid: 2000, refunded: 1500, fault: 'none'),
     ]], size: const Size(360, 740), queueOnly: true);
-    expect(find.text('1\u202f250\u202f000 F · Course en ville'), findsOneWidget);
+    expect(find.text('1\u202f250\u202f000\u00a0F · Course en ville'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'rien ne déborde sur un Android de 360 px');
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Créditer 1\u202f250\u202f000 F'));
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Créditer 1\u202f250\u202f000\u00a0F'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Créditer 1\u202f250\u202f000 F'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Créditer 1\u202f250\u202f000\u00a0F'));
     await tester.pumpAndSettle();
-    expect(find.text('Repris sur les gains du chauffeur : 1\u202f250\u202f000 F'), findsOneWidget);
+    expect(find.text('Repris sur les gains du chauffeur : 1\u202f250\u202f000\u00a0F'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

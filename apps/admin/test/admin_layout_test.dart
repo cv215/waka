@@ -245,9 +245,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Chaque prestataire a sa jauge'), findsOneWidget);
     expect(warning, findsOneWidget);
-    await tester.scrollUntilVisible(find.text('12346703 F'), 150);
+    await tester.scrollUntilVisible(find.text('12\u202f346\u202f703\u00a0F'), 150);
     await tester.pumpAndSettle();
-    expect(find.text('12346703 F').hitTestable(), findsOneWidget);
+    expect(find.text('12\u202f346\u202f703\u00a0F').hitTestable(), findsOneWidget);
     expect(server.requests.where((r) => r.url.path.endsWith('/resets')), isEmpty);
     expect(tester.takeException(), isNull);
   });

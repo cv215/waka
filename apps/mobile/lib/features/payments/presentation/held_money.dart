@@ -42,7 +42,7 @@ String _where(HeldMoneyItem item) => switch ((item.kind, item.state)) {
   ('voyage', 'leaving') => tr('Va être payé à ton chauffeur, sauf si tu signales un problème.'),
   (_, 'riding') => tr('Payé à ton chauffeur à la fin de la course.'),
   (_, 'asked') => tr('Attend ta réponse : es-tu bien arrivé ?'),
-  (_, 'disputed') => tr('Bloqué : l’assistance décide.'),
+  (_, 'disputed') => tr('Bloqué par un signalement. L’assistance étudie, puis décide : remboursé ou payé au chauffeur.'),
   (_, 'leaving') => tr('Va être payé à ton chauffeur.'),
   _ => tr('Revient dans ton crédit si tu ne montes pas.'),
 };

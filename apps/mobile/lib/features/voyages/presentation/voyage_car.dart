@@ -13,7 +13,7 @@ class VoyageCarCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context), scheme = theme.colorScheme, driver = car.driver;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant);
-    final model = [driver.vehicle, driver.color].whereType<String>().join(' · ');
+    final model = [driver.vehicle, carColourName(driver.color)].whereType<String>().join(' · ');
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
@@ -42,7 +42,7 @@ class VoyageCarCard extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(car.meetingPlace, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-            Text(tr('{day} à {time}', {'day': _dayLabel(car.meetingAt.toLocal()), 'time': clockTime(car.meetingAt)}), style: muted),
+            Text(tr('{day} à {time}', {'day': _dayLabel(car.meetingAt.toLocal()), 'time': voyageHour(car.meetingAt)}), style: muted),
           ])),
         ]),
         if (!aboard) const SizedBox(height: 8),
@@ -55,7 +55,7 @@ class VoyageCarCard extends StatelessWidget {
 /// « à 15 h 40 », « demain à 15 h 40 »: when what is refused now may be tried again, never sooner than the server allows.
 String _againAt(Duration wait, DateTime now) {
   final at = now.add(wait + const Duration(seconds: 59)).toLocal(), today = now.toLocal();
-  final time = clockTime(at);
+  final time = voyageHour(at);
   return at.year == today.year && at.month == today.month && at.day == today.day ? tr('à {time}', {'time': time})
       : tr('demain à {time}', {'time': time});
 }

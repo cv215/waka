@@ -70,9 +70,9 @@ void main() {
     final server = await _open(tester, [balance(), balance(available: 10000, reference: 10000)]);
     server.on('POST /api/v1/admin/finance/provider-balance/resets', (_) => g.json(200, balance(available: 10000, reference: 10000)));
     expect(find.text('Solde chez SasPay'), findsOneWidget);
-    expect(find.text('10\u202f000 F disponibles sur 100\u202f000 F au départ (10 %)'), findsOneWidget);
+    expect(find.text('10\u202f000\u00a0F disponibles sur 100\u202f000\u00a0F au départ (10 %)'), findsOneWidget);
     expect(find.textContaining('Il reste moins de 20 % du solde de départ'), findsOneWidget);
-    expect(find.textContaining('le registre Ouimoon attend 6\u202f025 F'), findsOneWidget);
+    expect(find.textContaining('le registre Ouimoon attend 6\u202f025\u00a0F'), findsOneWidget);
     final bar = tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
     expect(bar.value, closeTo(0.1, 1e-9));
     await tester.tap(find.text('Repartir du solde actuel'));
@@ -111,7 +111,7 @@ void main() {
 
   testWidgets('jauge : une erreur du solde ne cache ni le registre ni les cas à régler', (tester) async {
     await _open(tester, []);
-    expect(find.text('6025 F'), findsOneWidget);
+    expect(find.text('6\u202f025\u00a0F'), findsOneWidget);
     expect(find.text('Rien à régler.'), findsOneWidget);
   });
 
@@ -141,14 +141,14 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: FinancePage(session: s))));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
-    expect(find.text('6025 F'), findsOneWidget);
-    expect(find.textContaining('Paiement · 1000 F · MTN · à vérifier'), findsOneWidget);
+    expect(find.text('6\u202f025\u00a0F'), findsOneWidget);
+    expect(find.textContaining('Paiement · 1\u202f000\u00a0F · MTN · à vérifier'), findsOneWidget);
     await tester.tap(find.text('Régler'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Montant réellement reçu (F)'), '1001');
     await tester.tap(find.text('Enregistrer'));
     await tester.pump();
-    expect(find.text('Montant entre 1 et 1000 F.'), findsOneWidget);
+    expect(find.text('Montant entre 1 et 1\u202f000\u00a0F.'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Montant réellement reçu (F)'), '999');
     await tester.tap(find.text('Enregistrer'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -157,6 +157,6 @@ void main() {
     expect(jsonDecode(post.body), {'outcome': 'received', 'receivedXaf': '999', 'reasonCode': 'PROVIDER_DASHBOARD_CHECKED'});
     expect(find.text('Décision enregistrée et inscrite au journal.'), findsOneWidget);
     expect(find.text('Rien à régler.'), findsOneWidget);
-    expect(find.text('7024 F'), findsOneWidget);
+    expect(find.text('7\u202f024\u00a0F'), findsOneWidget);
   });
 }

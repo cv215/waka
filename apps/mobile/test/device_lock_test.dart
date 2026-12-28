@@ -38,7 +38,7 @@ void main() {
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '670000000');
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)'), '2000');
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)'), '2000');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
@@ -48,7 +48,7 @@ void main() {
     final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 5000);
     await askWithdrawal(tester);
     expect(phone.asked, hasLength(1));
-    expect(phone.asked.single, contains('2 000 F'), reason: 'the person sees what they confirm');
+    expect(phone.asked.single, contains('2 000\u00a0F'), reason: 'the person sees what they confirm');
     expect(gateway.calls.where((c) => c.startsWith('withdraw:')), hasLength(1));
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -79,7 +79,7 @@ void main() {
 
   Future<void> gate(WidgetTester tester, {bool Function()? quiet, DateTime Function()? clock}) => tester.pumpWidget(MaterialApp(
       builder: (context, child) => AppLockGate(quiet: quiet ?? () => true, clock: clock, child: child!),
-      home: const Scaffold(body: Text('Mon argent : 5 000 F'))));
+      home: const Scaffold(body: Text('Mon argent : 5 000\u00a0F'))));
 
   testWidgets('verrou à l’ouverture : éteint au départ, rien n’est demandé', (tester) async {
     await gate(tester);
@@ -96,7 +96,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(phone.asked, hasLength(1), reason: 'asked at once, without a tap');
     expect(find.text('Déverrouiller'), findsOneWidget);
-    expect(find.bySemanticsLabel('Mon argent : 5 000 F'), findsNothing, reason: 'a screen reader says nothing of what is behind');
+    expect(find.bySemanticsLabel('Mon argent : 5 000\u00a0F'), findsNothing, reason: 'a screen reader says nothing of what is behind');
     phone.answer = DeviceLockAnswer.confirmed;
     await tester.tap(find.text('Déverrouiller'));
     await tester.pumpAndSettle();

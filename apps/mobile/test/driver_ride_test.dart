@@ -39,6 +39,8 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   bool allowed = true;
   /// Proposals still to offer, in order; each acceptance creates the next ride.
   int offers = 1;
+  /// What the next proposal pays him.
+  int gain = 333;
   /// The team accepted the client's identity video (K84): only the list of his rides says it.
   bool clientVerified = false;
   final accepted = <String>[];
@@ -92,7 +94,7 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
     return _proposals();
   }
   List<DriverProposalView> _proposals() => DriverProposalView.parseList([
-    if (offers > 0) {'proposalId': _proposalIds[accepted.length], 'mode': 'shared', 'seats': 1, 'driverXaf': 333,
+    if (offers > 0) {'proposalId': _proposalIds[accepted.length], 'mode': 'shared', 'seats': 1, 'driverXaf': gain,
       'pickupSeconds': 240, 'expiresAt': iso(departure), 'pickup': {'latitude': 3.8667, 'longitude': 11.5167},
       'dropoff': {'latitude': 3.8935, 'longitude': 11.509}, 'detourSeconds': 120, 'route': '_p~iF~ps|U_ulLnnqC'},
   ]);
@@ -339,7 +341,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('Tu gagnes 333 F'), findsOneWidget);
+    expect(find.text('Tu gagnes\n333\u00a0F'), findsOneWidget);
     server.loseAnswer = true;
     await tester.tap(find.text('Accepter'));
     await settle(tester);
@@ -348,7 +350,7 @@ void main() {
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
     expect(find.textContaining('En attente du paiement du client'), findsOneWidget, reason: 'found again, in navigation');
-    expect(find.text('Tu gagnes 333 F'), findsNothing, reason: 'the proposal is gone');
+    expect(find.text('Tu gagnes\n333\u00a0F'), findsNothing, reason: 'the proposal is gone');
     expect(server.driverCalls.where((c) => c == 'answer:true'), hasLength(1), reason: 'never accepted twice');
   });
 
@@ -361,7 +363,7 @@ void main() {
     await settle(tester);
     expect(find.text('Client à 4 min de route'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('secondes pour répondre')), findsOneWidget, reason: 'the 30-second countdown');
-    expect(find.text('Tu gagnes 333 F'), findsOneWidget);
+    expect(find.text('Tu gagnes\n333\u00a0F'), findsOneWidget);
     expect(find.textContaining('370'), findsNothing, reason: 'the client price never shows on the driver side');
     await tester.tap(find.text('Accepter'));
     await settle(tester);
@@ -522,7 +524,7 @@ void main() {
       s.offers = 0;
     });
     await openDrivingPanel(tester);
-    expect(find.text('1 place · tu gagnes 333 F'), findsOneWidget, reason: 'a paid ride still going');
+    expect(find.text('1 place · tu gagnes 333\u00a0F'), findsOneWidget, reason: 'a paid ride still going');
     for (final (state, earned) in const [('cancelled_by_client', false), ('cancelled_by_driver', false), ('client_absent', false),
         ('expired', false), ('finished', true)]) {
       server.states[_rideIds.first] = 'confirmed';
@@ -873,7 +875,7 @@ void main() {
     }
     await settle(tester);
     expect(server.driverCalls.where((c) => c.startsWith('presence:true')), hasLength(1));
-    expect(stayed, contains('Nouvelle course à 4 min · Tu gagnes 333 F. Réponds vite.'));
+    expect(stayed, contains('Nouvelle course à 4 min · Tu gagnes 333\u00a0F. Réponds vite.'));
     expect(stayed, isNot(contains('gone')));
     // The client gave up: the phone stops ringing, once.
     server.offers = 0;
@@ -976,7 +978,7 @@ void main() {
     expect(alertsPlayed, 0, reason: 'nothing before a ride arrives');
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('Tu gagnes 333 F'), findsOneWidget);
+    expect(find.text('Tu gagnes\n333\u00a0F'), findsOneWidget);
     expect(alertsPlayed, 1, reason: 'the new ride rings and vibrates');
     expect(spoken, isEmpty, reason: 'the voice waits for the end of the chime');
     await tester.pump(const Duration(milliseconds: 1500));
@@ -1045,10 +1047,24 @@ void main() {
         expect(button.height, inInclusiveRange(44, 56), reason: '$label on one line at $size');
         expect(tester.renderObject<RenderParagraph>(text).size.height, lessThan(30), reason: '$label on one line at $size');
       }
-      final gain = find.descendant(of: fixed, matching: find.text('Tu gagnes 333 F'));
+      final gain = find.descendant(of: fixed, matching: find.text('Tu gagnes\n333\u00a0F'));
       final seen = tester.getRect(find.ancestor(of: gain, matching: find.byType(SingleChildScrollView)).first);
       expect(tester.getRect(gain).bottom, lessThanOrEqualTo(seen.bottom + 0.5), reason: 'what he earns, whole, at $size');
     }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('nouvelle course : au-delà de 1 000 F aussi, la somme est entière, sur sa ligne et en grand', (tester) async {
+    final server = await _open(tester);
+    server.gain = 1360;
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    final gain = tester.widget<Text>(find.text('Tu gagnes\n1\u202f360\u00a0F'));
+    final spans = (gain.textSpan! as TextSpan).children!.cast<TextSpan>();
+    expect(spans.map((s) => s.text), ['Tu gagnes\n', '1\u202f360\u00a0F']);
+    expect(spans.last.style?.fontSize, greaterThan((gain.textSpan! as TextSpan).style!.fontSize!), reason: 'the sum is what he decides on');
     await tester.pumpWidget(const SizedBox());
   });
 

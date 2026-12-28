@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_variant.dart';
 import '../../../core/presentation/language_choice.dart';
+import '../../../core/presentation/outcome_line.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
@@ -17,11 +18,6 @@ import '../../rides/data/recent_places.dart';
 import '../../rides/presentation/city_ride_page.dart';
 import 'activity_detail_page.dart';
 
-String _day(DateTime at) {
-  final local = at.toLocal();
-  return '${local.day} ${monthName(local.month, short: true)}';
-}
-
 String _outcome(String state, int? refund) => switch (state) {
   'finished' || 'boarded' => tr('Terminée'),
   'cancelled_by_client' => tr('Annulée'),
@@ -29,7 +25,16 @@ String _outcome(String state, int? refund) => switch (state) {
   'client_absent' || 'no_show' => tr('Absent au départ'),
   'expired' => tr('Non payée'),
   _ => state,
-} + (refund != null && refund > 0 ? tr(' · remboursé {refund} F', {'refund': refund}) : '');
+} + (refund != null && refund > 0 ? tr(' · remboursé {refund} F', {'refund': refund})
+    // No refund at all on a cancelled ride or trip: it was never paid (server, K104 review).
+    : refund == null && state.startsWith('cancelled') ? tr(' · rien payé') : '');
+
+/// How it ended, by a sign: a cancelled ride looked like a finished one in the list.
+Outcome _sign(String state) => switch (state) {
+  'finished' || 'boarded' || 'confirmed' => Outcome.good,
+  'expired' => Outcome.told,
+  _ => Outcome.bad,
+};
 
 String _drivenOutcome(DrivenRideView r) => switch (r.state) {
   'finished' => r.shareHeld ? tr('Terminée, part en attente') : tr('Terminée'),
@@ -126,7 +131,7 @@ class _ActivityTabState extends State<ActivityTab> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.local_taxi_outlined),
             title: Text(title),
-            subtitle: Text(tr('{v1} · {priceXaf} F · {outcome}', {'v1': _day(r.createdAt), 'priceXaf': r.priceXaf, 'outcome': outcome})),
+            subtitle: OutcomeLine(tr('{v1} · {priceXaf} F · {outcome}', {'v1': activityMoment(r.createdAt), 'priceXaf': r.priceXaf, 'outcome': outcome}), _sign(r.state)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.ride(r, title, outcome)),
           );
@@ -139,8 +144,8 @@ class _ActivityTabState extends State<ActivityTab> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.local_taxi_outlined),
             title: Text(title),
-            subtitle: Text(r.state == 'finished' ? tr('{day} · ta part {driverXaf} F · {outcome}', {'day': _day(r.createdAt), 'driverXaf': r.driverXaf, 'outcome': outcome})
-                : tr('{day} · aucun gain · {outcome}', {'day': _day(r.createdAt), 'outcome': outcome})),
+            subtitle: OutcomeLine(r.state == 'finished' ? tr('{day} · ta part {driverXaf} F · {outcome}', {'day': activityMoment(r.createdAt), 'driverXaf': r.driverXaf, 'outcome': outcome})
+                : tr('{day} · aucun gain · {outcome}', {'day': activityMoment(r.createdAt), 'outcome': outcome}), _sign(r.state)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.driven(r, title, outcome)),
           );
@@ -153,7 +158,7 @@ class _ActivityTabState extends State<ActivityTab> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.route_outlined),
             title: Text(voyageTitle(t)),
-            subtitle: Text(tr('{v1} · {totalXaf} F · {outcome}', {'v1': _day(t.boardingAt), 'totalXaf': t.totalXaf, 'outcome': outcome})),
+            subtitle: OutcomeLine(tr('{v1} · {totalXaf} F · {outcome}', {'v1': activityMoment(t.boardingAt), 'totalXaf': t.totalXaf, 'outcome': outcome}), _sign(t.state)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.voyage(t, outcome)),
           );
@@ -200,7 +205,7 @@ class _ActivityTabState extends State<ActivityTab> {
               ),
           ],
           if (past.isNotEmpty) ...[
-            Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('Avant'), style: theme.textTheme.titleSmall)),
+            Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('Historique'), style: theme.textTheme.titleSmall)),
             for (final (_, tile) in past) tile,
           ],
           if (!_loading && current == null && aboard.isEmpty && ahead.isEmpty && past.isEmpty && _problem == null)

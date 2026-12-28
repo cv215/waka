@@ -29,7 +29,7 @@ import 'voyages_page_test.dart' show iso, settle, reservationJson;
 const _rideId = '11111111-2222-4333-8444-555555555555';
 const _context = '41111111-2222-4333-8444-555555555555';
 const _lostBag = 'J’ai oublié mon sac noir sur la banquette arrière.';
-const _extra = 'Le chauffeur a demandé 500 F de plus à l’arrivée, en espèces.';
+const _extra = 'Le chauffeur a demandé 500\u00a0F de plus à l’arrivée, en espèces.';
 
 /// Stands in for the phone's dialer: records each link and answers whether it opened.
 class _Dialer extends UrlLauncherPlatform {
@@ -313,14 +313,14 @@ void main() {
     final view = IncidentView.parse(_incident('delay', messages: [
       _message('report', 'client', 'Le chauffeur est arrivé avec 40 minutes de retard.'),
       _message('decision', 'assistance', 'Retard confirmé par le trajet.', decision: 'refund_review'),
-      _message('refund', 'finance', 'Remboursement accordé : 370 F ajoutés à ton crédit Ouimoon.'),
+      _message('refund', 'finance', 'Remboursement accordé : 370\u00a0F ajoutés à ton crédit Ouimoon.'),
     ]));
     expect(incidentCategories[view.category], 'Retard');
     expect(view.reservationKind, 'ride');
     expect(view.messages.map(incidentLine), [
       'Client : Le chauffeur est arrivé avec 40 minutes de retard.',
       'Assistance Ouimoon – décision : Remboursement à étudier · Retard confirmé par le trajet.',
-      'Ouimoon : Remboursement accordé : 370 F ajoutés à ton crédit Ouimoon.',
+      'Ouimoon : Remboursement accordé : 370\u00a0F ajoutés à ton crédit Ouimoon.',
     ]);
     expect(IncidentView.parse(_incident('other', kind: null)).reservationKind, isNull, reason: 'a server that does not say it');
     expect(() => IncidentView.parse(_incident('other', kind: 'taxi')), throwsA(isA<PhotoProblem>()));
@@ -552,11 +552,11 @@ void main() {
         'boardingAt': iso(DateTime.now().subtract(const Duration(hours: 3)))});
     });
     for (final (line, dispute) in [
-      ('370 F · Terminée', true),
-      ('740 F · Terminée', false),
-      ('555 F · Absent au départ', false),
-      ('1 110 F · Terminée', true),
-      ('12 000 F · Terminée', true),
+      ('370\u00a0F · Terminée', true),
+      ('740\u00a0F · Terminée', false),
+      ('555\u00a0F · Absent au départ', false),
+      ('1 110\u00a0F · Terminée', true),
+      ('12 000\u00a0F · Terminée', true),
     ]) {
       await _openLine(tester, line);
       expect(find.text('Signaler un problème'), findsOneWidget, reason: line);
@@ -570,7 +570,7 @@ void main() {
   testWidgets('contester le paiement : motif, compteur en direct, 30 caractères au moins, case obligatoire', (tester) async {
     final (login, server) = await _openActivity(tester, (s) =>
         s.past = [_past('a1111111-2222-4333-8444-555555555555', 370, 'finished', const Duration(hours: 2))]);
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     await _tapText(tester, 'Contester le paiement');
     expect(find.text('0 / 30 caractères minimum'), findsOneWidget);
     await tester.tap(find.text('Payé deux fois'));
@@ -600,7 +600,7 @@ void main() {
     final (login, server) = await _openActivity(tester, (s) =>
         s.past = [_past('a1111111-2222-4333-8444-555555555555', 370, 'finished', const Duration(hours: 2))]);
     server.reportExisting = true;
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     await _tapText(tester, 'Contester le paiement');
     await tester.tap(find.text('Payé deux fois'));
     await tester.enterText(find.widgetWithText(TextField, 'Ce qui s’est passé, en détail'), _extra);
@@ -617,9 +617,9 @@ void main() {
   testWidgets('pas d’espèces (fondateur, 9 décembre) : le client signale un chauffeur qui demande des espèces', (tester) async {
     const ride = 'c1111111-2222-4333-8444-555555555555';
     final (login, server) = await _openActivity(tester, (s) => s.past = [_past(ride, 370, 'finished', const Duration(hours: 2))]);
-    await _openLine(tester, '370 F · Terminée');
-    await _quickReport(tester, 'Espèces demandées', 'Le chauffeur m’a demandé 500 F en espèces en plus.');
-    expect(server.reports.single, (ride, 'cash_request', 'Le chauffeur m’a demandé 500 F en espèces en plus.', 'ride', false));
+    await _openLine(tester, '370\u00a0F · Terminée');
+    await _quickReport(tester, 'Espèces demandées', 'Le chauffeur m’a demandé 500\u00a0F en espèces en plus.');
+    expect(server.reports.single, (ride, 'cash_request', 'Le chauffeur m’a demandé 500\u00a0F en espèces en plus.', 'ride', false));
     expect(find.text('Signalement envoyé à l’assistance Ouimoon.'), findsOneWidget);
   });
 
@@ -630,7 +630,7 @@ void main() {
       _past(second, 740, 'finished', const Duration(hours: 3)),
     ]);
     // A problem first, then the payment of the same ride.
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     await _quickReport(tester, 'Retard', 'Le chauffeur est arrivé avec 40 minutes de retard.');
     expect(find.text('Signalement envoyé à l’assistance Ouimoon.'), findsOneWidget);
     expect(find.text('Retard · en examen'), findsOneWidget);
@@ -641,7 +641,7 @@ void main() {
     expect(find.text('Paiement · en examen'), findsOneWidget, reason: 'both in the same follow-up');
     await _back(tester);
     // The payment first, then a problem on the other ride.
-    await _openLine(tester, '740 F · Terminée');
+    await _openLine(tester, '740\u00a0F · Terminée');
     await _dispute(tester, 'Le chauffeur a demandé plus');
     expect(find.text('Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget);
     expect(find.text('Signaler un problème'), findsOneWidget, reason: 'a dispute never hides the quick report');
@@ -667,7 +667,7 @@ void main() {
       s.past = [_past(ride, 370, 'finished', const Duration(hours: 2))];
       s.incidents.add(closedPayment(ride));
     });
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     expect(find.text('Contester le paiement'), findsNothing, reason: 'the payment of this trip has a final decision');
     expect(find.byKey(const Key('paiement-definitif')), findsOneWidget);
     expect(find.text(paymentFinalText), findsOneWidget);
@@ -681,7 +681,7 @@ void main() {
   testWidgets('paiement clos entre-temps : la contestation refusée le dit, puis Activité ne la propose plus', (tester) async {
     const ride = 'a1111111-2222-4333-8444-555555555555';
     final (login, server) = await _openActivity(tester, (s) => s.past = [_past(ride, 370, 'finished', const Duration(hours: 2))]);
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     expect(find.text('Contester le paiement'), findsOneWidget);
     // The other party's dispute is closed meanwhile; the server refuses this one.
     server.reportProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'PAYMENT_DECISION_FINAL');
@@ -699,7 +699,7 @@ void main() {
   testWidgets('V52 : un second signalement, ou une seconde contestation, du même trajet retrouve le premier', (tester) async {
     final (login, server) = await _openActivity(tester, (s) =>
         s.past = [_past('a1111111-2222-4333-8444-555555555555', 370, 'finished', const Duration(hours: 2))]);
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     await _quickReport(tester, 'Retard', 'Le chauffeur est arrivé avec 40 minutes de retard.');
     await _quickReport(tester, 'Véhicule', 'La portière arrière ne fermait pas.');
     expect(find.text(reportCompletedText), findsOneWidget, reason: 'another type, the same class: the first report answers');
@@ -748,7 +748,7 @@ void main() {
       (tester) async {
     final (login, server) = await _openActivity(tester, (s) =>
         s.past = [_past('a1111111-2222-4333-8444-555555555555', 370, 'finished', const Duration(hours: 2))]);
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     await _quickReport(tester, 'Objet oublié', 'J’ai oublié mon parapluie noir sur la banquette arrière.');
     expect(find.text('Objet oublié · en examen'), findsOneWidget);
     final first = server.incidents.last;
@@ -775,7 +775,7 @@ void main() {
   testWidgets('Activité : au-delà de 20 messages sur un signalement, la limite est dite dans son suivi', (tester) async {
     final (login, server) = await _openActivity(tester, (s) =>
         s.past = [_past('a1111111-2222-4333-8444-555555555555', 370, 'finished', const Duration(hours: 2))]);
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     await _quickReport(tester, 'Retard', 'Le chauffeur est arrivé avec 40 minutes de retard.');
     expect(find.text('Retard · en examen'), findsOneWidget);
     server.messageProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'MESSAGE_LIMIT_REACHED');
@@ -795,7 +795,7 @@ void main() {
   testWidgets('contester le paiement : chaque refus du serveur s’affiche en français', (tester) async {
     final (login, server) = await _openActivity(tester, (s) =>
         s.past = [_past('a1111111-2222-4333-8444-555555555555', 370, 'finished', const Duration(hours: 2))]);
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     await _tapText(tester, 'Contester le paiement');
     await tester.tap(find.text('Le chauffeur a demandé plus'));
     await tester.enterText(find.widgetWithText(TextField, 'Ce qui s’est passé, en détail'), _extra);
@@ -878,10 +878,10 @@ void main() {
     });
     final older = DateTime.parse(server.past.last['endedAt']! as String).add(const Duration(hours: 48));
     for (final (line, until) in [
-      ('370 F · Terminée', open),
-      ('740 F · Terminée', null),
-      ('555 F · Terminée', null),
-      ('1 110 F · Terminée', older),
+      ('370\u00a0F · Terminée', open),
+      ('740\u00a0F · Terminée', null),
+      ('555\u00a0F · Terminée', null),
+      ('1 110\u00a0F · Terminée', older),
     ]) {
       await _openLine(tester, line);
       expect(find.text('Signaler un problème'), findsOneWidget, reason: line);
@@ -893,14 +893,14 @@ void main() {
       await _back(tester);
     }
     // The form of a city ride says its own deadline, never 48 h; a voyage seat keeps its 48 h.
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     await _tapText(tester, 'Contester le paiement');
     expect(find.textContaining('Ce paiement se conteste jusqu’'), findsOneWidget);
     expect(find.textContaining(doualaHour(open)), findsOneWidget);
     expect(find.textContaining('48\u202fh'), findsNothing);
     await _back(tester);
     await _back(tester);
-    await _openLine(tester, '12 000 F · Terminée');
+    await _openLine(tester, '12 000\u00a0F · Terminée');
     await _tapText(tester, 'Contester le paiement');
     expect(find.textContaining('Un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet'), findsOneWidget);
     server.reportProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'DISPUTE_WINDOW_CLOSED');
@@ -925,16 +925,16 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Activité'));
     await settle(tester);
-    await _openLine(tester, '12 000 F · Terminée');
+    await _openLine(tester, '12 000\u00a0F · Terminée');
     expect(find.text('Contester le paiement'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('delai-contestation'))).data, contains(doualaHour(until)));
     await _back(tester);
     server.deadline = now.subtract(const Duration(minutes: 1));
-    await _openLine(tester, '12 000 F · Terminée');
+    await _openLine(tester, '12 000\u00a0F · Terminée');
     expect(find.text('Contester le paiement'), findsNothing, reason: 'closed by the server');
     await _back(tester);
     server..deadline = until..cuts = 1;
-    await _openLine(tester, '12 000 F · Terminée');
+    await _openLine(tester, '12 000\u00a0F · Terminée');
     expect(find.text('Contester le paiement'), findsNothing, reason: 'the network is cut');
     await tester.pump(const Duration(seconds: 31));
     await settle(tester);
@@ -1016,7 +1016,7 @@ void main() {
   testWidgets('après une contestation : le suivi dit quand la réponse arrive, à l’heure du serveur ou « sous 24 h »', (tester) async {
     final (login, server) = await _openActivity(tester, (s) =>
         s.past = [_past('a1111111-2222-4333-8444-555555555555', 370, 'finished', const Duration(hours: 2))]);
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     await _quickReport(tester, 'Retard', 'Le chauffeur est arrivé avec 40 minutes de retard.');
     expect(find.byKey(const Key('reponse-contestation')), findsNothing, reason: 'a problem report has no 24 h answer');
     await _dispute(tester, 'Payé deux fois');
@@ -1027,7 +1027,7 @@ void main() {
     final due = DateTime.parse(iso(DateTime.now().add(const Duration(hours: 23))));
     server.incidents.firstWhere((i) => i['category'] == 'payment')['decisionDueAt'] = iso(due);
     await _back(tester);
-    await _openLine(tester, '370 F · Terminée');
+    await _openLine(tester, '370\u00a0F · Terminée');
     expect(tester.widget<Text>(find.byKey(const Key('reponse-contestation'))).data,
         'Réponse au plus tard le ${doualaDayAndHour(due)}.');
     expect(find.byKey(const Key('reponse-contestation')), findsOneWidget, reason: 'on the payment dispute only');

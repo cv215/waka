@@ -13,7 +13,7 @@ const _providers = {'saspay': 'SasPay', 'campay': 'CamPay', 'fapshi': 'Fapshi', 
   'fake': 'le prestataire local', 'none': 'aucun prestataire'};
 
 /// 1450300 -> "1 450 300 F".
-String francs(int amount) => '${amount.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '\u202f')} F';
+String francs(int amount) => '${amount.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '\u202f')}\u00a0F';
 
 /// FINANCE (R14): the totals of the ledger against the provider, and the cases to settle after checking
 /// the provider's dashboard. Every decision has a reason and is written to the audit journal.
@@ -133,7 +133,7 @@ class _FinancePageState extends State<FinancePage> {
       ])),
       for (final c in _cases ?? const <FinanceCase>[])
         Padding(padding: const EdgeInsets.only(top: 10), child: AdminPanel(children: [
-          Text('${c.kind == 'payment' ? 'Paiement' : 'Retrait'} · ${c.amountXaf} F · ${_methods[c.method]} · ${financeStateLabels[c.state]}',
+          Text('${c.kind == 'payment' ? 'Paiement' : 'Retrait'} · ${francs(c.amountXaf)} · ${_methods[c.method]} · ${financeStateLabels[c.state]}',
               style: theme.textTheme.titleMedium),
           Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
             Text('${shortDate(c.createdAt)} · ${c.id}', style: theme.textTheme.bodySmall),
@@ -166,7 +166,7 @@ extension on _FinancePageState {
       const AdminHeading('Registre Ouimoon', icon: Icons.account_balance_wallet_outlined),
       MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Attendu chez le prestataire', style: text.bodySmall),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('${o.expectedAtProviderXaf} F',
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(francs(o.expectedAtProviderXaf),
             style: text.headlineMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))),
       ])),
       const Divider(),
@@ -321,7 +321,7 @@ class _ResolveDialogState extends State<_ResolveDialog> {
         FilledButton(onPressed: () {
           final amount = _outcome == 'received' ? int.tryParse(_amount.text.trim()) : 0;
           if (amount == null || (_outcome == 'received' && (amount < 1 || amount > widget.item.amountXaf))) {
-            setState(() => _error = 'Montant entre 1 et ${widget.item.amountXaf} F.');
+            setState(() => _error = 'Montant entre 1 et ${francs(widget.item.amountXaf)}.');
           } else if (!reasonPattern.hasMatch(_reason.text.trim())) {
             setState(() => _error = 'Motif en majuscules, par exemple PROVIDER_DASHBOARD_CHECKED.');
           } else {

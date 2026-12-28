@@ -682,8 +682,8 @@ const english = <String, String>{
       'Paid to your driver at the end of the ride.',
   'Attend ta réponse : es-tu bien arrivé ?':
       'Waits for your answer: did you arrive?',
-  'Bloqué : l’assistance décide.':
-      'Blocked: the support team decides.',
+  'Bloqué par un signalement. L’assistance étudie, puis décide : remboursé ou payé au chauffeur.':
+      'Blocked by a report. Support looks into it, then decides: refunded or paid to the driver.',
   'Va être payé à ton chauffeur, sauf si tu signales un problème.':
       'About to be paid to your driver, unless you report a problem.',
   'Va être payé à ton chauffeur.':
@@ -838,7 +838,9 @@ const english = <String, String>{
   '{v1} · {totalXaf} F · {outcome}':
       '{v1} · {totalXaf} F · {outcome}',
   'Avant':
-      'Before',
+      'Front',
+  'Historique':
+      'History',
   'accès provisoire':
       'temporary access',
   'abonnement nécessaire':
@@ -1678,8 +1680,8 @@ const english = <String, String>{
       'Amount: {amountXaf} F',
   'Aucun frais à la recharge.':
       'No fee on top-ups.',
-  'Numéro qui paie (6XXXXXXXX)':
-      'Paying number (6XXXXXXXX)',
+  'Numéro qui paie':
+      'Paying number',
   'Payer {amountXaf} F':
       'Pay {amountXaf} F',
   'Ouvrir la page de paiement':
@@ -1720,12 +1722,12 @@ const english = <String, String>{
       'The withdrawal failed: {v1} F have been returned, fee included.',
   'Crédit Ouimoon':
       'Ouimoon credit',
-  'Paie tes courses · frais au retrait':
-      'Pays your rides · fee on withdrawal',
+  'Pour payer tes courses. Frais au retrait.':
+      'To pay for your rides. Fees on withdrawal.',
   'Mes gains':
       'My earnings',
-  'Chauffeur, parrainage · frais au retrait':
-      'Driver, referral · fee on withdrawal',
+  'Conduite et parrainage. Frais au retrait.':
+      'Driving and referral. Fees on withdrawal.',
   'Recharger':
       'Top up',
   'Retirer':
@@ -2186,7 +2188,7 @@ const english = <String, String>{
   'Où es-tu ?':
       'Where are you?',
   'Où vas-tu ? (facultatif)':
-      'Where are you going? (optional)',
+      'Destination (optional)',
   'Avec une direction, tu reçois les clients proches qui vont dans ton sens.':
       'With a direction, you receive nearby clients who are going your way.',
   'Hors de ton chemin · glisse à droite pour prendre, à gauche pour ignorer':
@@ -2836,7 +2838,8 @@ const english = <String, String>{
   '{n} kilomètres': '{n} kilometres',
   'Signaler sur la route': 'Report on the road',
   'Signaler ici': 'Report here',
-  'Les autres chauffeurs sont prévenus dès que deux chauffeurs ont signalé la même chose. Personne ne sait qui a signalé.': 'Other drivers are alerted as soon as two drivers report the same thing. Nobody knows who reported it.',
+  'Les autres chauffeurs sont prévenus dès que deux chauffeurs ont signalé la même chose. Un « ? » sur la carte : un seul l’a signalé, à confirmer. Personne ne sait qui a signalé.':
+      'The other drivers are told as soon as two drivers have reported the same thing. A “?” on the map: only one reported it, to be confirmed. Nobody knows who reported.',
   'Confirmé par {n} chauffeurs': 'Confirmed by {n} drivers',
   'Attention : à confirmer': 'Watch out: not confirmed yet',
   'à {d}': '{d} away',
@@ -3613,4 +3616,34 @@ const english = <String, String>{
       'Full',
   'Places payées sans code : {seats}. Demande-le avant de partir : sans lui, tu ne reçois rien. Un passager n’est pas venu ? Démarre le voyage ici, attends 10 min après l’heure prévue, puis déclare-le absent.':
       'Paid seats without a code: {seats}. Ask for it before leaving: without it, you receive nothing. A passenger did not come? Start the trip here, wait 10 min after the planned time, then declare them absent.',
+  'à {v1} de toi':
+      '{v1} away',
+  'Tu as gagné {driverXaf} F · {mode}':
+      'You earned {driverXaf} F · {mode}',
+  '{instruction} · tu es sur {street}':
+      '{instruction} · you are on {street}',
+  '{priceXaf} F payés':
+      '{priceXaf} F paid',
+  'Argenté':
+      'Silver',
+  'Bordeaux':
+      'Burgundy',
+  'Orange':
+      'Orange',
+  'Marron':
+      'Brown',
+  'Beige':
+      'Beige',
+  'Doré':
+      'Gold',
+  'Violet':
+      'Purple',
+  'Recharge faite':
+      'Top-up done',
+  'C’est payé':
+      'Paid',
+  ' · rien payé':
+      ' · nothing paid',
+  'Nouvelles courses, messages et demandes de voyage : Ouimoon te prévient. Les rappels sont rares, jamais la nuit.':
+      'New rides, messages and trip requests: Ouimoon tells you. Reminders are rare, never at night.',
 };

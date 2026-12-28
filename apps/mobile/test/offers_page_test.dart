@@ -39,7 +39,7 @@ class OfferFixture extends fixture.Gateway implements OfferGateway {
 
 void main() {
   test('lecture stricte des offres : champ en trop, montant négatif ou genre inconnu refusés', () {
-    expect(OfferView.parse(offer(welcomeId, 'first_rides', 'Bienvenue', 'percent', 50, 1000, 1)).amountText, '−50 % (jusqu’à 1\u202f000 F)');
+    expect(OfferView.parse(offer(welcomeId, 'first_rides', 'Bienvenue', 'percent', 50, 1000, 1)).amountText, '−50 % (jusqu’à 1\u202f000\u00a0F)');
     expect(() => OfferView.parse({...offer(welcomeId, 'code', 'X', 'amount', 300, 300, 1), 'budgetXaf': 1}), throwsA(isA<PhotoProblem>()));
     expect(() => OfferView.parse(offer(welcomeId, 'code', 'X', 'amount', -300, 300, 1)), throwsA(isA<PhotoProblem>()));
     expect(() => OfferView.parse(offer(welcomeId, 'gift', 'X', 'amount', 300, 300, 1)), throwsA(isA<PhotoProblem>()));
@@ -76,7 +76,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
     expect(find.text('Bienvenue sur Ouimoon'), findsOneWidget);
-    expect(find.text('−50 % (jusqu’à 1\u202f000 F)'), findsOneWidget);
+    expect(find.text('−50 % (jusqu’à 1\u202f000\u00a0F)'), findsOneWidget);
     expect(find.textContaining('c’est Ouimoon qui paie'), findsOneWidget);
 
     final field = find.widgetWithText(TextField, 'Code promo');
@@ -91,7 +91,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(gateway.typed, ['DEVINE', 'LANCEMENT']);
     expect(find.text('Code de lancement'), findsOneWidget);
-    expect(find.text('−300 F'), findsOneWidget);
+    expect(find.text('−300\u00a0F'), findsOneWidget);
     expect(find.text('Sur tes 2 prochaines courses · Jusqu’au 31/01/2027'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -443,11 +443,11 @@ void main() {
       final planned = stops[2].plannedAt;
       gateway.followed = live(departed: start, reached: 1, timings: timings(late: 20));
       await follow(tester, login, reservation(gateway.voyageId));
-      expect(find.textContaining('vers ${clockTime(planned.add(const Duration(minutes: 20)))} (prévu ${clockTime(planned)})'), findsOneWidget);
+      expect(find.textContaining('vers ${voyageHour(planned.add(const Duration(minutes: 20)))} (prévu ${voyageHour(planned)})'), findsOneWidget);
       gateway.followed = live(departed: start, reached: 1, timings: timings());
       await tester.pumpWidget(const SizedBox());
       await follow(tester, login, reservation(gateway.voyageId));
-      expect(find.text('Arrivée à Douala vers ${clockTime(planned)}'), findsOneWidget);
+      expect(find.text('Arrivée à Douala vers ${voyageHour(planned)}'), findsOneWidget);
       expect(find.textContaining('prévu'), findsNothing, reason: 'on time: one hour only');
       await close(tester, login);
     });
@@ -481,7 +481,7 @@ void main() {
       final (login, gateway) = await signedIn(tester);
       gateway.known = road();
       final early = start.add(const Duration(hours: 1)), now = early.add(const Duration(minutes: 10));
-      final resume = 'Escale à Edéa : reprise de la route vers ${clockTime(stops[1].plannedAt)}.';
+      final resume = 'Escale à Edéa : reprise de la route vers ${voyageHour(stops[1].plannedAt)}.';
       final arrives = stops[2].plannedAt.toLocal().toString().substring(11, 16);
       gateway.followed = live(departed: start, reached: 1, from: 1, at: edea, now: now, timings: timings(arrivedAt: early));
       await follow(tester, login, reservation(gateway.voyageId, from: 1), now: now);

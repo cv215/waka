@@ -61,14 +61,14 @@ void main() {
     await settle(tester);
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
-    expect(find.text('320 F'), findsOneWidget);
-    expect(find.text('950 F'), findsOneWidget);
+    expect(find.text('320\u00a0F'), findsOneWidget);
+    expect(find.text('950\u00a0F'), findsOneWidget);
     await tester.tap(find.byTooltip('Une personne de plus'));
     await settle(tester);
     expect(find.textContaining('Moins cher pour ton groupe'), findsNothing);
     await tester.tap(find.byTooltip('Une personne de plus'));
     await settle(tester);
-    expect(find.text('960 F'), findsOneWidget);
+    expect(find.text('960\u00a0F'), findsOneWidget);
     expect(find.textContaining('Moins cher pour ton groupe'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -126,14 +126,14 @@ void main() {
     await settle(tester);
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
-    expect(find.text('650 F'), findsOneWidget);
-    expect(find.text('8 125 F'), findsOneWidget);
+    expect(find.text('650\u00a0F'), findsOneWidget);
+    expect(find.text('8 125\u00a0F'), findsOneWidget);
     expect(find.text('3,1 km de route'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Une personne de plus'));
     await settle(tester);
     expect(gateway.asked, [1, 2]);
-    expect(find.text('1 300 F'), findsOneWidget);
+    expect(find.text('1 300\u00a0F'), findsOneWidget);
     expect(find.text('Partagé · 2 places'), findsOneWidget);
 
     await tester.tap(find.text('Commander : créer mon compte'));

@@ -35,14 +35,14 @@ Future<void> mount(WidgetTester tester, Widget page, {Size size = const Size(360
 void main() {
   final field = find.byKey(const ValueKey('withdrawal-minimum-field'));
 
-  test('lecture stricte : de 500 à 10 000 F par centaines, un poste et jamais une adresse pour dire qui', () {
+  test('lecture stricte : de 500 à 10 000\u00a0F par centaines, un poste et jamais une adresse pour dire qui', () {
     final first = WithdrawalMinimum.parse(minimum());
     expect((first.xaf, first.updatedAt, first.updatedBy), (2000, null, null));
     for (final (reason, bad) in <(String, Map<String, Object?>)>[
       ('un champ inconnu', {...minimum(), 'email': 'christian.ndzana@gmail.com'}),
       ('un champ manquant', {...minimum()}..remove('stepXaf')),
-      ('sous 500 F', minimum(xaf: 400)),
-      ('au-delà de 10 000 F', minimum(xaf: 10100)),
+      ('sous 500\u00a0F', minimum(xaf: 400)),
+      ('au-delà de 10 000\u00a0F', minimum(xaf: 10100)),
       ('hors des centaines', minimum(xaf: 1050)),
       ('un nombre à virgule', {...minimum(), 'minimumXaf': 1000.5}),
       ('d’autres limites', {...minimum(), 'lowestXaf': 100}),
@@ -87,7 +87,7 @@ void main() {
     server.on('PUT $_path', (_) => g.json(200, minimum(xaf: 1000, at: '2026-12-28T20:30:00Z', by: 'Fondateur')));
     await mount(tester, SingleChildScrollView(child: WithdrawalMinimumCard(session: s)));
     expect(find.text('Minimum de retrait'), findsOneWidget);
-    expect(find.text('Actuellement : 2${nb}000 F'), findsOneWidget);
+    expect(find.text('Actuellement : 2${nb}000\u00a0F'), findsOneWidget);
     expect(find.text('Valeur de départ, jamais changée.'), findsOneWidget);
     final save = find.widgetWithText(FilledButton, 'Enregistrer');
     bool open() => tester.widget<FilledButton>(save).onPressed != null;
@@ -96,15 +96,15 @@ void main() {
       await tester.enterText(field, wrong);
       await tester.pump();
       expect(open(), isFalse, reason: wrong);
-      expect(find.text('Écris une somme de 500 à 10${nb}000 F, par centaines.'), findsOneWidget, reason: wrong);
+      expect(find.text('Écris une somme de 500 à 10${nb}000\u00a0F, par centaines.'), findsOneWidget, reason: wrong);
     }
-    await tester.tap(find.widgetWithText(ActionChip, '1${nb}000 F'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '1${nb}000\u00a0F'));
     await tester.pump();
     expect(open(), isTrue);
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(find.text('Changer le minimum ?'), findsOneWidget);
-    expect(find.textContaining('à partir de 1${nb}000 F, au lieu de 2${nb}000 F'), findsOneWidget);
+    expect(find.textContaining('à partir de 1${nb}000\u00a0F, au lieu de 2${nb}000\u00a0F'), findsOneWidget);
     expect(find.textContaining('la part fixe des frais pèse plus'), findsOneWidget);
     await tester.tap(find.text('Retour'));
     await tester.pumpAndSettle();
@@ -114,13 +114,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Changer le minimum'));
     await settle(tester);
     expect(find.textContaining('le changement ne sera pas appliqué deux fois'), findsOneWidget);
-    await tester.tap(find.text('Réessayer : 1${nb}000 F'));
+    await tester.tap(find.text('Réessayer : 1${nb}000\u00a0F'));
     await settle(tester);
     final keys = [for (final r in _puts(server)) r.headers['Idempotency-Key']];
     expect(keys, hasLength(2));
     expect(keys.toSet(), hasLength(1), reason: 'jamais deux changements pour un');
-    expect(find.text('Minimum enregistré : 1${nb}000 F, dès maintenant.'), findsOneWidget);
-    expect(find.text('Actuellement : 1${nb}000 F'), findsOneWidget);
+    expect(find.text('Minimum enregistré : 1${nb}000\u00a0F, dès maintenant.'), findsOneWidget);
+    expect(find.text('Actuellement : 1${nb}000\u00a0F'), findsOneWidget);
     expect(find.text('Changé le lundi 28 décembre à 21:30, heure de Douala, par Fondateur.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -138,8 +138,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Changer le minimum'));
     await settle(tester);
     await settle(tester);
-    expect(find.text('Minimum enregistré : 500 F, dès maintenant.'), findsOneWidget);
-    expect(find.text('Actuellement : 500 F'), findsOneWidget);
+    expect(find.text('Minimum enregistré : 500\u00a0F, dès maintenant.'), findsOneWidget);
+    expect(find.text('Actuellement : 500\u00a0F'), findsOneWidget);
     expect(find.textContaining('Réessayer'), findsNothing);
     expect(_puts(server), hasLength(1));
   });
@@ -153,11 +153,11 @@ void main() {
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Une personne qui a moins de 5${nb}000 F ne pourra plus les retirer'), findsOneWidget);
+    expect(find.textContaining('Une personne qui a moins de 5${nb}000\u00a0F ne pourra plus les retirer'), findsOneWidget);
     expect(find.textContaining('la part fixe des frais'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Changer le minimum'));
     await settle(tester);
-    expect(find.text('Écris une somme de 500 à 10${nb}000 F, par centaines.'), findsOneWidget);
+    expect(find.text('Écris une somme de 500 à 10${nb}000\u00a0F, par centaines.'), findsOneWidget);
     expect(find.textContaining('Réessayer :'), findsNothing, reason: 'un refus net ne se renvoie pas');
   });
 
@@ -168,7 +168,7 @@ void main() {
       server.on('GET /api/v1/admin/settings/payment-dispute-window', (_) => g.json(200, window()));
       await mount(tester, SettingsPage(session: s), size: size, scale: scale);
       expect(find.text('Minimum de retrait'), findsOneWidget);
-      expect(find.text('Actuellement : 2${nb}000 F'), findsOneWidget);
+      expect(find.text('Actuellement : 2${nb}000\u00a0F'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

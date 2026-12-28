@@ -194,6 +194,7 @@ class _ActivitySettingsCardState extends State<ActivitySettingsCard> {
         if (view == null && !_loading) Padding(padding: const EdgeInsets.only(top: 8),
             child: Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer')))),
         if (view != null) ..._form(context, view),
+        const SizedBox(height: 12),
         const AdminHelp(title: 'Quand les clients sont-ils prévenus ?', child: Text(
           'Ces messages concernent les chauffeurs à proximité, les places libres, la pluie, le vendredi soir, le bilan de la semaine ou la première course. '
           'Aucun envoi la nuit, moins de 20 minutes après le précédent, juste après une ouverture de Ouimoon ou après une course.')),

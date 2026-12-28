@@ -72,9 +72,9 @@ void main() {
     await settle(tester);
     expect(find.text('En cours'), findsOneWidget);
     expect(find.textContaining('Ton chauffeur arrive'), findsOneWidget);
-    expect(find.text('Avant'), findsOneWidget);
-    expect(find.textContaining('370 F · Terminée'), findsOneWidget);
-    expect(find.textContaining('4 625 F · Annulée · remboursé 4 625 F'), findsOneWidget);
+    expect(find.text('Historique'), findsOneWidget);
+    expect(find.textContaining('370\u00a0F · Terminée'), findsOneWidget);
+    expect(find.textContaining('4 625\u00a0F · Annulée · remboursé 4 625\u00a0F'), findsOneWidget);
     await tester.tap(find.text('En cours'));
     await settle(tester);
     expect(find.text('carte des courses'), findsOneWidget, reason: 'the ride opens on the map tab');
@@ -85,10 +85,10 @@ void main() {
       'priceXaf': 740, 'refundXaf': null, 'state': 'finished', 'createdAt': iso(departure), 'dropoff': null}];
     await tester.tap(find.text('Activité'));
     await tester.pump();
-    expect(find.textContaining('370 F · Terminée'), findsOneWidget, reason: 'what was read stays during the new reading');
+    expect(find.textContaining('370\u00a0F · Terminée'), findsOneWidget, reason: 'what was read stays during the new reading');
     expect(find.byType(LoadingRows), findsNothing);
     await settle(tester);
-    expect(find.textContaining('740 F · Terminée'), findsOneWidget, reason: 'then the new answer replaces it');
+    expect(find.textContaining('740\u00a0F · Terminée'), findsOneWidget, reason: 'then the new answer replaces it');
     expect(find.text('En cours'), findsNothing);
   });
 
@@ -98,7 +98,7 @@ void main() {
     await settle(tester);
     expect(find.text('Chauffeur particulier · actif'), findsOneWidget, reason: 'the profile in service, under the name');
     expect(find.text('Mon profil chauffeur'), findsOneWidget);
-    expect(find.text('3 200 F'), findsOneWidget, reason: 'credit and earnings beside « Mon argent »');
+    expect(find.text('3 200\u00a0F'), findsOneWidget, reason: 'credit and earnings beside « Mon argent »');
     await tester.tap(find.text('Apparence'));
     await settle(tester);
     addTearDown(() => wakaThemeChoice.value = WakaThemeChoice.dark);

@@ -52,7 +52,7 @@ void main() {
     expect(pickup, const RidePoint(3.8667, 11.5167));
     expect(destination, const RidePoint(3.8935, 11.509));
     expect(find.byType(WakaLogo), findsOneWidget);
-    for (final label in ['Nouvelle course', 'Départ', 'Destination', 'Tu gagnes 333 F', '1 personne', 'Paiement dans l’appli']) {
+    for (final label in ['Nouvelle course', 'Départ', 'Destination', 'Tu gagnes\n333\u00a0F', '1 personne', 'Paiement dans l’appli']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     expect(find.text('Accepter').hitTestable(), findsOneWidget);

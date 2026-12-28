@@ -70,8 +70,8 @@ String decimalText(num value, int digits) {
   return appLanguage.value == AppLanguage.en ? text : text.replaceAll('.', ',');
 }
 
-/// « 1 600 F »: every sum is written alike, its thousands apart.
-String francs(int amount) => '${_grouped(amount)} F';
+/// « 1 600 F »: every sum is written alike, its thousands apart, its « F » never alone on the next line.
+String francs(int amount) => '${_grouped(amount)}\u00a0F';
 
 String _grouped(int amount) {
   final digits = '${amount.abs()}', out = StringBuffer(amount < 0 ? '-' : '');
@@ -91,5 +91,11 @@ String tr(String french, [Map<String, Object?> values = const {}]) {
     if (value is int) text = text.replaceAll(RegExp('\\{$name\\}(?=(?: (?:à|et|to|and) [{}\\w\u202f]+)?[ \u00a0]F(?![A-Za-z]))'), _grouped(value));
     text = text.replaceAll('{$name}', '${value ?? ''}');
   });
-  return text;
+  return text.contains(' F') ? text.replaceAll(_apart, '\u00a0F') : text;
 }
+
+/// The space before the « F » of a sum: a sum cut in two at the end of a line is misread (review of 28 December 2026).
+final _apart = RegExp(r'(?<=\d) F(?![A-Za-zÀ-ÿ’])');
+
+/// « 14:32 », the same in both languages and on every screen.
+String clockTime(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/config/local_api_configuration.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// Founder, 11 December 2026: the client sees the real car coming for him, in 3D and in its colour, as in the big ride
 /// apps; a taxi wears the TAXI sign on its roof. The pictures are rendered from CC BY models (credits on
@@ -44,6 +45,22 @@ const _colours = <String, String>{
   // English, for drivers who use the app in English.
   'white': 'blanc', 'black': 'noir', 'grey': 'gris', 'gray': 'gris', 'silver': 'argent', 'red': 'rouge',
   'blue': 'bleu', 'green': 'vert', 'yellow': 'jaune', 'brown': 'marron', 'gold': 'dore', 'purple': 'violet',
+};
+
+const _inEnglish = {'white', 'black', 'grey', 'gray', 'silver', 'red', 'blue', 'green', 'yellow', 'brown', 'gold', 'purple'};
+
+/// The colour in the reader's language: « Jaune » and « Yellow » are the same car. A word already in his language
+/// (« Grise »), two words or an unknown one (« bleu nuit ») stay as the driver wrote them.
+String? carColourName(String? written) {
+  final word = _plain(written ?? '').trim();
+  return _inEnglish.contains(word) == (appLanguage.value == AppLanguage.en) ? written : _translated(_colours[word]) ?? written;
+}
+
+String? _translated(String? colour) => switch (colour) {
+  'blanc' => tr('Blanc'), 'noir' => tr('Noir'), 'gris' => tr('Gris'), 'argent' => tr('Argenté'), 'rouge' => tr('Rouge'),
+  'bordeaux' => tr('Bordeaux'), 'bleu' => tr('Bleu'), 'vert' => tr('Vert'), 'jaune' => tr('Jaune'), 'orange' => tr('Orange'),
+  'marron' => tr('Marron'), 'beige' => tr('Beige'), 'dore' => tr('Doré'), 'violet' => tr('Violet'),
+  _ => null,
 };
 
 /// Lower case, accents removed, anything but letters and digits as one space.

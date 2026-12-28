@@ -114,10 +114,15 @@ String rideStateLabel(String state) => switch (state) {
   _ => state,
 };
 
+/// The seconds left, for the first line and for the ringtone alike; an old position of the car (null) promises nothing.
+int? rideEta(CityRideView ride, {double? metresLeft}) =>
+    ride.etaSeconds == null || metresLeft == null ? ride.etaSeconds : townTime(metresLeft).inSeconds;
+
 /// The first line of the passenger's panel. Founder, 15 December 2026 (« Comme Google Maps »): with the time the server
-/// estimates, refreshed at each reading; unknown (null), the usual sentence.
-String rideHeadline(CityRideView ride) {
-  final eta = ride.etaSeconds;
+/// estimates, refreshed at each reading; unknown (null), the usual sentence. [metresLeft]: the road still drawn in front
+/// of the car; the time is then counted on it, as on the driver's phone, so that two people side by side read the same.
+String rideHeadline(CityRideView ride, {double? metresLeft}) {
+  final eta = rideEta(ride, metresLeft: metresLeft);
   if (eta == null || ride.viewerRole != 'client') return rideStateLabel(ride.state);
   final minutes = {'n': (eta / 60).ceil()};
   return switch (ride.state) {
@@ -423,7 +428,8 @@ class _CityRidePageState extends State<CityRidePage> {
   /// minutes away and once when it is there. Never for the driver, never twice for the same ride and moment; when the
   /// app is closed, the notification of the server tells it.
   Future<void> _ringFor(CityRideView ride) async {
-    final eta = ride.etaSeconds;
+    // The minutes of the screen: « 2 min » is read when the phone rings.
+    final eta = rideEta(ride, metresLeft: _leg(ride, null)?.metres);
     final moment = ride.viewerRole != 'client' ? null : switch (ride.state) {
       'confirmed' when eta != null && eta <= 120 => 'near',
       'driver_arrived' => 'arrived',
@@ -1105,12 +1111,17 @@ class _CityRidePageState extends State<CityRidePage> {
     )));
   }
 
-  /// The car in profile: light grey for a shared place, dark for the whole car (VIP).
+  /// The car in profile: grey with two people for a shared place, black with a star for the whole car (VIP).
   Widget _car({required bool vip}) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return CustomPaint(size: const Size(62, 30), painter: CarSilhouette(
-        body: vip ? (dark ? const Color(0xFFE8E8E8) : const Color(0xFF111111)) : (dark ? const Color(0xFF6A6A6A) : const Color(0xFFD4D4D4)),
-        window: vip && !dark ? const Color(0xB3A0BED2) : const Color(0x73000000)));
+    return Stack(clipBehavior: Clip.none, children: [
+      CustomPaint(size: const Size(62, 30), painter: CarSilhouette(
+          // Both read in full sun (3:1 at least on the tile), and a sign says which is which without the colour.
+          body: vip ? (dark ? const Color(0xFFE8E8E8) : const Color(0xFF111111)) : (dark ? const Color(0xFF8C9199) : const Color(0xFF757B83)),
+          window: vip && !dark ? const Color(0xB3A0BED2) : const Color(0x73000000))),
+      Positioned(right: -11, top: -7, child: Icon(vip ? Icons.star_rounded : Icons.group_rounded, size: 17,
+          color: Theme.of(context).colorScheme.onSurface)),
+    ]);
   }
 
   /// No driver accepted in time: the same trip, a new price from the server, a new search.
@@ -1829,7 +1840,7 @@ class _CityRidePageState extends State<CityRidePage> {
           Text(shortDistance(leg.metres), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
         ]),
       // The minutes left change at each reading: figures of one width, so that the line never jumps.
-      if (ride.active) Text(rideHeadline(ride), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24,
+      if (ride.active) Text(rideHeadline(ride, metresLeft: leg?.metres), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24,
           fontFeatures: const [ui.FontFeature.tabularFigures()]))
       // Over: whether it went well is seen before it is read.
       else OutcomeLine(rideHeadline(ride), ride.state == 'finished' ? Outcome.good : Outcome.bad,
@@ -1899,7 +1910,7 @@ class _CityRidePageState extends State<CityRidePage> {
               ),
             if (card.vehicle != null || card.color != null) ...[
               const SizedBox(height: 6),
-              Text([card.vehicle, card.color].whereType<String>().join(' · '), textAlign: TextAlign.end,
+              Text([card.vehicle, carColourName(card.color)].whereType<String>().join(' · '), textAlign: TextAlign.end,
                   style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
             ],
             if (card.firstName != null) Text(card.firstName!, textAlign: TextAlign.end, style: muted),
@@ -1915,7 +1926,7 @@ class _CityRidePageState extends State<CityRidePage> {
             ? tr('{priceXaf} F · offre Ouimoon −{discountXaf} F · tu paies {toPayXaf} F',
                     {'priceXaf': ride.priceXaf, 'discountXaf': ride.discountXaf, 'toPayXaf': ride.toPayXaf}) +
                 (ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : '')
-            : '${francs(ride.priceXaf)}${ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : ''}',
+            : '${ride.state == 'finished' ? tr('{priceXaf} F payés', {'priceXaf': ride.priceXaf}) : francs(ride.priceXaf)}${ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : ''}',
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         // The seat is lost after that: beside the price, so that « Payer » stays in sight on a small phone.
         if (ride.state == 'awaiting_payment' && ride.holdExpiresAt != null)

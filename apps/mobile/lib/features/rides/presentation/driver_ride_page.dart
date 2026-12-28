@@ -1303,7 +1303,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
           ])),
         // Founder, 9 December 2026: the driver sees only what he earns, never the client's price.
         // Founder, 15 December 2026 (« Oui, corrige »): nothing promised on a ride cancelled, unpaid or without its client.
-        Text(ride.active || ride.state == 'finished' ? tr('{mode} · tu gagnes {driverXaf} F', {'mode': mode, 'driverXaf': ride.driverXaf})
+        if (ride.state == 'finished')
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text(
+              tr('Tu as gagné {driverXaf} F · {mode}', {'mode': mode, 'driverXaf': ride.driverXaf}),
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)))
+        else Text(ride.active ? tr('{mode} · tu gagnes {driverXaf} F', {'mode': mode, 'driverXaf': ride.driverXaf})
                 : tr('{mode} · aucun gain', {'mode': mode}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 10),
@@ -1341,7 +1345,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (_incidents.available && reportableRide(ride))
           TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.report_outlined),
               label: Text(tr('Signaler un problème'))),
-        if (!ride.active) FilledButton(onPressed: () => _close(ride), child: Text(tr('Fermer'))),
+        if (!ride.active) Padding(padding: const EdgeInsets.only(top: 10),
+            child: FilledButton(onPressed: () => _close(ride), child: Text(tr('Fermer')))),
       ]),
     );
   }
@@ -1370,11 +1375,15 @@ class _DriverRidePageState extends State<DriverRidePage> {
     final title = theme.textTheme.headlineSmall?.copyWith(fontSize: 23, letterSpacing: -0.8, fontWeight: FontWeight.w700, height: 1.28);
     final small = theme.textTheme.bodySmall?.copyWith(fontSize: 12, color: scheme.onSurfaceVariant, height: 1.3);
     final amount = tr('Tu gagnes {driverXaf} F', {'driverXaf': p.driverXaf});
-    final number = amount.indexOf('${p.driverXaf}');
+    final sum = francs(p.driverXaf), number = amount.indexOf(sum);
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(9));
     final answerStyle = theme.textTheme.titleMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: -0.2);
-    Widget stop(String label, String name) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: small),
+    // The time to the client on its own, never cut by a long street name.
+    Widget stop(String label, String name, {String? away}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(spacing: 6, children: [
+        Text(label, style: small),
+        if (away != null) Text(away, style: small?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w700)),
+      ]),
       Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(
           fontSize: 16, height: 1.25, letterSpacing: -0.35, fontWeight: FontWeight.w700)),
     ]);
@@ -1391,28 +1400,35 @@ class _DriverRidePageState extends State<DriverRidePage> {
         ]),
         const SizedBox(height: 8),
         Row(children: [
-          SizedBox(width: 20, child: Column(children: [
-            Container(width: 13, height: 13, decoration: BoxDecoration(shape: BoxShape.circle,
-                border: Border.all(width: 4, color: scheme.brightness == Brightness.dark ? const Color(0xFF5392FF) : const Color(0xFF1D5FD6)))),
-            Container(width: 1.5, height: 33, color: scheme.outlineVariant),
-            Container(width: 12, height: 12, decoration: BoxDecoration(borderRadius: BorderRadius.circular(2),
-                border: Border.all(width: 4, color: scheme.onSurface))),
-          ])),
-          const SizedBox(width: 7),
-          Expanded(flex: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            stop(tr('Départ'), from == null
-                ? tr('Client à {v1} de route', {'v1': _minutes(p.pickupSeconds)})
-                : '$from · ${_minutes(p.pickupSeconds)}'),
-            const SizedBox(height: 10),
-            stop(tr('Destination'), destination),
+          Expanded(flex: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // Each sign beside its own stop, whatever the length of the street names.
+            IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SizedBox(width: 20, child: Column(children: [
+                const SizedBox(height: 3),
+                Container(width: 13, height: 13, decoration: BoxDecoration(shape: BoxShape.circle,
+                    border: Border.all(width: 4, color: scheme.brightness == Brightness.dark ? const Color(0xFF5392FF) : const Color(0xFF1D5FD6)))),
+                Expanded(child: Container(width: 1.5, color: scheme.outlineVariant)),
+              ])),
+              const SizedBox(width: 7),
+              Expanded(child: Padding(padding: const EdgeInsets.only(bottom: 10), child: from == null
+                  ? stop(tr('Départ'), tr('Client à {v1} de route', {'v1': _minutes(p.pickupSeconds)}))
+                  : stop(tr('Départ'), from, away: tr('à {v1} de toi', {'v1': _minutes(p.pickupSeconds)})))),
+            ])),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 20, child: Padding(padding: const EdgeInsets.only(top: 3), child: Center(child: Container(width: 12, height: 12,
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(2), border: Border.all(width: 4, color: scheme.onSurface)))))),
+              const SizedBox(width: 7),
+              Expanded(child: stop(tr('Destination'), destination)),
+            ]),
           ])),
           const SizedBox(width: 8),
           Expanded(flex: 2, child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text.rich(TextSpan(style: small, children: [
-              if (number > 0) TextSpan(text: amount.substring(0, number)),
+            // The words above, the sum whole on its own line: it is what he decides on, in a few seconds.
+            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Text.rich(TextSpan(style: small, children: [
+              if (number > 0) TextSpan(text: '${amount.substring(0, number).trimRight()}\n'),
               TextSpan(text: number < 0 ? amount : amount.substring(number), style: title?.copyWith(
                   color: scheme.onSurface, fontFeatures: const [FontFeature.tabularFigures()])),
-            ]), textAlign: TextAlign.end),
+            ]), textAlign: TextAlign.end)),
             Text(distance == null ? mode : '$mode · $distance', style: small, textAlign: TextAlign.end),
           ])),
         ]),
@@ -1721,7 +1737,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
       metres: mapsSetting.shown == MapChoice.ouimoon && _turnInstruction != null ? _turnMetres ?? metres : metres,
       turnRight: mapsSetting.shown == MapChoice.ouimoon && _turnInstruction != null ? _turnRight : null,
       instruction: mapsSetting.shown == MapChoice.ouimoon
-          ? _turnInstruction ?? (_onStreet == null ? instruction : '$_onStreet · $instruction')
+          ? _turnInstruction ?? (_onStreet == null ? instruction
+              // The street under the wheels, not the client's address: said so.
+              : tr('{instruction} · tu es sur {street}', {'instruction': instruction, 'street': _onStreet}))
           : instruction,
       muted: _tripMuted, compact: compact,
       onToggleSound: () => setState(() {
@@ -1820,7 +1838,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
               Text(tr(_directionFromClient ? '{text} : clients dans ton sens' : 'En route vers {text} : clients dans ton sens',
                   {'text': _whereTo.text}), style: theme.textTheme.bodySmall)
             else if (_online && _positionAt != null)
-              Text(tr('Position envoyée à {v1}', {'v1': TimeOfDay.fromDateTime(_positionAt!.toLocal()).format(context)}),
+              Text(tr('Position envoyée à {v1}', {'v1': clockTime(_positionAt!.toLocal())}),
                   style: theme.textTheme.bodySmall),
             // Audit of 21 December 2026 (F1): the website cannot send his position from behind another app.
             if (_online && !widget.stay.reachableHidden)

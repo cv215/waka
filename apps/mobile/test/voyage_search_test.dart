@@ -213,7 +213,7 @@ void main() {
     await settle(tester);
     expect(server.searches.last.$4, '1_a');
     expect(find.text('Yaoundé – Edéa – Douala'), findsOneWidget, reason: 'the first page stays');
-    expect(find.text('7 102 F'), findsOneWidget, reason: 'the price of the section searched');
+    expect(find.text('7 102\u00a0F'), findsOneWidget, reason: 'the price of the section searched');
     expect(find.text('Voir la suite'), findsNothing);
     server.searches.clear();
     await tester.tap(find.text('Autre jour'));
@@ -272,7 +272,7 @@ void main() {
     expect(find.text('Toyota Hiace · Blanc'), findsOneWidget);
     expect(find.text('Chauffeur : Paul'), findsOneWidget);
     expect(find.text('Yaoundé Mvan, gare routière'), findsOneWidget);
-    expect(find.text('Demain à ${clockTime(tomorrow)}'), findsOneWidget);
+    expect(find.text('Demain à ${voyageHour(tomorrow)}'), findsOneWidget);
   });
 
   for (final (size, text) in const [(Size(280, 653), 1.3), (Size(320, 568), 1.0), (Size(390, 844), 1.0), (Size(844, 390), 1.0)]) {

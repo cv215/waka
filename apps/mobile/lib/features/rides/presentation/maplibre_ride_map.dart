@@ -388,6 +388,21 @@ Widget _quoteBubble(Rect rect, String name, {required bool square}) =>
       ])),
     ));
 
+/// The passenger's driver, seen from above while the map turns under him: the same car as on the still map.
+class _GuidedCar extends CustomPainter {
+  const _GuidedCar(this.colour);
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 72);
+    paintCarFromAbove(canvas, colour);
+  }
+
+  @override
+  bool shouldRepaint(_GuidedCar old) => old.colour != colour;
+}
+
 /// The same ringed marker is used on the screen and on the map when panning away.
 class _GuidanceArrow extends CustomPainter {
   const _GuidanceArrow();
@@ -743,23 +758,34 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
       _picturesAtNight = night;
       await _picture('depart', const Size(48, 48), 24, (c) => paintEndMark(c, square: false, night: night));
       await _picture('arrivee', const Size(48, 48), 24, (c) => paintEndMark(c, square: true, night: night));
+      await _picture('moi', const Size(48, 48), 38, (c) => paintEndMark(c, square: false, night: night));
     }
+    if (!mounted) return;
+    final road = RoadMarks.maybeOf(context);
     // In navigation the car arrow already shows where the driver starts from.
     _endsDrawn = await _fill(_endsSource,
-        mapLibreMarks({'depart': widget.follow ? null : widget.origin, 'arrivee': widget.destination}), _endsDrawn);
+        mapLibreMarks({
+          // A driver waiting for a ride: his own place, larger than the meeting points of the others.
+          road == null ? 'depart' : 'moi': widget.follow ? null : widget.origin,
+          // The passenger's driver comes to the meeting point: a ring, as before he set off; the square is where one goes.
+          _toMeeting ? 'depart' : 'arrivee': widget.destination,
+        }), _endsDrawn);
     if (!mounted) return;
     final cells = widget.driver == null && !widget.follow ? NearbyCarsLayer.of(context) : const <RidePoint>[];
     _peopleDrawn = await _fill(_peopleSource, mapLibrePeople(widget.clients, widget.prospects, nearbyCars: cells, offWay: OffWayClients.of(context)), _peopleDrawn);
     if (!mounted) return;
-    final road = RoadMarks.maybeOf(context);
     _roadDrawn = await _fill(_roadSource, mapLibreRoad(road?.reports ?? const []), _roadDrawn);
     final colour = carPaint(widget.carColour);
-    if (widget.driver != null && !widget.follow && colour != _carDrawn) {
+    if (widget.driver != null && (!widget.follow || _passengers) && colour != _carDrawn) {
       _carDrawn = colour;
       await _picture('voiture', const Size(72, 120), 30, (c) => paintCarFromAbove(c, colour));
     }
     await _placeCar();
   }
+
+  /// The passenger's own ride: his driver is a car in its colour on every view, never the arrow of the person driving.
+  bool get _passengers => widget.paths.any((p) => p.aboard || p.name == RidePath.toPassenger);
+  bool get _toMeeting => widget.follow && widget.paths.any((p) => p.name == RidePath.toPassenger);
 
   bool _placing = false, _placeAgain = false;
   WayLeft? _way;
@@ -775,7 +801,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
         _placeAgain = false;
         final car = widget.driver == null ? null : _shown;
         if (widget.follow) {
-          await _map!.setGeoJsonSource(_carSource, mapLibreCar(_riding ? null : car, _shownHeading, null, picture: 'fleche'));
+          await _map!.setGeoJsonSource(_carSource, mapLibreCar(_riding ? null : car, _shownHeading, null, picture: _passengers ? 'voiture' : 'fleche'));
         } else {
           _way = _wayOf(widget.paths, _way);
           await _map!.setGeoJsonSource(_carSource, mapLibreCar(car, _shownHeading, car == null ? null : _way?.from(car)));
@@ -1223,8 +1249,10 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
           if (widget.follow && widget.driver != null && _riding)
             Positioned(left: _size.width / 2 - _GuidanceArrow.size / 2,
                 top: _guidanceAnchor(_size.height, _barHeight, _safeTop) - _GuidanceArrow.size / 2,
-                child: const IgnorePointer(child: RepaintBoundary(
-                    child: CustomPaint(size: Size.square(_GuidanceArrow.size), painter: _GuidanceArrow())))),
+                child: IgnorePointer(child: RepaintBoundary(child: _passengers
+                    ? SizedBox.square(dimension: _GuidanceArrow.size, child: Center(child: CustomPaint(
+                        size: const Size(36, 60), painter: _GuidedCar(carPaint(widget.carColour)))))
+                    : const CustomPaint(size: Size.square(_GuidanceArrow.size), painter: _GuidanceArrow())))),
           if (_preview || names != null || (widget.follow && widget.driver != null && (passenger || available >= 360)))
             Positioned(right: safe.right + (passenger || _preview ? 16 : 12),
                 top: passenger || _preview ? safe.top + 12 : null,

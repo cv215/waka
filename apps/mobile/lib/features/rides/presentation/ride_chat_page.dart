@@ -160,7 +160,7 @@ class _RideChatPageState extends State<RideChatPage> {
     final scheme = theme.colorScheme;
     final colour = m.mine ? scheme.primary : scheme.surfaceContainerHigh;
     final ink = m.mine ? scheme.onPrimary : scheme.onSurface;
-    final time = TimeOfDay.fromDateTime(m.at.toLocal()).format(context);
+    final time = clockTime(m.at.toLocal());
     return Align(
       alignment: m.mine ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(

@@ -121,7 +121,7 @@ void main() {
     final incidentId = worst['incidentId']! as String, reservationId = worst['reservationId']! as String;
     final calls = <String, Future<IncidentView> Function(LoginClient)>{
       'POST /api/v1/incidents': (c) => c.reportIncident(session, _context, randomLoginId(), reservationId, 'payment',
-          'Motif : Payé deux fois\nLe chauffeur a demandé 500 F de plus à l’arrivée.', acknowledged: true),
+          'Motif : Payé deux fois\nLe chauffeur a demandé 500\u00a0F de plus à l’arrivée.', acknowledged: true),
       'POST /api/v1/incidents/$incidentId/messages': (c) => c.incidentMessage(session, _context, randomLoginId(), incidentId,
           'contest', 'Je conteste : le trajet n’a pas été fait jusqu’au bout.'),
     };

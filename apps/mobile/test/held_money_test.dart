@@ -90,9 +90,9 @@ void main() {
 
   testWidgets('Mon argent : la somme payée se voit à part, jamais dans le crédit', (tester) async {
     await _open(tester, (login) => WalletPage(login: login), before: (s) => s.items = [_item()]);
-    expect(find.text('120 F'), findsOneWidget, reason: 'the credit stays what can be spent');
+    expect(find.text('120\u00a0F'), findsOneWidget, reason: 'the credit stays what can be spent');
     expect(find.text('Argent gardé'), findsOneWidget);
-    expect(find.text('280 F'), findsOneWidget);
+    expect(find.text('280\u00a0F'), findsOneWidget);
     expect(find.text('Ni dans ton crédit, ni chez ton chauffeur.'), findsOneWidget);
     expect(find.text('Course du $moment'), findsOneWidget);
     expect(find.text('Revient dans ton crédit si tu ne montes pas.'), findsOneWidget);
@@ -104,7 +104,7 @@ void main() {
     expect(find.text('Argent gardé'), findsNothing);
   });
 
-  for (final (state, text) in [('riding', 'Payé à ton chauffeur à la fin de la course.'), ('disputed', 'Bloqué : l’assistance décide.'),
+  for (final (state, text) in [('riding', 'Payé à ton chauffeur à la fin de la course.'), ('disputed', 'Bloqué par un signalement. L’assistance étudie, puis décide : remboursé ou payé au chauffeur.'),
       ('leaving', 'Va être payé à ton chauffeur.')]) {
     testWidgets('chaque moment a ses mots : $state', (tester) async {
       await _open(tester, (login) => WalletPage(login: login), before: (s) => s.items = [_item(state: state)]);
@@ -113,7 +113,7 @@ void main() {
     });
   }
 
-  for (final (state, text) in [('leaving', 'Va être payé à ton chauffeur, sauf si tu signales un problème.'), ('disputed', 'Bloqué : l’assistance décide.')]) {
+  for (final (state, text) in [('leaving', 'Va être payé à ton chauffeur, sauf si tu signales un problème.'), ('disputed', 'Bloqué par un signalement. L’assistance étudie, puis décide : remboursé ou payé au chauffeur.')]) {
     testWidgets('une place de voyage après l’arrivée prévue : $state', (tester) async {
       await _open(tester, (login) => WalletPage(login: login), before: (s) => s.items = [_item(kind: 'voyage', xaf: 6000, state: state)]);
       expect(find.text(text), findsOneWidget);
@@ -124,9 +124,9 @@ void main() {
   testWidgets('plusieurs sommes : chacune la sienne et le total, même sur un petit téléphone', (tester) async {
     await _open(tester, (login) => WalletPage(login: login), size: const Size(320, 568),
         before: (s) => s.items = [_item(state: 'disputed'), _item(kind: 'voyage', id: _other, xaf: 6000)]);
-    expect(find.text('6 280 F'), findsOneWidget);
-    expect(find.text('6 000 F'), findsOneWidget);
-    expect(find.text('280 F'), findsOneWidget);
+    expect(find.text('6 280\u00a0F'), findsOneWidget);
+    expect(find.text('6 000\u00a0F'), findsOneWidget);
+    expect(find.text('280\u00a0F'), findsOneWidget);
     expect(find.text('Voyage réservé le $moment'), findsOneWidget);
     expect(find.text('Une part va au chauffeur quand tu montes, le reste quand tu es arrivé.'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -177,13 +177,13 @@ void main() {
 
   testWidgets('une première lecture perdue se dit : un crédit plus bas ne reste pas sans explication', (tester) async {
     final (_, server) = await _open(tester, (login) => WalletPage(login: login), before: (s) { s.items = [_item()]; s.lost = true; });
-    expect(find.text('120 F'), findsOneWidget);
+    expect(find.text('120\u00a0F'), findsOneWidget);
     expect(find.text(unread), findsOneWidget);
     server.lost = false;
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
     expect(find.text(unread), findsNothing);
-    expect(find.text('280 F'), findsOneWidget);
+    expect(find.text('280\u00a0F'), findsOneWidget);
   });
 
   testWidgets('jamais la même somme dans le crédit et à part : les deux viennent de la même lecture', (tester) async {
@@ -191,8 +191,8 @@ void main() {
     server..inCredit = 400..items = []..lost = true; // the driver cancelled: the 280 F are back in the credit
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('400 F'), findsOneWidget);
-    expect(find.text('280 F'), findsNothing);
+    expect(find.text('400\u00a0F'), findsOneWidget);
+    expect(find.text('280\u00a0F'), findsNothing);
     expect(find.text(unread), findsOneWidget);
   });
 
@@ -201,13 +201,13 @@ void main() {
     server..noNetwork = true..lost = true;
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('120 F'), findsOneWidget);
-    expect(find.text('280 F'), findsOneWidget);
+    expect(find.text('120\u00a0F'), findsOneWidget);
+    expect(find.text('280\u00a0F'), findsOneWidget);
   });
 
   testWidgets('une réponse qui ne vient pas ne retient ni le crédit ni les boutons', (tester) async {
     await _open(tester, (login) => WalletPage(login: login), before: (s) => s.silent = true);
-    expect(find.text('120 F'), findsOneWidget);
+    expect(find.text('120\u00a0F'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     expect(find.text(unread), findsOneWidget);
     expect(tester.widget<IconButton>(find.ancestor(of: find.byTooltip('Actualiser'), matching: find.byType(IconButton)).first).onPressed, isNotNull);
@@ -218,28 +218,28 @@ void main() {
     addTearDown(visit.dispose);
     final (_, server) = await _open(tester, (login) => ValueListenableBuilder(valueListenable: visit, builder: (_, value, _) => AccountTab(login: login, visit: value)),
         before: (s) => s.items = [_item()]);
-    expect(find.text('+ 280 F gardés'), findsOneWidget);
+    expect(find.text('+ 280\u00a0F gardés'), findsOneWidget);
     server..inCredit = 400..items = []..lost = true;
     visit.value++;
     await settle(tester);
-    expect(find.text('400 F'), findsOneWidget);
-    expect(find.text('+ 280 F gardés'), findsNothing);
+    expect(find.text('400\u00a0F'), findsOneWidget);
+    expect(find.text('+ 280\u00a0F gardés'), findsNothing);
   });
 
   testWidgets('Compte : la somme gardée se lit à côté du solde', (tester) async {
     await _open(tester, (login) => AccountTab(login: login), before: (s) => s.items = [_item()], size: const Size(320, 568));
-    expect(find.text('120 F'), findsOneWidget);
-    expect(find.text('+ 280 F gardés'), findsOneWidget);
+    expect(find.text('120\u00a0F'), findsOneWidget);
+    expect(find.text('+ 280\u00a0F gardés'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('pendant la course payée, l’écran dit où est l’argent et y mène', (tester) async {
     final (_, server) = await _open(tester, (login) => CityRidePage(login: login, mapBuilder: fakeRideMap, pollEvery: null, readPosition: () async => null),
         size: const Size(430, 1600), before: (s) { s.inProgress = true; s.rideState = 'confirmed'; s.items = [_item(xaf: 370)]; });
-    expect(find.text('370 F gardés par Ouimoon'), findsOneWidget);
-    expect(find.text('370 F'), findsNothing, reason: 'the same sum is not said twice');
-    await tester.ensureVisible(find.text('370 F gardés par Ouimoon'));
-    await tester.tap(find.text('370 F gardés par Ouimoon'));
+    expect(find.text('370\u00a0F gardés par Ouimoon'), findsOneWidget);
+    expect(find.text('370\u00a0F'), findsNothing, reason: 'the same sum is not said twice');
+    await tester.ensureVisible(find.text('370\u00a0F gardés par Ouimoon'));
+    await tester.tap(find.text('370\u00a0F gardés par Ouimoon'));
     await settle(tester);
     expect(find.text('Argent gardé'), findsOneWidget);
     expect(server.said, isEmpty);
@@ -249,7 +249,7 @@ void main() {
     for (final (state, shown) in [('driver_arrived', findsOneWidget), ('boarded', findsOneWidget), ('cancelled_by_client', findsNothing), ('awaiting_payment', findsNothing)]) {
       await _open(tester, (login) => CityRidePage(key: ValueKey(state), login: login, mapBuilder: fakeRideMap, pollEvery: null, readPosition: () async => null),
           size: const Size(430, 1600), before: (s) { s.inProgress = true; s.rideState = state; });
-      expect(find.text('370 F gardés par Ouimoon'), shown, reason: state);
+      expect(find.text('370\u00a0F gardés par Ouimoon'), shown, reason: state);
     }
   });
 

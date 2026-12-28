@@ -103,7 +103,7 @@ void main() {
     expect(await gateway.driverProposals(session, 'c'), isEmpty);
     now = now.add(const Duration(seconds: 8));
     final offer = (await gateway.driverProposals(session, 'c')).single;
-    expect(offer.driverXaf, 255, reason: '85 % of the 300 F of a short ride');
+    expect(offer.driverXaf, 255, reason: '85 % of the 300\u00a0F of a short ride');
     expect(offer.expiresAt.difference(now), const Duration(seconds: 30));
     expect(metres(paris, offer.pickup), lessThan(300), reason: 'where the examiner is, in any country');
     final ride = (await gateway.answerProposal(session, 'c', offer.proposalId, true))!;
@@ -212,7 +212,7 @@ void main() {
     await tester.tap(find.byKey(const Key('en-ligne')));
     await settle(tester);
     await later(8);
-    expect(find.text('Tu gagnes 255 F'), findsOneWidget);
+    expect(find.text('Tu gagnes\n255\u00a0F'), findsOneWidget);
     await tester.tap(find.text('Accepter'));
     await settle(tester);
     await openDrivingPanel(tester);
@@ -249,7 +249,7 @@ void main() {
     await tester.tap(find.text('Retirer').first);
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '670000000');
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)'), '2000');
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)'), '2000');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);

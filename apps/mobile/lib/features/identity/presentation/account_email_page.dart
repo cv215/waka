@@ -251,7 +251,8 @@ class UnconfirmedEmailNotice extends StatelessWidget {
         Wrap(spacing: 8, runSpacing: 4, children: [
           FilledButton(onPressed: () => onOpen(AccountEmailStart.confirm), child: Text(tr('Confirmer par un code'))),
           if (account.changeable)
-            TextButton(onPressed: () => onOpen(AccountEmailStart.change), child: Text(tr('Changer d’adresse'))),
+            TextButton(style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+                onPressed: () => onOpen(AccountEmailStart.change), child: Text(tr('Changer d’adresse'))),
         ]),
       ],
     )));

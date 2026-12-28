@@ -145,7 +145,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Code renvoyé par la personne'), '123 456');
     await tester.pump();
     await tap('Fermer le compte');
-    expect(find.textContaining('Le solde de ce compte a changé depuis l’envoi du code : il reste 800 F'), findsOneWidget);
+    expect(find.textContaining('Le solde de ce compte a changé depuis l’envoi du code : il reste 800\u00a0F'), findsOneWidget);
     expect(find.textContaining('Compte fermé'), findsNothing);
     expect(find.widgetWithText(TextField, 'Montant auquel la personne renonce par écrit (F)'), findsNothing,
         reason: 'the agent never types an amount: the code e-mail states it');
@@ -475,9 +475,9 @@ void main() {
     final (server, incident) = await _assistance(tester);
     expect(find.text('Course en ville · Paiement · À décider · version 2'), findsOneWidget);
     expect(find.text('Voyage · Paiement · À décider · version 1'), findsOneWidget);
-    expect(find.text('Payé par le client : 2\u202f500 F · déjà rendu : 500 F'), findsOneWidget);
+    expect(find.text('Payé par le client : 2\u202f500\u00a0F · déjà rendu : 500\u00a0F'), findsOneWidget);
     await _openRefundDecision(tester);
-    expect(find.text('Au plus 2\u202f000 F : 2\u202f500 F payés par le client, 500 F déjà rendus.'), findsOneWidget);
+    expect(find.text('Au plus 2\u202f000\u00a0F : 2\u202f500\u00a0F payés par le client, 500\u00a0F déjà rendus.'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Motif (code)'), 'OBJET_NON_RENDU');
     await tester.pump();
     FilledButton save() => tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Enregistrer'));
@@ -486,7 +486,7 @@ void main() {
 
     await tester.enterText(find.widgetWithText(TextField, 'Montant à rembourser (F)'), '2500');
     await tester.pump();
-    expect(find.text('Un montant en francs, sans virgule, entre 1 F et 2\u202f000 F.'), findsOneWidget);
+    expect(find.text('Un montant en francs, sans virgule, entre 1\u00a0F et 2\u202f000\u00a0F.'), findsOneWidget);
     expect(save().onPressed, isNull);
     await tester.enterText(find.widgetWithText(TextField, 'Montant à rembourser (F)'), '1 500');
     await tester.pump();
@@ -503,7 +503,7 @@ void main() {
     expect(jsonDecode(post.body), {'expectedVersion': 2, 'decision': 'refund_review', 'reasonCode': 'OBJET_NON_RENDU', 'text': null,
       'refundXaf': 1500, 'fault': 'driver'});
     expect(post.headers['Idempotency-Key'], isNotNull);
-    expect(find.text('Décision enregistrée : 1\u202f500 F à rembourser, en attente de la finance.'), findsOneWidget);
+    expect(find.text('Décision enregistrée : 1\u202f500\u00a0F à rembourser, en attente de la finance.'), findsOneWidget);
   });
 
   testWidgets('E5 : « Personne » est en tort, envoyé tel quel ; tout déjà rendu : remboursement impossible', (tester) async {
@@ -571,9 +571,9 @@ void main() {
         {'kind': 'report', 'authorRole': 'client', 'decision': null, 'reasonCode': null, 'text': 'Le chauffeur a fait un long détour.', 'at': g.now()},
         {'kind': 'decision', 'authorRole': 'assistance', 'decision': 'refund_review', 'reasonCode': 'DETOUR_AVERE', 'text': null, 'at': g.now()},
         {'kind': 'refund_granted', 'authorRole': 'finance', 'decision': null, 'reasonCode': null,
-          'text': 'Remboursement accordé : 3 000 F ajoutés à ton crédit Ouimoon.', 'at': g.now()},
+          'text': 'Remboursement accordé : 3 000\u00a0F ajoutés à ton crédit Ouimoon.', 'at': g.now()},
         {'kind': 'refund_charged', 'authorRole': 'finance', 'decision': null, 'reasonCode': null,
-          'text': '2 500 F repris sur tes gains pour ce litige.', 'at': g.now()},
+          'text': '2 500\u00a0F repris sur tes gains pour ce litige.', 'at': g.now()},
       ]});
     expect(parsed.messages.map((m) => m.$1), ['client', 'assistance', 'finance', 'finance']);
     expect(parsed.refundMayWait, isFalse, reason: 'la finance a déjà crédité');
@@ -700,7 +700,7 @@ void main() {
 
   testWidgets('revue du 6 décembre : rien payé via Ouimoon, le maximum est 0 : aucun montant ne peut partir', (tester) async {
     final (server, incident) = await _assistance(tester, paid: 0, refunded: 0);
-    expect(find.text('Payé par le client : 0 F · déjà rendu : 0 F'), findsOneWidget);
+    expect(find.text('Payé par le client : 0\u00a0F · déjà rendu : 0\u00a0F'), findsOneWidget);
     await _openRefundDecision(tester);
     expect(find.text('Le client n’a rien payé via Ouimoon pour cette réservation : un remboursement est impossible. Choisis une '
         'autre décision.'), findsOneWidget);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/presentation/outcome_line.dart';
 import 'package:waka_mobile/core/app_variant.dart';
 import 'package:waka_mobile/core/presentation/waka_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_access_page.dart';
@@ -336,8 +337,8 @@ void main() {
       double y(String words) => tester.getTopLeft(find.text(words)).dy;
       expect(y('À venir') < y('Bafoussam – Yaoundé'), isTrue);
       expect(y('Bafoussam – Yaoundé') < y('Yaoundé – Douala'), isTrue, reason: 'the next one first');
-      expect(y('Yaoundé – Douala') < y('Avant'), isTrue);
-      expect(y('Avant') < y('Edéa – Kribi'), isTrue, reason: 'its departure is over');
+      expect(y('Yaoundé – Douala') < y('Historique'), isTrue);
+      expect(y('Historique') < y('Edéa – Kribi'), isTrue, reason: 'its departure is over');
       expect(y('Edéa – Kribi') < y('Kribi – Douala'), isTrue);
       expect(find.textContaining('À payer'), findsOneWidget);
       expect(find.text('Voyage entre villes'), findsNothing);
@@ -353,7 +354,7 @@ void main() {
       await signedIn(tester, VoyageFixture.new, (login) => ActivityTab(login: login, openRide: () {}),
           before: (s) => s.reservations.add(seat('cancelled_by_driver', const Duration(days: 2), refund: 12000)));
       expect(find.text('À venir'), findsNothing);
-      expect(find.text('Avant'), findsOneWidget);
+      expect(find.text('Historique'), findsOneWidget);
       expect(find.text('Voyage entre villes'), findsOneWidget, reason: 'a server that did not name the places');
     });
   });
@@ -386,15 +387,17 @@ void main() {
       await settle(tester);
       expect(server.clientReads, 0);
       expect(find.textContaining('370'), findsNothing);
-      expect(find.textContaining('ta part 279 F · Terminée'), findsOneWidget);
-      expect(find.textContaining('ta part 512 F · Terminée, part en attente'), findsOneWidget);
+      expect(find.textContaining('ta part 279\u00a0F · Terminée'), findsOneWidget);
+      expect(find.textContaining('ta part 512\u00a0F · Terminée, part en attente'), findsOneWidget);
       expect(find.textContaining('aucun gain · Client absent'), findsOneWidget);
+      Outcome sign(String words) => tester.widget<OutcomeLine>(find.ancestor(of: find.textContaining(words), matching: find.byType(OutcomeLine))).outcome;
+      expect([sign('ta part 279\u00a0F · Terminée'), sign('aucun gain · Client absent')], [Outcome.good, Outcome.bad], reason: 'told before it is read');
       expect(find.text('Course en ville'), findsOneWidget, reason: 'no name any more');
 
       await tester.tap(find.text('Course avec Marie'));
       await settle(tester);
       expect(find.text('Ta part'), findsOneWidget);
-      expect(find.text('279 F'), findsOneWidget);
+      expect(find.text('279\u00a0F'), findsOneWidget);
       expect(find.text('Prix'), findsNothing);
       expect(find.text('Contester le paiement'), findsNothing);
       await tester.tap(find.text('Signaler un problème'));

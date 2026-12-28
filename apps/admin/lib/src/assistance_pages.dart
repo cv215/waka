@@ -679,7 +679,7 @@ class _DecisionDialogState extends State<_DecisionDialog> {
     if (_amount.text.trim().isEmpty) return null;
     final value = _typed, most = _most;
     if (value != null && value >= 1 && (most == null || value <= most)) return null;
-    return most == null ? 'Un montant en francs, sans virgule, 1 F au moins.' : 'Un montant en francs, sans virgule, entre 1 F et ${francs(most)}.';
+    return most == null ? 'Un montant en francs, sans virgule, 1\u00a0F au moins.' : 'Un montant en francs, sans virgule, entre 1\u00a0F et ${francs(most)}.';
   }
 
   bool get _amountReady => _typed != null && _amountError == null;

@@ -23,7 +23,8 @@ void main() {
           child: TextButton(onPressed: () => taps++, child: const Text('Où vas-tu ?')))))));
       final surface = _surfaceOf(tester);
       expect(surface.color!.a, 1.0, reason: 'founder, 5/12: no glass, nothing of the map shows through');
-      expect(surface.color, theme.colorScheme.surface);
+      expect(surface.color, brightness == Brightness.dark ? theme.colorScheme.surfaceContainer : theme.colorScheme.surface,
+          reason: 'at night, one step lighter than the page behind');
       expect(surface.boxShadow, isNotEmpty, reason: 'a soft shadow lifts it off the map, as in the demo');
       expect(find.byType(BackdropFilter), findsNothing, reason: 'no blur any more');
       expect(_contrast(theme.colorScheme.onSurface, surface.color!), greaterThanOrEqualTo(7));
