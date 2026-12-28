@@ -34,6 +34,7 @@ flutter:
   uses-material-design: true
   assets:
     - web/icons/Icon-192.png
+    - assets/fleet_map.json
   # Manrope (licence SIL OFL, fichier joint) : la même police que l'application, servie avec le site, sans appel à Google.
   fonts:
     - family: Manrope

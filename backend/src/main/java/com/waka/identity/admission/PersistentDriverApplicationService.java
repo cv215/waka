@@ -573,6 +573,30 @@ public final class PersistentDriverApplicationService {
         return new ApprovedCar(row.id, current(candidate, row, now).vehicleFields());
     }
 
+    /** Same approved file as approvedCarForReading. One read for the active cars, and only the offered seats leave here. */
+    public java.util.Map<UUID, Integer> approvedPassengerSeatsForReading(List<UUID> drivers, Instant now) {
+        requireTransaction();
+        var result = new java.util.HashMap<UUID, Integer>();
+        for (int start = 0; start < drivers.size(); start += 500) {
+            var batch = drivers.subList(start, Math.min(start + 500, drivers.size()));
+            var args = new java.util.ArrayList<String>();
+            args.add(gate);
+            batch.forEach(driver -> args.add(driver.toString()));
+            jdbc.query("SELECT account_id,id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at "
+                    + "FROM driver_application a WHERE a.gate_hash=? AND a.account_id IN ("
+                    + String.join(",", java.util.Collections.nCopies(batch.size(), "?")) + ") AND a.state='approved' "
+                    + "AND (a.serving_marker=1 OR (a.open_marker=1 AND NOT EXISTS (SELECT 1 FROM driver_application s "
+                    + "WHERE s.gate_hash=a.gate_hash AND s.account_id=a.account_id AND s.serving_marker=1)))", rs -> {
+                UUID account = UUID.fromString(rs.getString("account_id"));
+                try {
+                    Integer places = current(account, row(rs), now).vehicleFields().offeredPassengerSeats();
+                    if (places != null) result.put(account, places);
+                } catch (AdmissionException unreadable) { /* unknown capacity */ }
+            }, args.toArray());
+        }
+        return java.util.Map.copyOf(result);
+    }
+
     /**
      * K92: the accounts that sent a file for a car another account sent one for too. For a warning to the team only: two
      * drivers may share a taxi. Nothing is locked, no plate leaves this method, a file that cannot be read is passed over.

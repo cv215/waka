@@ -155,7 +155,7 @@ class DrivenRidesMySqlVerificationTest {
                         "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim",
                         "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation",
                         "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code",
-                        "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver",
+                        "voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver",
                         "admission_document_review", "admission_photo_review", "admission_decision", "driver_document", "vehicle_photo",
                         "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_nickname", "identity_profile_command", "identity_profile", "identity_video", "filing_city", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
@@ -362,6 +362,108 @@ class DrivenRidesMySqlVerificationTest {
         rides.respond(driver.token, driver.client, proposal.proposalId(), true);
         assertTrue(rides.nearbyCars(rider.token, rider.client, search.searchId(), true).isEmpty());
         assertTrue(rides.nearbyCars(rider.token, rider.client, quote.quoteId(), false).isEmpty());
+    }
+
+    @Test void onlyTheSuperAdministratorCanReadTheCurrentFleet() {
+        agent = login(AGENT);
+        admin.bootstrapFounder(agent.account, Set.of(AdminFunction.HABILITATIONS));
+        adminToken = openSession(agent);
+        Login driver = driver(phone(10), "CE 801-AB"), group = login(phone(20)), other = login(phone(21)), viewer = login(phone(22));
+        admin.grant(agent.token, agent.client, adminToken, viewer.account, AdminFunction.STATISTICS, "TEST_STATISTICS");
+        char[] viewerToken = openSession(viewer);
+        var voyageKey = new ProfileCrypto(keys[15], keys[16], "cle-1", new SecureRandom());
+        var fleet = new AdminLiveRides(admin, applications, new ProfileCrypto(keys[11], keys[12], "cle-1", new SecureRandom()), voyageKey);
+        java.util.function.Supplier<List<AdminLiveRides.Vehicle>> cars = () -> fleet.view(agent.token, agent.client, adminToken).vehicles();
+        fund(group, 50_000);
+        fund(other, 50_000);
+        rides.presence(driver.token, driver.client, true, CENTRE, THERE);
+        assertTrue(cars.get().isEmpty());
+        int people = 2;
+        var ids = new ArrayList<UUID>();
+        for (Login rider : List.of(group, other)) {
+            var quote = quotes.create(rider.token, rider.client, UUID.randomUUID(), Mode.SHARED, people, CENTRE, THERE);
+            rides.search(rider.token, rider.client, UUID.randomUUID(), quote.quoteId());
+            var offer = rides.proposals(driver.token, driver.client).getFirst();
+            UUID id = rides.respond(driver.token, driver.client, offer.proposalId(), true).reservationId();
+            ids.add(id);
+            assertEquals(people == 2 ? 0 : 1, cars.get().size());
+            assertTrue(pay.pay(rider.token, rider.client, UUID.randomUUID(), "ride", id, "credit", null, null).applied());
+            if (people == 2) {
+                assertEquals(2, cars.get().getFirst().waiting());
+                rides.driverAction(driver.token, driver.client, id, "board", rides.ride(rider.token, rider.client, id).boardingCode());
+            }
+            people--;
+        }
+        assertEquals(AdminException.Code.NOT_AUTHORIZED, assertThrows(AdminException.class,
+                () -> fleet.view(viewer.token, viewer.client, viewerToken)).code());
+        var exact = new GeoPoint(new BigDecimal("3.848056"), new BigDecimal("11.502031"));
+        rides.presence(driver.token, driver.client, true, exact, THERE);
+        var snapshot = cars.get();
+        assertEquals(1, snapshot.size());
+        var car = snapshot.getFirst();
+        assertTrue(car.id().matches("[0-9a-f]{24}"));
+        assertEquals("shared", car.mode());
+        assertEquals("Yaoundé", car.city());
+        assertEquals(2, car.rides());
+        assertEquals(2, car.onboard());
+        assertEquals(1, car.waiting());
+        assertEquals(4, car.capacity());
+        assertEquals(new AdminLiveRides.Position(new BigDecimal("3.8481"), new BigDecimal("11.5020"), clock.instant().toString()), car.position());
+        clock.advance(61);
+        assertNull(cars.get().getFirst().position());
+        assertEquals(car.id(), cars.get().getFirst().id());
+        rides.presence(driver.token, driver.client, true, CENTRE, THERE);
+        rides.driverAction(driver.token, driver.client, ids.getLast(), "board", rides.ride(other.token, other.client, ids.getLast()).boardingCode());
+        assertEquals(3, cars.get().getFirst().onboard());
+        rides.presence(driver.token, driver.client, true, THERE);
+        rides.driverAction(driver.token, driver.client, ids.getFirst(), "finish", null);
+        assertEquals(1, cars.get().getFirst().onboard());
+        rides.driverAction(driver.token, driver.client, ids.getLast(), "finish", null);
+        assertTrue(cars.get().isEmpty());
+        clock.advance(1);
+        var vip = boarded(other, driver, Mode.VIP);
+        assertEquals("vip", cars.get().getFirst().mode());
+        rides.presence(driver.token, driver.client, true, THERE);
+        rides.driverAction(driver.token, driver.client, vip, "finish", null);
+        rides.presence(driver.token, driver.client, false, THERE);
+        assertTrue(cars.get().isEmpty());
+
+        var live = new com.waka.mobility.voyage.VoyageLiveService(sessions, jdbc,
+                new com.waka.mobility.voyage.VoyageRoads(com.waka.geo.RoutePathProvider.STRAIGHT, clock), voyageKey, clock);
+        Instant start = clock.instant().plus(Duration.ofHours(1));
+        UUID trip = voyages.publish(driver.token, driver.client, UUID.randomUUID(), List.of(
+                new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start), new PersistentVoyageService.Stop("Edéa", start.plus(Duration.ofHours(2))),
+                new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4)))), 4, Map.of("0-1", 4000, "0-2", 6000, "1-2", 2000)).voyageId();
+        UUID a = voyages.reserve(group.token, group.client, UUID.randomUUID(), trip, 0, 1, 2).reservationId();
+        UUID b = voyages.reserve(other.token, other.client, UUID.randomUUID(), trip, 1, 2, 1).reservationId();
+        assertTrue(pay.pay(group.token, group.client, UUID.randomUUID(), "voyage", a, "credit", null, null).applied());
+        assertTrue(pay.pay(other.token, other.client, UUID.randomUUID(), "voyage", b, "credit", null, null).applied());
+        voyages.board(driver.token, driver.client, trip, voyages.myReservations(group.token, group.client).getFirst().boardingCode());
+        for (int i = 0; i < 3; i++) {
+            clock.advance(600);
+            sessions.authenticate(driver.token, driver.client);
+            assertTrue(cars.get().isEmpty());
+        }
+        live.depart(driver.token, driver.client, trip);
+        assertNull(cars.get().getFirst().position());
+        live.moved(driver.token, driver.client, trip, exact);
+        var bus = cars.get().getFirst();
+        assertEquals("voyage", bus.mode());
+        assertEquals("Yaoundé", bus.city());
+        assertEquals(4, bus.capacity());
+        assertEquals(2, bus.rides());
+        assertEquals(2, bus.onboard());
+        assertEquals(1, bus.waiting());
+        assertNotNull(bus.position());
+        live.stopArrived(driver.token, driver.client, trip, 1);
+        assertEquals(0, cars.get().getFirst().onboard());
+        assertEquals(1, cars.get().getFirst().waiting());
+        live.stopLeft(driver.token, driver.client, trip, 1);
+        assertEquals(0, cars.get().getFirst().waiting());
+        live.arrive(driver.token, driver.client, trip);
+        assertTrue(cars.get().isEmpty());
+        admin.close(agent.token, agent.client, adminToken);
+        assertEquals(AdminException.Code.INVALID_ADMIN_SESSION, assertThrows(AdminException.class, cars::get).code());
     }
 
     private UUID accepted(Login rider, Login driver) { return accepted(rider, driver, Mode.SHARED); }

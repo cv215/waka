@@ -581,9 +581,14 @@ public final class VoyageLiveService {
         // The last stop keeps the long delay: the driver himself ends the voyage there.
         Row stop = rows.get(to);
         boolean noticed = to == rows.size() - 1 || stop.point() != null || CameroonCities.city(CameroonCities.code(stop.stop().place())) != null;
-        if (now.isAfter(stop.leaves().plus(noticed ? LATE : UNLISTED_LATE))) return true;
-        if (live.reached() == null || live.reached() < to) return false;
-        return live.reached() > to || now.isAfter(live.reachedAt().plus(IN_TOWN));
+        return passedStop(live.reached(), live.reachedAt(), to, stop.leaves(), noticed, now);
+    }
+
+    /** The same arrival boundary for the live passenger screen and the read-only fleet counts. */
+    public static boolean passedStop(Integer reached, Instant reachedAt, int to, Instant leaves, boolean noticed, Instant now) {
+        if (now.isAfter(leaves.plus(noticed ? LATE : UNLISTED_LATE))) return true;
+        if (reached == null || reached < to) return false;
+        return reached > to || now.isAfter(reachedAt.plus(IN_TOWN));
     }
 
     // ---- Reading and writing ----

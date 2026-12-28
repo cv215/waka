@@ -12,6 +12,7 @@ import 'email_budget_page.dart';
 import 'finance_page.dart' show FinancePage;
 import 'founder_notes_page.dart';
 import 'governance_pages.dart';
+import 'live_fleet_page.dart';
 import 'media_page.dart';
 import 'overview_section.dart';
 import 'pages.dart';
@@ -50,6 +51,7 @@ const _infos = {
   AdminSection.commercials: _Info('Commerciaux', 'Commerciaux', Icons.handshake_outlined, Icons.handshake),
   AdminSection.privacy: _Info('Données personnelles', 'Données', Icons.shield_outlined, Icons.shield),
   AdminSection.statistics: _Info('Statistiques', 'Statistiques', Icons.insights_outlined, Icons.insights),
+  AdminSection.liveRides: _Info('Suivi des courses', 'Courses', Icons.directions_car_outlined, Icons.directions_car),
   AdminSection.zones: _Info('Connexions par ville', 'Villes', Icons.place_outlined, Icons.place),
   AdminSection.media: _Info('Médiathèque', 'Médiathèque', Icons.photo_library_outlined, Icons.photo_library),
   AdminSection.team: _Info('Équipe', 'Équipe', Icons.groups_outlined, Icons.groups),
@@ -67,7 +69,7 @@ IconData sectionIcon(AdminSection section) => _infos[section]!.icon;
 const _groups = [
   ('Opérations', [AdminSection.today, AdminSection.tasks, AdminSection.applications, AdminSection.assistance,
     AdminSection.people, AdminSection.supportMail, AdminSection.finance, AdminSection.privacy]),
-  ('Activité', [AdminSection.statistics, AdminSection.zones, AdminSection.promotions,
+  ('Activité', [AdminSection.liveRides, AdminSection.statistics, AdminSection.zones, AdminSection.promotions,
     AdminSection.commercials, AdminSection.media]),
   ('Administration', [AdminSection.team, AdminSection.grants, AdminSection.controls, AdminSection.settings,
     AdminSection.maps, AdminSection.emailBudget, AdminSection.notes, AdminSection.audit, AdminSection.upcoming]),
@@ -98,6 +100,7 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canSeeCommercials) AdminSection.commercials,
     if (s.canHandlePrivacy) AdminSection.privacy,
     if (s.canSeeStatistics) AdminSection.statistics,
+    if (s.canManageGrants) AdminSection.liveRides,
     if (s.canSeeConnectionZones) AdminSection.zones,
     if (s.canManageMedia) AdminSection.media,
     if (s.canManageTeam) AdminSection.team,
@@ -322,6 +325,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.commercials => CommercialsPage(session: s),
     AdminSection.privacy => PrivacyPage(session: s),
     AdminSection.statistics => StatisticsPage(session: s),
+    AdminSection.liveRides => LiveFleetPage(session: s),
     AdminSection.zones => ZonesPage(session: s),
     AdminSection.media => MediaPage(session: s),
     AdminSection.team => TeamPage(session: s),
@@ -348,7 +352,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
 
   /// Reading pages keep a comfortable line length on a wide screen; « Personnes » puts the sheet beside its list.
   Widget _framed(Widget page) {
-    if (page is PeoplePage) return page;
+    if (page is PeoplePage || page is LiveFleetPage) return page;
     final width = page is TodayPage ? 1320.0 : page is QueuePage ? 1180.0
         : page is SupportMailPage ? 1240.0 : page is ZonesPage ? 1120.0
         : page is FinancePage ? 1040.0 : page is _QueueLayout ? double.infinity : 880.0;

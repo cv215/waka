@@ -166,6 +166,29 @@ class RoadReportMySqlVerificationTest {
         }
     }
 
+    /** A road report is allowed on both sides even with sales of rides in mainland France switched off. */
+    @Test void roadReportsInFranceAndCameroonShareTheSameSafeguards() {
+        var points = List.of(point("50.6360", "3.0707"), point("48.8566", "2.3522"),
+                point("48.3904", "-4.4861"), point("51.24", "2.3768"), point("3.848", "11.502"));
+        for (GeoPoint here : points) {
+            var created = report(first, "accident", here);
+            assertTrue(created.created());
+            assertFalse(created.report().confirmed());
+            var confirmed = report(second, "accident", here);
+            assertFalse(confirmed.created());
+            assertTrue(confirmed.report().confirmed());
+            assertEquals(created.report().reportId(), confirmed.report().reportId());
+            assertEquals(List.of(created.report().reportId()), ids(around(third, here)));
+        }
+        // A point in Switzerland inside the SQL envelope is still outside the precise French border.
+        for (GeoPoint outside : List.of(point("46.5197", "6.6323"), point("0", "0"))) {
+            assertRoad(RoadReportException.Code.INVALID_REQUEST, () -> report(first, "traffic", outside), "outside the service area");
+            assertRoad(RoadReportException.Code.INVALID_REQUEST, () -> around(first, outside), "outside the service area");
+        }
+        assertEquals(points.size(), count("SELECT COUNT(*) FROM road_report WHERE gate_hash=?"));
+        assertEquals(2 * points.size(), count("SELECT COUNT(*) FROM road_report_vote WHERE gate_hash=?"));
+    }
+
     @Test void onlyApprovedDriversReportReadAndSayGone() {
         GeoPoint here = point("3.848", "11.502");
         assertRoad(RoadReportException.Code.DRIVER_NOT_ALLOWED, () -> report(stranger, "accident", here), "no driver file");

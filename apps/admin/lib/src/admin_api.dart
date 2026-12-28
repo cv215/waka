@@ -14,6 +14,7 @@ import 'incident_context.dart';
 import 'models.dart';
 import 'money_controls.dart' show MoneyControls;
 import 'overview_models.dart';
+import 'live_fleet.dart';
 import 'people.dart';
 import 'staff_notices.dart' show NoticeSettings, StaffNoticePage;
 import 'support_mail.dart';
@@ -696,6 +697,10 @@ class AdminApi {
       throw const ApiProblem(0, null);
     }
   }
+
+  Future<LiveFleet> liveRides(ClientSession session, String clientRef, AdminSession admin) async =>
+      LiveFleet.parse(await _json('GET', '/api/v1/admin/live-rides', 200, session: session,
+          clientRef: clientRef, admin: admin, maxBytes: 4194304, timeout: const Duration(seconds: 10)));
 
   /// K103: the figures at the top of the home page. The server sends each part only to who may read it.
   Future<PlatformOverview> overview(ClientSession session, String clientRef, AdminSession admin, OverviewPeriod period) async =>

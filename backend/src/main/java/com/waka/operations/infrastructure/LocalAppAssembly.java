@@ -972,6 +972,9 @@ public class LocalAppAssembly {
     @Bean AdminStatistics adminStatistics(PersistentAdminService admin) { return new AdminStatistics(admin); }
     /** K103 (founder, 26 December 2026): the figures at the top of the administration, by right. */
     @Bean com.waka.identity.admin.AdminOverview adminOverview(PersistentAdminService admin) { return new com.waka.identity.admin.AdminOverview(admin); }
+    @Bean com.waka.identity.admin.AdminLiveRides adminLiveRides(PersistentAdminService admin, PersistentDriverApplicationService applications) {
+        return new com.waka.identity.admin.AdminLiveRides(admin, applications, profileCrypto("ride"), profileCrypto("voyage"));
+    }
     /** Founder, 13 December 2026: the reset of a category of statistics (STATISTICS_RESET); nothing is deleted. */
     @Bean com.waka.identity.admin.StatisticsBaselines statisticsBaselines(PersistentAdminService admin) {
         return new com.waka.identity.admin.StatisticsBaselines(admin);
