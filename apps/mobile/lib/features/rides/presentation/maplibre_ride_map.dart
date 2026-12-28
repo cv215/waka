@@ -224,7 +224,7 @@ Map<String, dynamic> mapLibreLines(List<RidePath> paths, {bool follow = false, b
     final approach = path.name == RidePath.toClient || path.name == RidePath.toPassenger;
     final guiding = follow && (passenger || approach || path.name == 'normal' || path.name == 'combine');
     final selected = !follow && identical(preview, path);
-    final colour = selected ? passengerInk : guiding ? (passenger ? passengerInk : ink) : path.color;
+    final colour = selected ? passengerInk : guiding ? (passenger || approach ? passengerInk : ink) : path.color;
     features.add(_line(selected || approach ? paths.length : i, path.points, colour,
         selected ? 9 : path.width + (guiding ? 3 : 0), edge: guiding || selected ? edge : null));
   }
@@ -234,6 +234,8 @@ Map<String, dynamic> mapLibreLines(List<RidePath> paths, {bool follow = false, b
 Map<String, dynamic> _line(int rank, List<RidePoint> points, Color colour, int width, {Color? edge}) => {
   'type': 'Feature',
   'properties': {'rang': rank, 'largeur': width, 'couleur': _hexColour(colour), 'opacite': colour.a,
+    'trait': edge == null ? width : width - 3,
+    if (edge != null) 'contour': width + 2,
     if (edge != null) 'bord': _hexColour(edge)},
   'geometry': {'type': 'LineString', 'coordinates': [for (final p in points) _lngLat(p)]},
 };
@@ -289,9 +291,9 @@ const _signalementsLayer = 'ouimoon-signalements';
 final _ourLayers = <(String, String, String, Map<String, Object>, Object?)>[
   // (layer, source, kind, properties, filter)
   ('ouimoon-guidage-bord', _linesSource, 'line', {'line-cap': 'round', 'line-join': 'round',
-    'line-color': ['get', 'bord'], 'line-width': ['+', ['get', 'largeur'], 2]}, ['has', 'bord']),
+    'line-color': ['get', 'bord'], 'line-width': ['get', 'contour']}, ['has', 'bord']),
   ('ouimoon-lignes', _linesSource, 'line', {'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'rang'],
-    'line-color': ['get', 'couleur'], 'line-width': ['case', ['has', 'bord'], ['-', ['get', 'largeur'], 3], ['get', 'largeur']],
+    'line-color': ['get', 'couleur'], 'line-width': ['get', 'trait'],
     'line-opacity': ['get', 'opacite']}, null),
   ('ouimoon-voiture-trait', _carSource, 'line', {'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'rang'],
     'line-color': ['get', 'couleur'], 'line-width': ['get', 'largeur'], 'line-opacity': ['get', 'opacite']},
@@ -329,7 +331,9 @@ const landmarkWeight = 60;
 Object? mapLibrePlacesFilter(PlacesShown shown) => switch (shown) {
   PlacesShown.all => null,
   PlacesShown.landmarks => ['>=', ['to-number', ['get', 'rang']], landmarkWeight],
-  PlacesShown.none => ['==', 1, 0],
+  // Visibility is already set to 'none'. A numeric comparison without an
+  // expression is read as a legacy property filter and rejected by GL JS.
+  PlacesShown.none => null,
 };
 
 /// The names of our own list, in the place of the map's own points of interest, which are far fewer: same rules as on the
@@ -537,6 +541,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
 
   /// The streets are there (at the opening, and again when the day or night map replaces the other): our sources, our
   /// drawings and our layers go over them.
+  int _styleVersion = 0;
   Future<void> _styled() async {
     final map = _map;
     if (map == null || !mounted) return;
@@ -547,28 +552,40 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     _picturesAtNight = null;
     _carDrawn = null;
     final night = _night;
-    try {
-      await _hideTheirPlaces(map);
-      await _namePlaces(map, night);
-      for (final source in [_linesSource, _endsSource, _carSource, _peopleSource, _roadSource]) {
-        await map.addGeoJsonSource(source, _shapes(const []));
+    final version = ++_styleVersion;
+    bool current() => mounted && version == _styleVersion && _map == map;
+    Future<void> install(String name, Future<void> Function() action) async {
+      if (!current()) return;
+      try {
+        await action();
+      } catch (e) {
+        // Never log a route, street or coordinates in production.
+        if (const bool.fromEnvironment('QA_MAP')) debugPrint('MapLibre $name $e');
       }
-      await _picture('client', const Size(64, 84), 28, (c) => paintPersonFigure(c, RidePath.blue));
-      await _picture('possible', const Size(64, 84), 28, (c) => paintPersonFigure(c, RidePath.orange));
-      await _picture('voiture-proche', const Size(72, 120), 18, (c) => paintCarFromAbove(c, const Color(0xFFA6AFB9)));
-      await _picture('route-rouge', const Size(48, 48), 26, (c) => paintRoadDot(c, roadRed));
-      await _picture('route-orange', const Size(48, 48), 26, (c) => paintRoadDot(c, roadOrange));
-      await _picture('fleche', const Size.square(120), _GuidanceArrow.size,
-          (canvas) => const _GuidanceArrow().paint(canvas, const Size.square(120)));
-      for (final (id, source, kind, properties, filter) in _ourLayers) {
-        await map.addLayer(source, id, kind == 'line' ? ml.LineLayerProperties.fromJson(properties)
-            : ml.SymbolLayerProperties.fromJson(properties), filter: filter);
-      }
-      await _raiseBuildings(map, night);
-    } catch (_) {
-      // A drawing refused by one engine: the map, the trip and the car stay as far as they could be drawn.
     }
-    if (!mounted) return;
+
+    // No point of interest, device-specific icon or extruded building can
+    // prevent the route from being installed. Keep the route over the buildings.
+    for (final source in [_linesSource, _endsSource, _carSource, _peopleSource, _roadSource]) {
+      await install(source, () => map.addGeoJsonSource(source, _shapes(const [])));
+    }
+    for (final (id, source, kind, properties, filter) in _ourLayers) {
+      await install(id, () => map.addLayer(source, id, kind == 'line' ? ml.LineLayerProperties.fromJson(properties)
+          : ml.SymbolLayerProperties.fromJson(properties), filter: filter));
+    }
+    if (!current()) return;
+    await install('lignes', () => _drawLines(version));
+    await install('bâtiments', () => _raiseBuildings(map, night));
+    await install('client', () => _picture('client', const Size(64, 84), 28, (c) => paintPersonFigure(c, RidePath.blue)));
+    await install('possible', () => _picture('possible', const Size(64, 84), 28, (c) => paintPersonFigure(c, RidePath.orange)));
+    await install('proche', () => _picture('voiture-proche', const Size(72, 120), 18, (c) => paintCarFromAbove(c, const Color(0xFFA6AFB9))));
+    await install('rouge', () => _picture('route-rouge', const Size(48, 48), 26, (c) => paintRoadDot(c, roadRed)));
+    await install('orange', () => _picture('route-orange', const Size(48, 48), 26, (c) => paintRoadDot(c, roadOrange)));
+    await install('flèche', () => _picture('fleche', const Size.square(120), _GuidanceArrow.size,
+        (canvas) => const _GuidanceArrow().paint(canvas, const Size.square(120))));
+    await install('points', () => _hideTheirPlaces(map));
+    await install('lieux', () => _namePlaces(map, night));
+    if (!current()) return;
     _ready = true;
     if (_folding == null) _foldSourcesLater();
     _draw();
@@ -615,7 +632,8 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     }
     await map.addSymbolLayer(placesLayer, placesLayer,
         ml.SymbolLayerProperties.fromJson({...mapLibrePlacesLayout(), ...mapLibrePlacesPaint(night: night)}),
-        sourceLayer: 'lieux', minzoom: 11.5, filter: mapLibrePlacesFilter(_placesShown));
+        sourceLayer: 'lieux', minzoom: 11.5, belowLayerId: 'ouimoon-guidage-bord',
+        filter: mapLibrePlacesFilter(_placesShown));
     if (_placesShown == PlacesShown.none) await map.setLayerVisibility(placesLayer, false);
     _placesDrawn = _placesShown;
   }
@@ -633,14 +651,13 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     });
     if (_buildingsDrawn == null) {
       await map.addFillExtrusionLayer('openmaptiles', _buildings, properties, sourceLayer: 'building',
-          minzoom: mapLibreBuildingsFrom, filter: mapLibreBuildingsFilter, belowLayerId: placesLayerIfAny ?? 'ouimoon-guidage-bord');
+          minzoom: mapLibreBuildingsFrom, filter: mapLibreBuildingsFilter, belowLayerId: 'ouimoon-guidage-bord');
     } else {
       await map.setLayerProperties(_buildings, properties);
     }
     _buildingsDrawn = mode;
   }
 
-  String? get placesLayerIfAny => kIsWeb || LocalApiConfiguration.fromDefines().baseUri != null ? placesLayer : null;
 
   // ---- What is drawn on the map ----
 
@@ -688,6 +705,12 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
       trip: widget.paths.isNotEmpty || widget.driver != null);
   PlacesShown? _placesDrawn;
 
+  Future<void> _drawLines(int version) async {
+    final drawn = await _fill(_linesSource, mapLibreLines(widget.paths, follow: widget.follow, night: _night,
+        preview: _previewPath), _linesDrawn);
+    if (version == _styleVersion && mounted) _linesDrawn = drawn;
+  }
+
   Future<void> _drawOnce() async {
     final night = _night;
     final shown = _placesShown;
@@ -707,8 +730,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
         debugPrint('Ouimoon carte, bâtiments : $e');
       }
     }
-    _linesDrawn = await _fill(_linesSource, mapLibreLines(widget.paths, follow: widget.follow, night: night,
-        preview: _previewPath), _linesDrawn);
+    await _drawLines(_styleVersion);
     if (night != _picturesAtNight) {
       _picturesAtNight = night;
       await _picture('depart', const Size(48, 48), 24, (c) => paintEndMark(c, square: false, night: night));
@@ -1169,7 +1191,9 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
           tiltGesturesEnabled: false,
           rotateGesturesEnabled: widget.follow || _preview,
           attributionButtonPosition: ml.AttributionButtonPosition.bottomRight,
-          attributionButtonMargins: math.Point(8, sources),
+          // On web liftMapSources already positions the attribution in CSS.
+          // The web plugin expects integer margins and rejects fractional insets.
+          attributionButtonMargins: kIsWeb ? null : math.Point(8, sources),
           gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)},
         );
         return Stack(fit: StackFit.expand, children: [

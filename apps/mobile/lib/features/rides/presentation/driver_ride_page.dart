@@ -388,6 +388,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _voiceLater?.cancel();
     _noticeGone?.cancel();
     _stopTimers();
+    _reportNotice?.cancel();
     _typing?.cancel();
     _where.dispose();
     _whereTo.dispose();
@@ -413,7 +414,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
     return (session, client);
   }
 
-  Future<Reading> _run(Future<void> Function() action, {bool quiet = false}) async {
+  Timer? _reportNotice;
+
+  Future<Reading> _run(Future<void> Function() action, {bool quiet = false, bool reporting = false}) async {
     if (_busy && !quiet) return Reading.answered;
     if (!quiet) setState(() { _busy = true; _message = null; });
     try {
@@ -422,7 +425,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
       if (quiet && mounted && _message != null && _message == _quietFailure) setState(() => _message = null);
       return Reading.answered;
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _message = driverRideMessage(problem.failure));
+      if (mounted && reporting && problem.failure == PhotoFailure.unavailable) {
+        // A report failure must not look like the navigation service has stopped.
+        final notice = tr('Signalement indisponible. Réessaie plus tard.');
+        setState(() => _message = notice);
+        _reportNotice?.cancel();
+        _reportNotice = Timer(const Duration(seconds: 7), () {
+          if (mounted && _message == notice) setState(() => _message = null);
+        });
+      } else if (mounted) {
+        setState(() => _message = driverRideMessage(problem.failure));
+      }
       if (quiet) _quietFailure = _message;
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
       return Reading.of(problem.failure);
@@ -523,7 +536,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
     } else if (changed) {
       _road = DrivingRoad(road);
       final here = _position;
-      if (here != null) _road!.moved(here);
+      if (here != null) {
+        _road!.moved(here);
+        _heading = drivingHeading(road: _road!.ahead(), driven: _heading);
+      }
     }
     final next = _stops.firstOrNull, to = next?.point ?? _destination;
     final leg = to == null ? null : (next?.reservationId, next?.kind, to);
@@ -676,7 +692,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _tell(report.confirmed
         ? tr('{kind} confirmé : les chauffeurs autour sont prévenus.', {'kind': roadKindLabel(kind)})
         : tr('{kind} signalé. Merci !', {'kind': roadKindLabel(kind)}));
-  });
+  }, reporting: true);
 
   Future<void> _openRoad(RoadReportView report) async {
     final answer = await showRoadReport(context, report, _position);
@@ -688,7 +704,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       if (!mounted) return;
       setState(() => _roadReports = [for (final r in _roadReports) if (r.reportId != report.reportId) r]);
       _tell(tr('Merci : c’est noté.'));
-    });
+    }, reporting: true);
   }
 
   void _typedPlace(_Spot spot, String text) {

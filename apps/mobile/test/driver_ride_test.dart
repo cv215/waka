@@ -153,6 +153,7 @@ class RoadFixture extends DriverFixture implements RoadReportGateway {
   final roadsKept = <String, Map<String, Object?>>{};
   /// The server refuses: the driver is offline or more than a kilometre from the place.
   bool farFromPlace = false;
+  bool reportingDown = false;
 
   Map<String, Object?> report(String id, String kind, RidePoint p, int confirmations, bool mine) => {'reportId': id, 'kind': kind,
     'latitude': p.latitude, 'longitude': p.longitude, 'confirmed': confirmations >= 2, 'confirmations': confirmations,
@@ -168,6 +169,7 @@ class RoadFixture extends DriverFixture implements RoadReportGateway {
   Future<RoadReportView> reportRoad(LoginSession s, String c, String kind, RidePoint where) async {
     roadCalls.add('report:$kind:${where.latitude},${where.longitude}');
     if (farFromPlace) throw const PhotoProblem(PhotoFailure.tooFarFromReport);
+    if (reportingDown) throw const PhotoProblem(PhotoFailure.unavailable);
     final same = roadsKept.values.where((r) => r['kind'] == kind).firstOrNull;
     final next = same == null ? report(_reportIds[roadsKept.length], kind, where, 1, true)
         : report(same['reportId'] as String, kind, RidePoint(same['latitude'] as double, same['longitude'] as double),
@@ -573,6 +575,33 @@ void main() {
     await settle(tester);
     expect(find.textContaining('à moins d’un kilomètre de l’endroit'), findsOneWidget);
     expect(find.textContaining('point '), findsNothing, reason: 'nothing shown on the map');
+  });
+
+  testWidgets('une panne du bouton orange reste propre au signalement et une nouvelle tentative réussit', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final server = await _open(tester, roads: true) as RoadFixture;
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    Future<void> report() async {
+      await tester.tap(find.bySemanticsLabel('Signaler sur la route'));
+      await settle(tester);
+      await tester.tap(find.text('Accident'));
+      await settle(tester);
+    }
+    server.reportingDown = true;
+    await report();
+    expect(find.textContaining('Signalement indisponible'), findsOneWidget);
+    expect(find.textContaining('Le service est momentanément'), findsNothing);
+    expect(server.roadsKept, isEmpty);
+    await tester.pump(const Duration(seconds: 8));
+    expect(find.textContaining('Signalement indisponible'), findsNothing);
+    server.reportingDown = false;
+    await report();
+    expect(server.roadsKept, hasLength(1));
+    expect(find.text('Accident signalé. Merci !'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('sans signalements possibles (serveur ancien), aucun bouton', (tester) async {

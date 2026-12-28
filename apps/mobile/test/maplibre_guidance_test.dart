@@ -131,10 +131,12 @@ void main() {
     ];
     for (final night in [false, true]) {
       final lines = _lines(paths, night: night);
-      for (final line in lines.take(3)) {
+      for (final line in lines.take(2)) {
         expect(line['couleur'], night ? '#ffffff' : '#090909');
         expect(line['bord'], night ? '#111215' : '#ffffff');
       }
+      expect(lines[2]['couleur'], night ? '#4b91ff' : '#145edf', reason: 'the active pickup stays blue');
+      expect(lines[2]['bord'], night ? '#111215' : '#ffffff');
       expect(lines.skip(3).toList(), _lines(paths, follow: false).skip(3).toList());
     }
   });

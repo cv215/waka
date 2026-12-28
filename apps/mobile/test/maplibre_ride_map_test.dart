@@ -29,7 +29,7 @@ void main() {
     ]);
     final line = (lines['features'] as List).single as Map<String, dynamic>;
     expect(line['geometry'], {'type': 'LineString', 'coordinates': [[11.5167, 3.8667], [11.541, 3.907]]});
-    expect(line['properties'], {'rang': 0, 'largeur': 5, 'couleur': '#0a7b34', 'opacite': 1.0});
+    expect(line['properties'], {'rang': 0, 'largeur': 5, 'trait': 5, 'couleur': '#0a7b34', 'opacite': 1.0});
     final mark = (mapLibreMarks({'depart': a, 'arrivee': null}, heading: 90)['features'] as List).single as Map<String, dynamic>;
     expect(mark['geometry'], {'type': 'Point', 'coordinates': [11.5167, 3.8667]});
     expect(mark['properties'], {'image': 'depart', 'cap': 90});
@@ -42,6 +42,8 @@ void main() {
     expect([for (final p in flat) p['rang']], [0, 2], reason: 'the blue way above, whatever its place in the list');
     final driving = [for (final f in mapLibreLines(paths, follow: true)['features'] as List) (f as Map)['properties'] as Map];
     expect([for (final p in driving) p['largeur']], [10, 11]);
+    expect([for (final p in driving) p['trait']], [7, 8]);
+    expect([for (final p in driving) p['contour']], [12, 13]);
   });
 
   test('the driver sees his clients and the possible ones, and each road report knows its report', () {
@@ -191,6 +193,7 @@ void main() {
     expect(placesShownFor(driving: false, trip: true), PlacesShown.landmarks);
     expect(placesShownFor(driving: true, trip: true), PlacesShown.none, reason: 'the driver sees the road, not the shops');
     expect(mapLibrePlacesFilter(PlacesShown.all), isNull);
+    expect(mapLibrePlacesFilter(PlacesShown.none), isNull, reason: 'the layer is hidden without an invalid GL JS property filter');
     expect(mapLibrePlacesFilter(PlacesShown.landmarks), ['>=', ['to-number', ['get', 'rang']], 60]);
     expect(landmarkWeight, lessThanOrEqualTo(66), reason: 'hospitals, markets, stations and universities stay');
   });
