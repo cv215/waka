@@ -11,9 +11,19 @@ void main() {
     expect(rank('Microsoft Henri Online (Natural)'), -1);
     expect(rank('French Male'), -1);
     expect(rank('Thomas'), -1);
-    expect(rank('indéterminée'), -1);
+    expect(rank('indéterminée'), inInclusiveRange(1, rank('Amélie') - 1), reason: 'le téléphone parle, après une voix reconnue');
     expect(qwenStreet('Tu roules sur Boulevard du 20 Mai.'), 'st1');
     expect(qwenStreet('Tu roules sur Rue inconnue.'), isNull);
+  });
+  test('Les voix d’Android, nommées par la langue et le pays, annoncent les gains et les alertes', () {
+    // Chrome sur Android ne donne ni prénom ni genre : « français France », ou « French France » sur un téléphone en anglais.
+    int rank(String name, String language, {bool english = false}) => driverVoicePriority(name, language, english: english);
+    expect(rank('français France', 'fr_FR'), greaterThan(0));
+    expect(rank('French France', 'fr_FR'), greaterThan(0));
+    expect(rank('English United Kingdom', 'en_GB', english: true), greaterThan(0));
+    expect(rank('Amélie', 'fr-CA'), greaterThan(rank('français France', 'fr_FR')), reason: 'une voix de femme connue d’abord');
+    expect(rank('Thomas', 'fr-FR'), -1, reason: 'jamais une voix d’homme connue');
+    expect(rank('English United States', 'en_US'), -1, reason: 'jamais une autre langue');
   });
   test('Changement de rue avant, jamais après la dépose', () {
     const from = RidePoint(3.86, 11.52);

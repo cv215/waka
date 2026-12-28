@@ -13,6 +13,7 @@ import 'package:waka_mobile/features/identity/data/voyage_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_request_models.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/voyages/data/voyage_route.dart';
+import 'package:waka_mobile/features/voyages/presentation/voyages_page.dart';
 
 import 'city_ride_test.dart' show RideFixture;
 import 'driver_document_test.dart' as fixture;
@@ -107,6 +108,9 @@ class _Home extends StatelessWidget {
 String _searched(WidgetTester tester, String hint) =>
     tester.widget<TextField>(find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == hint, skipOffstage: false)).controller!.text;
 Finder get _open => find.widgetWithText(FilledButton, 'Voir les voyages');
+
+/// The link to the voyages (« Yaoundé → Douala »); the line of the trip above the prices has an arrow too.
+final _link = find.descendant(of: find.byType(VoyageLink), matching: find.textContaining('→'));
 
 void main() {
   tearDown(() => appLanguage.value = AppLanguage.fr);
@@ -207,7 +211,7 @@ void main() {
 
   testWidgets('la même ville des deux côtés (capture du fondateur) : pas de liaison, le bouton seul, Voyages sans filtre', (tester) async {
     final server = await _ride(tester, fombap, santchouRoad, before: (s) => s.departures = [voyage(['Garoua', 'Maroua'])]);
-    expect(find.textContaining('→'), findsNothing);
+    expect(_link, findsNothing);
     expect(server.reads, 1, reason: 'no route, no question');
     await tester.tap(_open);
     await settle(tester);
@@ -218,7 +222,7 @@ void main() {
 
   testWidgets('une seule ville connue : pas de liaison, mais elle est déjà remplie', (tester) async {
     await _ride(tester, deepEast, douala);
-    expect(find.textContaining('→'), findsNothing);
+    expect(_link, findsNothing);
     await tester.tap(_open);
     await settle(tester);
     expect(_searched(tester, 'Départ'), '');
@@ -245,7 +249,7 @@ void main() {
     await _ride(tester, yaounde, const RidePoint(3.86, 11.52), farAway: false);
     expect(find.text('Commander · 370 F'), findsOneWidget);
     expect(_open, findsNothing);
-    expect(find.textContaining('→'), findsNothing);
+    expect(_link, findsNothing);
   });
 
   for (final size in [const Size(320, 568), const Size(390, 844), const Size(844, 390)]) {

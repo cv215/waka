@@ -1,5 +1,7 @@
-/// SpeechSynthesis has no gender field. Match installed French/English
-/// female voices by their public names, never select an arbitrary voice.
+/// SpeechSynthesis has no gender field. The installed French/English female voices are recognised by their public names
+/// and come first; a voice known to be a man's is never used. Chrome on Android names its voices by language and country
+/// alone (« français France »): the phone's own voice then speaks, after any recognised one, rather than leaving the
+/// driver without his gains, his arrivals and the road alerts.
 int driverVoicePriority(String name, String language, {required bool english}) {
   final lang = language.toLowerCase().replaceAll('_', '-');
   if (lang.split('-').first != (english ? 'en' : 'fr')) return -1;
@@ -9,8 +11,7 @@ int driverVoicePriority(String name, String language, {required bool english}) {
   final known = woman.hasMatch(lower);
   final bundled = lower == 'google français' || lower == 'google uk english female' ||
       lower == 'google us english' || RegExp(r'^fr-fr-(?:x-fr[cda]|language).*female').hasMatch(lower);
-  if (!known && !bundled) return -1;
-  var score = known ? 20 : 2;
+  var score = known ? 20 : bundled ? 2 : 1;
   if (lower.contains('natural') || lower.contains('neural') ||
       lower.contains('premium') || lower.contains('enhanced')) {
     score += 4;
