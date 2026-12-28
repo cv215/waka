@@ -231,7 +231,7 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
         const SizedBox(height: 4),
         Text(activityMoment(item.at), style: muted),
         const SizedBox(height: 12),
-        _row(item.driven ? tr('Ta part') : tr('Prix'), '${item.priceXaf} F'),
+        _row(item.driven ? tr('Ta part') : tr('Prix'), francs(item.priceXaf)),
         _row(tr('État'), item.outcome),
         if (item.note case final note?) Padding(padding: const EdgeInsets.only(top: 6), child: Text(note, style: muted)),
         const SizedBox(height: 16),
@@ -241,7 +241,7 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
           const SizedBox(height: 10),
         ],
         if (_incidents.available && item.canReport(now))
-          OutlinedButton.icon(onPressed: _busy ? null : _report, icon: const Icon(Icons.flag_outlined),
+          OutlinedButton.icon(onPressed: _busy ? null : _report, icon: const Icon(Icons.report_outlined),
               label: Text(tr('Signaler un problème'))),
         if (_incidents.available && canDispute && paymentClosed)
           Padding(padding: const EdgeInsets.only(top: 10),

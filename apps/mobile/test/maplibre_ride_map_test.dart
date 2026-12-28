@@ -51,11 +51,12 @@ void main() {
     final people = [for (final f in mapLibrePeople(const [a], const [b])['features'] as List) (f as Map)['properties'] as Map];
     expect([for (final p in people) p['image']], ['client', 'possible']);
     final reports = [
-      RoadReportView('r1', 'bouchon', a, true, 2, DateTime.utc(2026, 12, 19, 18), false),
-      RoadReportView('r2', 'police', b, false, 1, DateTime.utc(2026, 12, 19, 18), true),
+      RoadReportView('r1', 'traffic', a, true, 2, DateTime.utc(2026, 12, 19, 18), false),
+      RoadReportView('r2', 'check', b, false, 1, DateTime.utc(2026, 12, 19, 18), true),
     ];
     final drawn = [for (final f in mapLibreRoad(reports)['features'] as List) (f as Map)['properties'] as Map];
-    expect([for (final p in drawn) (p['image'], p['signalement'])], [('route-rouge', 'r1'), ('route-orange', 'r2')]);
+    expect([for (final p in drawn) (p['image'], p['signalement'])], [('route-traffic', 'r1'), ('route-check-attention', 'r2')],
+        reason: 'the kind of problem first, and whether it is confirmed');
   });
 
   test('the driver’s own arrow while he looks around, nothing of the passenger’s car', () {

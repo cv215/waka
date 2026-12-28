@@ -145,7 +145,7 @@ void main() {
     appVariant = AppVariant.driver;
     await show(tester, access: 'active');
     expect(find.text('Mes voyages'), findsOneWidget);
-    expect(find.text('Incidents'), findsOneWidget);
+    expect(find.text('Mes signalements'), findsOneWidget);
     expect(find.text('Trouver'), findsNothing);
     expect(find.text('Mes réservations'), findsNothing);
     await tester.pumpWidget(const SizedBox());

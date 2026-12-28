@@ -95,7 +95,8 @@ class _VehicleConditionReviewPageState extends State<VehicleConditionReviewPage>
   final _images = <String, Uint8List>{};
   String _action = 'validate';
   String? _reason, _error, _key, _keyFor;
-  bool _busy = false;
+  /// A photo was asked for and could not be shown.
+  bool _busy = false, _unreadable = false;
   AgentSession get s => widget.session;
   VehicleConditionItem get item => widget.item;
 
@@ -107,7 +108,7 @@ class _VehicleConditionReviewPageState extends State<VehicleConditionReviewPage>
       if (mounted) setState(() => _images[fileId] = bytes);
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
-      if (mounted) setState(() => _error = messageFor(problem));
+      if (mounted) setState(() { _error = messageFor(problem); _unreadable = true; });
     }
   }
 
@@ -141,7 +142,12 @@ class _VehicleConditionReviewPageState extends State<VehicleConditionReviewPage>
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final ready = !_busy && (_action == 'validate' || _reason != null);
+    // Clients see this level: it is never decided without one look at the car. Without a photo to show, only a refusal is
+    // possible.
+    final missing = _action == 'validate' && item.photos.isEmpty ? 'Sans photo, le niveau ne peut pas être validé.'
+        : _images.isEmpty && item.photos.isNotEmpty && (_action == 'validate' || !_unreadable) ? 'Regarde d’abord les photos pour pouvoir décider.'
+        : _action != 'validate' && _reason == null ? 'Choisis un motif : le chauffeur le lit.' : null;
+    final ready = !_busy && missing == null;
     final width = MediaQuery.sizeOf(context).width;
     final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     return Scaffold(
@@ -198,6 +204,7 @@ class _VehicleConditionReviewPageState extends State<VehicleConditionReviewPage>
             'courses. Ta décision, sa date et son motif restent au journal.', style: text.bodySmall),
         const SizedBox(height: 12),
         FilledButton(onPressed: ready ? _decide : null, child: const Text('Enregistrer la décision')),
+        if (missing != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(missing, style: text.bodySmall)),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!))),
       ]),
     );

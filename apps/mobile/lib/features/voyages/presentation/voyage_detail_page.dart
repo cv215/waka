@@ -83,7 +83,7 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
         Text(tr('Annulation gratuite jusqu’à 12 h avant le départ.'), style: theme.textTheme.bodySmall),
         const SizedBox(height: 20),
         FilledButton(onPressed: free == 0 ? null : () => Navigator.pop(context, (_from, _to, _seats)),
-            child: Text(free == 0 ? 'Complet' : tr('Réserver · {v1} F', {'v1': price! * _seats}))),
+            child: Text(free == 0 ? tr('Complet') : tr('Réserver · {v1} F', {'v1': price! * _seats}))),
       ])),
     );
   }

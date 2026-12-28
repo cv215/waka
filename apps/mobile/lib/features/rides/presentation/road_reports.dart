@@ -1,13 +1,16 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 
 import '../../../core/presentation/language_choice.dart';
 import '../../identity/data/ride_models.dart';
+import 'road_signs.dart';
 
 /// Founder, 10 December 2026: drivers report the road like on Waze (traffic jam, accident, road check, speed camera)
-/// with one button that never hides the way; an orange point says « attention » (one driver reported it), a red point
-/// is confirmed by at least two drivers and alerts the drivers around. Drivers only; nobody sees who reported.
+/// with one button that never hides the way; a sign with « ? » says « attention » (one driver reported it), without it
+/// the report is confirmed by at least two drivers and alerts the drivers around. Drivers only; nobody sees who reported.
+/// 28 December 2026: each kind has its own sign and colour (see [RoadSign]).
 String roadKindLabel(String kind) => switch (kind) {
   'traffic' => tr('Embouteillage'),
   'accident' => tr('Accident'),
@@ -17,16 +20,8 @@ String roadKindLabel(String kind) => switch (kind) {
   _ => tr('Signalement'),
 };
 
-IconData roadKindIcon(String kind) => switch (kind) {
-  'traffic' => Icons.traffic_rounded,
-  'accident' => Icons.car_crash_rounded,
-  'check' => Icons.local_police_outlined,
-  'camera' => Icons.speed_rounded,
-  _ => Icons.warning_amber_rounded,
-};
-
-/// The red of a confirmed report and the orange of one to watch, the same in the three themes (a warning colour).
-const roadRed = Color(0xFFE5332A), roadOrange = Color(0xFFF59E0B);
+/// The button « Signaler sur la route », the same in the three themes (a warning colour).
+const roadOrange = Color(0xFFF59E0B);
 
 /// The reports the map draws, passed down to it without changing every map's signature; [onTap] opens one.
 class RoadMarks extends InheritedWidget {
@@ -40,6 +35,18 @@ class RoadMarks extends InheritedWidget {
   bool updateShouldNotify(RoadMarks old) => old.reports != reports;
 }
 
+/// The clients near the driver who leave his way (he may take them): drawn apart from those who wait for his answer.
+class OffWayClients extends InheritedWidget {
+  const OffWayClients({super.key, required this.places, required super.child});
+  final Set<RidePoint> places;
+
+  static Set<RidePoint> of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<OffWayClients>()?.places ?? const {};
+
+  @override
+  bool updateShouldNotify(OffWayClients old) => !setEquals(old.places, places);
+}
+
 /// Distance in metres between two points (flat approximation, enough under a few kilometres).
 double metresBetween(RidePoint a, RidePoint b) {
   final dLat = (a.latitude - b.latitude) * 111320;
@@ -51,7 +58,7 @@ double metresBetween(RidePoint a, RidePoint b) {
 String spokenDistance(double metres) {
   if (metres < 1000) return tr('{n} mètres', {'n': (metres / 50).round() * 50 < 50 ? 50 : (metres / 50).round() * 50});
   final km = (metres / 100).round() / 10;
-  return tr('{n} kilomètres', {'n': km.toString().replaceAll('.', ',')});
+  return tr('{n} kilomètres', {'n': decimalText(km, 1)});
 }
 
 /// The one button: a round warning button on the side of the map, a thumb away, that opens the four kinds.
@@ -85,6 +92,8 @@ class RoadReportButton extends StatelessWidget {
 Future<String?> chooseRoadKind(BuildContext context) => showModalBottomSheet<String>(
   context: context,
   showDragHandle: true,
+  // A low screen (small phone, phone on its side) scrolls it instead of cutting it.
+  isScrollControlled: true,
   builder: (context) {
     final theme = Theme.of(context);
     Widget choice(String kind) => Expanded(child: Padding(padding: const EdgeInsets.all(6), child: Material(
@@ -94,13 +103,13 @@ Future<String?> chooseRoadKind(BuildContext context) => showModalBottomSheet<Str
         borderRadius: BorderRadius.circular(16),
         onTap: () => Navigator.of(context).pop(kind),
         child: SizedBox(height: 92, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(roadKindIcon(kind), size: 32),
-          const SizedBox(height: 8),
+          RoadSign(kind: kind),
+          const SizedBox(height: 4),
           Text(roadKindLabel(kind), textAlign: TextAlign.center, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
         ])),
       ),
     )));
-    return SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 14), child: Column(mainAxisSize: MainAxisSize.min,
+    return SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 14), child: Column(mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
           child: Text(tr('Signaler ici'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
@@ -118,14 +127,14 @@ Future<String?> chooseRoadKind(BuildContext context) => showModalBottomSheet<Str
 Future<String?> showRoadReport(BuildContext context, RoadReportView report, RidePoint? here) => showModalBottomSheet<String>(
   context: context,
   showDragHandle: true,
+  isScrollControlled: true,
   builder: (context) {
     final theme = Theme.of(context);
     final away = here == null ? null : metresBetween(here, report.point);
-    return SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), child: Column(mainAxisSize: MainAxisSize.min,
+    return SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), child: Column(mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
-        CircleAvatar(radius: 22, backgroundColor: report.confirmed ? roadRed : roadOrange,
-            child: Icon(roadKindIcon(report.kind), color: Colors.white)),
+        RoadSign(kind: report.kind, confirmed: report.confirmed, size: 52),
         const SizedBox(width: 14),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(roadKindLabel(report.kind), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),

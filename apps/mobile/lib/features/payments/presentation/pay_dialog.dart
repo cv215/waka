@@ -12,6 +12,7 @@ import '../../identity/data/login_models.dart';
 import '../../identity/data/payment_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../../core/presentation/language_choice.dart';
+import '../../../core/presentation/outcome_line.dart';
 
 const operatorLabels = {'cm.mtn': 'MTN Mobile Money', 'cm.orange': 'Orange Money'};
 
@@ -27,6 +28,7 @@ String paymentMessage(PhotoFailure failure, [Duration? retryAfter]) => switch (f
   PhotoFailure.withdrawalsPaused =>
     tr('Les retraits sont suspendus le temps d’une vérification. Ton argent reste sur ton compte : réessaie plus tard.'),
   PhotoFailure.withdrawalsSoon => tr('Les retraits sont en maintenance pour le moment. Ton argent reste sur ton compte.'),
+  PhotoFailure.withdrawalTooSmall => tr('Cette somme est sous le minimum de retrait. Rien n’est parti : ton argent est toujours là.'),
   PhotoFailure.phoneNotAccount =>
     tr('Un retrait part seulement vers ton numéro de retrait. Ajoute-le ou vérifie-le dans Compte > Moyens de connexion : un code est envoyé à ton adresse e-mail.'),
   PhotoFailure.driverNotAllowed => tr('Seul un chauffeur particulier approuvé peut prendre une période d’abonnement.'),
@@ -275,7 +277,13 @@ class _PayDialogState extends State<PayDialog> {
         else if (payment != null && _existing && payment.pending)
           Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(tr('Un paiement était déjà en cours pour ce service ({operator}) : c’est lui qui continue, rien de plus ne sera pris.',
               {'operator': operatorLabels[payment.method] ?? 'Mobile Money'}))),
-        if (payment != null) Semantics(liveRegion: true, child: Text(_status(payment))),
+        if (payment != null) Semantics(liveRegion: true, child: OutcomeLine(_status(payment), switch (payment.state) {
+          'pending' => Outcome.waiting,
+          'succeeded' when payment.applied || _topup => Outcome.good,
+          'succeeded' => Outcome.told,
+          'failed' => Outcome.bad,
+          _ => Outcome.waiting,
+        })),
         if (payment != null && payment.pending && !_topup && _canGiveUp) ...[
           Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Rien ne vient ? Tu peux payer autrement. Si les deux paiements sont confirmés, un seul paie : l’argent de l’autre ira dans ton crédit Ouimoon.'),
               style: Theme.of(context).textTheme.bodySmall)),

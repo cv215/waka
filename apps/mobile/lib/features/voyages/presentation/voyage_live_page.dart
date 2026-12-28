@@ -357,7 +357,7 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
     if (missing > 0) {
       final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: Text(tr('Des passagers n’ont pas donné leur code')),
-        content: Text(tr('{seats} place(s) payée(s) sans code. Demande-le avant de partir : sans lui, tu ne reçois rien. Un passager n’est pas venu ? Démarre le voyage ici, attends 10 min après l’heure prévue, puis déclare-le absent.', {'seats': missing})),
+        content: Text(tr('Places payées sans code : {seats}. Demande-le avant de partir : sans lui, tu ne reçois rien. Un passager n’est pas venu ? Démarre le voyage ici, attends 10 min après l’heure prévue, puis déclare-le absent.', {'seats': missing})),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Partir quand même'))),
           FilledButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Demander les codes'))),

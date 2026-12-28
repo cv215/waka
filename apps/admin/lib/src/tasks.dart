@@ -271,7 +271,7 @@ class TaskBoard extends ChangeNotifier {
           final flagged = c.state == 'review' || c.state == 'failed';
           found.add(AdminTask(key: 'finance:${c.id}', section: AdminSection.finance,
               icon: c.kind == 'payment' ? Icons.south_west_rounded : Icons.north_east_rounded,
-              title: '${c.kind == 'payment' ? 'Paiement' : 'Retrait'} · ${francs(c.amountXaf)}',
+              title: '${c.kind == 'payment' ? 'Paiement' : 'Retrait d’argent'} · ${francs(c.amountXaf)}',
               detail: [_methods[c.method]!, if (!flagged) _financeStates[c.state]!, waited(c.createdAt, now)].join(' · '),
               pill: flagged ? _financeStates[c.state]! : waitedShort(c.createdAt, now),
               urgency: age == Urgency.urgent ? Urgency.urgent : flagged ? Urgency.soon : age, at: c.createdAt));
@@ -282,7 +282,7 @@ class TaskBoard extends ChangeNotifier {
         final c = await api.moneyControls(client, ref, admin);
         if (c.withdrawalsPaused) {
           found.add(AdminTask(key: 'withdrawals-paused', section: AdminSection.finance, icon: Icons.gpp_maybe_outlined,
-              title: 'Retraits arrêtés par sécurité',
+              title: 'Retraits d’argent arrêtés par sécurité',
               detail: c.mayDecide ? 'Historique de l’argent modifié · à regarder vite'
                   : 'Historique de l’argent modifié · le fondateur décide',
               pill: 'Urgent', urgency: Urgency.urgent, at: c.alarms.isEmpty ? now : c.alarms.map((a) => a.raisedAt).reduce((a, b) => a.isBefore(b) ? a : b),

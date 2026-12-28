@@ -813,7 +813,7 @@ void main() {
       await card(tester, login, gateway, beacon);
       await tester.tap(find.text('Démarrer le voyage'));
       await settle(tester);
-      expect(find.textContaining('3 place(s) payée(s) sans code'), findsOneWidget);
+      expect(find.textContaining('Places payées sans code : 3'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Demander les codes'));
       await settle(tester);

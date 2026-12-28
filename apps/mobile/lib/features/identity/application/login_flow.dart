@@ -516,7 +516,7 @@ class LoginFlow extends ChangeNotifier {
       return;
     }
     if (pendingApplication != null) {
-      notice = tr('Une demande de candidature reste à reprendre. Reprends-la pour connaître son résultat.');
+      notice = tr('Un envoi de ton dossier chauffeur reste à reprendre. Reprends-le pour connaître son résultat.');
     }
   }
 

@@ -431,6 +431,13 @@ String _occupants(FleetVehicle v) {
   return '$inside${v.capacity == null ? '' : ' sur ${v.capacity}'} · ${v.waiting} à récupérer';
 }
 
+/// Shared: several people; VIP: a star; between towns: a road.
+IconData fleetSign(String mode) => switch (mode) {
+  'vip' => Icons.star_rounded,
+  'voyage' => Icons.route_rounded,
+  _ => Icons.groups_rounded,
+};
+
 class _Marker extends StatelessWidget {
   const _Marker({required this.group, required this.active, required this.onTap});
   final _Group group;
@@ -449,7 +456,9 @@ class _Marker extends StatelessWidget {
       'voyage' => const Color(0xFF007D5B),
       _ => const Color(0xFF185BC9),
     };
-    final title = n > 1 ? '$n véhicules · $count à bord' : '${v.code} · ${_occupants(v)}';
+    // The kind of trip has its own sign: colours alone are not told apart by everyone, nor in the sun.
+    final kind = fleetSign(v.mode);
+    final title = n > 1 ? '$n véhicules · $count à bord' : '${v.code} · ${v.type} · ${_occupants(v)}';
     final shown = n == 1 && v.capacity != null && v.mode != 'vip' ? '$count/${v.capacity}' : count;
     return Semantics(
       label: title,
@@ -511,7 +520,8 @@ class _Marker extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (n > 1) const Icon(Icons.directions_car, size: 13, color: Colors.white),
+                              Icon(n > 1 ? Icons.directions_car : kind, size: 13, color: Colors.white),
+                              if (n == 1) const SizedBox(width: 3),
                               Text(n > 1 ? ' $n' : v.code),
                               const SizedBox(width: 5),
                               const Icon(Icons.person, size: 13, color: Colors.white),

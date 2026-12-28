@@ -271,17 +271,17 @@ Map<String, dynamic> mapLibreCar(RidePoint? car, double heading, List<RidePoint>
 /// The driver's clients (blue) and the possible ones (orange), their figure standing over their place.
 @visibleForTesting
 Map<String, dynamic> mapLibrePeople(List<RidePoint> clients, List<RidePoint> prospects,
-    {List<RidePoint> nearbyCars = const []}) => _shapes([
+    {List<RidePoint> nearbyCars = const [], Set<RidePoint> offWay = const {}}) => _shapes([
   for (final cell in nearbyCars) _mark('voiture-proche', cell, 0, more: {'rang': 0}),
   for (final client in clients) _mark('client', client, 0, more: {'rang': 2}),
-  for (final prospect in prospects) _mark('possible', prospect, 0, more: {'rang': 1}),
+  for (final prospect in prospects) _mark(offWay.contains(prospect) ? 'hors-chemin' : 'possible', prospect, 0, more: {'rang': 1}),
 ]);
 
-/// The road reports (drivers only): red when two drivers confirmed them, orange to watch; each knows its report.
+/// The road reports (drivers only): the sign of their kind (see [paintRoadSign]); each knows its report.
 @visibleForTesting
 Map<String, dynamic> mapLibreRoad(List<RoadReportView> reports) => _shapes([
   for (final report in reports)
-    _mark(report.confirmed ? 'route-rouge' : 'route-orange', report.point, 0,
+    _mark(roadSignPicture(report.kind, confirmed: report.confirmed), report.point, 0,
         more: {'signalement': report.reportId, 'rang': report.confirmed ? 2 : 1}),
 ]);
 
@@ -578,9 +578,17 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     await install('bâtiments', () => _raiseBuildings(map, night));
     await install('client', () => _picture('client', const Size(64, 84), 28, (c) => paintPersonFigure(c, RidePath.blue)));
     await install('possible', () => _picture('possible', const Size(64, 84), 28, (c) => paintPersonFigure(c, RidePath.orange)));
+    await install('hors-chemin', () => _picture('hors-chemin', const Size(64, 84), 28, (c) => paintPersonFigure(c, RidePath.orange, hollow: true)));
     await install('proche', () => _picture('voiture-proche', const Size(72, 120), 18, (c) => paintCarFromAbove(c, const Color(0xFFA6AFB9))));
-    await install('rouge', () => _picture('route-rouge', const Size(48, 48), 26, (c) => paintRoadDot(c, roadRed)));
-    await install('orange', () => _picture('route-orange', const Size(48, 48), 26, (c) => paintRoadDot(c, roadOrange)));
+    // Drivers only: nothing drawn for a passenger, who sees no report.
+    if (mounted && RoadMarks.maybeOf(context) != null) {
+      for (final kind in roadReportKinds) {
+        for (final sure in [true, false]) {
+          final name = roadSignPicture(kind, confirmed: sure);
+          await install(name, () => _picture(name, roadSignCanvas, roadSignWidth, (c) => paintRoadSign(c, kind, confirmed: sure)));
+        }
+      }
+    }
     await install('flèche', () => _picture('fleche', const Size.square(120), _GuidanceArrow.size,
         (canvas) => const _GuidanceArrow().paint(canvas, const Size.square(120))));
     await install('points', () => _hideTheirPlaces(map));
@@ -741,7 +749,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
         mapLibreMarks({'depart': widget.follow ? null : widget.origin, 'arrivee': widget.destination}), _endsDrawn);
     if (!mounted) return;
     final cells = widget.driver == null && !widget.follow ? NearbyCarsLayer.of(context) : const <RidePoint>[];
-    _peopleDrawn = await _fill(_peopleSource, mapLibrePeople(widget.clients, widget.prospects, nearbyCars: cells), _peopleDrawn);
+    _peopleDrawn = await _fill(_peopleSource, mapLibrePeople(widget.clients, widget.prospects, nearbyCars: cells, offWay: OffWayClients.of(context)), _peopleDrawn);
     if (!mounted) return;
     final road = RoadMarks.maybeOf(context);
     _roadDrawn = await _fill(_roadSource, mapLibreRoad(road?.reports ?? const []), _roadDrawn);

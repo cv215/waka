@@ -82,6 +82,17 @@ void main() {
     await expectLater(ask((503, 'WITHDRAWALS_SOON', const {'Content-Type': 'text/html'})), _photo(PhotoFailure.unavailable));
   });
 
+  test('minimum de retrait (K104) : lu à part, et un refus sous le minimum est reconnu', () async {
+    final (client, seen) = await _serve({
+      '/api/v1/wallet/withdrawal-minimum': (200, {'minimumXaf': 1000}, _traced),
+      '/api/v1/withdrawals': (422, _problem(422, 'WITHDRAWAL_TOO_SMALL'), _traced),
+    });
+    expect(await client.withdrawalMinimum(session, context), 1000);
+    expect(seen.single, startsWith('GET /api/v1/wallet/withdrawal-minimum '));
+    await expectLater(client.withdraw(session, context, randomLoginId(), 'credit', 900, 'cm.orange', '+237600000000'),
+        _photo(PhotoFailure.withdrawalTooSmall));
+  });
+
   test('en pause (fondateur, 21 décembre 2026) : un refus « SERVICE_PAUSED » n’est jamais pris pour une adresse déjà prise', () async {
     final (client, _) = await _serve({
       '/api/v1/auth/email-accounts': (409, _problem(409, 'SERVICE_PAUSED'), _traced),
@@ -349,7 +360,7 @@ void main() {
     await expectLater(client.confirmDeletion(session, context, codeId, '135790', 0), refused);
     expect(seen, hasLength(3), reason: 'one request each, no retry behind the person');
     expect(blockerText('PAYMENT_DISPUTE_OPEN', check),
-        'Un client conteste le paiement d’un de tes trajets : attends la décision du service client, puis reviens ici.');
+        'Un client conteste le paiement d’un de tes trajets : attends la décision de l’assistance Ouimoon, puis reviens ici.');
   });
 
   test('suppression du compte : un empêchement inconnu est gardé (vérification et 409), une valeur mal formée est refusée',
@@ -365,7 +376,7 @@ void main() {
     final read = await client.deletionCheck(session, context);
     expect(read.blocker, 'ACCOUNT_UNDER_REVIEW');
     expect(blockerText('ACCOUNT_UNDER_REVIEW', read), 'Une opération en cours sur ton compte empêche encore sa suppression. '
-        'Réessaie plus tard ou écris au service client.');
+        'Réessaie plus tard ou écris à l’assistance Ouimoon.');
     final kept = throwsA(isA<PhotoProblem>()
         .having((p) => p.failure, 'failure', PhotoFailure.notEditable)
         .having((p) => p.code, 'code', 'ACCOUNT_UNDER_REVIEW'));
@@ -409,9 +420,9 @@ void main() {
       }
       expect(problem?.code, 'MESSAGE_LIMIT_REACHED', reason: kind);
       expect(incidentRefusalText(problem!),
-          'Tu as atteint la limite de 20 messages pour ce signalement. Le service client te répondra ici.', reason: kind);
+          'Tu as atteint la limite de 20 messages pour ce signalement. L’assistance Ouimoon te répondra ici.', reason: kind);
       expect(incidentRefusalText(problem, payment: true),
-          'Tu as atteint la limite de 20 messages pour ce signalement. Le service client te répondra ici.', reason: kind);
+          'Tu as atteint la limite de 20 messages pour ce signalement. L’assistance Ouimoon te répondra ici.', reason: kind);
       expect(seen.single, 'POST /api/v1/incidents/$incidentId/messages Bearer ${session.token}', reason: 'sent once');
     }
   });

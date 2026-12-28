@@ -475,7 +475,7 @@ void main() {
       await ask();
       expect(find.text(title), findsOneWidget);
       expect(find.textContaining(text), findsOneWidget);
-      expect(find.textContaining('Awa · 1 place(s)'), findsOneWidget, reason: 'which client, when he carries several');
+      expect(find.textContaining('Awa · 1 place'), findsOneWidget, reason: 'which client, when he carries several');
       await tester.tap(find.text(keep));
       await settle(tester);
       expect(sent(), isEmpty);
@@ -522,7 +522,7 @@ void main() {
       s.offers = 0;
     });
     await openDrivingPanel(tester);
-    expect(find.text('1 place(s) · tu gagnes 333 F'), findsOneWidget, reason: 'a paid ride still going');
+    expect(find.text('1 place · tu gagnes 333 F'), findsOneWidget, reason: 'a paid ride still going');
     for (final (state, earned) in const [('cancelled_by_client', false), ('cancelled_by_driver', false), ('client_absent', false),
         ('expired', false), ('finished', true)]) {
       server.states[_rideIds.first] = 'confirmed';
@@ -532,7 +532,7 @@ void main() {
       server.states[_rideIds.first] = state;
       await tester.tap(find.byTooltip('Actualiser'));
       await settle(tester);
-      expect(find.text('1 place(s) · aucun gain'), earned ? findsNothing : findsOneWidget, reason: state);
+      expect(find.text('1 place · aucun gain'), earned ? findsNothing : findsOneWidget, reason: state);
       expect(find.textContaining('333'), earned ? findsOneWidget : findsNothing, reason: state);
     }
   });
@@ -624,7 +624,7 @@ void main() {
     expect(find.byKey(const Key('barre-conduite')), findsOneWidget, reason: 'the driving view, with its low bar');
     await openDrivingPanel(tester);
     expect(find.text('En ligne'), findsOneWidget);
-    expect(find.text('Arrêter le suivi'), findsOneWidget, reason: 'navigation view');
+    expect(find.text('Arrêter le guidage'), findsOneWidget, reason: 'navigation view');
     expect(find.text('Aller chercher Awa'), findsOneWidget);
   });
 
@@ -683,7 +683,7 @@ void main() {
         reason: 'accepted: blue up to his client (his figure in blue), black for the rest; navigation starts by itself');
     await openDrivingPanel(tester);
     expect(find.text('Ton trajet avec tes clients'), findsOneWidget);
-    expect(find.text('Arrêter le suivi'), findsOneWidget);
+    expect(find.text('Arrêter le guidage'), findsOneWidget);
 
     // Founder, 20 December 2026 (« faut enlever l'option google map et l'option waze que ma map »): the Ouimoon map alone.
     expect(find.textContaining(RegExp('Google Maps|Waze|Aller au client')), findsNothing);
@@ -716,22 +716,22 @@ void main() {
     expect(find.text('tracés nearby+nearby+normal+client possibles:3'), findsOneWidget,
         reason: 'light orange underneath, his black route, the waiting client in orange; three possible clients');
     expect(find.text('Client hors de ton chemin'), findsOneWidget, reason: 'the legend');
-    expect(find.textContaining('Client hors de ton chemin · 1 place(s)'), findsOneWidget);
+    expect(find.textContaining('Client hors de ton chemin · 1 place'), findsOneWidget);
 
     // Swiped to the left: the proposal is refused.
     await tester.drag(find.text('Client à 4 min de route'), const Offset(-600, 0));
     await settle(tester);
     expect(server.driverCalls, contains('answer:false'));
     // Left on a red one: hidden; right on the other: taken, and the map switches to navigation.
-    await tester.drag(find.textContaining('Client hors de ton chemin · 2 place(s)'), const Offset(-600, 0));
+    await tester.drag(find.textContaining('Client hors de ton chemin · 2 places'), const Offset(-600, 0));
     await settle(tester);
-    expect(find.textContaining('· 2 place(s)'), findsNothing);
-    await tester.drag(find.textContaining('Client hors de ton chemin · 1 place(s)'), const Offset(600, 0));
+    expect(find.textContaining('· 2 places'), findsNothing);
+    await tester.drag(find.textContaining('Client hors de ton chemin · 1 place'), const Offset(600, 0));
     await settle(tester);
     expect(server.driverCalls, contains('take:51111111-2222-4333-8444-555555555555'));
     await openDrivingPanel(tester);
     expect(find.textContaining('Course acceptée'), findsOneWidget);
-    expect(find.text('Arrêter le suivi'), findsOneWidget);
+    expect(find.text('Arrêter le guidage'), findsOneWidget);
   });
 
   testWidgets('aCaughtLineNeverChangesMap : sa route et celle du client proposé, tracées pour Google, disparaissent quand la carte passe sur Ouimoon (relecture du 20 décembre 2026)', (tester) async {
@@ -873,7 +873,7 @@ void main() {
     }
     await settle(tester);
     expect(server.driverCalls.where((c) => c.startsWith('presence:true')), hasLength(1));
-    expect(stayed, contains('Nouvelle course à 4 min · Tu gagnes 333 FCFA. Réponds vite.'));
+    expect(stayed, contains('Nouvelle course à 4 min · Tu gagnes 333 F. Réponds vite.'));
     expect(stayed, isNot(contains('gone')));
     // The client gave up: the phone stops ringing, once.
     server.offers = 0;

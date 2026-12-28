@@ -173,7 +173,7 @@ void main() {
         voyages: const SizedBox(), course: CityRidePage(login: login, mapBuilder: fakeRideMap, readPosition: () async => null,
             pollEvery: null, playRingtone: (_) {}, prepareRingtone: () {}))));
     await settle(tester);
-    await tester.drag(find.text('Pour vous'), const Offset(0, -600));
+    await tester.drag(find.text('Pour toi'), const Offset(0, -600));
     await settle(tester);
     expect(tester.getRect(find.text('VIP')).bottom, lessThanOrEqualTo(tester.getRect(find.byType(NewVersionBar)).top));
     expect(tester.takeException(), isNull);

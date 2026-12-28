@@ -72,7 +72,7 @@ String incidentRefusalText(PhotoProblem problem, {bool payment = false, bool rid
   'NOT_REPORTABLE' => payment
       ? tr('Ce trajet n’a pas été payé : il n’y a pas de paiement à contester.')
       : tr('Tu pourras signaler un problème une fois le trajet payé.'),
-  'REPORT_WINDOW_CLOSED' => tr('Ce trajet date de plus de 30 jours : écris au service client.'),
+  'REPORT_WINDOW_CLOSED' => tr('Ce trajet date de plus de 30 jours : écris à l’assistance Ouimoon.'),
   'NOT_DISPUTABLE' => tr('Ce paiement ne peut pas être contesté : seule une course terminée, ou un voyage où tu es monté, peut l’être.'),
   'DISPUTE_WINDOW_CLOSED' => ride
       ? tr('Le délai pour contester le paiement de cette course est passé.')
@@ -87,7 +87,7 @@ String incidentRefusalText(PhotoProblem problem, {bool payment = false, bool rid
     '${tr('Tu as déjà envoyé 10 signalements en 24\u202fh.')} ${tooManyRequestsText(problem.retryAfter, tr('Réessaie plus tard.'))}',
   // A reply or a contest beyond the limit (422): the assistance still answers in the same follow-up.
   'MESSAGE_LIMIT_REACHED' =>
-    tr('Tu as atteint la limite de {maxIncidentMessages} messages pour ce signalement. Le service client te répondra ici.', {'maxIncidentMessages': maxIncidentMessages}),
+    tr('Tu as atteint la limite de {maxIncidentMessages} messages pour ce signalement. L’assistance Ouimoon te répondra ici.', {'maxIncidentMessages': maxIncidentMessages}),
   // Review 8, M-1: closed since the page was read. The pages reload it and say which closing it was (incidentFinalText).
   'DECISION_FINAL' => incidentFinalAnyText,
   // Founder, 6 December 2026 (« Plus d’argent, le reste oui »): the payment of this trip already has a final decision.
@@ -119,14 +119,14 @@ String get paymentFinalText => tr('Le paiement de ce trajet a reçu une décisio
 String get paymentFinalRefusalText => tr('Le paiement de ce trajet a déjà reçu une décision définitive : il ne peut plus être contesté. Tu peux encore signaler un autre problème (objet oublié, comportement, sécurité), ou écrire au support par e-mail.');
 
 /// A closed incident, when the app cannot tell how it was closed.
-String get incidentFinalAnyText => tr('Cette décision est définitive : tu ne peux plus répondre ni la contester. Tu peux écrire au support par e-mail.');
+String get incidentFinalAnyText => tr('Cette décision est définitive : tu ne peux plus répondre ni la contester. Tu peux écrire à l’assistance Ouimoon par e-mail.');
 
 /// Review 8, M-1 (founder, 6 December 2026, « 20e décision définitive »): after twenty decisions, the founder's own words;
 /// closed earlier by the agent in charge, the same sentence for that case.
 String incidentFinalText(IncidentView incident) =>
     incident.messages.where((m) => m.kind == 'decision').length >= maxIncidentDecisions
-        ? tr('Cette décision est définitive : l’assistance a déjà répondu {maxIncidentDecisions} fois. Tu peux écrire au support par e-mail.', {'maxIncidentDecisions': maxIncidentDecisions})
-        : tr('Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire au support par e-mail.');
+        ? tr('Cette décision est définitive : l’assistance a déjà répondu {maxIncidentDecisions} fois. Tu peux écrire à l’assistance Ouimoon par e-mail.', {'maxIncidentDecisions': maxIncidentDecisions})
+        : tr('Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire à l’assistance Ouimoon par e-mail.');
 
 /// The two classes of incident (V52, 6 December 2026): a payment dispute, and a problem report of any other type. A
 /// person holds at most one of each on a trip, so one never stands in the way of the other.
@@ -157,7 +157,7 @@ String disputeSentText(IncidentView view) {
   if (view.category != 'payment') return _otherIncidentText;
   return view.existing
       ? disputeCompletedText
-      : tr('Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.');
+      : tr('Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.');
 }
 
 /// Sends reports, disputes and answers with one key per request: the same request after a lost answer reuses its key,
@@ -371,7 +371,7 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
         Text(widget.summary, style: theme.textTheme.titleMedium),
         const SizedBox(height: 6),
-        Text(tr('Le service client examine chaque contestation. Si tu as raison, tu es remboursé, au plus de ce que tu as payé. {window}', {'window': window}), style: muted),
+        Text(tr('L’assistance Ouimoon examine chaque contestation. Si tu as raison, tu es remboursé, au plus de ce que tu as payé. {window}', {'window': window}), style: muted),
         const SizedBox(height: 16),
         Text(tr('Motif'), style: theme.textTheme.titleSmall),
         const SizedBox(height: 6),

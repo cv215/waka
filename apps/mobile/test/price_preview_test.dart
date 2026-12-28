@@ -127,13 +127,13 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
     expect(find.text('650 F'), findsOneWidget);
-    expect(find.text('8 125 F'), findsOneWidget);
+    expect(find.text('8 125 F'), findsOneWidget);
     expect(find.text('3,1 km de route'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Une personne de plus'));
     await settle(tester);
     expect(gateway.asked, [1, 2]);
-    expect(find.text('1 300 F'), findsOneWidget);
+    expect(find.text('1 300 F'), findsOneWidget);
     expect(find.text('Partagé · 2 places'), findsOneWidget);
 
     await tester.tap(find.text('Commander : créer mon compte'));

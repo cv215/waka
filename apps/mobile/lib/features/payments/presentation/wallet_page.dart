@@ -77,6 +77,8 @@ class _WalletPageState extends State<WalletPage> {
   bool _busy = false;
   /// The payment provider has not activated the withdrawals yet: « en maintenance », said before anybody tries one.
   bool _soon = false;
+  /// The smallest withdrawal, set by the founder: read beside the wallet, and again when the server refuses a sum under it.
+  int _minimum = withdrawMin;
   /// The shares of his rides that wait for the client's answer (founder, 16 December 2026): not in his earnings yet.
   List<ArrivalQuestionView> _waiting = const [];
   /// What he paid as a client and nobody has received yet: shown apart, never in his credit. Null: not read.
@@ -111,7 +113,7 @@ class _WalletPageState extends State<WalletPage> {
           final still = unread && w?.state == 'pending';
           _message = [
             if (still) _withdrawalText(w!),
-            unread ? tr('Ton compte n’a pas pu être lu : vérifie ta connexion, puis touche Actualiser.') : paymentMessage(problem.failure, problem.retryAfter),
+            unread ? tr('Ton compte n’a pas pu être lu : vérifie ta connexion, puis touche la flèche en haut à droite.') : paymentMessage(problem.failure, problem.retryAfter),
           ].join(' ');
           _refused = !still;
           _needsNumber = problem.failure == PhotoFailure.phoneNotAccount;
@@ -123,8 +125,18 @@ class _WalletPageState extends State<WalletPage> {
     }
   }
 
+  /// Without an answer (or with a server that does not say it yet), the page keeps what it knew.
+  Future<void> _readMinimum() async {
+    try {
+      final (session, client) = _context();
+      final minimum = await _gateway.withdrawalMinimum(session, client);
+      if (mounted) setState(() => _minimum = minimum);
+    } on PhotoProblem catch (_) {}
+  }
+
   Future<void> _load() async {
     final (session, client) = _context();
+    unawaited(_readMinimum());
     // Beside the wallet, which never waits for it: without this answer, the page keeps what it knew.
     unawaited(_gateway.withdrawalsSoon(session, client).then((soon) {
       if (mounted) setState(() => _soon = soon);
@@ -151,7 +163,7 @@ class _WalletPageState extends State<WalletPage> {
     } on PhotoProblem catch (problem) {
       if (problem.failure == PhotoFailure.denied) rethrow;
       final message = _message;
-      if (message != null) _message = '$message ${tr('Le solde affiché n’est pas encore à jour : touche Actualiser.')}';
+      if (message != null) _message = '$message ${tr('Le solde affiché n’est pas encore à jour : touche la flèche en haut à droite.')}';
     }
   }
 
@@ -178,7 +190,7 @@ class _WalletPageState extends State<WalletPage> {
     if (_soon && !await _inMaintenance(canTry: true)) return;
     if (!mounted) return;
     final request = await showDialog<_WithdrawRequest>(context: context,
-        builder: (_) => _WithdrawDialog(wallet: wallet, before: _refusedWithdrawal));
+        builder: (_) => _WithdrawDialog(wallet: wallet, minimum: _minimum, before: _refusedWithdrawal));
     if (request == null) return;
     // Kept until it leaves: after a refusal, nothing has to be written again.
     _refusedWithdrawal = request;
@@ -200,6 +212,8 @@ class _WalletPageState extends State<WalletPage> {
         _told(withdrawal);
         answered = true;
       } on PhotoProblem catch (problem) {
+        // He raised it since the page was read: the window opens again with today's.
+        if (problem.failure == PhotoFailure.withdrawalTooSmall) await _readMinimum();
         if (problem.failure != PhotoFailure.withdrawalsSoon) rethrow;
         soon = true;
       }
@@ -277,7 +291,7 @@ class _WalletPageState extends State<WalletPage> {
     final scheme = theme.colorScheme;
     Widget pocket(String label, int amount, String detail) => Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(label, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.75))),
-      Text('$amount F', style: theme.textTheme.headlineSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w700)),
+      Text(francs(amount), style: theme.textTheme.headlineSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w700)),
       Text(detail, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.75))),
     ]));
     return WakaPage(
@@ -301,7 +315,7 @@ class _WalletPageState extends State<WalletPage> {
           if (_held case final held? when held.totalXaf > 0)
             Padding(padding: const EdgeInsets.only(top: 12), child: HeldMoneyCard(held: held, onAnswer: _answer)),
           if (_held == null)
-            Padding(padding: const EdgeInsets.only(top: 12), child: Text(tr('Argent gardé : pas pu être lu. Touche Actualiser.'))),
+            Padding(padding: const EdgeInsets.only(top: 12), child: Text(tr('Argent gardé : pas pu être lu. Touche la flèche en haut à droite.'))),
           for (final text in [...waitingShareTexts(_waiting),
             if (_voyages case final money? when money.totalXaf > 0)
               tr('{xaf} F de tes voyages en cours : bloqués jusqu’à l’arrivée des passagers.', {'xaf': money.totalXaf})])
@@ -361,7 +375,7 @@ class _WalletPageState extends State<WalletPage> {
               title: Text(_lineTitle(line)),
               // Bonus lines carry the day only (midnight in Douala): no « 00:00 » shown.
               subtitle: Text(_dayOnlyKinds.contains(line.kind) ? _doualaDay(line.at) : _moment(line.at)),
-              trailing: Text('${line.amountXaf > 0 ? '+' : ''}${line.amountXaf} F', style: theme.textTheme.titleSmall?.copyWith(
+              trailing: Text('${line.amountXaf > 0 ? '+' : ''}${francs(line.amountXaf)}', style: theme.textTheme.titleSmall?.copyWith(
                   color: line.amountXaf > 0 ? successColor(scheme) : scheme.onSurface)),
             ),
         ],
@@ -408,8 +422,9 @@ class _WithdrawRequest {
 }
 
 class _WithdrawDialog extends StatefulWidget {
-  const _WithdrawDialog({required this.wallet, this.before});
+  const _WithdrawDialog({required this.wallet, required this.minimum, this.before});
   final WalletView wallet;
+  final int minimum;
   /// What was written before a refusal.
   final _WithdrawRequest? before;
   @override
@@ -434,6 +449,7 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
   @override
   void dispose() { _amount.dispose(); _phone.dispose(); super.dispose(); }
 
+  int get _minimum => widget.minimum;
   int get _available => _pocket == 'earnings' ? widget.wallet.earningsXaf : widget.wallet.creditXaf;
 
   /// The fixed part weighs less on a larger amount: shown with the real fees of the chosen pocket and network.
@@ -442,18 +458,18 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
       final tenths = (fee * 1000 / amount).round();
       return tenths % 10 == 0 ? '${tenths ~/ 10} %' : '${tenths ~/ 10},${tenths % 10} %';
     }
-    const big = 10000;
-    final small = withdrawMin - withdrawalReceived(_pocket, _method, withdrawMin), large = big - withdrawalReceived(_pocket, _method, big);
-    return tr('Plus tu retires d’un coup, moins tu paies en proportion : {withdrawMin} F coûtent {small} F de frais ({v1}), {big} F coûtent {large} F ({v2}). Un seul gros retrait coûte moins cher que plusieurs petits.', {'withdrawMin': withdrawMin, 'small': small, 'v1': share(small, withdrawMin), 'big': big, 'large': large, 'v2': share(large, big)});
+    final big = _minimum < 10000 ? 10000 : 50000;
+    final small = _minimum - withdrawalReceived(_pocket, _method, _minimum), large = big - withdrawalReceived(_pocket, _method, big);
+    return tr('Plus tu retires d’un coup, moins tu paies en proportion : {withdrawMin} F coûtent {small} F de frais ({v1}), {big} F coûtent {large} F ({v2}). Un seul gros retrait coûte moins cher que plusieurs petits.', {'withdrawMin': _minimum, 'small': small, 'v1': share(small, _minimum), 'big': big, 'large': large, 'v2': share(large, big)});
   }
 
   /// Why this sum cannot leave the pocket, with what to write instead; null when it can.
   String? _wrongSum(int? total) {
-    if (_available < withdrawMin) {
-      return tr('Un retrait commence à {withdrawMin} F et cette poche contient {available} F.', {'withdrawMin': withdrawMin, 'available': _available});
+    if (_available < _minimum) {
+      return tr('Un retrait commence à {withdrawMin} F et cette poche contient {available} F.', {'withdrawMin': _minimum, 'available': _available});
     }
-    if (total == null) return tr('Écris la somme à retirer, entre {withdrawMin} et {withdrawMax} F.', {'withdrawMin': withdrawMin, 'withdrawMax': withdrawMax});
-    if (total < withdrawMin) return tr('Le minimum est de {withdrawMin} F : écris une somme plus grande.', {'withdrawMin': withdrawMin});
+    if (total == null) return tr('Écris la somme à retirer, entre {withdrawMin} et {withdrawMax} F.', {'withdrawMin': _minimum, 'withdrawMax': withdrawMax});
+    if (total < _minimum) return tr('Le minimum est de {withdrawMin} F : écris une somme plus grande.', {'withdrawMin': _minimum});
     if (total > withdrawMax) return tr('Le maximum est de {withdrawMax} F par retrait.', {'withdrawMax': withdrawMax});
     if (total > _available) return tr('Cette poche contient {available} F : écris une somme plus petite.', {'available': _available});
     return null;
@@ -483,7 +499,7 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
           RadioListTile<String>(value: 'credit', title: Text(tr('Mon crédit ({creditXaf} F)', {'creditXaf': widget.wallet.creditXaf}))),
         ])),
         TextField(controller: _amount, keyboardType: TextInputType.number,
-            decoration: InputDecoration(labelText: tr('Somme à retirer ({withdrawMin} à {withdrawMax} F)', {'withdrawMin': withdrawMin, 'withdrawMax': withdrawMax}))),
+            decoration: InputDecoration(labelText: tr('Somme à retirer ({withdrawMin} à {withdrawMax} F)', {'withdrawMin': _minimum, 'withdrawMax': withdrawMax}))),
         if (total != null && received != null)
           Padding(padding: const EdgeInsets.only(top: 8), child: Text(
               tr('Tu reçois {received} F · frais compris : {fee} F', {'received': received, 'fee': total - received}),

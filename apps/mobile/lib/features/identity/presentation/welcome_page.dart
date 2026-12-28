@@ -548,7 +548,7 @@ class _WelcomePageState extends State<WelcomePage> {
         // The driver app has no driver of its own: there, it is his clients who read his first name.
         : appVariant == AppVariant.driver
         ? tr('Tes clients verront ton prénom.')
-        : tr('Ton chauffeur verra ce nom.'),
+        : tr('Ton chauffeur verra seulement ton prénom ou ton surnom.'),
     field: TextField(
       controller: _name,
       autofocus: true,

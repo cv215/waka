@@ -63,11 +63,10 @@ List<Widget> meetingPointSection(BuildContext context, CityRideView ride, {requi
             : tr('Ton client propose un autre point de rendez-vous, à {metres} m.', {'metres': metres}),
             style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
-        Row(children: [
+        // On a narrow phone the answers go under « Voir sur la carte », whole.
+        Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 4, children: [
           TextButton(onPressed: onView, child: Text(tr('Voir sur la carte'))),
-          const Spacer(),
           OutlinedButton(onPressed: busy ? null : () => onAnswer(false), child: Text(tr('Refuser'))),
-          const SizedBox(width: 8),
           FilledButton(onPressed: busy ? null : () => onAnswer(true), child: Text(tr('Accepter'))),
         ]),
       ]),

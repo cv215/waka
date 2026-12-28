@@ -115,8 +115,8 @@ void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   group('profil non lu', () {
     for (final (app, own, other) in const [
-      (AppVariant.client, ['Course en ville'], ['Mode chauffeur', 'Ma candidature chauffeur', 'Mon accès chauffeur']),
-      (AppVariant.driver, ['Mode chauffeur', 'Ma candidature chauffeur'], ['Course en ville']),
+      (AppVariant.client, ['Course en ville'], ['Conduire', 'Mon dossier chauffeur', 'Mon accès chauffeur']),
+      (AppVariant.driver, ['Conduire', 'Mon dossier chauffeur'], ['Course en ville']),
     ]) {
       testWidgets('app ${app.name} : le vrai motif, « Réessayer » le relit, et aucune rangée de l’autre application', (tester) async {
         variant(app);
@@ -139,7 +139,7 @@ void main() {
       });
     }
 
-    for (final (app, words) in const [(AppVariant.client, 'Ton chauffeur verra ce nom.'),
+    for (final (app, words) in const [(AppVariant.client, 'Ton chauffeur verra seulement ton prénom ou ton surnom.'),
         (AppVariant.driver, 'Tes clients verront ton prénom.')]) {
       testWidgets('app ${app.name} : le nom demandé dit qui le verra vraiment', (tester) async {
         variant(app);
@@ -303,7 +303,7 @@ void main() {
       });
       await tester.tap(find.text('Mes réservations'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('en attente de paiement'), findsOneWidget);
+      expect(find.textContaining(' · à payer'), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Annuler'), findsOneWidget);
       expect(find.text('Signaler'), findsNothing);
     });

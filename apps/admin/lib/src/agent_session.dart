@@ -78,8 +78,8 @@ String messageFor(Object error) {
     'TOO_MANY_REQUESTS' => 'Trop de codes envoyés aujourd’hui (3 par adresse, 20 par agent). Réessaie demain.',
     'NOT_APPROVED' => 'Ce dossier n’est plus celui d’un chauffeur approuvé (déjà retiré, ou remplacé par un nouveau dossier). '
         'Actualise la liste ; une demande restée en attente se refuse avec « Autre raison ».',
-    'TOO_MANY_PENDING' => 'Tu as déjà 20 demandes de retrait en attente. Attends qu’une décision soit prise avant d’en faire une autre.',
-    'WITHDRAWAL_PENDING' => 'Une demande de retrait attend déjà pour ce chauffeur. Elle est dans « Demandes de retrait ».',
+    'TOO_MANY_PENDING' => 'Tu as déjà 20 demandes de retrait de chauffeurs en attente. Attends qu’une décision soit prise avant d’en faire une autre.',
+    'WITHDRAWAL_PENDING' => 'Son retrait est déjà demandé. La demande est dans « Demandes de retrait de chauffeurs ».',
     'ALREADY_DECIDED' => 'Cette demande a déjà été décidée par quelqu’un d’autre. Actualise la liste.',
     // Founder, 19 December 2026: an agent whose own account is suspended cannot sign in to the administration either.
     'ACCOUNT_SUSPENDED' => 'Ce compte est suspendu. Seul le fondateur peut lever la suspension.',

@@ -67,7 +67,7 @@ class HeldMoneyCard extends StatelessWidget {
           Icon(Icons.lock_outline, size: 22, color: scheme.onSurface),
           const SizedBox(width: 10),
           Expanded(child: Text(tr('Argent gardé'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-          Text('${held.totalXaf} F', style: sum?.copyWith(fontSize: 20)),
+          Text(francs(held.totalXaf), style: sum?.copyWith(fontSize: 20)),
         ]),
         const SizedBox(height: 4),
         Text(tr('Ni dans ton crédit, ni chez ton chauffeur.'), style: muted),
@@ -80,7 +80,7 @@ class HeldMoneyCard extends StatelessWidget {
               Text(_where(item), style: muted),
             ])),
             // Alone, its sum is the one above.
-            if (held.items.length > 1) ...[const SizedBox(width: 12), Text('${item.amountXaf} F', style: sum)],
+            if (held.items.length > 1) ...[const SizedBox(width: 12), Text(francs(item.amountXaf), style: sum)],
           ]),
           if (item.state == 'asked' && item.kind == 'ride')
             Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.only(top: 8),

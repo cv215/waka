@@ -60,6 +60,8 @@ class _RideChatPageState extends State<RideChatPage> {
   List<int>? _photoSent;
   String? _message;
   bool _busy = false;
+  /// Whether the messages were read once, or could not be.
+  bool _read = false, _unread = false;
   /// Read again when the server tells of a new message (a send still reads the list again at once).
   LiveRefresh? _live;
 
@@ -94,12 +96,13 @@ class _RideChatPageState extends State<RideChatPage> {
       final list = await _gateway.rideMessages(session, client, widget.ride.reservationId);
       if (!mounted) return Reading.answered;
       final grew = list.length != _messages.length;
-      setState(() => _messages = list);
+      setState(() { _messages = list; _read = true; _unread = false; });
       widget.onSeen?.call(list.where((m) => !m.mine).length);
       if (grew) _toEnd();
       return Reading.answered;
     } on PhotoProblem catch (problem) {
-      // The list stays as it was; the next refresh tries again.
+      // The list stays as it was; the next refresh tries again. Never read yet, the page says so rather than « empty ».
+      if (mounted && !_read) setState(() => _unread = true);
       return Reading.of(problem.failure);
     }
   }
@@ -131,13 +134,13 @@ class _RideChatPageState extends State<RideChatPage> {
   });
 
   Future<void> _photo() async {
-    final camera = await showModalBottomSheet<bool>(context: context, showDragHandle: true, builder: (sheet) => SafeArea(child: Column(
-      mainAxisSize: MainAxisSize.min, children: [
+    final camera = await showModalBottomSheet<bool>(context: context, showDragHandle: true, isScrollControlled: true,
+        builder: (sheet) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: const Icon(Icons.photo_camera_outlined), title: Text(tr('Prendre une photo')),
             onTap: () => Navigator.of(sheet).pop(true)),
         ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(tr('Choisir une photo')),
             onTap: () => Navigator.of(sheet).pop(false)),
-      ])));
+      ]))));
     if (camera == null || !mounted) return;
     final bytes = await widget.pickPhoto(camera: camera);
     if (bytes == null || !mounted) return;
@@ -206,8 +209,8 @@ class _RideChatPageState extends State<RideChatPage> {
               style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
         ),
         Expanded(child: _messages.isEmpty
-            ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(
-                _client ? tr('Écris à ton chauffeur, ou envoie une photo de l’endroit où tu es.')
+            ? !_read && !_unread ? const Center(child: CircularProgressIndicator()) : Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(
+                !_read ? tr('Messages pas encore lus : nouvel essai dans un instant…') : _client ? tr('Écris à ton chauffeur, ou envoie une photo de l’endroit où tu es.')
                     : tr('Écris à ton client, ou envoie une photo de l’endroit où tu es.'),
                 textAlign: TextAlign.center, style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant))))
             : ListView(controller: _scroll, padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge, vertical: 8),

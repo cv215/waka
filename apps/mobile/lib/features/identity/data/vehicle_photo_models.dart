@@ -68,6 +68,8 @@ enum PhotoFailure {
   withdrawalsPaused,
   /// The same day (« oui affiche le »): the payment provider has not activated the withdrawals of Ouimoon yet.
   withdrawalsSoon,
+  /// Founder, 28 December 2026: under the smallest withdrawal he has set.
+  withdrawalTooSmall,
   /// Founder, 21 December 2026: he put this service on hold from the administration; nothing is wrong with the request.
   servicePaused,
   /// The subscription is switched off, or its first day has not come: nothing to buy.

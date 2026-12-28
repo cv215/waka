@@ -7,7 +7,6 @@ import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/monthly_offer_models.dart';
-import '../../identity/data/offer_models.dart' show francs;
 import '../../identity/data/vehicle_photo_models.dart';
 import 'offer_card.dart';
 

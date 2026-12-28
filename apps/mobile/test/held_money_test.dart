@@ -124,8 +124,8 @@ void main() {
   testWidgets('plusieurs sommes : chacune la sienne et le total, même sur un petit téléphone', (tester) async {
     await _open(tester, (login) => WalletPage(login: login), size: const Size(320, 568),
         before: (s) => s.items = [_item(state: 'disputed'), _item(kind: 'voyage', id: _other, xaf: 6000)]);
-    expect(find.text('6280 F'), findsOneWidget);
-    expect(find.text('6000 F'), findsOneWidget);
+    expect(find.text('6 280 F'), findsOneWidget);
+    expect(find.text('6 000 F'), findsOneWidget);
     expect(find.text('280 F'), findsOneWidget);
     expect(find.text('Voyage réservé le $moment'), findsOneWidget);
     expect(find.text('Une part va au chauffeur quand tu montes, le reste quand tu es arrivé.'), findsOneWidget);
@@ -173,7 +173,7 @@ void main() {
     await settle(tester);
   });
 
-  const unread = 'Argent gardé : pas pu être lu. Touche Actualiser.';
+  const unread = 'Argent gardé : pas pu être lu. Touche la flèche en haut à droite.';
 
   testWidgets('une première lecture perdue se dit : un crédit plus bas ne reste pas sans explication', (tester) async {
     final (_, server) = await _open(tester, (login) => WalletPage(login: login), before: (s) { s.items = [_item()]; s.lost = true; });

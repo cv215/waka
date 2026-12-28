@@ -61,7 +61,7 @@ void main() {
   testWidgets('essai en cours : première course faite, essai marqué en cours', (tester) async {
     final login = await show(tester, json('active', basis: 'trial', trial: 'running'));
     expect(find.text('Accès actif'), findsOneWidget);
-    expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
+    expect(find.byIcon(Icons.check_circle), findsNWidgets(3), reason: 'two steps done, and the access itself, open');
     expect(find.text('En cours'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();

@@ -39,6 +39,7 @@ import '../../../core/platform/speech.dart';
 import '../../../core/platform/alert.dart' as platform_alert;
 import '../../../core/platform/stay_online.dart';
 import '../../../core/presentation/language_choice.dart';
+import '../../../core/presentation/outcome_line.dart';
 import '../../../core/presentation/boarding_qr.dart';
 
 // The maps-app links live in their own file; exported so the screens that import this page still see them.
@@ -623,7 +624,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       _prepareStreets(proposal.dropoff);
     }
     widget.stay.newRide(tr('Nouvelle course à {n} min', {'n': math.max(1, (first.pickupSeconds / 60).ceil())}),
-        tr('Tu gagnes {driverXaf} FCFA. Réponds vite.', {'driverXaf': first.driverXaf}), left);
+        tr('Tu gagnes {driverXaf} F. Réponds vite.', {'driverXaf': first.driverXaf}), left);
     _voiceLater?.cancel();
     _voiceLater = Timer(const Duration(milliseconds: 1400), () {
       if (!mounted || !_proposals.any((p) => p.proposalId == first.proposalId)) return;
@@ -1091,7 +1092,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (giveUp && mounted) await _confirmCancel(ride);
   }
 
-  String _mode(CityRideView ride) => ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats});
+  String _mode(CityRideView ride) => ride.mode == 'vip' ? 'VIP' : seatsText(ride.seats);
 
   /// Which client, when he carries several.
   String _whose(CityRideView ride) => [?ride.clientFirstName, _mode(ride)].join(' · ');
@@ -1289,7 +1290,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
           border: Border.all(color: ride.active ? theme.colorScheme.primary : theme.colorScheme.outlineVariant, width: ride.active ? 2 : 1)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (count > 1) Text(tr('Course {v1} sur {count}', {'v1': index + 1, 'count': count}), style: theme.textTheme.bodySmall),
-        Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        if (ride.active) Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))
+        // Over: whether it went well is seen before it is read.
+        else OutcomeLine(title, ride.state == 'finished' ? Outcome.good : Outcome.bad,
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
         // Founder, 22 December 2026 (K84): what the client's identity video is for. Nothing is ever said without it.
         if (ride.clientFirstName != null && _verified.contains(ride.reservationId))
           Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Row(children: [
@@ -1309,7 +1313,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (_chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
         if (ride.state == 'confirmed')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'arrive'),
-              icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé au départ')))),
+              icon: const Icon(Icons.person_pin_circle_outlined), label: Text(tr('Je suis arrivé au départ')))),
         if (_locked(ride)) ...[
           Text(lockedRideText, style: theme.textTheme.bodyMedium),
           const SizedBox(height: 8),
@@ -1335,7 +1339,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
           TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler cette course (client remboursé)'))),
         // During the ride and once it ended, as for the client; not before it is paid.
         if (_incidents.available && reportableRide(ride))
-          TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.flag_outlined),
+          TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.report_outlined),
               label: Text(tr('Signaler un problème'))),
         if (!ride.active) FilledButton(onPressed: () => _close(ride), child: Text(tr('Fermer'))),
       ]),
@@ -1414,7 +1418,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         ]),
         if (_destination != null) _proposalDetail(theme, Icons.alt_route_rounded,
             tr('Détour sur ton chemin : {v1}', {'v1': _minutes(p.detourSeconds)})),
-        if (others > 0) Text(tr('+ {others} autre(s) en attente', {'others': others}), style: small),
+        if (others > 0) Text(others == 1 ? tr('+ 1 autre en attente') : tr('+ {others} autres en attente', {'others': others}), style: small),
         Divider(height: 25, color: scheme.outlineVariant),
         Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8, runSpacing: 4, children: [
@@ -1457,16 +1461,20 @@ class _DriverRidePageState extends State<DriverRidePage> {
   Widget _swipe({required String key, required Future<bool> Function() onRight, required Future<bool> Function() onLeft,
       required String right, required String left, required Widget child}) {
     final scheme = Theme.of(context).colorScheme;
-    Widget side(Alignment at, Color color, IconData icon, String label) => Container(
-      alignment: at,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, color: Colors.white),
-        const SizedBox(width: 6),
-        Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-      ]),
-    );
+    Widget side(Alignment at, Color color, IconData icon, String label) {
+      // The night's green and red are pale: white would not read on them, in full sun even less.
+      final ink = ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black;
+      return Container(
+        alignment: at,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, color: ink),
+          const SizedBox(width: 6),
+          Text(label, style: TextStyle(color: ink, fontWeight: FontWeight.w700)),
+        ]),
+      );
+    }
     return Padding(padding: const EdgeInsets.only(bottom: 8), child: Dismissible(
       key: ValueKey(key),
       background: side(Alignment.centerLeft, successColor(scheme), Icons.check, right),
@@ -1482,12 +1490,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: theme.colorScheme.surface, borderRadius: BorderRadius.circular(OuimoonRadius.medium),
-          border: Border.all(color: const Color(0x66E53935))),
+          border: Border.all(color: RidePath.orange.withValues(alpha: .4))),
       child: Row(children: [
-        const Icon(Icons.alt_route, color: Color(0xAAE53935)),
+        const Icon(Icons.alt_route, color: RidePath.orange),
         const SizedBox(width: 10),
-        Expanded(child: Text(km == null ? tr('Client hors de ton chemin · {seats} place(s)', {'seats': n.seats})
-            : tr('Client hors de ton chemin · {seats} place(s) · à environ {km} km', {'seats': n.seats, 'km': km}))),
+        Expanded(child: Text(km == null ? tr('Client hors de ton chemin · {places}', {'places': seatsText(n.seats)})
+            : tr('Client hors de ton chemin · {places} · à environ {km} km', {'places': seatsText(n.seats), 'km': km}))),
         // The same answers as the swipe, for a mouse or anyone who prefers to tap.
         IconButton(tooltip: tr('Ignorer'), onPressed: _busy ? null : () => setState(() => _hiddenNearby.add(n.searchId)),
             icon: const Icon(Icons.close)),
@@ -1498,7 +1506,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   static String _kilometres(RidePoint a, RidePoint b) {
     final dLat = (a.latitude - b.latitude) * 111, dLon = (a.longitude - b.longitude) * 111 * math.cos(a.latitude * math.pi / 180);
-    return math.sqrt(dLat * dLat + dLon * dLon).toStringAsFixed(1).replaceAll('.', ',');
+    return decimalText(math.sqrt(dLat * dLat + dLon * dLon), 1);
   }
 
   @override
@@ -1542,7 +1550,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
             held: _lookingAround,
             inset: !_following ? EdgeInsets.zero : lying ? EdgeInsets.only(left: _dashboardWidth(media)) : EdgeInsets.only(bottom: _barSize.height),
             child: RoadMarks(reports: _online ? _roadReports : const [], onTap: _openRoad,
-            child: Builder(builder: (context) => widget.mapBuilder(context, _position,
+            child: OffWayClients(places: {for (final n in _visibleNearby) n.pickup}, child: Builder(builder: (context) => widget.mapBuilder(context, _position,
                 preview ? offer.dropoff : _destination ?? (_stops.isEmpty ? null : _stops.last.point),
             (point) {
               if (_online) return;
@@ -1556,7 +1564,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 }
                 _places = const [];
               });
-            }, paths: drawn, clients: mine, prospects: possible, driver: _following ? _position : null, follow: _following, heading: _heading)))))),
+            }, paths: drawn, clients: mine, prospects: possible, driver: _following ? _position : null, follow: _following, heading: _heading))))))),
         if (lying) ...[
           _dashboard(theme, media, drawn, tour, offer),
           if (guidance != null)
@@ -1765,7 +1773,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       // A ride to answer comes first: two lines at most beside it.
       ].take(short ? 1 : 3).toList(),
       actions: short || ride == null ? const [] : switch (ride.state) {
-        'confirmed' => [_barAction(Icons.flag_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))],
+        'confirmed' => [_barAction(Icons.person_pin_circle_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))],
         'driver_arrived' when _locked(ride) => [_barAction(Icons.close, tr('Annuler la course'), () => _confirmCancel(ride))],
         'driver_arrived' => [
           if (canScanQr) _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride))
@@ -1809,7 +1817,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_online ? tr('En ligne') : tr('Hors ligne'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
             if (_online && _destination != null)
-              Text(tr('En route vers {text} : clients dans ton sens', {'text': _whereTo.text}), style: theme.textTheme.bodySmall)
+              Text(tr(_directionFromClient ? '{text} : clients dans ton sens' : 'En route vers {text} : clients dans ton sens',
+                  {'text': _whereTo.text}), style: theme.textTheme.bodySmall)
             else if (_online && _positionAt != null)
               Text(tr('Position envoyée à {v1}', {'v1': TimeOfDay.fromDateTime(_positionAt!.toLocal()).format(context)}),
                   style: theme.textTheme.bodySmall),
@@ -1836,8 +1845,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
               // His touch opens the sound of the next rides (Safari on iPhone needs it).
               onTap: _busy ? null : () { platform_alert.prepareNewRideAlert(); _goOnline(); },
               child: SizedBox(width: 96, height: 96, child: FittedBox(fit: BoxFit.scaleDown, child: Padding(padding: const EdgeInsets.all(6), child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.power_settings_new, color: scheme.onPrimary, size: 30),
-                Text(tr('En ligne'), style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w600)),
+                Icon(Icons.power_settings_new, color: scheme.onPrimary, size: 26),
+                Text(tr('Passer en ligne').replaceFirst(' ', '\n'), textAlign: TextAlign.center,
+                    style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w600, height: 1.15)),
               ])))),
             ),
           ))),
@@ -1879,7 +1889,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
           SizedBox(width: double.infinity, child: FilledButton.icon(
             onPressed: _toggleFollow,
             icon: Icon(_following ? Icons.stop_circle_outlined : Icons.navigation),
-            label: Text(_following ? tr('Arrêter le suivi') : tr('Démarrer le trajet')),
+            label: Text(_following ? tr('Arrêter le guidage') : tr('Démarrer le trajet')),
           )),
           const SizedBox(height: 8),
         ],

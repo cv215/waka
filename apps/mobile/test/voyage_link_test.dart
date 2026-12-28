@@ -173,7 +173,7 @@ void main() {
     expect(find.text(rideMessage(PhotoFailure.distanceOutOfRange)), findsOneWidget);
     expect(find.text('Yaoundé → Douala'), findsOneWidget);
     expect(find.text('Entre les villes les plus proches'), findsNothing);
-    expect(find.text('Prochain départ : Demain, 06:00 · 5001 F la place'), findsOneWidget);
+    expect(find.text('Prochain départ : Demain, 06:00 · 5 001 F la place'), findsOneWidget);
     expect(server.reads, 2, reason: 'the Voyages tab at opening, then this route once');
     await tester.tap(_open);
     await settle(tester);
@@ -267,7 +267,7 @@ void main() {
     appLanguage.value = AppLanguage.en;
     expect(tr('Voir les voyages'), 'See trips');
     expect(tr('Prochain départ : {day}, {time} · {price} F la place', {'day': tr('Demain'), 'time': '06:00', 'price': 5000}),
-        'Next departure: Tomorrow, 06:00 · 5000 F per seat');
+        'Next departure: Tomorrow, 06:00 · 5 000 F per seat');
     expect(tr('Aucun départ publié pour l’instant. Tu peux publier ta demande.'),
         'No departure published yet. You can publish your request.');
   });

@@ -229,7 +229,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
 
   String? _detail(GuideStepId id, _State state) {
     if (!_approved && (_file?.plan?.later.any((i) => _parts(id).contains(i.task)) ?? false) && (state == _State.done || _after(id))) {
-      return state == _State.done ? tr('Validé. Le reste se donne après l’envoi.') : tr('Après l’envoi, quand tu veux');
+      return state == _State.done ? tr('Fait. Le reste se donne après l’envoi.') : tr('Après l’envoi, quand tu veux');
     }
     if (id == GuideStepId.send) {
       final file = _login?.application;
@@ -238,7 +238,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
       if (file?.state == 'correction_requested') return tr('Correction demandée');
     }
     return switch (state) {
-      _State.done => tr('Validé'),
+      _State.done => tr('Fait'),
       _State.next => tr('À faire maintenant'),
       _State.missing => tr('Indiqué comme manquant à l’envoi'),
       _ => null,
@@ -381,8 +381,8 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     final scheme = theme.colorScheme;
     final done = _tracked.where((id) => _done(id) == true).length;
     final total = _tracked.length;
-    final count = done <= 1 ? tr('{v1} étape validée sur {v2}', {'v1': done, 'v2': total})
-        : tr('{v1} étapes validées sur {v2}', {'v1': done, 'v2': total});
+    final count = done <= 1 ? tr('{v1} étape faite sur {v2}', {'v1': done, 'v2': total})
+        : tr('{v1} étapes faites sur {v2}', {'v1': done, 'v2': total});
     final file = login.application;
     final examined = !_approved && file != null && !file.editable;
     final failed = _loaded && file == null && !login.noApplication && !login.busy && !_approved;
@@ -482,7 +482,7 @@ class _StepTile extends StatelessWidget {
         tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
         leading: Semantics(
-          label: done ? tr('Étape {v1}, validée', {'v1': number}) : tr('Étape {v1}', {'v1': number}),
+          label: done ? tr('Étape {v1}, faite', {'v1': number}) : tr('Étape {v1}', {'v1': number}),
           child: ExcludeSemantics(child: CircleAvatar(
             radius: 16,
             backgroundColor: done || next || state == null ? scheme.primary : scheme.surface,
@@ -610,7 +610,7 @@ List<GuideChapter> driverGuideFor(String category) {
         tr('Si la localisation du téléphone est éteinte, touche « Activer la localisation ».'),
       ]),
       GuideStep(GuideStepId.online, Icons.power_settings_new, tr('Passe en ligne'), [
-        tr('Dans Conduire, touche le gros bouton « En ligne ». Pour t’arrêter : « Passer hors ligne ».'),
+        tr('Dans Conduire, touche le gros bouton « Passer en ligne ». Pour t’arrêter : « Passer hors ligne ».'),
         tr('« Où vas-tu ? » est facultatif. Avec une direction, tu reçois seulement des clients en partagé, proches de toi, qui vont dans ton sens.'),
         tr('Sans direction, tu fais une course à la fois, en partagé ou en VIP (la voiture entière pour un seul client).'),
         tr('Hors ligne, « Me prévenir des courses près de moi » t’avertit quand un client cherche près de l’endroit où tu t’es arrêté.'),
@@ -620,7 +620,7 @@ List<GuideChapter> driverGuideFor(String category) {
       GuideStep(GuideStepId.accept, Icons.notifications_active_outlined, tr('Accepte une course'), [
         tr('Une alerte montre le mode (partagé ou VIP), les places, ta part, le temps jusqu’au client et le détour.'),
         tr('Tu as 30 secondes : « Accepter » ou glisse vers la droite ; « Refuser » ou glisse vers la gauche.'),
-        tr('En rouge sur la carte : un client proche, hors de ton chemin. Tu peux le prendre si tu le veux.'),
+        tr('Une silhouette blanche bordée d’orange sur la carte : un client proche, hors de ton chemin. Tu peux le prendre si tu le veux.'),
       ]),
       GuideStep(GuideStepId.pickup, Icons.navigation_outlined, tr('Va chercher le client'), [
         tr('Le client a 3 minutes pour payer. Pars quand s’affiche « Course payée : rends-toi au point de départ ».'),
@@ -656,7 +656,7 @@ List<GuideChapter> driverGuideFor(String category) {
         tr('Taxi et particulier ont les mêmes prix et la même commission.'),
       ]),
       GuideStep(GuideStepId.withdraw, Icons.account_balance_wallet_outlined, tr('Retire ton argent'), [
-        tr('Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »).'),
+        tr('Dans « Mon argent », touche « Retirer vers mon numéro » : jusqu’à 200 000 F par retrait, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »). Le minimum y est affiché.'),
         tr('Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 342 F.'),
       ]),
       if (!taxi)

@@ -351,7 +351,7 @@ class WaitingMoney extends StatelessWidget {
       const SizedBox(width: 10),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(tr('{xaf} F bloqués pour toi', {'xaf': money.totalXaf}), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-        Text(tr('Pour {seats} place(s) à bord : versés quand le passager confirme son arrivée, ou 4 h après s’il ne dit rien.', {'seats': money.seats}),
+        Text(tr('Pour {places} à bord : versés quand le passager confirme son arrivée, ou 4 h après s’il ne dit rien.', {'places': seatsText(money.seats)}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
       ])),
     ]);

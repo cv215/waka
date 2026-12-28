@@ -167,7 +167,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Retour'));
     await settle(tester);
-    expect(find.text('Commander · 1110 F'), findsOneWidget);
+    expect(find.text('Commander · 1 110 F'), findsOneWidget);
     expect(server.rideCalls.where((c) => c.startsWith('quote:shared:3')), hasLength(1));
   });
 
@@ -277,7 +277,7 @@ void main() {
     await tester.tap(find.text('Taxi'));
     await settle(tester);
     expect(opened, isEmpty);
-    expect(find.text('La candidature est momentanément indisponible. Réessaie plus tard.'), findsWidgets);
+    expect(find.text('Le dossier chauffeur est momentanément indisponible. Réessaie plus tard.'), findsWidgets);
   });
 
   testWidgets('demande de voyage refusée : le formulaire reste rempli et dit pourquoi, puis le second essai passe', (tester) async {
@@ -339,7 +339,7 @@ void main() {
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(operatorLabels['cm.orange']!));
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)'), '2500');
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)'), '2500');
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '690000031');
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);

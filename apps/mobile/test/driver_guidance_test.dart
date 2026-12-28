@@ -111,7 +111,7 @@ void main() {
     await settle(tester);
     expect(progress, findsNothing);
     expect(guidance, findsNothing);
-    expect(find.byTooltip('Arrêter le suivi'), findsOneWidget);
+    expect(find.byTooltip('Arrêter le guidage'), findsOneWidget);
     expect(find.byKey(const Key('urgence')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });

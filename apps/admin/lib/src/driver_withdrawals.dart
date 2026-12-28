@@ -298,9 +298,9 @@ class _ApprovedDriversListState extends State<ApprovedDriversList> {
           FilledButton.icon(icon: const Icon(Icons.folder_open_outlined), label: const Text('Voir le dossier'),
               onPressed: () => Navigator.pop(context, 'open')),
           OutlinedButton.icon(key: const Key('approved-ask'), icon: const Icon(Icons.person_off_outlined),
-              label: Text(d.withdrawalPending ? 'Retrait déjà demandé' : 'Demander le retrait'),
+              label: Text(d.withdrawalPending ? 'Retrait du chauffeur déjà demandé' : 'Demander le retrait du chauffeur'),
               onPressed: d.withdrawalPending ? null : () => Navigator.pop(context, 'ask')),
-          if (d.withdrawalPending) const Text('En attente dans « Demandes de retrait ».'),
+          if (d.withdrawalPending) const Text('En attente dans « Demandes de retrait de chauffeurs ».'),
         ],
       )),
     ));
@@ -404,7 +404,7 @@ class _WithdrawalsListState extends State<WithdrawalsList> {
     final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     final waiting = [...?items?.where((w) => w.state == 'pending')], decided = [...?items?.where((w) => w.state != 'pending')];
     return Scaffold(
-      appBar: AppBar(title: const Text('Demandes de retrait'), actions: [
+      appBar: AppBar(title: const Text('Demandes de retrait de chauffeurs'), actions: [
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [

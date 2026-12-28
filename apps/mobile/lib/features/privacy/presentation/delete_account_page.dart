@@ -14,17 +14,6 @@ String _day(DateTime at) {
   return '${l.day} ${monthName(l.month)} ${l.year}';
 }
 
-/// « 1 900 F ».
-String _francs(int amount) {
-  final digits = amount.toString();
-  final out = StringBuffer();
-  for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) out.write('\u202f');
-    out.write(digits[i]);
-  }
-  return '$out F';
-}
-
 /// What to finish first, in the person's words.
 String blockerText(String blocker, AccountDeletionCheck? check) => switch (blocker) {
   'STAFF' => tr('Tu fais partie de l’équipe Ouimoon. Demande au fondateur de retirer tes accès à l’administration, puis reviens ici.'),
@@ -34,12 +23,12 @@ String blockerText(String blocker, AccountDeletionCheck? check) => switch (block
   // A client's credit or a driver's earnings below zero: each way back to zero is named, so the words fit both.
   'DEBT_TO_SETTLE' => tr('Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».'),
   // A driver only: a client who deletes during a dispute simply gives it up.
-  'PAYMENT_DISPUTE_OPEN' => tr('Un client conteste le paiement d’un de tes trajets : attends la décision du service client, puis reviens ici.'),
-  'MONEY_TO_WITHDRAW' => tr('Il te reste {v1} sur ton compte. Retire-les d’abord depuis ton portefeuille ({v2} minimum, frais compris), puis reviens ici.', {'v1': _francs(check?.leftXaf ?? 0), 'v2': _francs(check?.withdrawFirstXaf ?? 2000)}),
+  'PAYMENT_DISPUTE_OPEN' => tr('Un client conteste le paiement d’un de tes trajets : attends la décision de l’assistance Ouimoon, puis reviens ici.'),
+  'MONEY_TO_WITHDRAW' => tr('Il te reste {v1} sur ton compte. Retire-les d’abord depuis « Mon argent », puis reviens ici.', {'v1': francs(check?.leftXaf ?? 0)}),
   'NO_EMAIL' => tr('Ton compte n’a pas d’adresse e-mail pour recevoir le code de confirmation. Demande la fermeture à l’équipe Ouimoon ci-dessous.'),
   'RENOUNCE_REQUIRED' => tr('Ton solde a changé. Vérifie le nouveau montant, coche la case si tu y renonces, puis confirme de nouveau.'),
   // A blocker a newer server added: the page keeps working and says it in general words.
-  _ => tr('Une opération en cours sur ton compte empêche encore sa suppression. Réessaie plus tard ou écris au service client.'),
+  _ => tr('Une opération en cours sur ton compte empêche encore sa suppression. Réessaie plus tard ou écris à l’assistance Ouimoon.'),
 };
 
 /// « Supprimer mon compte » (simulation of 5 December 2026, blocker B2; Google Play asks for it in the app). The account
@@ -206,20 +195,19 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
         ],
         if (check != null && !blocked) ...[
           if (needsRenounce) ...[
-            Text(tr('Il te reste {left} ({detail}). C’est trop peu pour un retrait ({minimum} minimum, frais compris) : pour supprimer ton compte, tu dois y renoncer.', {
-              'left': _francs(check.leftXaf),
+            Text(tr('Il te reste {left} ({detail}). Si « Mon argent » te permet encore de les retirer, fais-le d’abord. Sinon, pour supprimer ton compte, tu dois y renoncer.', {
+              'left': francs(check.leftXaf),
               'detail': [
-                if (check.creditXaf > 0) tr('crédit {v1}', {'v1': _francs(check.creditXaf)}),
-                if (check.earningsXaf > 0) tr('gains {v1}', {'v1': _francs(check.earningsXaf)}),
+                if (check.creditXaf > 0) tr('crédit {v1}', {'v1': francs(check.creditXaf)}),
+                if (check.earningsXaf > 0) tr('gains {v1}', {'v1': francs(check.earningsXaf)}),
               ].join(', '),
-              'minimum': _francs(check.withdrawFirstXaf),
             })),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
               value: _renounce,
               onChanged: _busy ? null : (value) => setState(() { _renounce = value ?? false; if (_blocker == 'RENOUNCE_REQUIRED') _blocker = null; }),
-              title: Text(tr('Je renonce à ces {v1}', {'v1': _francs(check.leftXaf)})),
+              title: Text(tr('Je renonce à ces {v1}', {'v1': francs(check.leftXaf)})),
             ),
             if (_blocker == 'RENOUNCE_REQUIRED') Text(blockerText('RENOUNCE_REQUIRED', check), style: TextStyle(color: scheme.error)),
             const SizedBox(height: 8),

@@ -27,7 +27,7 @@ import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../payments/presentation/pay_dialog.dart';
 import '../../home/data/connection_zone.dart' show connectionCity, townCode, townLabel;
-import '../../home/presentation/activity_detail_page.dart' show ActivityDetailPage, ActivityItem;
+import '../../home/presentation/activity_detail_page.dart' show activityMoment, ActivityDetailPage, ActivityItem;
 import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
 import '../../notifications/presentation/notifications_page.dart' show rememberVoyageRoute;
 import '../../../core/presentation/language_choice.dart';
@@ -39,6 +39,7 @@ import '../data/voyage_beacon.dart';
 import '../data/voyage_eta.dart';
 import '../data/voyage_route.dart';
 import '../../identity/data/examiner_client.dart' show refusedSession;
+import '../../../core/presentation/outcome_line.dart';
 
 // The pages opened from the trips screen, one file each.
 part 'voyage_detail_page.dart';
@@ -71,7 +72,7 @@ Future<DateTime?> pickWithDialogs(BuildContext context, {DateTime? initial, Date
 Widget _urgencyBar(EmergencyTrip? trip) => SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
     child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: UrgencyButton(trip: trip))));
 
-String _when(DateTime value) => value.toLocal().toString().substring(0, 16);
+String _when(DateTime value) => activityMoment(value);
 String _hour(DateTime value) => value.toLocal().toString().substring(11, 16);
 /// Founder, 22 December 2026: a calculated time as said aloud, « 9 h 25 » (« 9:25 » in English), at the phone's time.
 String clockTime(DateTime at) {
@@ -439,13 +440,15 @@ class _VoyagesPageState extends State<VoyagesPage> {
     return (session, client);
   }
 
+  Outcome _outcome = Outcome.told;
+
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
-    setState(() { _busy = true; _message = null; });
+    setState(() { _busy = true; _message = null; _outcome = Outcome.told; });
     try {
       await action();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _message = voyageProblemText(problem));
+      if (mounted) setState(() { _message = voyageProblemText(problem); _outcome = Outcome.bad; });
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -499,7 +502,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
     await _run(() async {
       _message = made.driversAlerted == 0
           ? tr('Demande publiée. Aucun chauffeur ne fait encore ce trajet : on te prévient dès qu’un voyage y répond.')
-          : tr('Demande publiée : {driversAlerted} chauffeur(s) qui font ce trajet sont prévenus. On te prévient dès qu’un voyage y répond.', {'driversAlerted': made.driversAlerted});
+          : made.driversAlerted == 1 ? tr('Demande publiée : 1 chauffeur qui fait ce trajet est prévenu. On te prévient dès qu’un voyage y répond.')
+          : tr('Demande publiée : {driversAlerted} chauffeurs qui font ce trajet sont prévenus. On te prévient dès qu’un voyage y répond.', {'driversAlerted': made.driversAlerted});
       await _load();
     });
   }
@@ -537,6 +541,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       return;
     }
     _keys.remove(request);
+    _outcome = Outcome.waiting;
     _message = tr('Réservation enregistrée : {totalXaf} F. Tes places sont gardées 3 minutes : paie maintenant.', {'totalXaf': reservation.totalXaf});
     await _load();
     if (mounted && widget.login.gateway is PaymentGateway) await _pay(reservation.reservationId, reservation.totalXaf, reload: false);
@@ -628,9 +633,11 @@ class _VoyagesPageState extends State<VoyagesPage> {
   void _published() => unawaited(_run(() async {
     try {
       await _load();
+      _outcome = Outcome.good;
       _message = tr('Voyage publié.');
     } on PhotoProblem {
-      _message = tr('Voyage publié. La liste n’a pas pu être relue : touche Actualiser.');
+      _outcome = Outcome.good;
+      _message = tr('Voyage publié. La liste n’a pas pu être relue : touche la flèche en haut à droite.');
     }
   }));
 
@@ -653,7 +660,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       if (booking) (tr('Trouver'), _find),
       if (booking) (tr('Mes réservations'), _myReservations),
       if (publishing) (tr('Mes voyages'), _driver ? _myVoyages : _notYetDriver),
-      ('Incidents', _myIncidents),
+      (tr('Mes signalements'), _myIncidents),
     ];
     return DefaultTabController(
       // Opened from a ride: back on « Trouver », the first tab.
@@ -669,7 +676,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
         body: Column(children: [
           BusyNotice(busy: _busy),
           if (_message != null)
-            Padding(padding: const EdgeInsets.all(12), child: Semantics(liveRegion: true, child: Text(_message!))),
+            Padding(padding: const EdgeInsets.all(12), child: Semantics(liveRegion: true, child: OutcomeLine(_message!, _outcome))),
           // Whatever the tab: his driver waits for this answer.
           if (booking && (_reservations?.any(_asked) ?? false))
             Builder(builder: (context) => MaterialBanner(content: Text(tr('Es-tu bien arrivé ? Ton chauffeur attend ta réponse.')), actions: [
@@ -757,12 +764,12 @@ class _VoyagesPageState extends State<VoyagesPage> {
             Row(children: [
               Expanded(child: Text('${_dayLabel(v.stops[a].plannedAt.toLocal())} · ${_hour(v.stops[a].plannedAt)} – ${_hour(v.arrivesAt(b))} · ${tripTime(v.stops[a].plannedAt, v.arrivesAt(b))}',
                   style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-              Text('${v.prices['$a-$b']} F', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              Text(francs(v.prices['$a-$b']!), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             ]),
             Text([
               ?v.driverFirstName,
               ?v.vehicle,
-              '${v.availableSeats['$a-$b'] ?? 0} place(s)',
+              seatsText(v.availableSeats['$a-$b'] ?? 0),
             ].join(' · '), style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           ])),
         )),
@@ -793,8 +800,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.campaign_outlined),
             title: Text('${r.fromPlace} → ${r.toPlace}'),
-            subtitle: Text('${_dayLabel(r.travelDay)} · ${tr('{seats} place(s)', {'seats': r.seats})} · '
-                '${r.driversAlerted == 0 ? tr('en attente d’un chauffeur') : tr('{count} chauffeur(s) prévenu(s)', {'count': r.driversAlerted})}'),
+            subtitle: Text('${_dayLabel(r.travelDay)} · ${seatsText(r.seats)} · '
+                '${r.driversAlerted == 0 ? tr('en attente d’un chauffeur') : r.driversAlerted == 1 ? tr('1 chauffeur prévenu') : tr('{count} chauffeurs prévenus', {'count': r.driversAlerted})}'),
             trailing: TextButton(onPressed: _busy ? null : () => _cancelRequest(r), child: Text(tr('Annuler'))),
           ),
       ],
@@ -816,14 +823,17 @@ class _VoyagesPageState extends State<VoyagesPage> {
       // The question about an arrival first: his driver waits for it.
       for (final r in [...reservations.where(_asked), ...reservations.where((r) => !_asked(r))])
         _TripCard(
-          title: Text(tr('{seats} place(s) · {totalXaf} F · {v1}', {'seats': r.seats, 'totalXaf': r.totalXaf, 'v1': _arrived(r) ? tr('arrivé') : _stateLabel(r.state)})),
+          title: Text(tr('{places} · {totalXaf} F · {v1}', {'places': seatsText(r.seats), 'totalXaf': r.totalXaf, 'v1': _arrived(r) ? tr('arrivé') : _stateLabel(r.state)})),
           subtitle: Text(tr('Embarquement prévu {when}', {'when': _when(r.boardingAt)}) +
               (r.refundXaf == null || r.state == 'boarded' ? ''
                   : tr(' · remboursé {refundXaf} F (frais {feePercent} %)', {'refundXaf': r.refundXaf, 'feePercent': r.feePercent})) +
               (r.boardingCode == null ? ''
                   : '\n${tr('Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.', {'code': r.boardingCode})}')),
           details: switch (r.state) {
-            'awaiting_payment' when _finder != null => Text(tr('Une fois payé, tu vois ici la voiture, sa plaque et le rendez-vous.'), style: _soft),
+            'awaiting_payment' => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (r.holdExpiresAt case final until?) PayDeadline(until: until),
+              if (_finder != null) Text(tr('Une fois payé, tu vois ici la voiture, sa plaque et le rendez-vous.'), style: _soft),
+            ]),
             'boarded' when _asked(r) => ArrivalQuestion(arrival: r.arrival!, busy: _busy, reported: _reported(r), onConfirm: () => _confirmArrival(r),
                 onReport: () => _report(r.reservationId)),
             // The meeting place is shown even when the car could not be read: he must know where to go.
@@ -860,7 +870,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Widget? _carOf(ReservationView r) => _cars[r.reservationId] != null ? VoyageCarCard(car: _cars[r.reservationId]!, aboard: r.state == 'boarded')
       : _carsLost.contains(r.reservationId)
-          ? Text(tr('La voiture et le rendez-vous n’ont pas pu être lus : touche Actualiser.'), style: _soft) : null;
+          ? Text(tr('La voiture et le rendez-vous n’ont pas pu être lus : touche la flèche en haut à droite.'), style: _soft) : null;
 
   bool _arrived(ReservationView r) => r.state == 'boarded' && r.arrival?.state == 'paid';
 
@@ -985,7 +995,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       for (final v in mine ?? const <VoyageView>[])
         _TripCard(
           title: Text(_route(v)),
-          subtitle: Text(tr('Départ {when} · trajet {trip} · {state} · {free} place(s) libre(s) sur {seats}', {
+          subtitle: Text(tr('Départ {when} · trajet {trip} · {state} · places libres : {free} sur {seats}', {
             'when': _when(v.stops.first.plannedAt),
             'trip': tripTime(v.stops.first.plannedAt, v.stops.last.plannedAt),
             'state': v.state == 'published' ? tr('publié') : tr('annulé'),
@@ -1014,10 +1024,10 @@ class _VoyagesPageState extends State<VoyagesPage> {
       builder: (_) => PassengersPage(login: widget.login, voyage: v, readPosition: widget.readPosition)));
 
   static String _stateLabel(String state) => switch (state) {
-    'awaiting_payment' => tr('en attente de paiement'),
+    'awaiting_payment' => tr('à payer'),
     'expired' => tr('expirée (non payée)'),
-    'confirmed' => tr('confirmée'),
-    'boarded' => tr('embarqué'),
+    'confirmed' => tr('payée'),
+    'boarded' => tr('à bord'),
     'cancelled_by_client' => tr('annulée par toi'),
     'cancelled_by_driver' => tr('annulée par le chauffeur'),
     'no_show' => tr('absent au départ'),

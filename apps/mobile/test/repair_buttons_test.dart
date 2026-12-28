@@ -345,7 +345,7 @@ void main() {
     await settle(tester);
     gateway.nextPage = 'https://checkout.saspay.me/pay/abc';
     await tester.enterText(find.byType(TextField), '690000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     expect(find.textContaining('Le navigateur l’a peut-être bloquée'), findsOneWidget);
     await tester.tap(find.text('Ouvrir la page de paiement'));

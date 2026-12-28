@@ -226,9 +226,9 @@ class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
             ]),
           ),
           if (reasonCatalog[_reason]?.definitive ?? false) ...[
-            const AdminNotice('Une correction ne suspend pas le chauffeur. Pour l’arrêter, demande son retrait.'),
+            const AdminNotice('Une correction ne suspend pas le chauffeur. Pour l’arrêter, demande le retrait du chauffeur.'),
             Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(key: const Key('piece-ask-withdrawal'),
-                onPressed: item.own ? null : _withdraw, icon: const Icon(Icons.person_off_outlined), label: const Text('Demander son retrait'))),
+                onPressed: item.own ? null : _withdraw, icon: const Icon(Icons.person_off_outlined), label: const Text('Demander le retrait du chauffeur'))),
           ],
         ],
         const SizedBox(height: 12),

@@ -570,7 +570,11 @@ class _LiveFleetPageState extends State<LiveFleetPage> with WidgetsBindingObserv
                   shape: const StadiumBorder(),
                 ),
                 onPressed: () => _filter(mode: entry.key),
-                child: Text(entry.value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                // The same sign as on the map: this row is its key.
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (entry.key != 'all') ...[Icon(fleetSign(entry.key), size: 16), const SizedBox(width: 5)],
+                  Text(entry.value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                ]),
               ),
             ),
         ],
@@ -761,10 +765,14 @@ class _VehicleRow extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          [car.code, car.type].join('  ·  '),
-                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                        ),
+                        Row(children: [
+                          Icon(fleetSign(car.mode), size: 16, color: AdminColors.ink),
+                          const SizedBox(width: 5),
+                          Flexible(child: Text(
+                            [car.code, car.type].join('  ·  '),
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                          )),
+                        ]),
                         if (car.city != null)
                           Text(
                             car.city!,

@@ -210,7 +210,9 @@ class VoyageView {
 
 class ReservationView {
   const ReservationView(this.reservationId, this.voyageId, this.fromIndex, this.toIndex, this.seats, this.totalXaf, this.state,
-      this.boardingAt, this.refundXaf, this.feePercent, this.boardingCode, {this.fromPlace, this.toPlace, this.arrival});
+      this.boardingAt, this.refundXaf, this.feePercent, this.boardingCode, {this.fromPlace, this.toPlace, this.arrival, this.holdExpiresAt});
+  /// Until when its seats wait for the payment.
+  final DateTime? holdExpiresAt;
   /// Where the money of a seat on board is (22 December 2026); null before, and from an answer that does not say it.
   final VoyageArrival? arrival;
   final String reservationId, voyageId, state;
@@ -254,10 +256,10 @@ class ReservationView {
       }
       final code = m['boardingCode'];
       if (code != null && (code is! String || !RegExp(r'^[0-9]{6}$').hasMatch(code))) throw const FormatException();
-      _instant(m['holdExpiresAt']);
+      final hold = _instant(m['holdExpiresAt']);
       return ReservationView(_id(m['reservationId']), _id(m['voyageId']), from, to, seats, total, m['state'] as String,
           _instant(m['boardingAt']), refund as int?, fee as int?, code as String?,
-          fromPlace: m['fromPlace'] as String?, toPlace: m['toPlace'] as String?, arrival: VoyageArrival.parse(m['arrival']));
+          fromPlace: m['fromPlace'] as String?, toPlace: m['toPlace'] as String?, arrival: VoyageArrival.parse(m['arrival']), holdExpiresAt: hold);
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }

@@ -145,6 +145,8 @@ class _DriverPiecesPageState extends State<DriverPiecesPage> {
     final scheme = theme.colorScheme, count = pieces.toSend.length, examined = pieces.examined.length;
     final title = count == 1 ? tr('1 pièce à envoyer') : count > 1 ? tr('{count} pièces à envoyer', {'count': count})
         : examined > 0 ? tr('Tout est envoyé') : tr('Dossier complet');
+    // Blocked, to send, being read, or all accepted: seen before the words are read.
+    final sign = pieces.blocked ? Icons.block : count > 0 ? Icons.upload_file_outlined : examined > 0 ? Icons.hourglass_top_rounded : Icons.check_circle;
     final detail = pieces.blocked
         ? tr('Une pièce obligatoire n’est plus valable : les nouvelles courses reprennent dès que la nouvelle est acceptée.')
         : count > 0 || examined > 0 ? tr('Tu continues de rouler pendant qu’un agent regarde tes pièces.')
@@ -153,8 +155,12 @@ class _DriverPiecesPageState extends State<DriverPiecesPage> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Semantics(header: true, child: Text(title,
-            style: theme.textTheme.headlineSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w700))),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(top: 3), child: Icon(sign, color: scheme.onPrimary, size: 26)),
+          const SizedBox(width: 10),
+          Expanded(child: Semantics(header: true, child: Text(title,
+              style: theme.textTheme.headlineSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w700)))),
+        ]),
         const SizedBox(height: 6),
         Text(detail, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.85))),
       ]),

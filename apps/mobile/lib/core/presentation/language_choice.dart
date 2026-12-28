@@ -70,10 +70,26 @@ String decimalText(num value, int digits) {
   return appLanguage.value == AppLanguage.en ? text : text.replaceAll('.', ',');
 }
 
+/// « 1 600 F »: every sum is written alike, its thousands apart.
+String francs(int amount) => '${_grouped(amount)} F';
+
+String _grouped(int amount) {
+  final digits = '${amount.abs()}', out = StringBuffer(amount < 0 ? '-' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write('\u202f');
+    out.write(digits[i]);
+  }
+  return '$out';
+}
+
 /// The text in the chosen language. [french] is the French text, also the key of its English version; `{name}` parts
-/// are filled from [values], after translation, so a sentence keeps its own word order in each language.
+/// are filled from [values], after translation, so a sentence keeps its own word order in each language. A number written
+/// before « F » is a sum (« {min} à {max} F » too): it is written as [francs] does.
 String tr(String french, [Map<String, Object?> values = const {}]) {
   var text = appLanguage.value == AppLanguage.en ? (english[french] ?? french) : french;
-  values.forEach((name, value) => text = text.replaceAll('{$name}', '${value ?? ''}'));
+  values.forEach((name, value) {
+    if (value is int) text = text.replaceAll(RegExp('\\{$name\\}(?=(?: (?:à|et|to|and) [{}\\w\u202f]+)?[ \u00a0]F(?![A-Za-z]))'), _grouped(value));
+    text = text.replaceAll('{$name}', '${value ?? ''}');
+  });
   return text;
 }

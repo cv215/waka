@@ -213,7 +213,7 @@ void main() {
     await settle(tester);
     expect(server.searches.last.$4, '1_a');
     expect(find.text('Yaoundé – Edéa – Douala'), findsOneWidget, reason: 'the first page stays');
-    expect(find.text('7102 F'), findsOneWidget, reason: 'the price of the section searched');
+    expect(find.text('7 102 F'), findsOneWidget, reason: 'the price of the section searched');
     expect(find.text('Voir la suite'), findsNothing);
     server.searches.clear();
     await tester.tap(find.text('Autre jour'));
@@ -325,7 +325,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.widgetWithText(TextButton, 'Passagers'));
     await settle(tester);
-    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.tap(find.widgetWithText(TextButton, 'Déclarer absent'));
     await tester.pumpAndSettle();
     expect(find.textContaining('10 min après l’heure prévue, voyage démarré et position allumée'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Déclarer absent'));

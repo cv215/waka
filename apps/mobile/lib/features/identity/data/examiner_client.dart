@@ -352,6 +352,8 @@ class ExaminerClient extends LoginClient {
   Future<VoyageMoney> voyageMoney(LoginSession session, String client) async => const VoyageMoney(0, 0);
   @override
   Future<bool> withdrawalsSoon(LoginSession session, String client) async => false;
+  @override
+  Future<int> withdrawalMinimum(LoginSession session, String client) async => withdrawMin;
 
   final _withdrawals = <String, (DateTime, WithdrawalView)>{};
   @override

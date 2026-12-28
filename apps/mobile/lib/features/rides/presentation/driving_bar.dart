@@ -63,8 +63,8 @@ class DrivingGuidance extends StatelessWidget {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text((turnRight != null ? tr('Prochain virage') : pickup ? tr('Point de rendez-vous') : tr('Destination')).toUpperCase(),
                   maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(fontSize: 10, letterSpacing: 0.9,
-                      color: scheme.onSurfaceVariant, fontWeight: FontWeight.w800, height: 1.2)),
+                  style: theme.textTheme.labelSmall?.copyWith(fontSize: 13, letterSpacing: 0.4,
+                      color: scheme.onSurface, fontWeight: FontWeight.w800, height: 1.2)),
               const SizedBox(height: 3),
               FittedBox(fit: BoxFit.scaleDown, child: Text(shortDistance(metres).replaceAll(' ', '\u00a0'),
                   style: theme.textTheme.headlineSmall?.copyWith(fontSize: 27, fontWeight: FontWeight.w800, height: 1.1))),
@@ -138,7 +138,7 @@ class DrivingBar extends StatelessWidget {
                     child: Text(clockTime(DateTime.now().add(time)), style: quiet)),
                 ])
               else
-                Text(tr('Suivi en cours'), style: theme.textTheme.titleLarge),
+                Text(tr('Guidage en cours'), style: theme.textTheme.titleLarge),
               Row(children: [
                 if (stop != null) ...[
                   Icon(pickup ? Icons.person_pin_circle_outlined : Icons.flag_outlined, size: 17, color: scheme.onSurfaceVariant),
@@ -150,12 +150,12 @@ class DrivingBar extends StatelessWidget {
             ])),
           ))),
           const SizedBox(width: 6),
-          Tooltip(message: tr('Arrêter le suivi'), child: FilledButton(
+          Tooltip(message: tr('Arrêter le guidage'), child: FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 10),
                 backgroundColor: scheme.onSurface, foregroundColor: scheme.surface,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
             onPressed: onStop, child: largeText ? const Icon(Icons.close_rounded) :
-                SizedBox(width: 58, child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Quitter')))))),
+                SizedBox(width: 58, child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Arrêter')))))),
         ])),
         if (progress != null && waiting == null)
           Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8), child: LinearProgressIndicator(

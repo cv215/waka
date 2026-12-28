@@ -124,7 +124,7 @@ void main() {
     expect(find.textContaining('Entre le code'), findsNothing);
 
     expect(find.text('Ton nom complet'), findsOneWidget);
-    expect(find.text('Ton chauffeur verra ce nom.'), findsOneWidget);
+    expect(find.text('Ton chauffeur verra seulement ton prénom ou ton surnom.'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Paul');
     await tester.tap(find.text('C’est parti'));
     await tester.pumpAndSettle();

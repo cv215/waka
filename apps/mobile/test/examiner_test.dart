@@ -249,7 +249,7 @@ void main() {
     await tester.tap(find.text('Retirer').first);
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '670000000');
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)'), '2000');
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)'), '2000');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);

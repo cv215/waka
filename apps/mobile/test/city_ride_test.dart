@@ -484,7 +484,7 @@ void main() {
     expect(find.byKey(const Key('carte')), findsNothing, reason: 'at rest the home has no map');
     expect(find.text('Position actuelle'), findsOneWidget);
     expect(find.text('Où vas-tu ?'), findsOneWidget);
-    expect(find.text('Pour vous'), findsOneWidget);
+    expect(find.text('Pour toi'), findsOneWidget);
     await tester.tap(find.text('Où vas-tu ?'));
     await settle(tester);
     expect(find.text('Ton trajet'), findsOneWidget);
@@ -497,7 +497,7 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
     expect(find.text('370 F'), findsOneWidget);
-    expect(find.text('4625 F'), findsOneWidget, reason: 'both prices at once');
+    expect(find.text('4 625 F'), findsOneWidget, reason: 'both prices at once');
     expect(find.text('Commander · 370 F'), findsOneWidget);
     expect(find.textContaining('3,7 km'), findsOneWidget);
     expect(find.text('carte DA client:3'), findsOneWidget, reason: 'the trip by road');
@@ -507,7 +507,7 @@ void main() {
 
     await tester.tap(find.text('VIP'));
     await settle(tester);
-    expect(find.text('Commander · 4625 F'), findsOneWidget);
+    expect(find.text('Commander · 4 625 F'), findsOneWidget);
     await tester.tap(find.text('Partagé'));
     await tester.tap(find.byKey(const ValueKey('personnes-2')));
     await settle(tester);

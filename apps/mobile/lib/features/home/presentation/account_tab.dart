@@ -192,7 +192,7 @@ class _AccountTabState extends State<AccountTab> {
           _row(Icons.badge_outlined, tr('Comment le chauffeur t’appelle'), () => _editNickname(context), detail: _nickname?.shown),
         if (gateway is PaymentGateway)
           _row(Icons.account_balance_wallet_outlined, tr('Mon argent'), () => _open(context, WalletPage(login: login)),
-              detail: _balance == null ? null : '$_balance F', beside: _heldXaf == 0 ? null : tr('+ {xaf} F gardés', {'xaf': _heldXaf})),
+              detail: _balance == null ? null : francs(_balance!), beside: _heldXaf == 0 ? null : tr('+ {xaf} F gardés', {'xaf': _heldXaf})),
         // The client app sends drivers to their own app, with the same account (Uber's « Conduire avec Uber »).
         // On ouimoon.com the client side says nothing of drivers (founder, 7 December 2026: « Plus rien côté client »).
         if (appVariant == AppVariant.client && !inviteDrivers)
@@ -206,7 +206,7 @@ class _AccountTabState extends State<AccountTab> {
         if (appVariant.drives)
           _row(Icons.menu_book_outlined, tr('Guide du chauffeur'), () => _open(context, DriverGuidePage(login: login))),
         if (gateway is IdentityVideoGateway)
-          _row(Icons.verified_user_outlined, tr('Vérifier mon identité'), () => _open(context,
+          _row(Icons.badge_outlined, tr('Vérifier mon identité'), () => _open(context,
               // In the driver app the video belongs to the file: it is asked for, never « facultatif ».
               IdentityVideoPage(login: login, forDriver: appVariant == AppVariant.driver))),
         if (gateway is OfferGateway && appVariant.rides)

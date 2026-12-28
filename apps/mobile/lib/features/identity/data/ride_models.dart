@@ -605,8 +605,8 @@ class RideSearchView {
 /// Founder, 10 December 2026: what drivers report on the road, Waze-style. Seen by drivers only.
 const roadReportKinds = ['traffic', 'accident', 'check', 'camera'];
 
-/// One road report near the driver: never who reported it. [confirmed] once at least two drivers reported it (a red
-/// point and an alert), otherwise an orange « attention » point. [mine]: this driver already reported or confirmed it.
+/// One road report near the driver: never who reported it. [confirmed] once at least two drivers reported it (its
+/// sign alone and an alert), otherwise a « ? » on the sign, to check. [mine]: this driver already reported or confirmed it.
 class RoadReportView {
   const RoadReportView(this.reportId, this.kind, this.point, this.confirmed, this.confirmations, this.expiresAt, this.mine);
   final String reportId, kind;

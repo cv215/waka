@@ -107,6 +107,14 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
     return soon ?? (throw const PhotoProblem(PhotoFailure.notFound));
   }
 
+  /// The founder's smallest withdrawal; null: this server does not say it. [raisedTo]: he raises it before the next one.
+  int? minimum = 2000;
+  int? raisedTo;
+
+  @override
+  Future<int> withdrawalMinimum(LoginSession s, String c) async =>
+      minimum == null ? throw const PhotoProblem(PhotoFailure.notFound) : withdrawalMinimumXaf({'minimumXaf': minimum});
+
   final withdrawalKeys = <String>[];
 
   @override
@@ -114,6 +122,8 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
     calls.add('withdraw:$pocket:$total:$method:$phone');
     withdrawalKeys.add(key);
     if (withdrawalsPaused) throw const PhotoProblem(PhotoFailure.withdrawalsPaused);
+    if (raisedTo != null) minimum = raisedTo;
+    if (minimum != null && total < minimum!) throw const PhotoProblem(PhotoFailure.withdrawalTooSmall);
     if (refusedAsSoon) { soon = true; throw const PhotoProblem(PhotoFailure.withdrawalsSoon); }
     final received = withdrawalReceived(pocket, method, total);
     if (refusesWithdrawals) {
@@ -134,7 +144,8 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   Future<SubscriptionPeriodView> buySubscription(LoginSession s, String c, String key) async => throw UnimplementedError();
 }
 
-Future<(LoginFlow, PayFixture)> open(WidgetTester tester, Widget Function(LoginFlow) page, {int? earnings}) async {
+Future<(LoginFlow, PayFixture)> open(WidgetTester tester, Widget Function(LoginFlow) page,
+    {int? earnings, void Function(PayFixture)? before}) async {
   tester.view.physicalSize = const Size(900, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -144,6 +155,7 @@ Future<(LoginFlow, PayFixture)> open(WidgetTester tester, Widget Function(LoginF
     await store.write(LoginSnapshot(randomLoginId(), session: session));
     final gateway = PayFixture(session);
     if (earnings != null) gateway.earnings = earnings;
+    before?.call(gateway);
     final login = LoginFlow(gateway, store);
     await login.initialize();
     return (login, gateway);
@@ -174,7 +186,12 @@ void main() {
     expect(() => PaymentView.parse({...ok, 'chargedXaf': -1}), throwsA(isA<PhotoProblem>()));
     expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': 0, 'lines': [
       {'at': iso(departure), 'pocket': 'savings', 'amountXaf': 5, 'kind': 'deposit'}]}), throwsA(isA<PhotoProblem>()));
-    expect(withdrawMin, 2000, reason: 'founder, 3 December 2026');
+    expect(withdrawMin, 2000, reason: 'founder, 3 December 2026, until the server says his own (28 December)');
+    expect([for (final xaf in [500, 2000, 10000]) withdrawalMinimumXaf({'minimumXaf': xaf})], [500, 2000, 10000]);
+    for (final bad in <Object?>[null, 500, {'minimumXaf': 0}, {'minimumXaf': 499}, {'minimumXaf': 10001}, {'minimumXaf': '500'},
+      {'minimumXaf': 500.5}, {'minimumXaf': 500, 'pocket': 'credit'}, const <String, Object?>{}]) {
+      expect(() => withdrawalMinimumXaf(bad), throwsA(isA<PhotoProblem>()), reason: '$bad');
+    }
     // The same sums as the server (WithdrawalFeeTest): the fee is part of what leaves the pocket.
     expect(withdrawalReceived('credit', 'cm.orange', 2000), 1800);
     expect(withdrawalReceived('credit', 'cm.mtn', 2000), 1779);
@@ -236,7 +253,7 @@ void main() {
     expect(find.text('Tes gains sont négatifs : tes prochaines courses les remettent à zéro.'), findsOneWidget);
     expect(tester.widget<ButtonStyleButton>(find.ancestor(of: find.text('Retirer'),
         matching: find.byWidgetPredicate((w) => w is ButtonStyleButton))).onPressed, isNotNull,
-        reason: 'the credit of 2000 F can still be withdrawn');
+        reason: 'the credit of 2 000 F can still be withdrawn');
     gateway.credit = 0;
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(MaterialApp(home: WalletPage(login: login, pollEvery: null)));
@@ -332,8 +349,8 @@ void main() {
 
   testWidgets('recharger : aucun frais, confirmation sur le téléphone puis crédit ajouté', (tester) async {
     final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null));
-    expect(find.text('2000 F'), findsOneWidget);
-    expect(find.text('1200 F'), findsOneWidget);
+    expect(find.text('2 000 F'), findsOneWidget);
+    expect(find.text('1 200 F'), findsOneWidget);
     await tester.tap(find.text('Recharger'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '5000');
@@ -341,16 +358,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Aucun frais à la recharge.'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '67 000 0000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     expect(gateway.calls.last, 'pay:topup:cm.mtn:+237670000000:5000');
-    expect(find.textContaining('Confirme le paiement de 5000 F sur ton téléphone'), findsOneWidget);
+    expect(find.textContaining('Confirme le paiement de 5 000 F sur ton téléphone'), findsOneWidget);
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(find.text('Recharge reçue : 5 000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     await tester.tap(find.text('Fermer'));
     await settle(tester);
-    expect(find.text('7000 F'), findsOneWidget);
+    expect(find.text('7 000 F'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -361,16 +378,16 @@ void main() {
         pollEvery: null, openPage: (page) async { opened.add(page); return true; })));
     gateway.nextPage = 'https://payin.moneyfusion.net/payment/Tk8aZ31q/Marchand';
     await tester.enterText(find.byType(TextField), '670000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     expect(opened.map((u) => u.toString()), ['https://payin.moneyfusion.net/payment/Tk8aZ31q/Marchand']);
-    expect(find.textContaining('Termine le paiement de 5000 F sur la page de paiement'), findsOneWidget);
+    expect(find.textContaining('Termine le paiement de 5 000 F sur la page de paiement'), findsOneWidget);
     await tester.tap(find.text('Ouvrir la page de paiement'));
     await settle(tester);
     expect(opened, hasLength(2));
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(find.text('Recharge reçue : 5 000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     expect(find.text('Ouvrir la page de paiement'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -383,15 +400,15 @@ void main() {
     gateway.nextPage = 'https://checkout.saspay.me/pay/abc';
     await tester.tap(find.text('Orange Money'));
     await tester.enterText(find.byType(TextField), '690000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     expect(gateway.calls.last, 'pay:topup:cm.orange:+237690000000:5000');
     expect(opened.map((u) => u.toString()), ['https://checkout.saspay.me/pay/abc']);
-    expect(find.textContaining('Termine le paiement de 5000 F sur la page de paiement'), findsOneWidget);
+    expect(find.textContaining('Termine le paiement de 5 000 F sur la page de paiement'), findsOneWidget);
     expect(find.textContaining('MoneyFusion'), findsNothing);
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(find.text('Recharge reçue : 5 000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -399,18 +416,18 @@ void main() {
   testWidgets('une vérification sans réponse n’arrête pas les suivantes : le paiement se confirme tout seul, sans message d’erreur', (tester) async {
     final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000)));
     await tester.enterText(find.byType(TextField), '670000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     gateway.failedChecks = 2;
     for (var i = 0; i < 2; i++) {
       await tester.pump(const Duration(seconds: 4));
       await settle(tester);
-      expect(find.textContaining('Confirme le paiement de 5000 F sur ton téléphone'), findsOneWidget);
+      expect(find.textContaining('Confirme le paiement de 5 000 F sur ton téléphone'), findsOneWidget);
       expect(find.textContaining('momentanément indisponible'), findsNothing, reason: 'he has paid: the next check follows');
     }
     await tester.pump(const Duration(seconds: 4));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(find.text('Recharge reçue : 5 000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     expect(gateway.calls.where((c) => c.startsWith('check:')), hasLength(3));
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -419,7 +436,7 @@ void main() {
   testWidgets('« Vérifier » refusé par la session : le message reste, et aucune vérification automatique ne repart', (tester) async {
     final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000)));
     await tester.enterText(find.byType(TextField), '670000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     gateway..failedChecks = 1..checkFailure = PhotoFailure.denied;
     await tester.tap(find.text('Vérifier'));
@@ -436,7 +453,7 @@ void main() {
   testWidgets('session perdue pendant le paiement : « Vérifier » le redit, sans faire croire que la vérification continue', (tester) async {
     final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000)));
     await tester.enterText(find.byType(TextField), '670000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     gateway..failedChecks = 1..checkFailure = PhotoFailure.denied..sessionRefused = true;
     await tester.tap(find.text('Vérifier'));
@@ -460,7 +477,7 @@ void main() {
         openPage: (page) async => false)));
     gateway..nextPage = 'https://checkout.saspay.me/pay/abc'..failedChecks = 2;
     await tester.enterText(find.byType(TextField), '690000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     for (var i = 0; i < 2; i++) {
       expect(find.textContaining('La page de paiement ne s’est pas ouverte'), findsOneWidget);
@@ -480,7 +497,7 @@ void main() {
   testWidgets('trente vérifications sans aucune réponse : la dernière le dit au client, puis il vérifie lui-même', (tester) async {
     final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000)));
     await tester.enterText(find.byType(TextField), '670000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     gateway.failedChecks = 1000;
     for (var i = 0; i < 40; i++) {
@@ -492,7 +509,7 @@ void main() {
     gateway.failedChecks = 0;
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(find.text('Recharge reçue : 5 000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -500,7 +517,7 @@ void main() {
   testWidgets('vérification sans réponse : dite si le client l’a demandée lui-même, et arrêtée quand sa session est refusée', (tester) async {
     final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000)));
     await tester.enterText(find.byType(TextField), '670000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     gateway.failedChecks = 1;
     await tester.tap(find.text('Vérifier'));
@@ -527,16 +544,16 @@ void main() {
     await tester.tap(find.text('Continuer'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '690000031');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
     expect(find.text('Paiement refusé ou annulé. Aucun argent n’a été pris.'), findsOneWidget);
     gateway.nextState = 'pending';
     await tester.tap(find.text('Réessayer'));
     await settle(tester);
     await tester.enterText(find.byType(TextField), '670000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
-    expect(find.textContaining('Confirme le paiement de 5000 F'), findsOneWidget);
+    expect(find.textContaining('Confirme le paiement de 5 000 F'), findsOneWidget);
     expect(gateway.payments.length, 2, reason: 'a new key: the refused payment is not found again');
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -548,7 +565,7 @@ void main() {
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)'), '2000');
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)'), '2000');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
@@ -576,7 +593,7 @@ void main() {
       await tester.pumpAndSettle();
     }
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)'), '2000');
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)'), '2000');
     await tester.pump();
     if (size != null) { tester.view.physicalSize = size; await tester.pumpAndSettle(); }
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
@@ -627,21 +644,21 @@ void main() {
     final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 5000);
     gateway.lostWallets = 1;
     await tryWithdrawal(tester);
-    expect(find.textContaining('Retrait de 2000 F en cours'), findsOneWidget);
-    expect(find.textContaining('Le solde affiché n’est pas encore à jour : touche Actualiser.'), findsOneWidget);
+    expect(find.textContaining('Retrait de 2 000 F en cours'), findsOneWidget);
+    expect(find.textContaining('Le solde affiché n’est pas encore à jour : touche la flèche en haut à droite.'), findsOneWidget);
     expect(find.textContaining('sans double paiement'), findsNothing, reason: 'a new try would be a second withdrawal');
-    expect(find.text('5000 F'), findsOneWidget);
+    expect(find.text('5 000 F'), findsOneWidget);
     // Still no network: the withdrawal stays said, and nothing speaks of sending it again.
     for (final again in [find.byTooltip('Actualiser'), find.text('Vérifier le retrait')]) {
       gateway.lostWallets = 1;
       await tester.tap(again);
       await settle(tester);
-      expect(find.textContaining('Retrait de 2000 F en cours'), findsOneWidget);
+      expect(find.textContaining('Retrait de 2 000 F en cours'), findsOneWidget);
       expect(find.textContaining('sans double paiement'), findsNothing);
     }
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('3000 F'), findsOneWidget);
+    expect(find.text('3 000 F'), findsOneWidget);
     expect(gateway.withdrawalKeys, hasLength(1));
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -668,7 +685,7 @@ void main() {
     gateway.soon = null;
     await tester.pumpWidget(MaterialApp(home: WalletPage(key: UniqueKey(), login: login, pollEvery: null)));
     await settle(tester);
-    expect(find.text('5000 F'), findsOneWidget);
+    expect(find.text('5 000 F'), findsOneWidget);
     expect(find.text('Retraits en maintenance'), findsNothing);
     expect(find.textContaining('n’a pas pu'), findsNothing);
     await tester.pumpWidget(const SizedBox());
@@ -679,7 +696,7 @@ void main() {
     final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 5000);
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
-    final amount = find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)');
+    final amount = find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)');
     Future<void> refused(String sum, String reason) async {
       await tester.enterText(amount, sum);
       await tester.pump();
@@ -690,32 +707,76 @@ void main() {
       expect(find.text(reason), findsOneWidget, reason: sum);
     }
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
-    await refused('', 'Écris la somme à retirer, entre 2000 et 200000 F.');
-    await refused('500', 'Le minimum est de 2000 F : écris une somme plus grande.');
-    await refused('1999', 'Le minimum est de 2000 F : écris une somme plus grande.');
-    await refused('200001', 'Le maximum est de 200000 F par retrait.');
-    await refused('5001', 'Cette poche contient 5000 F : écris une somme plus petite.');
+    await refused('', 'Écris la somme à retirer, entre 2 000 et 200 000 F.');
+    await refused('500', 'Le minimum est de 2 000 F : écris une somme plus grande.');
+    await refused('1999', 'Le minimum est de 2 000 F : écris une somme plus grande.');
+    await refused('200001', 'Le maximum est de 200 000 F par retrait.');
+    await refused('5001', 'Cette poche contient 5 000 F : écris une somme plus petite.');
 
     await tester.enterText(amount, '2000');
     await tester.pump();
-    expect(find.text('Tu reçois 1853 F · frais compris : 147 F'), findsOneWidget);
-    expect(find.textContaining('2000 F coûtent 147 F de frais'), findsOneWidget);
+    expect(find.text('Tu reçois 1 853 F · frais compris : 147 F'), findsOneWidget);
+    expect(find.textContaining('2 000 F coûtent 147 F de frais'), findsOneWidget);
     expect(find.textContaining('Un seul gros retrait coûte moins cher que plusieurs petits'), findsOneWidget);
     await tester.tap(find.text(operatorLabels['cm.orange']!));
     await tester.pump();
-    expect(find.text('Tu reçois 1871 F · frais compris : 129 F'), findsOneWidget);
+    expect(find.text('Tu reçois 1 871 F · frais compris : 129 F'), findsOneWidget);
     await tester.tap(find.text(operatorLabels['cm.mtn']!));
     await tester.pump();
-    await tester.tap(find.textContaining('Mon crédit (2000 F)'));
+    await tester.tap(find.textContaining('Mon crédit (2 000 F)'));
     await tester.pump();
-    expect(find.text('Tu reçois 1779 F · frais compris : 221 F'), findsOneWidget, reason: 'the credit also pays back the deposit fee');
+    expect(find.text('Tu reçois 1 779 F · frais compris : 221 F'), findsOneWidget, reason: 'the credit also pays back the deposit fee');
     expect(find.textContaining('Le crédit sert à payer tes courses sans aucun frais'), findsOneWidget);
     expect(gateway.calls.where((call) => call.startsWith('withdraw')), isEmpty);
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
     expect(gateway.calls.last, 'withdraw:credit:2000:cm.mtn:+237600000000', reason: 'a pocket of 2 000 F can be emptied');
     expect(gateway.credit, 0);
-    expect(find.textContaining('Retrait de 2000 F en cours : tu reçois 1779 F (221 F de frais)'), findsOneWidget);
+    expect(find.textContaining('Retrait de 2 000 F en cours : tu reçois 1 779 F (221 F de frais)'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  // Founder, 28 December 2026: « que je peux … mettre le minimum de retrait ».
+  testWidgets('retirer : le minimum est celui du fondateur, plus bas comme plus haut', (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 1200,
+        before: (g) => g.minimum = 600);
+    await tester.tap(find.text('Retirer'));
+    await tester.pumpAndSettle();
+    final amount = find.widgetWithText(TextField, 'Somme à retirer (600 à 200 000 F)');
+    await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
+    await tester.enterText(amount, '599');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Le minimum est de 600 F : écris une somme plus grande.'), findsOneWidget);
+    expect(find.textContaining('600 F coûtent 113 F de frais'), findsOneWidget);
+    // He raises it while this window is open: refused with the reason, nothing leaves, and the next window shows his.
+    gateway.raisedTo = 1000;
+    await tester.enterText(amount, '600');
+    await tester.pump();
+    expect(find.text('Tu reçois 487 F · frais compris : 113 F'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
+    await settle(tester);
+    expect(find.text('Cette somme est sous le minimum de retrait. Rien n’est parti : ton argent est toujours là.'), findsOneWidget);
+    expect(gateway.earnings, 1200);
+    await tester.tap(find.text('Retirer'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (1 000 à 200 000 F)'), '1000');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
+    await settle(tester);
+    expect(gateway.earnings, 200, reason: 'what he allows leaves');
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('retirer : sans réponse du serveur sur le minimum, 2 000 F comme avant', (tester) async {
+    final (login, _) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), before: (g) => g.minimum = null);
+    await tester.tap(find.text('Retirer'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -725,11 +786,11 @@ void main() {
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Mes gains (595 F)'));
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)'), '500');
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)'), '500');
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await tester.pumpAndSettle();
-    expect(find.text('Un retrait commence à 2000 F et cette poche contient 595 F.'), findsOneWidget);
+    expect(find.text('Un retrait commence à 2 000 F et cette poche contient 595 F.'), findsOneWidget);
     expect(gateway.calls.where((call) => call.startsWith('withdraw')), isEmpty);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -750,13 +811,13 @@ void main() {
       tester.view.physicalSize = size;
       tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
       await tester.pumpAndSettle();
-      final amount = find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)');
+      final amount = find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)');
       await tester.ensureVisible(amount);
       await tester.enterText(amount, '500');
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
       await tester.pumpAndSettle();
-      final reason = find.text('Le minimum est de 2000 F : écris une somme plus grande.');
+      final reason = find.text('Le minimum est de 2 000 F : écris une somme plus grande.');
       expect(tester.takeException(), isNull, reason: 'nothing overflows, keyboard still there');
       expect(tester.getRect(reason).top, inInclusiveRange(0, size.height - keyboard), reason: 'already in view above the keyboard');
       expect(tester.testTextInput.isVisible, isFalse, reason: 'the button closes the keyboard');
@@ -780,7 +841,7 @@ void main() {
       gateway.refusesWithdrawals = true;
       await tester.tap(find.text('Retirer'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)'), '2000');
+      await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000 F)'), '2000');
       await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
       await tester.tap(find.text(operatorLabels['cm.orange']!));
       tester.view.physicalSize = size;
@@ -789,13 +850,13 @@ void main() {
       await settle(tester);
       await tester.pumpAndSettle();
       expect(find.text('Retrait non envoyé').hitTestable(), findsOneWidget);
-      expect(find.textContaining('Tes 2000 F sont revenus dans Ouimoon, frais compris : tu n’as rien perdu.').hitTestable(), findsOneWidget);
+      expect(find.textContaining('Tes 2 000 F sont revenus dans Ouimoon, frais compris : tu n’as rien perdu.').hitTestable(), findsOneWidget);
       expect(find.textContaining(operatorLabels['cm.orange']!), findsWidgets);
       expect(tester.takeException(), isNull, reason: 'nothing overflows');
       await tester.tap(find.text('J’ai compris'));
       await tester.pumpAndSettle();
       expect(find.text('Retrait non envoyé'), findsNothing);
-      final line = find.text('Le retrait a échoué : 2000 F ont été rendus, frais compris.');
+      final line = find.text('Le retrait a échoué : 2 000 F ont été rendus, frais compris.');
       expect(line, findsOneWidget, reason: 'the page keeps it');
       expect(tester.widget<Text>(line).style?.color, Theme.of(tester.element(line)).colorScheme.error);
       expect(gateway.calls.where((call) => call.startsWith('withdraw')), hasLength(1), reason: 'never sent twice by itself');
@@ -839,15 +900,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Payer'));
     await settle(tester);
-    expect(find.text('Montant : 12000 F'), findsOneWidget);
-    await tester.tap(find.textContaining('Mon crédit Ouimoon (2000 F)'));
+    expect(find.text('Montant : 12 000 F'), findsOneWidget);
+    await tester.tap(find.textContaining('Mon crédit Ouimoon (2 000 F)'));
     await tester.pump();
-    await tester.tap(find.text('Payer 12000 F'));
+    await tester.tap(find.text('Payer 12 000 F'));
     await settle(tester);
     expect(find.text('Le solde de cette poche ne suffit pas.'), findsOneWidget);
-    await tester.tap(find.textContaining('Mes gains (20000 F)'));
+    await tester.tap(find.textContaining('Mes gains (20 000 F)'));
     await tester.pump();
-    await tester.tap(find.text('Payer 12000 F'));
+    await tester.tap(find.text('Payer 12 000 F'));
     await settle(tester);
     expect(gateway.calls.last, 'pay:voyage:earnings:-:-');
     expect(find.text('Paiement confirmé.'), findsOneWidget);
@@ -866,11 +927,11 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Payer'));
       await settle(tester);
       await tester.enterText(find.byType(TextField), '670000000');
-      await tester.tap(find.text('Payer 12000 F'));
+      await tester.tap(find.text('Payer 12 000 F'));
       await settle(tester);
     }
     await payByMtn();
-    expect(find.textContaining('Confirme le paiement de 12000 F sur ton téléphone'), findsOneWidget);
+    expect(find.textContaining('Confirme le paiement de 12 000 F sur ton téléphone'), findsOneWidget);
     expect(find.textContaining('Un paiement était déjà en cours'), findsNothing);
     await tester.tap(find.text('Fermer'));
     await settle(tester);
@@ -909,9 +970,9 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Payer'));
     await settle(tester);
     await tester.enterText(find.byType(TextField), '670000001');
-    await tester.tap(find.text('Payer 12000 F'));
+    await tester.tap(find.text('Payer 12 000 F'));
     await settle(tester);
-    expect(find.textContaining('Confirme le paiement de 12000 F'), findsOneWidget);
+    expect(find.textContaining('Confirme le paiement de 12 000 F'), findsOneWidget);
     expect(find.text('Payer autrement'), findsNothing, reason: 'time first for the operator\'s request to reach the phone');
     await tester.pump(const Duration(seconds: 31));
     expect(find.textContaining('Rien ne vient ? Tu peux payer autrement'), findsOneWidget);
@@ -925,7 +986,7 @@ void main() {
     await tester.tap(find.text('Orange Money'));
     await tester.pump();
     await tester.enterText(find.byType(TextField), '690000000');
-    await tester.tap(find.text('Payer 12000 F'));
+    await tester.tap(find.text('Payer 12 000 F'));
     await settle(tester);
     expect(gateway.calls.last, 'pay:voyage:cm.orange:+237690000000:-');
     expect(gateway.replaced.last, stuck, reason: 'the payment given up is named');
@@ -940,7 +1001,7 @@ void main() {
     await tester.tap(find.text('Payer autrement'));
     await settle(tester);
     await tester.enterText(find.byType(TextField), '670000002');
-    await tester.tap(find.text('Payer 12000 F'));
+    await tester.tap(find.text('Payer 12 000 F'));
     await settle(tester);
     expect(gateway.replaced.last, orange);
     expect(gateway.payments, hasLength(2), reason: 'nobody else is asked to pay');
@@ -951,7 +1012,7 @@ void main() {
     gateway.credit = 20000;
     await tester.tap(find.textContaining('Mon crédit Ouimoon'));
     await tester.pump();
-    await tester.tap(find.text('Payer 12000 F'));
+    await tester.tap(find.text('Payer 12 000 F'));
     await settle(tester);
     expect(gateway.calls.last, 'pay:voyage:credit:-:-');
     expect(gateway.replaced.last, orange);
@@ -969,9 +1030,9 @@ void main() {
     await tester.tap(find.text('Continuer'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '670000000');
-    await tester.tap(find.text('Payer 5000 F'));
+    await tester.tap(find.text('Payer 5 000 F'));
     await settle(tester);
-    expect(find.textContaining('Confirme le paiement de 5000 F'), findsOneWidget);
+    expect(find.textContaining('Confirme le paiement de 5 000 F'), findsOneWidget);
     expect(find.text('Payer autrement'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -986,13 +1047,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Payer'));
     await settle(tester);
     await tester.enterText(find.byType(TextField), '670000001');
-    await tester.tap(find.text('Payer 12000 F'));
+    await tester.tap(find.text('Payer 12 000 F'));
     await settle(tester);
     await tester.pump(const Duration(seconds: 31));
     await tester.tap(find.text('Payer autrement'));
     await settle(tester);
     await tester.enterText(find.byType(TextField), '670000009');
-    await tester.tap(find.text('Payer 12000 F'));
+    await tester.tap(find.text('Payer 12 000 F'));
     await settle(tester);
     // The first one paid the seat; the second one is confirmed after it, its money in the credit.
     final second = gateway.keys.last;

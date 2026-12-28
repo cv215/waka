@@ -235,7 +235,7 @@ void main() {
   // decision; he never escapes a refund by deleting his account.
   testWidgets('contestation de paiement en cours : le chauffeur attend la décision, aucun code', (tester) async {
     final (login, gateway) = await _open(tester, (g) { g.earnings = 3500; g.blocker = 'PAYMENT_DISPUTE_OPEN'; });
-    expect(find.text('Un client conteste le paiement d’un de tes trajets : attends la décision du service client, puis reviens ici.'),
+    expect(find.text('Un client conteste le paiement d’un de tes trajets : attends la décision de l’assistance Ouimoon, puis reviens ici.'),
         findsOneWidget);
     expect(find.text('La réponse n’a pas pu être vérifiée. Réessaie.'), findsNothing);
     expect(find.text('Recevoir le code par e-mail'), findsNothing);
@@ -280,7 +280,7 @@ void main() {
   });
 
   // A blocker added by a newer server: the page keeps working, in general words.
-  const unknown = 'Une opération en cours sur ton compte empêche encore sa suppression. Réessaie plus tard ou écris au service client.';
+  const unknown = 'Une opération en cours sur ton compte empêche encore sa suppression. Réessaie plus tard ou écris à l’assistance Ouimoon.';
 
   testWidgets('empêchement inconnu dans la vérification : des mots généraux, jamais « réponse illisible », aucun code', (tester) async {
     final (login, gateway) = await _open(tester, (g) => g.blocker = 'ACCOUNT_UNDER_REVIEW');

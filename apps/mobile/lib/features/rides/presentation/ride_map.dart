@@ -273,47 +273,34 @@ void paintCarFromAbove(Canvas canvas, Color body) {
 }
 
 /// A person standing, seen from a little above, in relief (a lit sphere for the head, a rounded body, a shadow on the
-/// ground): the driver's client in blue, a possible client in orange. On a 64 × 84 canvas, feet at the bottom centre.
-void paintPersonFigure(Canvas canvas, Color colour) {
-  final hsl = HSLColor.fromColor(colour);
+/// ground): the driver's client in blue, a possible client in orange, white edged with orange ([hollow]) when he waits off
+/// the driver's way. On a 64 × 84 canvas, feet at the bottom centre.
+void paintPersonFigure(Canvas canvas, Color colour, {bool hollow = false}) {
+  final hsl = HSLColor.fromColor(hollow ? const Color(0xFFF1F3F5) : colour);
   Color tone(double delta) => hsl.withLightness((hsl.lightness + delta).clamp(0.0, 1.0)).toColor();
   canvas.drawOval(const Rect.fromLTWH(14, 70, 36, 12), Paint()..color = const Color(0x40000000)
     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
   // A white ring around everything, so the figure stands out on any map.
-  final ring = Paint()..color = const Color(0xFFFFFFFF);
+  final ring = Paint()..color = hollow ? colour : const Color(0xFFFFFFFF);
   canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(14, 36, 36, 42), const Radius.circular(18)), ring);
   canvas.drawCircle(const Offset(32, 22), 17, ring);
   canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(18, 40, 28, 34), const Radius.circular(14)),
       Paint()..shader = ui.Gradient.linear(const Offset(18, 0), const Offset(46, 0), [tone(0.14), tone(-0.14)]));
   canvas.drawCircle(const Offset(32, 22), 13, Paint()..shader = ui.Gradient.radial(const Offset(27, 17), 16,
-      [tone(0.28), colour, tone(-0.16)], const [0, 0.55, 1]));
+      [tone(0.28), tone(0), tone(-0.16)], const [0, 0.55, 1]));
 }
 
-/// A road report on the map: a red point (confirmed) or an orange one (attention), white-ringed so it reads on the
-/// grey map by day and by night.
-Future<BitmapDescriptor> _roadDot(Color colour) async {
-  const size = 48.0;
-  final recorder = ui.PictureRecorder();
-  paintRoadDot(Canvas(recorder), colour);
-  final image = await recorder.endRecording().toImage(size.toInt(), size.toInt());
+/// The sign of a road report (see [paintRoadSign]).
+Future<BitmapDescriptor> _roadSign(String kind, bool confirmed) async {
+  final image = await roadSignImage(kind, confirmed: confirmed);
   final png = await image.toByteData(format: ui.ImageByteFormat.png);
-  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 26, height: 26);
+  image.dispose();
+  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: roadSignWidth, height: roadSignWidth);
 }
 
-/// The drawing itself, on a 48 × 48 canvas.
-void paintRoadDot(Canvas canvas, Color colour) {
-  const size = 48.0;
-  canvas.drawCircle(const Offset(size / 2, size / 2 + 1), 16, Paint()..color = const Color(0x55000000)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
-  canvas.drawCircle(const Offset(size / 2, size / 2), 15, Paint()..color = const Color(0xFFFFFFFF));
-  canvas.drawCircle(const Offset(size / 2, size / 2), 11, Paint()..color = colour);
-  canvas.drawRect(Rect.fromCenter(center: const Offset(size / 2, size / 2 - 2), width: 3, height: 9), Paint()..color = const Color(0xFFFFFFFF));
-  canvas.drawCircle(const Offset(size / 2, size / 2 + 5), 1.8, Paint()..color = const Color(0xFFFFFFFF));
-}
-
-Future<BitmapDescriptor> _personFigure(Color colour) async {
+Future<BitmapDescriptor> _personFigure(Color colour, {bool hollow = false}) async {
   final recorder = ui.PictureRecorder();
-  paintPersonFigure(Canvas(recorder), colour);
+  paintPersonFigure(Canvas(recorder), colour, hollow: hollow);
   final image = await recorder.endRecording().toImage(64, 84);
   final png = await image.toByteData(format: ui.ImageByteFormat.png);
   return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 28, height: 37);
@@ -495,7 +482,18 @@ CameraPosition get cityCamera =>
 
 class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderStateMixin {
   GoogleMapController? _controller;
-  BitmapDescriptor? _arrow, _car, _client, _prospect, _roadConfirmed, _roadWatch;
+  BitmapDescriptor? _arrow, _car, _client, _prospect, _offWay;
+  /// The road signs, each drawn the first time a report needs it (null while it is drawn).
+  final _signs = <String, BitmapDescriptor?>{};
+
+  BitmapDescriptor? _signOf(RoadReportView report) {
+    final name = roadSignPicture(report.kind, confirmed: report.confirmed);
+    if (!_signs.containsKey(name)) {
+      _signs[name] = null;
+      _roadSign(report.kind, report.confirmed).then((icon) { if (mounted) setState(() => _signs[name] = icon); });
+    }
+    return _signs[name];
+  }
   // The two ends of the trip, drawn for the day or the night map.
   BitmapDescriptor? _start, _end;
   bool? _endsNight;
@@ -813,8 +811,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
     }
     _personFigure(RidePath.blue).then((icon) { if (mounted) setState(() => _client = icon); });
     _personFigure(RidePath.orange).then((icon) { if (mounted) setState(() => _prospect = icon); });
-    _roadDot(roadRed).then((icon) { if (mounted) setState(() => _roadConfirmed = icon); });
-    _roadDot(roadOrange).then((icon) { if (mounted) setState(() => _roadWatch = icon); });
+    _personFigure(RidePath.orange, hollow: true).then((icon) { if (mounted) setState(() => _offWay = icon); });
     _drawCar();
   }
 
@@ -1013,13 +1010,12 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
             icon: _client ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), zIndexInt: 6),
       for (final (i, prospect) in widget.prospects.indexed)
         Marker(markerId: MarkerId('possible$i'), position: _at(prospect), infoWindow: InfoWindow(title: tr('Client possible')),
-            icon: _prospect ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange), zIndexInt: 5),
-      // Drivers only (founder, 10 December 2026): red when confirmed by two drivers, orange to watch.
+            icon: (OffWayClients.of(context).contains(prospect) ? _offWay : _prospect) ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange), zIndexInt: 5),
+      // Drivers only (founder, 10 December 2026): one sign and one colour per kind of alert (28 December 2026).
       if (road != null)
         for (final report in road.reports)
           Marker(markerId: MarkerId('route-${report.reportId}'), position: _at(report.point), anchor: const Offset(0.5, 0.5),
-              icon: (report.confirmed ? _roadConfirmed : _roadWatch) ?? BitmapDescriptor.defaultMarkerWithHue(
-                  report.confirmed ? BitmapDescriptor.hueRed : BitmapDescriptor.hueOrange),
+              icon: _signOf(report) ?? BitmapDescriptor.defaultMarkerWithHue(HSVColor.fromColor(roadKindColour(report.kind)).hue),
               zIndexInt: report.confirmed ? 4 : 3, onTap: () => road.onTap(report)),
     },
     ))),

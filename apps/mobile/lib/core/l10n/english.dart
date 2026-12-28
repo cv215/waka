@@ -12,6 +12,7 @@ const english = <String, String>{
   'Paiement dans l’appli': 'In-app payment',
   '1 personne': '1 person',
   '{n} personnes': '{n} people',
+  '{n} places': '{n} seats',
   'Afficher les onglets': 'Show navigation tabs',
   'Masquer les onglets': 'Hide navigation tabs',
   'Recherche d’un chauffeur…': 'Looking for a driver…',
@@ -128,7 +129,6 @@ const english = <String, String>{
   'Une correction est demandée': 'A correction is needed',
   'Une photo est encore en cours d’envoi': 'A photo is still being sent',
   'Une seule photo pour envoyer ton dossier : l’avant, en entier, avec la plaque lisible, de préférence en plein jour.': 'A single photo to send your application: the front, whole car, with a readable plate, preferably in daylight.',
-  'Validé. Le reste se donne après l’envoi.': 'Done. The rest comes after sending.',
   'Vert': 'Green',
   'particulier': 'private',
   'taxi': 'taxi',
@@ -221,7 +221,6 @@ const english = <String, String>{
   'Ouimoon garde ta position pour te proposer des courses, même téléphone verrouillé.':
       'Ouimoon keeps your position to offer you rides, even with the phone locked.',
   'Nouvelle course à {n} min': 'New ride {n} min away',
-  'Tu gagnes {driverXaf} FCFA. Réponds vite.': 'You earn {driverXaf} FCFA. Answer quickly.',
   // Welcome and account opening.
   'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.':
       'Choose a password of at least 10 characters, different from your address and not too common.',
@@ -297,7 +296,6 @@ const english = <String, String>{
   'Changer le mot de passe': 'Change the password',
   'Ton nom complet': 'Your full name',
   'Ce compte est nouveau : il lui faut ton nom.': 'This account is new: it needs your name.',
-  'Ton chauffeur verra ce nom.': 'Your driver will see this name.',
   'Prénom Nom': 'First Last',
   'C’est parti': 'Let’s go',
   'Retour': 'Back',
@@ -422,8 +420,6 @@ const english = <String, String>{
       'An application is already open for this account. It has been reloaded.',
   'Ce dossier n’est pas accessible. L’état actuel a été relu.':
       'This application is not accessible. Its current status has been reloaded.',
-  'La candidature est momentanément indisponible. Réessaie plus tard.':
-      'Applications are temporarily unavailable. Try again later.',
   'La réponse est incertaine. Reprends la même demande pour retrouver son résultat.':
       'The answer is uncertain. Resume the same request to find its result.',
   'La réponse n’a pas pu être vérifiée. Reprends la demande ou relis le dossier.':
@@ -600,8 +596,6 @@ const english = <String, String>{
       'Without your location, Trips, Activity and Account stay open.',
   'Passe en ligne':
       'Go online',
-  'Touche le gros bouton « En ligne ». Pour t’arrêter, touche « Passer hors ligne ».':
-      'Tap the big “Online” button. To stop, tap “Go offline”.',
   '« Où vas-tu ? » est facultatif. Avec une direction, tu reçois seulement des clients en partagé, proches de toi, qui vont dans ton sens.':
       '“Where are you going?” is optional. With a direction, you only receive shared-ride clients near you, going your way.',
   'Sans direction, tu fais une course à la fois, en partagé ou en VIP (la voiture entière pour un seul client).':
@@ -616,8 +610,6 @@ const english = <String, String>{
       'You have 30 seconds: “Accept” or swipe right; “Decline” or swipe left.',
   'Un client refusé peut te revenir une minute plus tard s’il cherche encore.':
       'A declined client may come back to you a minute later if they are still looking.',
-  'En rouge sur la carte : un client proche, hors de ton chemin. Tu peux le prendre si tu le veux.':
-      'In red on the map: a nearby client, off your route. You can take them if you want.',
   'Va chercher le client':
       'Pick up the client',
   'Après ton accord, le client a 3 minutes pour payer. Attends le message « Course payée : rends-toi au point de départ ».':
@@ -694,8 +686,6 @@ const english = <String, String>{
       'Blocked: the support team decides.',
   'Va être payé à ton chauffeur, sauf si tu signales un problème.':
       'About to be paid to your driver, unless you report a problem.',
-  'Argent gardé : pas pu être lu. Touche Actualiser.':
-      'Money kept safe: it could not be read. Tap Refresh.',
   'Va être payé à ton chauffeur.':
       'About to be paid to your driver.',
   'Revient dans ton crédit si tu ne montes pas.':
@@ -712,8 +702,6 @@ const english = <String, String>{
       'Taxi and private drivers have the same prices and the same commission.',
   'Retire ton argent':
       'Withdraw your money',
-  'Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, seulement vers ton numéro de retrait.':
-      'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, only to your withdrawal number.',
   'Ce numéro s’ajoute dans Compte, puis « Moyens de connexion ».':
       'This number is added in Account, then “Sign-in methods”.',
   'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F. Ils s’affichent avant que tu confirmes.':
@@ -1017,8 +1005,6 @@ const english = <String, String>{
       'What you wrote will be lost.',
   'Publication en cours…':
       'Publishing…',
-  'Voyage publié. La liste n’a pas pu être relue : touche Actualiser.':
-      'Trip published. The list could not be read again: tap Refresh.',
   'Ouvre les réglages du téléphone, puis Applications, Ouimoon Chauffeur, Autorisations, Position.':
       'Open the phone settings, then Apps, Ouimoon Chauffeur, Permissions, Location.',
   'Active la localisation du téléphone':
@@ -1041,8 +1027,6 @@ const english = <String, String>{
       'The session is no longer accepted. The local sign-in data has been erased. Sign in again to continue.',
   'Une modification de profil reste à reprendre. Reprends-la pour connaître son résultat.':
       'A profile change is still to be resumed. Resume it to know its result.',
-  'Une demande de candidature reste à reprendre. Reprends-la pour connaître son résultat.':
-      'An application request is still to be resumed. Resume it to know its result.',
   'La session est refusée par le serveur. Les données de connexion locales ont été effacées.':
       'The session was refused by the server. The local sign-in data has been erased.',
   'Déconnexion confirmée.':
@@ -1345,8 +1329,6 @@ const english = <String, String>{
       'Check my account',
   'Réessayer la déconnexion':
       'Try signing out again',
-  'Ma candidature chauffeur':
-      'My driver application',
   'Parrainage':
       'Referral',
   'Mon profil':
@@ -1409,8 +1391,6 @@ const english = <String, String>{
       'This journey was not paid: there is no payment to dispute.',
   'Tu pourras signaler un problème une fois le trajet payé.':
       'You can report a problem once the journey is paid.',
-  'Ce trajet date de plus de 30 jours : écris au service client.':
-      'This journey is more than 30 days old: write to customer service.',
   'Ce paiement ne peut pas être contesté : seule une course terminée, ou un voyage où tu es monté, peut l’être.':
       'This payment cannot be disputed: only a finished ride, or a trip you boarded, can be.',
   'Le délai pour contester le paiement de cette course est passé.':
@@ -1423,8 +1403,6 @@ const english = <String, String>{
       'Message too long: 1,000 characters at most (fewer with emojis).',
   'Coche la case pour confirmer que tu as lu l’avertissement.':
       'Tick the box to confirm that you have read the warning.',
-  'Tu as atteint la limite de {maxIncidentMessages} messages pour ce signalement. Le service client te répondra ici.':
-      'You have reached the limit of {maxIncidentMessages} messages for this report. Customer service will answer you here.',
   'Trop de demandes. Réessaie plus tard.':
       'Too many requests. Try again later.',
   'Ce trajet est introuvable sur ton compte.':
@@ -1449,16 +1427,10 @@ const english = <String, String>{
       'The app is out of date: reload the page (or update the app), then try again.',
   'Envoi refusé. Réessaie plus tard.':
       'Sending refused. Try again later.',
-  'Cette décision est définitive : l’assistance a déjà répondu {maxIncidentDecisions} fois. Tu peux écrire au support par e-mail.':
-      'This decision is final: support has already answered {maxIncidentDecisions} times. You can write to support by e-mail.',
-  'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire au support par e-mail.':
-      'This decision is final: support has closed this report. You can write to support by e-mail.',
   'Tu as déjà un signalement en cours pour ce trajet : l’assistance Ouimoon le suit. Écris-lui dans son suivi.':
       'You already have a report in progress for this journey: Ouimoon support is following it. Write to them in its follow-up.',
   'Signalement envoyé à l’assistance Ouimoon.':
       'Report sent to Ouimoon support.',
-  'Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.':
-      'Dispute sent to customer service. Its answer will appear in the follow-up below.',
   'Seule l’assistance Ouimoon lit ce signalement : l’autre personne ne le verra pas.':
       'Only Ouimoon support reads this report: the other person will not see it.',
   'QR code d’embarquement': 'Boarding QR code',
@@ -1500,8 +1472,6 @@ const english = <String, String>{
       'A payment can be disputed within 48 h after the end of the journey, 3 times at most in 30 days.',
   'Ce paiement se conteste {v1} ; 3 contestations au plus en 30 jours.':
       'This payment can be disputed {v1}; 3 disputes at most in 30 days.',
-  'Le service client examine chaque contestation. Si tu as raison, tu es remboursé, au plus de ce que tu as payé. {window}':
-      'Customer service reviews every dispute. If you are right, you are refunded, at most what you paid. {window}',
   'Motif':
       'Reason',
   'Ce qui s’est passé, en détail':
@@ -1674,10 +1644,6 @@ const english = <String, String>{
       'Withdrawals are under maintenance for now. Nothing was taken: your money is still on your Ouimoon account.\n\nTry again later.',
   'Essayer quand même':
       'Try anyway',
-  'Ton compte n’a pas pu être lu : vérifie ta connexion, puis touche Actualiser.':
-      'Your account could not be read: check your connection, then tap Refresh.',
-  'Le solde affiché n’est pas encore à jour : touche Actualiser.':
-      'The balance shown is not up to date yet: tap Refresh.',
   'Les retraits sont suspendus le temps d’une vérification. Ton argent reste sur ton compte : réessaie plus tard.':
       'Withdrawals are paused while we run a check. Your money stays on your account: try again later.',
   'Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.':
@@ -1796,6 +1762,8 @@ const english = <String, String>{
       'My withdrawal number',
   'Celui enregistré dans Compte > Moyens de connexion.':
       'The one saved in Account > Sign-in methods.',
+  'Cette somme est sous le minimum de retrait. Rien n’est parti : ton argent est toujours là.':
+      'This sum is below the smallest withdrawal. Nothing left: your money is still here.',
   'Un retrait commence à {withdrawMin} F et cette poche contient {available} F.':
       'A withdrawal starts at {withdrawMin} F and this pocket holds {available} F.',
   'Écris la somme à retirer, entre {withdrawMin} et {withdrawMax} F.':
@@ -1820,16 +1788,12 @@ const english = <String, String>{
       'A payment or a withdrawal is in progress. Wait until it is finished (a few minutes), then come back here.',
   'Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».':
       'Your Ouimoon balance is negative: it must first come back to zero. A top-up brings your credit back to zero; if you are a driver, your next rides pay back your earnings. The details are in “My money”.',
-  'Un client conteste le paiement d’un de tes trajets : attends la décision du service client, puis reviens ici.':
-      'A client is disputing the payment for one of your journeys: wait for customer service’s decision, then come back here.',
-  'Il te reste {v1} sur ton compte. Retire-les d’abord depuis ton portefeuille ({v2} minimum, frais compris), puis reviens ici.':
-      'You still have {v1} on your account. Withdraw it first from your wallet ({v2} minimum, fees included), then come back here.',
+  'Il te reste {v1} sur ton compte. Retire-les d’abord depuis « Mon argent », puis reviens ici.':
+      'You still have {v1} on your account. Withdraw it first from “My money”, then come back here.',
   'Ton compte n’a pas d’adresse e-mail pour recevoir le code de confirmation. Demande la fermeture à l’équipe Ouimoon ci-dessous.':
       'Your account has no e-mail address to receive the confirmation code. Ask the Ouimoon team below to close it.',
   'Ton solde a changé. Vérifie le nouveau montant, coche la case si tu y renonces, puis confirme de nouveau.':
       'Your balance has changed. Check the new amount, tick the box if you give it up, then confirm again.',
-  'Une opération en cours sur ton compte empêche encore sa suppression. Réessaie plus tard ou écris au service client.':
-      'An operation in progress on your account still prevents its deletion. Try again later or write to customer service.',
   'Saisis les 6 chiffres reçus par e-mail.':
       'Enter the 6 digits received by e-mail.',
   'Ton compte est fermé. Il sera supprimé pour de bon le {v1}. Tu changes d’avis ? Reconnecte-toi avant cette date : la suppression est annulée.':
@@ -2197,8 +2161,6 @@ const english = <String, String>{
       'Client {v1} away by road',
   'Détour sur ton chemin : {v1}':
       'Detour on your route: {v1}',
-  '+ {others} autre(s) en attente':
-      '+ {others} more waiting',
   'Refuser':
       'Decline',
   'Accepter':
@@ -2213,6 +2175,8 @@ const english = <String, String>{
       'Online',
   'Hors ligne':
       'Offline',
+  '{text} : clients dans ton sens':
+      '{text}: clients going your way',
   'En route vers {text} : clients dans ton sens':
       'On the way to {text}: clients going your way',
   'Position envoyée à {v1}':
@@ -2227,8 +2191,6 @@ const english = <String, String>{
       'With a direction, you receive nearby clients who are going your way.',
   'Hors de ton chemin · glisse à droite pour prendre, à gauche pour ignorer':
       'Off your route · swipe right to take, left to ignore',
-  'Arrêter le suivi':
-      'Stop following',
   'Démarrer le trajet':
       'Start the route',
   'En attente d’un autre client sur ton chemin…':
@@ -2295,8 +2257,6 @@ const english = <String, String>{
       'Request refused: check the details you entered.',
   'Demande publiée. Aucun chauffeur ne fait encore ce trajet : on te prévient dès qu’un voyage y répond.':
       'Request published. No driver makes this journey yet: we will tell you as soon as a trip matches it.',
-  'Demande publiée : {driversAlerted} chauffeur(s) qui font ce trajet sont prévenus. On te prévient dès qu’un voyage y répond.':
-      'Request published: {driversAlerted} driver(s) making this journey have been told. We will tell you as soon as a trip matches it.',
   'Demande annulée.':
       'Request cancelled.',
   'Réservation enregistrée : {totalXaf} F. Tes places sont gardées 3 minutes : paie maintenant.':
@@ -2359,8 +2319,6 @@ const english = <String, String>{
       'My requests',
   'Aucune réservation.':
       'No bookings.',
-  '{seats} place(s) · {totalXaf} F · {v1}':
-      '{seats} seat(s) · {totalXaf} F · {v1}',
   'Payer':
       'Pay',
   'Signaler':
@@ -2389,8 +2347,6 @@ const english = <String, String>{
       'You have not published any trips.',
   'Passagers':
       'Passengers',
-  'en attente de paiement':
-      'waiting for payment',
   'expirée (non payée)':
       'expired (not paid)',
   'confirmée':
@@ -2466,8 +2422,6 @@ const english = <String, String>{
       '{v1} – {v2} (F)',
   'Publier':
       'Publish',
-  'Passager embarqué : {seats} place(s). Tu recevras {driverXaf} F.':
-      'Passenger boarded: {seats} seat(s). You will receive {driverXaf} F.',
   'Passager déclaré absent : 30 % retenus, {driverXaf} F pour toi, le reste lui est remboursé.':
       'Passenger reported absent: 30% kept, {driverXaf} F for you, the rest is refunded to them.',
   'Déclarer ce passager absent ?':
@@ -2482,8 +2436,6 @@ const english = <String, String>{
       'Board',
   'Aucun passager pour l’instant.':
       'No passengers yet.',
-  '{v1} · {seats} place(s)':
-      '{v1} · {seats} seat(s)',
   'En attente de paiement':
       'Waiting for payment',
   'Payé, à embarquer':
@@ -2539,8 +2491,6 @@ const english = <String, String>{
       'To also sign in with your address, choose a password: “Forgot password?” on the sign-in screen sends you a code.',
   'Tu pourras ensuite ouvrir ce compte avec Google, sans mot de passe.':
       'You can then open this account with Google, without a password.',
-  'Ton chauffeur voit ce nom. Il ne change ni ton adresse ni tes droits.':
-      'Your driver sees this name. It changes neither your address nor your rights.',
   'Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute nouvelle modification.':
       'A saved request is waiting to be resumed. Its result must be known before any new change.',
   '{day} {month} à {hour}':
@@ -2559,8 +2509,6 @@ const english = <String, String>{
       'The payment for this journey has received a final decision: it can no longer be disputed. You can still report another problem.',
   'Le paiement de ce trajet a déjà reçu une décision définitive : il ne peut plus être contesté. Tu peux encore signaler un autre problème (objet oublié, comportement, sécurité), ou écrire au support par e-mail.':
       'The payment for this journey has already received a final decision: it can no longer be disputed. You can still report another problem (lost item, behaviour, safety), or write to support by e-mail.',
-  'Cette décision est définitive : tu ne peux plus répondre ni la contester. Tu peux écrire au support par e-mail.':
-      'This decision is final: you can no longer reply or dispute it. You can write to support by e-mail.',
   'Tu as déjà signalé un problème sur ce trajet : ce nouveau message n’a pas été envoyé. Pour compléter ton signalement, réponds dans son suivi.':
       'You have already reported a problem on this journey: this new message was not sent. To add to your report, reply in its follow-up.',
   'Tu as déjà contesté le paiement de ce trajet : cette nouvelle contestation n’a pas été envoyée. Retrouve la première dans le suivi ci-dessous.':
@@ -2593,8 +2541,8 @@ const english = <String, String>{
       'Without your name or your e-mail address: payments and accounting records, your rides and trips (dates, pickup and arrival places) and the messages of your reports. If you are a driver, your driver application (documents and photos) stays in a private space and is no longer used.',
   'Demande envoyée à l’équipe Ouimoon. Ton compte sera fermé dès qu’elle l’aura traitée.':
       'Request sent to the Ouimoon team. Your account will be closed as soon as they have handled it.',
-  'Il te reste {left} ({detail}). C’est trop peu pour un retrait ({minimum} minimum, frais compris) : pour supprimer ton compte, tu dois y renoncer.':
-      'You still have {left} ({detail}). That is too little for a withdrawal ({minimum} minimum, fees included): to delete your account, you must give it up.',
+  'Il te reste {left} ({detail}). Si « Mon argent » te permet encore de les retirer, fais-le d’abord. Sinon, pour supprimer ton compte, tu dois y renoncer.':
+      'You still have {left} ({detail}). If “My money” still lets you withdraw it, do so first. Otherwise, to delete your account, you must give it up.',
   'crédit {v1}':
       'credit {v1}',
   'gains {v1}':
@@ -2651,16 +2599,8 @@ const english = <String, String>{
       '{mode} · you earn {driverXaf} F',
   '{mode} · aucun gain':
       '{mode} · no earnings',
-  '{seats} place(s)':
-      '{seats} seat(s)',
   'Nouvelle course · VIP':
       'New ride · VIP',
-  'Nouvelle course · {seats} place(s) partagée(s)':
-      'New ride · {seats} shared seat(s)',
-  'Client hors de ton chemin · {seats} place(s)':
-      'Client off your route · {seats} seat(s)',
-  'Client hors de ton chemin · {seats} place(s) · à environ {km} km':
-      'Client off your route · {seats} seat(s) · about {km} km away',
   '{km} km de route':
       '{km} km of road',
   'lun.':
@@ -2685,16 +2625,12 @@ const english = <String, String>{
       'You can publish your trips once your driver application is accepted. Complete it from the Drive tab.',
   'en attente d’un chauffeur':
       'waiting for a driver',
-  '{count} chauffeur(s) prévenu(s)':
-      '{count} driver(s) told',
   'Embarquement prévu {when}':
       'Boarding planned {when}',
   ' · remboursé {refundXaf} F (frais {feePercent} %)':
       ' · refunded {refundXaf} F (fee {feePercent}%)',
   'Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.':
       'Boarding code: {code} – to give to the driver at departure, to nobody else.',
-  'Départ {when} · trajet {trip} · {state} · {free} place(s) libre(s) sur {seats}':
-      'Departure {when} · trip {trip} · {state} · {free} seat(s) free out of {seats}',
   'publié':
       'published',
   'annulé':
@@ -2756,12 +2692,6 @@ const english = <String, String>{
       'Your file is approved.',
   'Ta progression':
       'Your progress',
-  '{v1} étape validée sur {v2}':
-      '{v1} of {v2} steps done',
-  '{v1} étapes validées sur {v2}':
-      '{v1} of {v2} steps done',
-  'Étape {v1}, validée':
-      'Step {v1}, done',
   'Étape {v1}':
       'Step {v1}',
   'Ton inscription':
@@ -2796,8 +2726,6 @@ const english = <String, String>{
       'Required to drive: it is used to offer you nearby customers and to guide them to you.',
   'Si la localisation du téléphone est éteinte, touche « Activer la localisation ».':
       'If the phone’s location is off, tap “Turn on location”.',
-  'Dans Conduire, touche le gros bouton « En ligne ». Pour t’arrêter : « Passer hors ligne ».':
-      'In Drive, tap the big “Online” button. To stop: “Go offline”.',
   'Hors ligne, « Me prévenir des courses près de moi » t’avertit quand un client cherche près de l’endroit où tu t’es arrêté.':
       'Offline, “Tell me about rides near me” warns you when a customer is looking near the place where you stopped.',
   'Ta course, étape par étape':
@@ -2816,8 +2744,8 @@ const english = <String, String>{
       'If a passenger cancels less than 12 h before departure, 15% is kept (30% under 3 h), half of it for you. If you cancel, everyone is refunded in full.',
   'Ton argent':
       'Your money',
-  'Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »).':
-      'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, fee included, to your withdrawal number (Account, “Sign-in methods”).',
+  'Dans « Mon argent », touche « Retirer vers mon numéro » : jusqu’à 200 000 F par retrait, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »). Le minimum y est affiché.':
+      'In “My money”, tap “Withdraw to my number”: up to 200,000 F per withdrawal, fee included, to your withdrawal number (Account, “Sign-in methods”). The minimum is shown there.',
   'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 342 F.':
       'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F, shown before you confirm. Example: withdrawing 10,000 F by MTN costs 342 F.',
   'Changer le point de rendez-vous':
@@ -3060,8 +2988,6 @@ const english = <String, String>{
   'Au départ, touche « Démarrer le voyage » : tes passagers qui ont payé voient ta voiture et l’heure d’arrivée. Garde Ouimoon ouvert pendant la route.': 'When you leave, tap “Start the trip”: your passengers who have paid see your car and the arrival time. Keep Ouimoon open on the road.',
   'Démarrer le voyage': 'Start the trip',
   'Des passagers n’ont pas donné leur code': 'Some passengers have not given their code',
-  '{seats} place(s) payée(s) sans code. Demande-le avant de partir : tu es payé à l’embarquement. Un passager n’est pas venu ? Démarre le voyage ici, attends 10 min après l’heure prévue, puis déclare-le absent.':
-      '{seats} paid seat(s) without a code. Ask for it before leaving: you are paid at boarding. A passenger did not come? Start the trip here, wait until 10 min after the planned time, then mark them absent.',
   'Partir quand même': 'Leave anyway',
   'Demander les codes': 'Ask for the codes',
   'Possible 30 minutes avant le départ ({hour}).': 'Possible 30 minutes before departure ({hour}).',
@@ -3081,7 +3007,6 @@ const english = <String, String>{
   'Ouvrir le panneau de conduite': 'Open the driving panel',
   'Réduire le panneau de conduite': 'Close the driving panel',
   'Recentrer': 'Re-centre',
-  'Suivi en cours': 'Following the road',
   'Au point de départ': 'At the pickup point',
   'Arrivée de {who}': '{who}’s drop-off',
   'Ta direction': 'Your direction',
@@ -3455,7 +3380,6 @@ const english = <String, String>{
   'Recherche…': 'Searching…',
   'Voir la suite': 'See more',
   'Une fois payé, tu vois ici la voiture, sa plaque et le rendez-vous.': 'Once paid, you see the car, its plate and the meeting place here.',
-  'La voiture et le rendez-vous n’ont pas pu être lus : touche Actualiser.': 'The car and the meeting place could not be read: tap Refresh.',
   'Le chauffeur ou l’assistance t’a déclaré absent. Tu étais au rendez-vous ? Tu peux contester {until}.':
       'The driver or support marked you absent. Were you at the meeting place? You can dispute it {until}.',
   'Pour prouver que c’est toi, saisis d’abord le mot de passe de ce compte.':
@@ -3469,8 +3393,6 @@ const english = <String, String>{
   'Arrivé · {driverXaf} F reçus': 'Arrived · {driverXaf} F received',
   'Arrivé · {rest} F bloqués jusqu’à sa réponse, {time} au plus tard sauf problème': 'Arrived · {rest} F held until they answer, {time} at the latest unless there is a problem',
   'À bord · {advance} F reçus, {rest} F à l’arrivée': 'On board · {advance} F received, {rest} F on arrival',
-  'Passager embarqué : {seats} place(s).': 'Passenger on board: {seats} seat(s).',
-  'Passager embarqué : {seats} place(s). {advance} F pour ton carburant tout de suite, {rest} F à l’arrivée.': 'Passenger on board: {seats} seat(s). {advance} F for your fuel right away, {rest} F on arrival.',
   'Es-tu bien arrivé ? Ton chauffeur attend ta réponse.': 'Have you arrived? Your driver is waiting for your answer.',
   'Merci ! Ton chauffeur est payé.': 'Thank you! Your driver has been paid.',
   'Aucun abonnement n’est demandé pour les voyages. Ouimoon garde 10 % du prix. Tu reçois 30 % de ta part quand le passager monte, le reste quand il est arrivé.': 'No subscription is needed for trips. Ouimoon keeps 10% of the price. You receive 30% of your share when the passenger boards, the rest when they have arrived.',
@@ -3510,8 +3432,6 @@ const english = <String, String>{
   'J’accepte': 'I accept',
   'Je ne peux pas': 'I cannot',
   '{xaf} F bloqués pour toi': '{xaf} F held for you',
-  'Pour {seats} place(s) à bord : versés quand le passager confirme son arrivée, ou 4 h après s’il ne dit rien.': 'For {seats} seat(s) on board: paid when the passenger confirms their arrival, or 4 h later if they say nothing.',
-  '{seats} place(s) payée(s) sans code. Demande-le avant de partir : sans lui, tu ne reçois rien. Un passager n’est pas venu ? Démarre le voyage ici, attends 10 min après l’heure prévue, puis déclare-le absent.': '{seats} paid seat(s) without a code. Ask for it before leaving: without it, you receive nothing. A passenger did not come? Start the trip here, wait 10 min after the planned time, then mark them absent.',
   'Tes passagers ne verront plus ta voiture et ta position sera effacée. Ils confirment leur arrivée et tu reçois le reste de ton argent ; sans réponse ni problème signalé, il arrive 4 h après.': 'Your passengers will no longer see your car and your location will be erased. They confirm their arrival and you receive the rest of your money; without an answer or a reported problem, it comes 4 h later.',
   'Préciser': 'Add details',
   'Le rendez-vous n’a pas pu être lu.': 'The meeting place could not be read.',
@@ -3589,4 +3509,108 @@ const english = <String, String>{
   'Déverrouiller': 'Unlock',
   'Retirer {total} F': 'Withdraw {total} F',
   'Retrait non confirmé. Rien n’est parti : ton argent est toujours là.': 'Withdrawal not confirmed. Nothing has left: your money is still there.',
+  'Le délai de paiement est passé.':
+      'The time to pay has passed.',
+  'Encore {time} pour payer':
+      '{time} left to pay',
+  'Le dossier chauffeur est momentanément indisponible. Réessaie plus tard.':
+      'The driver file is unavailable for the moment. Try again later.',
+  'Fait. Le reste se donne après l’envoi.':
+      'Done. The rest is given after sending.',
+  'Fait':
+      'Done',
+  '{v1} étape faite sur {v2}':
+      '{v1} step of {v2} done',
+  '{v1} étapes faites sur {v2}':
+      '{v1} steps of {v2} done',
+  'Étape {v1}, faite':
+      'Step {v1}, done',
+  'Dans Conduire, touche le gros bouton « Passer en ligne ». Pour t’arrêter : « Passer hors ligne ».':
+      'In Drive, tap the big “Go online” button. To stop: “Go offline”.',
+  'Une silhouette blanche bordée d’orange sur la carte : un client proche, hors de ton chemin. Tu peux le prendre si tu le veux.':
+      'A white figure edged in orange on the map: a client nearby, off your way. You can take them if you want.',
+  'Un envoi de ton dossier chauffeur reste à reprendre. Reprends-le pour connaître son résultat.':
+      'A sending of your driver file was interrupted. Resume it to know its result.',
+  'Mon dossier chauffeur':
+      'My driver file',
+  'Ton chauffeur voit seulement ton prénom ou ton surnom. Le changer ne modifie ni ton adresse ni tes droits.':
+      'Your driver only sees your first name or your nickname. Changing it affects neither your address nor your rights.',
+  'Ton chauffeur verra seulement ton prénom ou ton surnom.':
+      'Your driver will only see your first name or your nickname.',
+  'Ce trajet date de plus de 30 jours : écris à l’assistance Ouimoon.':
+      'This trip is more than 30 days old: write to Ouimoon support.',
+  'Tu as atteint la limite de {maxIncidentMessages} messages pour ce signalement. L’assistance Ouimoon te répondra ici.':
+      'You have reached the limit of {maxIncidentMessages} messages for this report. Ouimoon support will answer you here.',
+  'Cette décision est définitive : tu ne peux plus répondre ni la contester. Tu peux écrire à l’assistance Ouimoon par e-mail.':
+      'This decision is final: you can no longer answer or contest it. You can write to Ouimoon support by e-mail.',
+  'Cette décision est définitive : l’assistance a déjà répondu {maxIncidentDecisions} fois. Tu peux écrire à l’assistance Ouimoon par e-mail.':
+      'This decision is final: support has already answered {maxIncidentDecisions} times. You can write to Ouimoon support by e-mail.',
+  'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire à l’assistance Ouimoon par e-mail.':
+      'This decision is final: support has closed this report. You can write to Ouimoon support by e-mail.',
+  'Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.':
+      'Dispute sent to Ouimoon support. The answer will appear in the follow-up below.',
+  'L’assistance Ouimoon examine chaque contestation. Si tu as raison, tu es remboursé, au plus de ce que tu as payé. {window}':
+      'Ouimoon support examines every dispute. If you are right, you are refunded, up to what you paid. {window}',
+  'Ton compte n’a pas pu être lu : vérifie ta connexion, puis touche la flèche en haut à droite.':
+      'Your account could not be read: check your connection, then tap the arrow at the top right.',
+  'Le solde affiché n’est pas encore à jour : touche la flèche en haut à droite.':
+      'The balance shown is not up to date yet: tap the arrow at the top right.',
+  'Argent gardé : pas pu être lu. Touche la flèche en haut à droite.':
+      'Money held: could not be read. Tap the arrow at the top right.',
+  'Un client conteste le paiement d’un de tes trajets : attends la décision de l’assistance Ouimoon, puis reviens ici.':
+      'A client is disputing the payment of one of your trips: wait for the decision of Ouimoon support, then come back here.',
+  'Une opération en cours sur ton compte empêche encore sa suppression. Réessaie plus tard ou écris à l’assistance Ouimoon.':
+      'Something under way on your account still prevents its deletion. Try again later or write to Ouimoon support.',
+  'Pour toi':
+      'For you',
+  'Tu gagnes {driverXaf} F. Réponds vite.':
+      'You earn {driverXaf} F. Answer quickly.',
+  '+ 1 autre en attente':
+      '+ 1 more waiting',
+  '+ {others} autres en attente':
+      '+ {others} more waiting',
+  'Client hors de ton chemin · {places}':
+      'Client off your way · {places}',
+  'Client hors de ton chemin · {places} · à environ {km} km':
+      'Client off your way · {places} · about {km} km away',
+  'Arrêter le guidage':
+      'Stop guidance',
+  'Guidage en cours':
+      'Guidance on',
+  'Messages pas encore lus : nouvel essai dans un instant…':
+      'Messages not read yet: trying again in a moment…',
+  'Passager embarqué : {places}.':
+      'Passenger on board: {places}.',
+  'Passager embarqué : {places}. {advance} F pour ton carburant tout de suite, {rest} F à l’arrivée.':
+      'Passenger on board: {places}. {advance} F for your fuel right away, {rest} F on arrival.',
+  'Demande publiée : 1 chauffeur qui fait ce trajet est prévenu. On te prévient dès qu’un voyage y répond.':
+      'Request published: 1 driver who makes this trip has been told. We will tell you as soon as a trip answers it.',
+  'Demande publiée : {driversAlerted} chauffeurs qui font ce trajet sont prévenus. On te prévient dès qu’un voyage y répond.':
+      'Request published: {driversAlerted} drivers who make this trip have been told. We will tell you as soon as a trip answers it.',
+  'Voyage publié. La liste n’a pas pu être relue : touche la flèche en haut à droite.':
+      'Trip published. The list could not be read again: tap the arrow at the top right.',
+  'Mes signalements':
+      'My reports',
+  '1 chauffeur prévenu':
+      '1 driver told',
+  '{count} chauffeurs prévenus':
+      '{count} drivers told',
+  '{places} · {totalXaf} F · {v1}':
+      '{places} · {totalXaf} F · {v1}',
+  'La voiture et le rendez-vous n’ont pas pu être lus : touche la flèche en haut à droite.':
+      'The car and the meeting point could not be read: tap the arrow at the top right.',
+  'Départ {when} · trajet {trip} · {state} · places libres : {free} sur {seats}':
+      'Departure {when} · trip {trip} · {state} · free seats: {free} of {seats}',
+  'à payer':
+      'to pay',
+  'payée':
+      'paid',
+  'à bord':
+      'on board',
+  'Pour {places} à bord : versés quand le passager confirme son arrivée, ou 4 h après s’il ne dit rien.':
+      'For {places} on board: paid when the passenger confirms the arrival, or 4 h later if they say nothing.',
+  'Complet':
+      'Full',
+  'Places payées sans code : {seats}. Demande-le avant de partir : sans lui, tu ne reçois rien. Un passager n’est pas venu ? Démarre le voyage ici, attends 10 min après l’heure prévue, puis déclare-le absent.':
+      'Paid seats without a code: {seats}. Ask for it before leaving: without it, you receive nothing. A passenger did not come? Start the trip here, wait 10 min after the planned time, then declare them absent.',
 };

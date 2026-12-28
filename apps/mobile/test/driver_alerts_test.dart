@@ -125,9 +125,9 @@ void main() {
     expect(gateway.asked.single.$3, 'Douala');
     expect(gateway.asked.single.$4, DateTime(today.year, today.month, today.day + 1));
     expect(gateway.asked.single.$5, 3);
-    expect(find.textContaining('2 chauffeur(s) qui font ce trajet sont prévenus'), findsOneWidget);
+    expect(find.textContaining('2 chauffeurs qui font ce trajet sont prévenus'), findsOneWidget);
     expect(find.text('Kribi → Douala'), findsOneWidget);
-    expect(find.textContaining('3 place(s) · 2 chauffeur(s) prévenu(s)'), findsOneWidget);
+    expect(find.textContaining('3 places · 2 chauffeurs prévenus'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
     await settle(tester);

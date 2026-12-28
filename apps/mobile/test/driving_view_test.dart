@@ -161,7 +161,7 @@ void main() {
     final at = TimeOfDay.fromDateTime(DateTime.now().add(const Duration(seconds: 161)));
     expect(find.textContaining(RegExp('${at.hour}:|${at.hour.toString().padLeft(2, '0')}:')), findsOneWidget, reason: 'the arrival time');
     expect(find.text('Awa'), findsOneWidget, reason: 'the next stop');
-    expect(find.text('Arrêter le suivi'), findsNothing, reason: 'the whole panel is put away');
+    expect(find.text('Arrêter le guidage'), findsNothing, reason: 'the whole panel is put away');
     expect(find.text('Position envoyée à'), findsNothing);
     final bar = tester.getRect(find.byKey(const Key('barre-conduite')));
     expect(bar.height, lessThan(844 * 0.2), reason: 'the map keeps the screen: $bar');
@@ -173,21 +173,21 @@ void main() {
     await _open(tester);
     await tester.tap(find.text('Awa'));
     await settle(tester);
-    for (final label in ['Arrêter le suivi', 'Aller chercher Awa', 'Je suis arrivé au départ']) {
+    for (final label in ['Arrêter le guidage', 'Aller chercher Awa', 'Je suis arrivé au départ']) {
       await tester.ensureVisible(find.text(label).first);
       expect(find.text(label), findsWidgets, reason: label);
     }
     await tester.tap(find.byTooltip('Réduire le panneau de conduite'));
     await settle(tester);
-    expect(find.text('Arrêter le suivi'), findsNothing);
+    expect(find.text('Arrêter le guidage'), findsNothing);
     await tester.fling(find.text('Awa'), const Offset(0, -120), 800);
     await settle(tester);
-    expect(find.text('Arrêter le suivi'), findsOneWidget, reason: 'dragged up');
+    expect(find.text('Arrêter le guidage'), findsOneWidget, reason: 'dragged up');
     await tester.binding.handlePopRoute();
     await settle(tester);
-    expect(find.text('Arrêter le suivi'), findsNothing, reason: 'the back button of the phone closes the panel first');
+    expect(find.text('Arrêter le guidage'), findsNothing, reason: 'the back button of the phone closes the panel first');
     expect(find.text('suivi'), findsOneWidget);
-    await tester.tap(find.byTooltip('Arrêter le suivi'));
+    await tester.tap(find.byTooltip('Arrêter le guidage'));
     await settle(tester);
     expect(find.text('carte'), findsOneWidget, reason: 'out of navigation in one touch');
     expect(find.text('Démarrer le trajet'), findsOneWidget);
@@ -200,7 +200,7 @@ void main() {
       await _open(tester, size: size, text: text);
       _reachable(tester, find.byKey(const Key('urgence')), 'Urgence');
       _reachable(tester, find.byType(RoadReportButton), 'signalement');
-      _reachable(tester, find.byTooltip('Arrêter le suivi'), 'sortie du suivi');
+      _reachable(tester, find.byTooltip('Arrêter le guidage'), 'sortie du suivi');
       _reachable(tester, _open1, 'panneau');
       _reachable(tester, _button('Je suis arrivé au départ'), 'arrivé');
       // Nothing over the way ahead: the middle of the map is free.
@@ -238,7 +238,7 @@ void main() {
     await settle(tester);
     await typeBoardingCode(tester, '048213');
     expect(server.driverCalls, contains('action:board:048213'));
-    expect(find.text('Arrêter le suivi'), findsNothing, reason: 'the client is in: back to the road');
+    expect(find.text('Arrêter le guidage'), findsNothing, reason: 'the client is in: back to the road');
     expect(find.text('Arrivée'), findsOneWidget, reason: 'the next stop');
     expect(find.textContaining('2,2 km'), findsOneWidget);
     await tester.tap(_button('Terminer la course'));
@@ -341,7 +341,7 @@ void main() {
     expect(find.text('suivi'), findsOneWidget);
     expect(find.byType(FloatingTabs), findsNothing);
     expect(tester.getRect(find.byKey(const Key('barre-conduite'))).bottom, 844);
-    await tester.tap(find.byTooltip('Arrêter le suivi'));
+    await tester.tap(find.byTooltip('Arrêter le guidage'));
     await settle(tester);
     expect(find.byType(FloatingTabs), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -352,7 +352,7 @@ void main() {
     addTearDown(() => appLanguage.value = AppLanguage.fr);
     await _open(tester);
     expect(find.byTooltip('Open the driving panel'), findsOneWidget);
-    expect(find.byTooltip('Stop following'), findsOneWidget);
+    expect(find.byTooltip('Stop guidance'), findsOneWidget);
     expect(find.textContaining('1.1 km'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
   });

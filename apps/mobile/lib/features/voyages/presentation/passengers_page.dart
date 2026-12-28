@@ -62,18 +62,34 @@ class _PassengersPageState extends State<PassengersPage> {
     };
   }
 
+  /// Who is on board and who is missing, before a word is read.
+  Widget _stateIcon(String state) {
+    final scheme = Theme.of(context).colorScheme;
+    return switch (state) {
+      'awaiting_payment' => Icon(Icons.hourglass_top_rounded, color: scheme.onSurfaceVariant),
+      'confirmed' => Icon(Icons.person_pin_circle_outlined, color: scheme.onSurface),
+      'no_show' => Icon(Icons.person_off_outlined, color: scheme.error),
+      _ => Icon(Icons.check_circle, color: successColor(scheme)),
+    };
+  }
+
+  Outcome _outcome = Outcome.told;
+
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
-    setState(() { _busy = true; _message = null; });
+    setState(() { _busy = true; _message = null; _outcome = Outcome.told; });
     try {
       await action();
     } on PhotoProblem catch (problem) {
       // Founder, 15 December 2026: no absence in a voyage not started in time, nor after a report of the passenger. The same
       // words for both: a report read by the assistance alone stays unknown to the driver.
       if (mounted) {
-        setState(() => _message = problem.code == 'NOT_ON_ROAD'
-            ? tr('Cette absence ne peut pas être déclarée ici : l’assistance Ouimoon règle cette place. Si la voiture n’est pas encore partie, touche d’abord « Démarrer le voyage ».')
-            : voyageProblemText(problem));
+        setState(() {
+          _outcome = Outcome.bad;
+          _message = problem.code == 'NOT_ON_ROAD'
+              ? tr('Cette absence ne peut pas être déclarée ici : l’assistance Ouimoon règle cette place. Si la voiture n’est pas encore partie, touche d’abord « Démarrer le voyage ».')
+              : voyageProblemText(problem);
+        });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -97,12 +113,13 @@ class _PassengersPageState extends State<PassengersPage> {
       return;
     }
     _code.clear();
-    _message = tr('Passager embarqué : {seats} place(s).', {'seats': passenger.seats});
+    _outcome = Outcome.good;
+    _message = tr('Passager embarqué : {places}.', {'places': seatsText(passenger.seats)});
     await _load();
     final advance = _passengers?.where((p) => p.reservationId == passenger.reservationId).firstOrNull?.arrival?.advanceXaf;
     if (advance != null && mounted) {
-      setState(() => _message = tr('Passager embarqué : {seats} place(s). {advance} F pour ton carburant tout de suite, {rest} F à l’arrivée.',
-          {'seats': passenger.seats, 'advance': advance, 'rest': passenger.driverXaf! - advance}));
+      setState(() => _message = tr('Passager embarqué : {places}. {advance} F pour ton carburant tout de suite, {rest} F à l’arrivée.',
+          {'places': seatsText(passenger.seats), 'advance': advance, 'rest': passenger.driverXaf! - advance}));
     }
   });
 
@@ -120,7 +137,7 @@ class _PassengersPageState extends State<PassengersPage> {
 
   /// Founder, 15 December 2026 (« Oui, corrige »): it takes the passenger's money, so never at the first touch.
   Future<void> _confirmNoShow(PassengerView p) async {
-    final who = tr('{v1} · {seats} place(s)', {'v1': _section(p), 'seats': p.seats});
+    final who = '${_section(p)} · ${seatsText(p.seats)}';
     final ok = await askBefore(context, title: tr('Déclarer ce passager absent ?'),
         text: '$who\n\n${tr('Attends-le au rendez-vous 10 min après l’heure prévue, voyage démarré et position allumée : Ouimoon le vérifie. 30 % du prix sont retenus et le reste lui est remboursé. Il peut contester pendant 48 h. Ensuite, tu ne pourras plus le faire monter.')}',
         keep: tr('Retour'), act: tr('Déclarer absent'));
@@ -131,6 +148,7 @@ class _PassengersPageState extends State<PassengersPage> {
     final session = widget.login.session, client = widget.login.clientInstance;
     if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
     final result = await _gateway.markNoShow(session, client, widget.voyage.voyageId, p.reservationId);
+    _outcome = Outcome.good;
     _message = tr('Passager déclaré absent : 30 % retenus, {driverXaf} F pour toi, le reste lui est remboursé.', {'driverXaf': result.driverXaf});
     await _load();
   });
@@ -188,7 +206,8 @@ class _PassengersPageState extends State<PassengersPage> {
         for (final p in passengers ?? const <PassengerView>[])
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(tr('{v1} · {seats} place(s)', {'v1': _section(p), 'seats': p.seats})),
+            leading: _stateIcon(p.state),
+            title: Text('${_section(p)} · ${seatsText(p.seats)}'),
             subtitle: Text(switch (p.state) {
               'awaiting_payment' => tr('En attente de paiement'),
               'confirmed' => tr('Payé, à embarquer'),
@@ -196,7 +215,7 @@ class _PassengersPageState extends State<PassengersPage> {
               _ => _boarded(p),
             }),
             trailing: p.state == 'confirmed'
-                ? TextButton(onPressed: _busy ? null : () => _confirmNoShow(p), child: Text(tr('Absent')))
+                ? TextButton(onPressed: _busy ? null : () => _confirmNoShow(p), child: Text(tr('Déclarer absent')))
                 : null,
           ),
       ]),
@@ -206,7 +225,7 @@ class _PassengersPageState extends State<PassengersPage> {
         if (_message != null)
           Material(color: Theme.of(context).colorScheme.surfaceContainerHigh,
               child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: Semantics(liveRegion: true, child: Text(_message!))))),
+                  child: Semantics(liveRegion: true, child: OutcomeLine(_message!, _outcome))))),
       ]),
     );
   }

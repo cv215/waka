@@ -74,7 +74,7 @@ void main() {
     expect(find.textContaining('Ton chauffeur arrive'), findsOneWidget);
     expect(find.text('Avant'), findsOneWidget);
     expect(find.textContaining('370 F · Terminée'), findsOneWidget);
-    expect(find.textContaining('4625 F · Annulée · remboursé 4625 F'), findsOneWidget);
+    expect(find.textContaining('4 625 F · Annulée · remboursé 4 625 F'), findsOneWidget);
     await tester.tap(find.text('En cours'));
     await settle(tester);
     expect(find.text('carte des courses'), findsOneWidget, reason: 'the ride opens on the map tab');
@@ -98,7 +98,7 @@ void main() {
     await settle(tester);
     expect(find.text('Chauffeur particulier · actif'), findsOneWidget, reason: 'the profile in service, under the name');
     expect(find.text('Mon profil chauffeur'), findsOneWidget);
-    expect(find.text('3200 F'), findsOneWidget, reason: 'credit and earnings beside « Mon argent »');
+    expect(find.text('3 200 F'), findsOneWidget, reason: 'credit and earnings beside « Mon argent »');
     await tester.tap(find.text('Apparence'));
     await settle(tester);
     addTearDown(() => wakaThemeChoice.value = WakaThemeChoice.dark);

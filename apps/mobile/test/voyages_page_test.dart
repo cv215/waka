@@ -297,12 +297,12 @@ void main() {
   testWidgets('réserver le trajet complet : prix du chauffeur, paiement demandé dans les 3 minutes', (tester) async {
     final (login, gateway) = await show(tester);
     expect(find.text('Yaoundé – Edéa – Douala'), findsOneWidget);
-    expect(find.text('6000 F'), findsOneWidget, reason: 'the whole trip, on the card');
-    expect(find.textContaining('Paul · Toyota Hiace · 4 place(s)'), findsOneWidget);
+    expect(find.text('6 000 F'), findsOneWidget, reason: 'the whole trip, on the card');
+    expect(find.textContaining('Paul · Toyota Hiace · 4 places'), findsOneWidget);
     await tester.tap(find.text('Yaoundé – Edéa – Douala'));
     await tester.pumpAndSettle();
-    expect(find.text('Total : 6000 F (6000 F la place).'), findsOneWidget);
-    await tester.tap(find.text('Réserver · 6000 F'));
+    expect(find.text('Total : 6 000 F (6 000 F la place).'), findsOneWidget);
+    await tester.tap(find.text('Réserver · 6 000 F'));
     await settle(tester);
     expect(gateway.reserved.single, endsWith(':0-2:1'));
     expect(find.textContaining('Tes places sont gardées 3 minutes : paie maintenant.'), findsOneWidget);
@@ -341,7 +341,7 @@ void main() {
     expect(find.textContaining('Gratuit jusqu’à 12 h avant le départ'), findsOneWidget);
     await tester.tap(find.text('Annuler la réservation'));
     await settle(tester);
-    expect(find.text('Réservation annulée : 10200 F remboursés (frais 15 %).'), findsOneWidget);
+    expect(find.text('Réservation annulée : 10 200 F remboursés (frais 15 %).'), findsOneWidget);
     expect(find.textContaining('482913'), findsNothing, reason: 'a cancelled reservation no longer shows its code');
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -380,12 +380,12 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Mes réservations'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('confirmée'), findsOneWidget);
+    expect(find.textContaining(' · payée'), findsOneWidget);
     gateway.reservations..clear()..add({...booked, 'state': 'boarded', 'boardingCode': null});
     await tester.pump(const Duration(seconds: 30));
     await settle(tester);
-    expect(find.textContaining('confirmée'), findsNothing);
-    expect(find.textContaining('embarqué'), findsOneWidget);
+    expect(find.textContaining(' · payée'), findsNothing);
+    expect(find.textContaining(' · à bord'), findsOneWidget);
     expect(find.textContaining('Code d’embarquement'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -635,7 +635,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Passagers'));
     await settle(tester);
-    expect(find.text('Yaoundé – Douala · 2 place(s)'), findsOneWidget);
+    expect(find.text('Yaoundé – Douala · 2 places'), findsOneWidget);
     expect(find.text('Payé, à embarquer'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '111111');
     await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
@@ -644,8 +644,8 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '482913');
     await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
     await settle(tester);
-    expect(find.text('Passager embarqué : 2 place(s).'), findsOneWidget);
-    expect(find.text('Embarqué · 10800 F pour toi'), findsOneWidget);
+    expect(find.text('Passager embarqué : 2 places.'), findsOneWidget);
+    expect(find.text('Embarqué · 10 800 F pour toi'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -662,7 +662,7 @@ void main() {
     // Founder, 15 December 2026: not from a car that never left, nor when the passenger reported a problem.
     // One neutral answer: a confidential report is never revealed to the driver.
     gateway.absentProblem = const PhotoProblem(PhotoFailure.notEditable, 'NOT_ON_ROAD');
-    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.tap(find.widgetWithText(TextButton, 'Déclarer absent'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Déclarer absent'));
     await settle(tester);
@@ -670,19 +670,19 @@ void main() {
     expect(find.textContaining('signalé'), findsNothing);
     gateway.absentProblem = null;
     // Founder, 15 December 2026: nothing leaves at the first touch, and « Retour » changes nothing.
-    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.tap(find.widgetWithText(TextButton, 'Déclarer absent'));
     await tester.pumpAndSettle();
     expect(find.text('Déclarer ce passager absent\u00a0?'), findsOneWidget);
     expect(find.textContaining('30 % du prix sont retenus'), findsOneWidget);
     await tester.tap(find.text('Retour'));
     await settle(tester);
     expect(gateway.absents, isEmpty);
-    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.tap(find.widgetWithText(TextButton, 'Déclarer absent'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Déclarer absent'));
     await settle(tester);
     expect(gateway.absents, hasLength(1));
-    expect(find.text('Passager déclaré absent : 30 % retenus, 1800 F pour toi, le reste lui est remboursé.'), findsOneWidget);
+    expect(find.text('Passager déclaré absent : 30 % retenus, 1 800 F pour toi, le reste lui est remboursé.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -743,7 +743,7 @@ void main() {
         gateway.msg('decision', 'assistance', 'Rappel envoyé.', decision: 'driver_warning')]));
     await tester.tap(find.byIcon(Icons.refresh));
     await settle(tester);
-    await tester.tap(find.text('Incidents'));
+    await tester.tap(find.text('Mes signalements'));
     await tester.pumpAndSettle();
     expect(find.text('Assistance Ouimoon – décision : Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, 'Contester'));
@@ -766,9 +766,9 @@ void main() {
     gateway.messageProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'MESSAGE_LIMIT_REACHED');
     await tester.tap(find.byIcon(Icons.refresh));
     await settle(tester);
-    await tester.tap(find.text('Incidents'));
+    await tester.tap(find.text('Mes signalements'));
     await tester.pumpAndSettle();
-    const limit = 'Tu as atteint la limite de 20 messages pour ce signalement. Le service client te répondra ici.';
+    const limit = 'Tu as atteint la limite de 20 messages pour ce signalement. L’assistance Ouimoon te répondra ici.';
     for (final (button, words) in [('Répondre', 'Le chauffeur ne m’a toujours pas rappelé.'), ('Contester', 'Le rappel ne suffit pas.')]) {
       await tester.tap(find.widgetWithText(TextButton, button));
       await tester.pumpAndSettle();
@@ -805,7 +805,7 @@ void main() {
     gateway.messageProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'TEXT_TOO_LONG');
     await tester.tap(find.byIcon(Icons.refresh));
     await settle(tester);
-    await tester.tap(find.text('Incidents'));
+    await tester.tap(find.text('Mes signalements'));
     await tester.pumpAndSettle();
     const tooLong = 'Message trop long : 1\u202f000 caractères au plus (moins avec des émojis).';
     for (final button in ['Répondre', 'Contester']) {
@@ -826,8 +826,8 @@ void main() {
   });
 
   // Review 8, M-1 (founder, 6 December 2026): a final decision closes the follow-up; after twenty decisions, his words.
-  const closedByAgent = 'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire au support par e-mail.';
-  const closedAfter20 = 'Cette décision est définitive : l’assistance a déjà répondu 20 fois. Tu peux écrire au support par e-mail.';
+  const closedByAgent = 'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire à l’assistance Ouimoon par e-mail.';
+  const closedAfter20 = 'Cette décision est définitive : l’assistance a déjà répondu 20 fois. Tu peux écrire à l’assistance Ouimoon par e-mail.';
 
   testWidgets('Incidents : une décision définitive ferme le suivi, sans « Répondre » ni « Contester »', (tester) async {
     final (login, gateway) = await show(tester);
@@ -835,7 +835,7 @@ void main() {
       gateway.msg('decision', 'assistance', 'Rappel envoyé.', decision: 'driver_warning')]), 'decisionFinal': true});
     await tester.tap(find.byIcon(Icons.refresh));
     await settle(tester);
-    await tester.tap(find.text('Incidents'));
+    await tester.tap(find.text('Mes signalements'));
     await tester.pumpAndSettle();
     expect(find.text(closedByAgent), findsOneWidget, reason: 'closed by the agent at the first decision');
     expect(find.textContaining('· décision définitive'), findsOneWidget);
@@ -846,7 +846,7 @@ void main() {
       for (var n = 0; n < 20; n++) gateway.msg('decision', 'assistance', null, decision: 'no_action')]), 'decisionFinal': true});
     await tester.tap(find.byIcon(Icons.refresh));
     await settle(tester);
-    await tester.tap(find.text('Incidents'));
+    await tester.tap(find.text('Mes signalements'));
     await tester.pumpAndSettle();
     expect(find.text(closedAfter20), findsOneWidget);
     expect(find.text(closedByAgent), findsNothing);
@@ -861,7 +861,7 @@ void main() {
       gateway.msg('decision', 'assistance', 'Rappel envoyé.', decision: 'driver_warning')]));
     await tester.tap(find.byIcon(Icons.refresh));
     await settle(tester);
-    await tester.tap(find.text('Incidents'));
+    await tester.tap(find.text('Mes signalements'));
     await tester.pumpAndSettle();
     // Meanwhile the assistance answered for the twentieth time: the server refuses the contest (409 DECISION_FINAL).
     gateway.messageProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'DECISION_FINAL');

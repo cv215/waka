@@ -190,7 +190,7 @@ class _SignInPageState extends State<SignInPage> {
                           MaterialPageRoute<void>(builder: (_) => DriverApplicationPage(flow: _flow)),
                         ),
                   icon: const Icon(Icons.badge_outlined),
-                  label: Text(tr('Ma candidature chauffeur')),
+                  label: Text(tr('Mon dossier chauffeur')),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.gateway is VoyageGateway)
                 TextButton.icon(
@@ -220,7 +220,7 @@ class _SignInPageState extends State<SignInPage> {
                           MaterialPageRoute<void>(builder: (_) => DriverRidePage(login: _flow)),
                         ),
                   icon: const Icon(Icons.drive_eta_outlined),
-                  label: Text(tr('Mode chauffeur')),
+                  label: Text(tr('Conduire')),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.gateway is PaymentGateway)
                 TextButton.icon(
@@ -259,7 +259,7 @@ class _SignInPageState extends State<SignInPage> {
                       : () => Navigator.of(context).push<void>(
                           MaterialPageRoute<void>(builder: (_) => DriverAccessPage(login: _flow)),
                         ),
-                  icon: const Icon(Icons.verified_user_outlined),
+                  icon: const Icon(Icons.directions_car_outlined),
                   label: Text(tr('Mon accès chauffeur')),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.profileGateway != null && !_profileUnread) ...[
@@ -278,7 +278,7 @@ class _SignInPageState extends State<SignInPage> {
                   ),
                   Text(appVariant == AppVariant.driver
                       ? tr('Tes clients voient ton prénom. Il ne change ni ton adresse ni tes droits.')
-                      : tr('Ton chauffeur voit ce nom. Il ne change ni ton adresse ni tes droits.')),
+                      : tr('Ton chauffeur voit seulement ton prénom ou ton surnom. Le changer ne modifie ni ton adresse ni tes droits.')),
                 ],
                 if (_flow.profileNeedsReview || _flow.profile == null)
                   OutlinedButton(onPressed: _flow.busy ? null : () async { await _flow.refreshProfile(); if (mounted) _profileName.text = _flow.profile?.displayName ?? ''; }, child: Text(tr('Relire mon profil'))),

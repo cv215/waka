@@ -168,15 +168,6 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
     final failure => rideMessage(failure),
   };
 
-  static String francs(int amount) {
-    final digits = amount.toString(), out = StringBuffer();
-    for (var i = 0; i < digits.length; i++) {
-      if (i > 0 && (digits.length - i) % 3 == 0) out.write(' ');
-      out.write(digits[i]);
-    }
-    return '$out F';
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -243,7 +234,7 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
         ],
         const SizedBox(height: 16),
         Row(children: [
-          Expanded(child: Text(_people == 1 ? tr('Une personne') : '$_people personnes', style: theme.textTheme.titleMedium)),
+          Expanded(child: Text(_people == 1 ? tr('Une personne') : tr('{n} personnes', {'n': _people}), style: theme.textTheme.titleMedium)),
           IconButton.outlined(
             tooltip: tr('Une personne de moins'),
             onPressed: _busy || _people <= 1 ? null : () => _changePeople(_people - 1),

@@ -91,13 +91,20 @@ class _VehicleConditionPageState extends State<VehicleConditionPage> {
             : view.validatedLevel != null
                 ? (tr('Validé : {level}', {'level': vehicleConditionName(view.validatedLevel!)}), tr('C’est ce que voient tes clients pendant la course.'))
                 : (tr('Pas encore classée'), tr('Choisis le niveau qui décrit vraiment ta voiture.'));
+    // Being read, refused, validated or not classed: seen before the words are read.
+    final sign = view.pendingLevel != null ? Icons.hourglass_top_rounded : view.refusedLevel != null ? Icons.cancel
+        : view.validatedLevel != null ? Icons.check_circle : Icons.directions_car_outlined;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(tr('État de ma voiture'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.75))),
-        Semantics(header: true, child: Text(label,
-            style: theme.textTheme.headlineSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w700))),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(top: 3), child: Icon(sign, color: scheme.onPrimary, size: 26)),
+          const SizedBox(width: 10),
+          Expanded(child: Semantics(header: true, child: Text(label,
+              style: theme.textTheme.headlineSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w700)))),
+        ]),
         const SizedBox(height: 6),
         Text(detail, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.85))),
       ]),

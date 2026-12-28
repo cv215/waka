@@ -269,8 +269,8 @@ void main() {
     for (final (code, report, dispute) in [
       ('NOT_REPORTABLE', 'Tu pourras signaler un problème une fois le trajet payé.',
           'Ce trajet n’a pas été payé : il n’y a pas de paiement à contester.'),
-      ('REPORT_WINDOW_CLOSED', 'Ce trajet date de plus de 30 jours : écris au service client.',
-          'Ce trajet date de plus de 30 jours : écris au service client.'),
+      ('REPORT_WINDOW_CLOSED', 'Ce trajet date de plus de 30 jours : écris à l’assistance Ouimoon.',
+          'Ce trajet date de plus de 30 jours : écris à l’assistance Ouimoon.'),
     ]) {
       final (client, _) = await _serve(422, {'code': code});
       PhotoProblem? problem;
@@ -501,7 +501,7 @@ void main() {
     await tester.pump();
     for (final (code, words) in [
       ('NOT_REPORTABLE', 'Tu pourras signaler un problème une fois le trajet payé.'),
-      ('REPORT_WINDOW_CLOSED', 'Ce trajet date de plus de 30 jours : écris au service client.'),
+      ('REPORT_WINDOW_CLOSED', 'Ce trajet date de plus de 30 jours : écris à l’assistance Ouimoon.'),
     ]) {
       server.reportProblem = PhotoProblem(PhotoFailure.invalidResponse, code);
       await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
@@ -555,8 +555,8 @@ void main() {
       ('370 F · Terminée', true),
       ('740 F · Terminée', false),
       ('555 F · Absent au départ', false),
-      ('1110 F · Terminée', true),
-      ('12000 F · Terminée', true),
+      ('1 110 F · Terminée', true),
+      ('12 000 F · Terminée', true),
     ]) {
       await _openLine(tester, line);
       expect(find.text('Signaler un problème'), findsOneWidget, reason: line);
@@ -590,7 +590,7 @@ void main() {
     await tester.pump();
     await _tapText(tester, 'Envoyer la contestation');
     expect(server.reports.single, ('a1111111-2222-4333-8444-555555555555', 'payment', 'Motif : Payé deux fois\n$_extra', 'ride', true));
-    expect(find.text('Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget);
+    expect(find.text('Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget);
     expect(find.text('Suivi'), findsOneWidget);
     expect(find.text('Paiement · en examen'), findsOneWidget, reason: 'the dispute in the same follow-up as the other incidents');
     await _close(tester, login);
@@ -636,14 +636,14 @@ void main() {
     expect(find.text('Retard · en examen'), findsOneWidget);
     expect(find.text('Contester le paiement'), findsOneWidget, reason: 'a problem report never hides the dispute');
     await _dispute(tester, 'Payé deux fois');
-    expect(find.text('Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget);
+    expect(find.text('Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget);
     expect(find.text('Retard · en examen'), findsOneWidget);
     expect(find.text('Paiement · en examen'), findsOneWidget, reason: 'both in the same follow-up');
     await _back(tester);
     // The payment first, then a problem on the other ride.
     await _openLine(tester, '740 F · Terminée');
     await _dispute(tester, 'Le chauffeur a demandé plus');
-    expect(find.text('Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget);
+    expect(find.text('Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget);
     expect(find.text('Signaler un problème'), findsOneWidget, reason: 'a dispute never hides the quick report');
     await _quickReport(tester, 'Objet oublié', _lostBag);
     expect(find.text('Signalement envoyé à l’assistance Ouimoon.'), findsOneWidget);
@@ -706,7 +706,7 @@ void main() {
     expect(find.text('Retard · en examen'), findsOneWidget);
     expect(find.text('Véhicule · en examen'), findsNothing, reason: 'nothing new was opened');
     await _dispute(tester, 'Payé deux fois');
-    expect(find.text('Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget,
+    expect(find.text('Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget,
         reason: 'the report already there is of the other class');
     await _dispute(tester, 'Montant différent du prix affiché');
     expect(find.text(disputeCompletedText), findsOneWidget);
@@ -724,7 +724,7 @@ void main() {
     IncidentView view(String category, {bool? existing}) =>
         IncidentView.parse({..._incident(category), 'existing': ?existing, if (existing == true) 'idempotentReplay': true});
     const other = 'Tu as déjà un signalement en cours pour ce trajet : l’assistance Ouimoon le suit. Écris-lui dans son suivi.';
-    const disputed = 'Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.';
+    const disputed = 'Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.';
     expect(reportSentText(view('delay', existing: false), 'delay'), 'Signalement envoyé à l’assistance Ouimoon.');
     expect(reportSentText(view('delay', existing: true), 'vehicle'), reportCompletedText);
     expect(reportSentText(view('payment', existing: true), 'vehicle'), other,
@@ -785,7 +785,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
     await settle(tester);
     expect(server.sentMessages, ['reply:Il ne m’a toujours pas rappelé.']);
-    expect(find.text('Tu as atteint la limite de 20 messages pour ce signalement. Le service client te répondra ici.'),
+    expect(find.text('Tu as atteint la limite de 20 messages pour ce signalement. L’assistance Ouimoon te répondra ici.'),
         findsOneWidget);
     expect(find.text('Réponse envoyée.'), findsNothing);
     expect(find.text('Retard · en examen'), findsOneWidget, reason: 'the follow-up stays');
@@ -881,7 +881,7 @@ void main() {
       ('370 F · Terminée', open),
       ('740 F · Terminée', null),
       ('555 F · Terminée', null),
-      ('1110 F · Terminée', older),
+      ('1 110 F · Terminée', older),
     ]) {
       await _openLine(tester, line);
       expect(find.text('Signaler un problème'), findsOneWidget, reason: line);
@@ -900,7 +900,7 @@ void main() {
     expect(find.textContaining('48\u202fh'), findsNothing);
     await _back(tester);
     await _back(tester);
-    await _openLine(tester, '12000 F · Terminée');
+    await _openLine(tester, '12 000 F · Terminée');
     await _tapText(tester, 'Contester le paiement');
     expect(find.textContaining('Un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet'), findsOneWidget);
     server.reportProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'DISPUTE_WINDOW_CLOSED');
@@ -925,16 +925,16 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Activité'));
     await settle(tester);
-    await _openLine(tester, '12000 F · Terminée');
+    await _openLine(tester, '12 000 F · Terminée');
     expect(find.text('Contester le paiement'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('delai-contestation'))).data, contains(doualaHour(until)));
     await _back(tester);
     server.deadline = now.subtract(const Duration(minutes: 1));
-    await _openLine(tester, '12000 F · Terminée');
+    await _openLine(tester, '12 000 F · Terminée');
     expect(find.text('Contester le paiement'), findsNothing, reason: 'closed by the server');
     await _back(tester);
     server..deadline = until..cuts = 1;
-    await _openLine(tester, '12000 F · Terminée');
+    await _openLine(tester, '12 000 F · Terminée');
     expect(find.text('Contester le paiement'), findsNothing, reason: 'the network is cut');
     await tester.pump(const Duration(seconds: 31));
     await settle(tester);
@@ -991,10 +991,10 @@ void main() {
       for (var n = 0; n < decisions; n++) _message('decision', 'assistance', null, decision: 'no_action'),
     ]});
     expect(incidentFinalText(closed(1)),
-        'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire au support par e-mail.');
+        'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire à l’assistance Ouimoon par e-mail.');
     expect(incidentFinalText(closed(2)), incidentFinalText(closed(1)));
     expect(incidentFinalText(closed(20)),
-        'Cette décision est définitive : l’assistance a déjà répondu 20 fois. Tu peux écrire au support par e-mail.');
+        'Cette décision est définitive : l’assistance a déjà répondu 20 fois. Tu peux écrire à l’assistance Ouimoon par e-mail.');
     expect(incidentRefusalText(const PhotoProblem(PhotoFailure.invalidResponse, 'DECISION_FINAL')), incidentFinalAnyText);
   });
 
@@ -1020,7 +1020,7 @@ void main() {
     await _quickReport(tester, 'Retard', 'Le chauffeur est arrivé avec 40 minutes de retard.');
     expect(find.byKey(const Key('reponse-contestation')), findsNothing, reason: 'a problem report has no 24 h answer');
     await _dispute(tester, 'Payé deux fois');
-    expect(find.text('Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget);
+    expect(find.text('Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('reponse-contestation'))).data, 'Réponse sous 24\u202fh.',
         reason: 'a server that does not send the deadline');
     // The server now sends the deadline: it is shown in Douala time.

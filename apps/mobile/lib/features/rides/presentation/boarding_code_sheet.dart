@@ -108,7 +108,7 @@ class _BoardingCodeState extends State<_BoardingCode> {
       Padding(padding: const EdgeInsets.only(top: 6), child: Semantics(liveRegion: true, child: Text(_refusal!, textAlign: TextAlign.center,
           style: TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w600)))),
       if (widget.onHelp != null)
-        Center(child: TextButton.icon(onPressed: widget.onHelp, icon: const Icon(Icons.flag_outlined), label: Text(tr('Signaler un problème')))),
+        Center(child: TextButton.icon(onPressed: widget.onHelp, icon: const Icon(Icons.report_outlined), label: Text(tr('Signaler un problème')))),
     ],
   ];
 

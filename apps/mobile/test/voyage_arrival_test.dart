@@ -269,7 +269,7 @@ void main() {
 
   testWidgets('le chauffeur fixe le rendez-vous, voit l’argent bloqué, et reçoit l’avance à la montée', (tester) async {
     final gateway = await passengers(tester, (_) {});
-    expect(find.text('7560 F bloqués pour toi'), findsOneWidget);
+    expect(find.text('7 560 F bloqués pour toi'), findsOneWidget);
     await tester.tap(find.text('Préciser').first);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'Agence Mvan');
@@ -281,8 +281,8 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '482913');
     await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
     await settle(tester);
-    expect(find.text('Passager embarqué : 2 place(s). 3240 F pour ton carburant tout de suite, 7560 F à l’arrivée.'), findsOneWidget);
-    expect(find.text('À bord · 3240 F reçus, 7560 F à l’arrivée'), findsOneWidget);
+    expect(find.text('Passager embarqué : 2 places. 3 240 F pour ton carburant tout de suite, 7 560 F à l’arrivée.'), findsOneWidget);
+    expect(find.text('À bord · 3 240 F reçus, 7 560 F à l’arrivée'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

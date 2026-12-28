@@ -12,7 +12,7 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/driving_view.dart';
-import 'package:waka_mobile/features/rides/presentation/road_reports.dart' show metresBetween;
+import 'package:waka_mobile/features/rides/presentation/road_reports.dart' show RoadMarks, metresBetween;
 
 /// Stands in for Google's map: keeps the markers it is given and the camera moves it is asked, and tells the camera's
 /// place back as the real one does.
@@ -101,6 +101,31 @@ Widget page({RidePoint? driver, bool aboard = false, bool follow = false, double
     ));
 
 void main() {
+  // Founder, 28 December 2026: « la nature du problème en un regard ».
+  testWidgets('carte Google : un signe par type d’alerte, avec ou sans « ? », et chaque signe ouvre la sienne', (tester) async {
+    final map = RecordedMap(), before = GoogleMapsFlutterPlatform.instance;
+    GoogleMapsFlutterPlatform.instance = map;
+    addTearDown(() => GoogleMapsFlutterPlatform.instance = before);
+    final reports = [
+      for (final (i, kind) in roadReportKinds.indexed)
+        for (final sure in [true, false])
+          RoadReportView('$kind-$sure', kind, off(pickup, north: 100.0 * i, east: sure ? 0 : 60), sure, sure ? 2 : 1,
+              DateTime.utc(2026, 12, 28, 18), false),
+    ];
+    final opened = <String>[];
+    await tester.pumpWidget(RoadMarks(reports: reports, onTap: (r) => opened.add(r.reportId), child: page(driver: pickup, still: true)));
+    Set<String> icons() => {for (final r in reports) map.marker('route-${r.reportId}').icon.toJson().toString()};
+    // While they are drawn, a pin of the sign's own colour.
+    expect(icons(), hasLength(roadReportKinds.length));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 600)));
+    await tester.pump();
+    expect(map.marker('route-traffic-true').icon, isA<BytesMapBitmap>());
+    expect(icons(), hasLength(reports.length), reason: 'no two of them alike');
+    for (final r in reports) { map.marker('route-${r.reportId}').onTap!(); }
+    expect(opened, [for (final r in reports) r.reportId]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   group('les calculs', () {
     test('la position glisse en ligne droite, exacte aux deux bouts', () {
       const a = RidePoint(3.8600, 11.5000), b = RidePoint(3.8620, 11.5040);

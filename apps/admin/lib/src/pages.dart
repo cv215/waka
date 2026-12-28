@@ -414,7 +414,7 @@ class _QueuePageState extends State<QueuePage> {
       // Founder, 13 December 2026: an approved driver is withdrawn on request, decided by the chief examiner or an admin.
       link(Icons.verified_user_outlined, 'Chauffeurs approuvés', (_) => ApprovedDriversList(session: s),
           key: const Key('open-approved-drivers')),
-      link(Icons.person_off_outlined, 'Demandes de retrait', (_) => WithdrawalsList(session: s),
+      link(Icons.person_off_outlined, 'Demandes de retrait de chauffeurs', (_) => WithdrawalsList(session: s),
           key: const Key('open-withdrawals')),
       // Founder, 26 December 2026: an expired paper of the car is reminded, never blocking; the team sees who has one.
       link(Icons.event_busy_outlined, 'Papiers expirés', (_) => ExpiredPapersPage(session: s),
@@ -1012,7 +1012,7 @@ class _ReviewPageState extends State<ReviewPage> {
       if (detail.state == 'draft') const Text('En attente d’envoi.')
       else if (detail.state != 'submitted') ...[
         Text(switch (detail.state) {
-          'approved' => 'Chauffeur approuvé. Le chef examinateur ou un administrateur décide du retrait sur demande motivée.',
+          'approved' => 'Chauffeur approuvé. Le chef examinateur ou un administrateur décide du retrait du chauffeur, sur demande motivée.',
           'withdrawn' => 'Chauffeur retiré. Dossier conservé, nouveau dépôt possible.',
           _ => 'Ce dossier n’attend pas de décision.',
         }),
@@ -1026,7 +1026,7 @@ class _ReviewPageState extends State<ReviewPage> {
                       const SnackBar(content: Text('Demande envoyée au chef examinateur et aux administrateurs.')));
                 }
               },
-              icon: const Icon(Icons.person_off_outlined), label: const Text('Demander le retrait')),
+              icon: const Icon(Icons.person_off_outlined), label: const Text('Demander le retrait du chauffeur')),
         )),
       ] else ...[
         LayoutBuilder(builder: (context, box) => SegmentedButton<String>(

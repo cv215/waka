@@ -2,12 +2,14 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:waka_admin/src/admin_api.dart';
 import 'package:waka_admin/src/admin_theme.dart';
 import 'package:waka_admin/src/models.dart';
 import 'package:waka_admin/src/vehicle_conditions_page.dart';
 
 import 'admin_test.dart' show id, now;
+import 'driver_pieces_test.dart' show jpeg;
 import 'governance_test.dart' as g;
 
 /// Founder, 11 December 2026: each approved driver classes his car (Correct, Bon, Excellent); examiners (ADMISSION)
@@ -119,11 +121,19 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final (server, s, _) = (await tester.runAsync(() => g.ready(['ADMISSION'])))!;
-    final it = VehicleConditionItem.parseList([item(validated: 2)]).single;
+    final photo = id();
+    final it = VehicleConditionItem.parseList([item(validated: 2, photos: [{'view': 'PH01', 'fileId': photo}])]).single;
     final decisions = '/api/v1/admin/vehicle-conditions/${it.declarationId}/decisions';
     server.on('POST $decisions', (_) => g.problem(409, 'ALREADY_DECIDED'));
+    server.on('GET /api/v1/admin/private-files/$photo/content', (_) => http.Response.bytes(jpeg, 200, headers: {'content-type': 'image/jpeg'}));
     await tester.pumpWidget(MaterialApp(home: VehicleConditionReviewPage(session: s, item: it)));
     expect(find.text('Niveau validé jusqu’ici : Bon'), findsOneWidget);
+    // Never decided unseen (review of 28 December 2026).
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Enregistrer la décision')).onPressed, isNull);
+    expect(find.text('Regarde d’abord les photos pour pouvoir décider.'), findsOneWidget);
+    await tester.tap(find.text('Voir la photo (lecture tracée)'));
+    await settle(tester);
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Enregistrer la décision'));
     await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer la décision'));
     await settle(tester);
     expect(find.textContaining('a déjà reçu une décision'), findsOneWidget);
@@ -138,13 +148,21 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       final (server, s, _) = (await tester.runAsync(() => g.ready(['ADMISSION'])))!;
-      server.on('GET /api/v1/admin/vehicle-conditions', (_) => g.json(200, [item(validated: 1)]));
+      final photo = id();
+      server.on('GET /api/v1/admin/vehicle-conditions', (_) => g.json(200, [item(validated: 1, photos: [{'view': 'PH01', 'fileId': photo}])]));
+      server.on('GET /api/v1/admin/private-files/$photo/content', (_) => http.Response.bytes(jpeg, 200, headers: {'content-type': 'image/jpeg'}));
       await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: VehicleConditionsPage(session: s)));
       await settle(tester);
       expect(tester.takeException(), isNull, reason: 'list');
       await tester.tap(find.text('Excellent · Paul'));
       await settle(tester);
       final page = find.descendant(of: find.byType(VehicleConditionReviewPage), matching: find.byType(Scrollable)).first;
+      final look = find.text('Voir la photo (lecture tracée)');
+      await tester.scrollUntilVisible(look, 120, scrollable: page);
+      await tester.ensureVisible(look);
+      await tester.pumpAndSettle();
+      await tester.tap(look);
+      await settle(tester);
       final refuse = find.text('Refuser');
       await tester.scrollUntilVisible(refuse, 120, scrollable: page);
       await tester.ensureVisible(refuse);

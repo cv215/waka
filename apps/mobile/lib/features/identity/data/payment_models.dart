@@ -19,7 +19,9 @@ const withdrawalPrice = {
   'earnings': {'cm.mtn': (perMille: 25, fixed: 100), 'cm.orange': (perMille: 42, fixed: 50)},
   'credit': {'cm.mtn': (perMille: 65, fixed: 105), 'cm.orange': (perMille: 80, fixed: 55)},
 };
-const topupMin = 500, topupMax = 200000, withdrawMin = 2000, withdrawMax = 200000;
+const topupMin = 500, topupMax = 200000, withdrawMax = 200000;
+/// The smallest withdrawal until the server says the founder's own ([withdrawalMinimumXaf]).
+const withdrawMin = 2000;
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
 /// What arrives on the number when [total] leaves the pocket (founder, 15 December 2026: the fee is part of the sum
@@ -173,6 +175,12 @@ class HeldMoneyView {
 /// Whether the payment provider has still to activate the withdrawals: {state: open|soon}, nothing else.
 bool withdrawalOpeningSoon(Object? value) =>
     _in(_exact(value, const {'state'})['state'], const {'open', 'soon'}) == 'soon';
+
+/// The smallest withdrawal, set by the founder (K104, 28 December 2026): {minimumXaf}, from 500 to 10 000 F.
+int withdrawalMinimumXaf(Object? value) {
+  final xaf = _amount(_exact(value, const {'minimumXaf'})['minimumXaf']);
+  return xaf >= 500 && xaf <= 10000 ? xaf : _bad();
+}
 
 /// A private driver's subscription period (K32): awaiting payment until the provider confirms it.
 class SubscriptionPeriodView {

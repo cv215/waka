@@ -97,7 +97,8 @@ class _IdentityVideoReviewPageState extends State<IdentityVideoReviewPage> {
   (Uint8List, String)? _video;
   String _action = 'accept';
   String? _reason, _error, _key, _keyFor;
-  bool _busy = false;
+  /// Asked for, and it could not be shown: it may then be refused, never accepted.
+  bool _busy = false, _unreadable = false;
   AgentSession get s => widget.session;
   IdentityVideoItem get item => widget.item;
 
@@ -109,7 +110,7 @@ class _IdentityVideoReviewPageState extends State<IdentityVideoReviewPage> {
       if (mounted) setState(() => _video = video);
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
-      if (mounted) setState(() => _error = _message(problem));
+      if (mounted) setState(() { _error = _message(problem); _unreadable = true; });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -143,7 +144,10 @@ class _IdentityVideoReviewPageState extends State<IdentityVideoReviewPage> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final video = _video;
-    final ready = !_busy && (_action == 'accept' || _reason != null);
+    // Never decided unseen: the person is judged on the video, not on a line of a list.
+    final missing = video == null && (_action == 'accept' || !_unreadable) ? 'Regarde d’abord la vidéo pour pouvoir décider.'
+        : _action != 'accept' && _reason == null ? 'Choisis un motif : la personne le lit.' : null;
+    final ready = !_busy && missing == null;
     final width = MediaQuery.sizeOf(context).width;
     final side = width > 900 ? (width - 840) / 2 : width < 600 ? 16.0 : 24.0;
     return Scaffold(
@@ -200,6 +204,7 @@ class _IdentityVideoReviewPageState extends State<IdentityVideoReviewPage> {
             style: text.bodySmall),
         const SizedBox(height: 12),
         FilledButton(onPressed: ready ? _decide : null, child: const Text('Enregistrer la décision')),
+        if (missing != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(missing, style: text.bodySmall)),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!))),
       ]),
     );

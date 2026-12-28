@@ -129,6 +129,14 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
     _ => (tr('Pas encore d’accès chauffeur'), tr('L’accès s’ouvre après l’approbation de ton dossier.')),
   };
 
+  /// Open, waiting or closed: seen before the words are read.
+  static IconData _sign(String access) => switch (access) {
+    'active' => Icons.check_circle,
+    'provisional' => Icons.hourglass_top_rounded,
+    'subscription_required' || 'new_reservations_blocked' => Icons.block,
+    _ => Icons.lock_outline,
+  };
+
   Widget _step(String label, {required bool done, bool now = false}) {
     final scheme = Theme.of(context).colorScheme;
     return ListTile(
@@ -177,8 +185,12 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
             decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(tr('État'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.75))),
-              Semantics(header: true, child: Text(_summary(view).$1,
-                  style: theme.textTheme.headlineSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w700))),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(padding: const EdgeInsets.only(top: 3), child: Icon(_sign(view.access), color: scheme.onPrimary, size: 26)),
+                const SizedBox(width: 10),
+                Expanded(child: Semantics(header: true, child: Text(_summary(view).$1,
+                    style: theme.textTheme.headlineSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w700)))),
+              ]),
               const SizedBox(height: 6),
               Text(_summary(view).$2, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.85))),
             ]),

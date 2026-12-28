@@ -747,6 +747,10 @@ class LoginClient
       withdrawalOpeningSoon(await _photoSend(session, client, 'GET', '/api/v1/wallet/withdrawal-opening', 200));
 
   @override
+  Future<int> withdrawalMinimum(LoginSession session, String client) async =>
+      withdrawalMinimumXaf(await _photoSend(session, client, 'GET', '/api/v1/wallet/withdrawal-minimum', 200));
+
+  @override
   Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
       String phone) async {
     if (!isLoginUuid(key) || !pockets.contains(pocket) || !{'cm.mtn', 'cm.orange'}.contains(method)) {
@@ -1181,6 +1185,7 @@ class LoginClient
           (409, 'WITHDRAWALS_PAUSED') => PhotoFailure.withdrawalsPaused,
           (409, 'WITHDRAWALS_SOON') => PhotoFailure.withdrawalsSoon,
           (422, 'PHONE_NOT_ACCOUNT') => PhotoFailure.phoneNotAccount,
+          (422, 'WITHDRAWAL_TOO_SMALL') => PhotoFailure.withdrawalTooSmall,
           (409, 'TRIAL_NOT_STARTED') => PhotoFailure.notPayable,
           (422, 'OUTSIDE_SERVICE_AREA') => PhotoFailure.outsideServiceArea,
           (422, 'NO_ROUTE') => PhotoFailure.noRoute,
