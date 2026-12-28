@@ -83,6 +83,18 @@ class ValhallaRoadsTest {
         assertTrue(request.contains("\"type\":\"break\""), request);
     }
 
+    @Test void theDriverAndPassengersUseTheSameBreaksFromOneResponse() throws Exception {
+        var roads = new ValhallaRoads(base);
+        var first = List.of(AKWA, MIDDLE);
+        var second = List.of(MIDDLE, BONAPRISO);
+        answer.set("{\"trip\":{\"status\":0,\"summary\":{\"length\":3.2,\"time\":200},\"legs\":[{\"shape\":\""
+                + encode6(first) + "\"},{\"shape\":\"" + encode6(second) + "\"}]}}");
+        var drawing = roads.tour(List.of(AKWA, MIDDLE, BONAPRISO));
+        assertEquals(Polylines.encode(List.of(AKWA, MIDDLE, BONAPRISO)), drawing.path());
+        assertEquals(List.of(first, second), drawing.legs());
+        assertTrue(roads.tour(List.of(AKWA, BONAPRISO)).legs().isEmpty(), "inconsistent breaks are never shared");
+    }
+
     @Test void noRoadIsNull() throws Exception {
         status.set(400); answer.set("{\"error_code\":171,\"error\":\"No suitable edges near location\"}");
         var roads = new ValhallaRoads(base);

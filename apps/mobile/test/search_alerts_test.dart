@@ -56,7 +56,7 @@ Future<_Told> _searching(WidgetTester tester, PhoneFixture phone, {void Function
   await tester.pumpWidget(MaterialApp(home: CityRidePage(login: login, mapBuilder: fakeRideMap, pollEvery: null,
       readPosition: () async => const RidePoint(3.8667, 11.5167), typingDelay: Duration.zero, phone: phone)));
   await _pass(tester);
-  expect(find.text('Recherche d’un chauffeur proche…'), findsOneWidget);
+  expect(find.text('Recherche d’un chauffeur…'), findsOneWidget);
   return server;
 }
 

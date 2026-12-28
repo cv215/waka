@@ -5,6 +5,7 @@ import com.waka.geo.GeoPoint;
 import com.waka.geo.Polylines;
 import com.waka.geo.RouteDistanceProvider;
 import com.waka.geo.RoutePathProvider;
+import com.waka.geo.RoutePathProvider.Tour;
 import com.waka.mobility.ride.PersistentRideService.StopView;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,7 +32,7 @@ final class DriverRoads {
     static final int PER_TEN_MINUTES = 6, PER_DAY = 80;
     private static final Duration FORGOTTEN_AFTER = Duration.ofDays(1);
 
-    private record Drawn(String direction, List<StopView> tour, GeoPoint from, Instant at, String path) {
+    private record Drawn(String direction, List<StopView> tour, GeoPoint from, Instant at, Tour drawing, boolean retry) {
         @Override public String toString() { return "Drawn[REDACTED]"; }
     }
 
@@ -49,19 +50,32 @@ final class DriverRoads {
 
     /** The road of this driver now (encoded polyline), or null when none could be drawn; asked again only when {@link #keep} says so and his own limit leaves room. */
     String road(String driver, GeoPoint position, List<StopView> tour, GeoPoint direction, Instant now) {
+        return drawing(driver, position, tour, direction, now).path();
+    }
+
+    Tour drawing(String driver, GeoPoint position, List<StopView> tour, GeoPoint direction, Instant now) {
         sweep(now);
-        if (tour.isEmpty() && direction == null) { forget(driver); return null; }
+        if (tour.isEmpty() && direction == null) { forget(driver); return Tour.EMPTY; }
         String towards = direction == null ? "-" : direction.canonical();
         Drawn known = drawn.get(driver);
         boolean same = known != null && known.direction.equals(towards) && known.tour.equals(tour);
         if (!same && goesOn(known, towards, tour, position)) {
-            known = new Drawn(towards, tour, known.from, known.at, known.path);
+            int served = known.tour.size() - tour.size();
+            var legs = known.drawing.legs();
+            var remaining = legs.size() >= served ? legs.subList(served, legs.size()) : List.<List<GeoPoint>>of();
+            known = new Drawn(towards, List.copyOf(tour), known.from, known.at,
+                    new Tour(known.drawing.path(), remaining), known.retry);
             drawn.put(driver, known);
             same = true;
         }
         boolean spare = paths.spare();
-        if (same && keep(known.at, known.from, known.path, position, now, spare)) return known.path;
-        String waiting = same ? known.path : null;
+        // A passenger is on board when his drop-off remains without a pickup. A real deviation
+        // then redraws on this GPS fix, still bounded by the daily quota and the provider retry delay.
+        boolean prompt = same && !known.retry && spare && tour.stream().anyMatch(stop ->
+                "dropoff".equals(stop.kind()) && tour.stream().noneMatch(s ->
+                        "pickup".equals(s.kind()) && s.reservationId().equals(stop.reservationId())));
+        if (same && keep(known.at, known.from, known.drawing.path(), position, now, spare, prompt)) return known.drawing;
+        Tour waiting = same ? known.drawing : Tour.EMPTY;
         // Past the comfort share of the day, only a driver with paid clients gets a new road; prices keep the rest.
         if ((!spare && tour.isEmpty()) || !allowed(driver, now)) return waiting;
         List<GeoPoint> points = new ArrayList<>();
@@ -69,19 +83,21 @@ final class DriverRoads {
         for (StopView stop : tour) points.add(stop.point());
         if (direction != null) points.add(direction);
         try {
-            String path = paths.encodedPath(points.size() > 12 ? points.subList(0, 12) : points);
-            drawn.put(driver, new Drawn(towards, List.copyOf(tour), position, now, path));
-            return path;
+            List<GeoPoint> stops = points.size() > 12 ? points.subList(0, 12) : points;
+            Tour drawing = paths.tour(stops);
+            if (drawing.legs().size() != stops.size() - 1) drawing = new Tour(drawing.path(), List.of());
+            drawn.put(driver, new Drawn(towards, List.copyOf(tour), position, now, drawing, false));
+            return drawing;
         } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException unavailable) {
             // Asked again in a minute at the earliest, never at every position sent.
-            if (same) drawn.put(driver, new Drawn(towards, known.tour, known.from, now, known.path));
+            if (same) drawn.put(driver, new Drawn(towards, known.tour, known.from, now, known.drawing, true));
             return waiting;
         }
     }
 
     /** A client just got in or out where the car is: the rest of the same road is still the road to follow. */
     private static boolean goesOn(Drawn known, String towards, List<StopView> tour, GeoPoint position) {
-        if (known == null || known.path == null || !known.direction.equals(towards)) return false;
+        if (known == null || known.drawing.path() == null || !known.direction.equals(towards)) return false;
         int served = known.tour.size() - tour.size();
         return served > 0 && known.tour.subList(served, known.tour.size()).equals(tour)
                 && CircleServiceArea.metres(position, known.tour.get(served - 1).point()) <= SERVED_METRES;
@@ -113,8 +129,13 @@ final class DriverRoads {
      * for half an hour, where it was asked again every five minutes.
      */
     static boolean keep(Instant at, GeoPoint from, String path, GeoPoint position, Instant now, boolean spare) {
+        return keep(at, from, path, position, now, spare, false);
+    }
+
+    private static boolean keep(Instant at, GeoPoint from, String path, GeoPoint position, Instant now, boolean spare, boolean prompt) {
         if (path == null) return fresh(at, from, position, now);
         if (Polylines.metresTo(path, position) <= OFF_ROUTE_METRES) return now.isBefore(at.plus(ON_ROUTE_KEPT)) || fresh(at, from, position, now);
+        if (prompt) return false;
         return now.isBefore(at.plus(OFF_ROUTE_SPACING)) || (!spare && fresh(at, from, position, now));
     }
 

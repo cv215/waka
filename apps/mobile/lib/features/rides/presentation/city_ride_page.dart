@@ -16,6 +16,7 @@ import '../../../core/platform/ringtone.dart' as ringtone;
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
+import '../../../core/presentation/waka_logo.dart';
 import '../../../core/presentation/waka_page.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -43,10 +44,14 @@ import '../../payments/presentation/wallet_page.dart';
 import '../../voyages/data/voyage_route.dart';
 import '../../voyages/presentation/voyages_page.dart' show VoyageLink;
 import '../application/screen_changes.dart';
+import '../data/driving_road.dart';
 import '../data/recent_places.dart';
+import '../data/search_preview.dart';
 import 'arrival_question.dart';
+import 'driving_bar.dart' show SizeReporter, shortDistance;
 import 'driving_view.dart';
 import 'meeting_point.dart';
+import 'nearby_cars.dart';
 import 'place_sources.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
@@ -118,6 +123,38 @@ String rideHeadline(CityRideView ride) {
     'boarded' => eta < 60 ? tr('Arrivée dans moins d’une minute') : tr('Arrivée dans {n} min', minutes),
     _ => rideStateLabel(ride.state),
   };
+}
+
+/// The two names are local to the quote, never sent to the map provider.
+class _TripLabels extends InheritedWidget {
+  const _TripLabels({required this.origin, required this.destination, required super.child});
+  final String origin, destination;
+  static _TripLabels? maybeOf(BuildContext context) {
+    final names = context.dependOnInheritedWidgetOfExactType<_TripLabels>();
+    return names == null || names.origin.isEmpty || names.destination.isEmpty ? null : names;
+  }
+  @override
+  bool updateShouldNotify(_TripLabels old) => origin != old.origin || destination != old.destination;
+}
+
+/// Only a real section of road can start guidance. A missing fix or a car off
+/// the route leaves the usual overview in place until the next fresh reading.
+class _PassengerLeg {
+  _PassengerLeg(this.remaining, this.full, this.goal);
+  final List<RidePoint> remaining, full;
+  final RidePoint goal;
+  late final double? heading = (DrivingRoad(remaining)..moved(remaining.first)).ahead();
+  static double _length(List<RidePoint> path) {
+    var length = 0.0;
+    for (var i = 1; i < path.length; i++) {
+      length += metresBetween(path[i - 1], path[i]);
+    }
+    return length;
+  }
+  late final metres = _length(remaining);
+  late final total = _length(full);
+  // Avoid adding a zero-length segment at the start of the pickup leg.
+  List<RidePoint> get approach => remaining.length > 2 && remaining[0] == remaining[1] ? remaining.sublist(1) : remaining;
 }
 
 /// Where this phone is. Null when the position cannot be read (refused, no GPS, or a page without HTTPS).
@@ -248,12 +285,38 @@ class _CityRidePageState extends State<CityRidePage> {
   final MapsSetting _maps = mapsSetting;
   void _mapChanged() { if (mounted) setState(() {}); }
   RideSearchView? _search;
+  SearchPreview? _preview;
+  bool _searchTabs = false;
+
+  // A local preview is display-only. The server alone can start, match or
+  // end a search. In particular a restored preview is never a bookable quote.
+  void _showSearch(RideSearchView search, {SearchPreview? preview, bool resumed = false}) {
+    final active = search.state == 'searching' && search.ride == null;
+    if (_search?.searchId != search.searchId || !active) {
+      _searchTabs = false;
+      _preview = null;
+    }
+    if (!active) {
+      SearchPreview.clear();
+    } else if (preview != null) {
+      _preview = preview;
+      preview.save(search);
+    } else if (resumed) {
+      _preview = SearchPreview.restore(search, mapsSetting.shown);
+    }
+    _search = search;
+    _ride = search.ride;
+  }
   /// Whether the client may lock the phone during the search; null until it is known.
   LockedPhone? _locked;
   /// The ride as the server last answered it, whatever asked for it: each answer may ring (see [_ringFor]).
   CityRideView? _lastRide;
   CityRideView? get _ride => _lastRide;
   set _ride(CityRideView? ride) {
+    if (ride?.reservationId != _lastRide?.reservationId || ride?.state != _lastRide?.state) {
+      _overview = false;
+      _tripLeft = null;
+    }
     _lastRide = ride;
     _qrWaiting.value = _waitsAtTheDoor(ride);
     // A ride accepted or found again keeps its map until it ends or is cancelled (founder, 20 December 2026).
@@ -263,21 +326,33 @@ class _CityRidePageState extends State<CityRidePage> {
     unawaited(_drawWay(ride));
   }
 
-  /// The road of the driver who comes, until he is there (founder, 17 December 2026: the yellow line), and the meeting
-  /// point it leads to. Asked once; again when the meeting point moves, or when the car left it, twice a minute at most.
+  /// The road to the meeting point, then the passenger's private part of the driver's tour.
   WayLeft? _way;
   String? _wayFor;
+  (DateTime?, RidePoint)? _wayFix;
+  int _wayRequest = 0;
   WayLeft? _tripLeft;
+  final _mapHeld = ValueNotifier(false);
+  bool _overview = false;
+  double _panelHeight = 0;
 
   /// Founder, 19 December 2026: on board, only the road still ahead of the car is drawn, from where the car is: the car's
   /// real road once the server has it, else what is left of the trip shown at the order.
-  List<RidePoint> _tripShown(CityRideView? ride, List<RidePoint> trip) {
+  _PassengerLeg? _leg(CityRideView? ride, List<RidePoint>? trip) {
     final car = ride?.driverPosition;
-    if (ride == null || car == null || ride.state != 'boarded') return trip;
-    final real = _way?.from(car);
-    if (real != null) return real;
+    if (ride == null || ride.viewerRole != 'client' || car == null ||
+        (ride.state != 'confirmed' && ride.state != 'boarded')) {
+      return null;
+    }
+    final boarding = ride.state == 'boarded';
+    final goal = boarding ? ride.dropoff : ride.pickup;
+    final live = _way?.from(car);
+    if (live != null) return _PassengerLeg(live, _way!.road, goal);
+    if (_way != null) return null;
+    if (!boarding || trip == null) return null;
     final left = identical(_tripLeft?.road, trip) ? _tripLeft! : (_tripLeft = WayLeft(trip));
-    return left.from(car) ?? trip;
+    final remaining = left.from(car);
+    return remaining == null ? null : _PassengerLeg(remaining, trip, goal);
   }
   DateTime? _wayAskedAt;
   static const _wayEvery = Duration(seconds: 30);
@@ -285,25 +360,41 @@ class _CityRidePageState extends State<CityRidePage> {
   Future<void> _drawWay(CityRideView? ride) async {
     final gateway = widget.login.gateway, car = ride?.driverPosition;
     // Founder, 19 December 2026: also once he is in the car, the road from the car to his destination.
-    if (ride == null || !{'confirmed', 'boarded'}.contains(ride.state) || ride.viewerRole != 'client' || gateway is! DriverWayGateway) {
+    if (ride == null || !{'confirmed', 'boarded'}.contains(ride.state) || ride.viewerRole != 'client' ||
+        gateway is! DriverWayGateway || car == null) {
+      _wayRequest++;
       _way = null;
       _wayFor = null;
+      _wayFix = null;
       return;
     }
-    final target = ride.state == 'boarded' ? ride.dropoff : ride.pickup;
-    final goal = '${ride.reservationId} ${ride.state == 'boarded'} ${target.toJson()}', now = DateTime.now();
+    final boarding = ride.state == 'boarded', shown = mapsSetting.shown;
+    final target = boarding ? ride.dropoff : ride.pickup;
+    final goal = '${ride.reservationId} $boarding ${target.toJson()} $shown', now = DateTime.now();
     if (goal != _wayFor) {
       _wayFor = goal;
       _way = null;
       _wayAskedAt = null;
+      _wayFix = null;
     }
-    if (car == null || _way?.from(car) != null || (_wayAskedAt != null && now.difference(_wayAskedAt!) < _wayEvery)) return;
+    // A changed tour can still start on the old road, even at the exact same GPS point.
+    // On board, re-read its cached geometry on a new server fix. Polls of the same fix are free.
+    final fix = (ride.driverPositionAt, car);
+    if ((!boarding || _wayFix == fix) &&
+        (_way?.from(car) != null || (_wayAskedAt != null && now.difference(_wayAskedAt!) < _wayEvery))) {
+      return;
+    }
+    _wayFix = fix;
     _wayAskedAt = now;
+    final request = ++_wayRequest;
     try {
       final (session, client) = _context();
       final road = await (gateway as DriverWayGateway).driverWay(session, client, ride.reservationId);
+      if (!mounted || request != _wayRequest || goal != _wayFor || mapsSetting.shown != shown) return;
       // The server ends it on the street: the last steps go to the meeting point itself.
-      if (road != null && mounted && goal == _wayFor) setState(() => _way = WayLeft([...road, target]));
+      if (road == null || road.length < 2) return;
+      final path = road.last == target ? road : [...road, target];
+      if (!listEquals(path, _way?.road)) setState(() => _way = WayLeft(path));
     } on Object { /* the car and the time left are shown all the same */ }
   }
   /// Whether the driver still has to read the client's code: his QR code closes by itself once he is in.
@@ -364,6 +455,7 @@ class _CityRidePageState extends State<CityRidePage> {
       // A ride still in progress (the screen or the phone was closed) is found again.
       final ride = await _gateway.activeRide(session, client);
       if (mounted && ride != null && ride.viewerRole == 'client') {
+        SearchPreview.clear();
         setState(() => _ride = ride);
         _follow();
         return;
@@ -372,11 +464,12 @@ class _CityRidePageState extends State<CityRidePage> {
       // with « Annuler la recherche », and is followed as before.
       final search = await searchRead;
       if (mounted && search != null) {
-        setState(() { _search = search; _ride = search.ride; });
+        setState(() => _showSearch(search, resumed: true));
         _follow();
         unawaited(_lookAtLock());
         return;
       }
+      if (mounted && _search == null) SearchPreview.clear();
       // Otherwise the pickup is where the phone is, when it can tell: the page is used meanwhile, a position may take long.
       unawaited(_startHere());
     });
@@ -399,6 +492,7 @@ class _CityRidePageState extends State<CityRidePage> {
   @override
   void dispose() {
     _maps.removeListener(_mapChanged);
+    _mapHeld.dispose();
     newVersion.busy(this, false);
     _typing?.cancel();
     _live?.stop();
@@ -598,8 +692,11 @@ class _CityRidePageState extends State<CityRidePage> {
       _keys.remove(request);
       if (mounted) setState(() { _quotes = Map.unmodifiable({_mode: quote}); _quotesFor = drawnFor; });
     }
+    final preview = SearchPreview(origin: _origin!, destination: _destination!,
+        originLabel: _originText.text.trim(), destinationLabel: _destinationText.text.trim(), mode: quote.mode,
+        totalXaf: quote.totalXaf, people: quote.passengerCount, route: quote.route, map: _quotesFor ?? mapsSetting.shown);
     final search = await _gateway.startRideSearch(session, client, _key('search:${quote.quoteId}'), quote.quoteId);
-    if (mounted) setState(() { _search = search; _ride = search.ride; });
+    if (mounted) setState(() => _showSearch(search, preview: preview));
     _follow();
     unawaited(_lookAtLock());
   }
@@ -649,7 +746,7 @@ class _CityRidePageState extends State<CityRidePage> {
       if (mounted && ride.active && fresh.state == 'finished') unawaited(askArrival(context, widget.login, rideId: fresh.reservationId));
     } else if (_search != null) {
       final search = await _gateway.rideSearch(session, client, _search!.searchId);
-      if (mounted) setState(() { _search = search; _ride = search.ride; _message = null; _failure = null; });
+      if (mounted) setState(() { _showSearch(search); _message = null; _failure = null; });
     }
   }
 
@@ -670,7 +767,7 @@ class _CityRidePageState extends State<CityRidePage> {
       if (mounted) setState(() => _ride = fresh);
     } else if (_search != null) {
       final search = await _gateway.cancelRideSearch(session, client, _search!.searchId);
-      if (mounted) setState(() { _search = search; _ride = search.ride; });
+      if (mounted) setState(() => _showSearch(search));
     }
   });
 
@@ -689,6 +786,8 @@ class _CityRidePageState extends State<CityRidePage> {
     _live?.stop();
     setState(() {
       _search = null;
+      _preview = null;
+      _searchTabs = false;
       _ride = null;
       _quotes = const {};
       _destination = null;
@@ -757,25 +856,44 @@ class _CityRidePageState extends State<CityRidePage> {
     final choosing = ride == null && search == null;
     newVersion.busy(this, ride?.active ?? search?.state == 'searching');
     final priced = choosing && _origin != null && _destination != null && !_editing && !_pinning;
+    final waiting = ride == null && search?.state == 'searching';
     // Uber-like (founder, 5 December 2026): at rest a page of its own without the map (pickup, « Où vas-tu ? », the
     // places, « Pour vous »); the map comes with the search, the pin, the prices and the ride.
     final home = choosing && !priced && !_editing && !_pinning;
     final planning = choosing && _editing && !_pinning;
     // Uber: no tabs from the search to the choice of the car.
-    _tellImmersive(choosing && (_editing || _pinning || priced));
+    _tellImmersive((choosing && (_editing || _pinning || priced)) || (waiting && !_searchTabs));
     final shown = mapsSetting.shown;
-    final trip = (_rideFor == shown ? ride?.route : null)
+    final preview = waiting && _preview?.map == shown ? _preview : null;
+    final trip = waiting ? preview?.route : (_rideFor == shown ? ride?.route : null)
         ?? (_quotesFor == shown ? (_quotes[_mode] ?? _quotes.values.firstOrNull)?.route : null);
     final scheme = Theme.of(context).colorScheme;
     final offline = _failure == PhotoFailure.uncertain || _failure == PhotoFailure.unavailable;
+    final leg = _leg(ride, trip);
+    final boarded = ride != null && _aboard(ride.state);
+    final vector = shown == MapChoice.ouimoon && mapLibreAvailable;
+    final follow = leg != null && !_overview && leg.heading != null && vector;
+    final drawn = boarded ? leg?.remaining ?? (_way == null ? trip : null) : trip;
+    final approaching = _way != null && !boarded;
+    final map = home ? null : widget.mapBuilder(context,
+        waiting ? preview?.origin : ride?.pickup ?? (_pinning && _active == _Field.origin ? null : _origin),
+        waiting ? preview?.destination : follow ? leg.goal : ride?.dropoff ?? (_pinning && _active == _Field.destination ? null : _destination), _tapped,
+        driver: ride?.driverPosition, follow: follow, heading: follow ? leg.heading : null,
+        paths: _pinning || (drawn == null && !approaching) ? null : [
+          if (drawn != null) RidePath.trip(drawn, aboard: boarded, black: scheme.primary),
+          if (approaching) RidePath.coming(follow ? leg.approach : _way!.road),
+        ],
+        carColour: ride?.driver?.color, onCentre: _pinning ? (centre) => _centre = centre : null);
     // The phone's back button closes the search, the pin or the prices before it leaves the app.
     // Not while another tab is shown (Voyages opened from a ride that is too long): the trip stays as it was.
-    final backHere = (priced || planning || _pinning) && Visibility.of(context);
+    final backHere = (priced || planning || _pinning || (waiting && !_searchTabs)) && Visibility.of(context);
     return PopScope(
       canPop: !backHere,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || _busy || !backHere) return;
-        if (priced) {
+        if (waiting) {
+          setState(() => _searchTabs = true);
+        } else if (priced) {
           _restart();
         } else {
           _closeSearch();
@@ -786,21 +904,36 @@ class _CityRidePageState extends State<CityRidePage> {
         _homePage(),
         if (offline) _offlineBanner(),
       ]) : SizedBox.expand(child: Stack(children: [
-        // The trip in the action colour of the theme: black by day, white at night.
-        Positioned.fill(child: widget.mapBuilder(context, ride?.pickup ?? (_pinning && _active == _Field.origin ? null : _origin),
-            ride?.dropoff ?? (_pinning && _active == _Field.destination ? null : _destination), _tapped,
-            driver: ride?.driverPosition, paths: _pinning || (trip == null && _way == null) ? null : [
-              if (trip != null) RidePath.trip(_tripShown(ride, trip), aboard: ride != null && _aboard(ride.state), black: scheme.primary),
-              if (_way != null && !(ride != null && _aboard(ride.state))) RidePath.coming(_way!.road),
-            ],
-            carColour: ride?.driver?.color, onCentre: _pinning ? (centre) => _centre = centre : null)),
+        Positioned.fill(child: NearbyCarsLayer(
+          request: nearbyCarsRequest(widget.login, quote: priced ? _quotes[_mode] : null, search: waiting ? search : null),
+          child: RidePreview3D(active: vector && waiting, bottom: waiting ? _panelHeight : 0,
+          child: _TripLabels(
+            origin: priced ? _originText.text.trim() : preview?.originLabel ?? '',
+            destination: priced ? _destinationText.text.trim() : preview?.destinationLabel ?? '',
+            child: ride == null || !vector ? map! :
+                DrivingView(held: _mapHeld, inset: EdgeInsets.only(bottom: follow ? _panelHeight : 0), child: map!))))),
         if (_pinning) const IgnorePointer(child: Center(child: FractionalTranslation(translation: Offset(0, -0.5), child: _CentrePin()))),
         SafeArea(child: Padding(
           padding: const EdgeInsets.fromLTRB(ouimoonEdge - 8, 10, ouimoonEdge, 0),
           child: Row(children: [
+            if (waiting)
+              _round(IconButton(tooltip: _searchTabs ? tr('Masquer les onglets') : tr('Afficher les onglets'),
+                  onPressed: () => setState(() => _searchTabs = !_searchTabs),
+                  icon: Icon(_searchTabs ? Icons.close : Icons.menu))),
             if (priced) _round(IconButton(tooltip: tr('Retour'), onPressed: _busy ? null : _restart, icon: const Icon(Icons.arrow_back))),
             if (_pinning) _round(IconButton(tooltip: tr('Retour'), onPressed: _closeSearch, icon: const Icon(Icons.arrow_back))),
-            const Spacer(),
+            if (leg?.heading != null && vector)
+              _round(IconButton(tooltip: follow ? tr('Voir le trajet sur la carte') : tr('Suivre la voiture'),
+                  onPressed: () => setState(() => _overview = follow),
+                  icon: Icon(follow ? Icons.map_outlined : Icons.my_location))),
+            if (priced || follow || waiting)
+              Expanded(child: Center(heightFactor: 1, child: DecoratedBox(
+                decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(28),
+                    boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 9, offset: Offset(0, 2))]),
+                child: const Padding(padding: EdgeInsets.symmetric(horizontal: 13, vertical: 8), child: WakaLogo(height: 23)),
+              )))
+            else const Spacer(),
+            if ((waiting || (vector && (priced || follow))) && (widget.actions?.isEmpty ?? true)) const SizedBox(width: 48),
             if (!planning && !_pinning) for (final action in widget.actions ?? const <Widget>[]) _round(action),
           ]),
         )),
@@ -813,9 +946,22 @@ class _CityRidePageState extends State<CityRidePage> {
           // the panel, over the map: always in sight, never over the ride's information.
           Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (ride != null && urgencyRideStates.contains(ride.state))
-            Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 10),
-                child: UrgencyButton(trip: EmergencyTrip(login: widget.login, kind: 'ride', reservationId: ride.reservationId))),
-          MapShield(child: ConstrainedBox(
+            Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, 12, 10),
+                child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Flexible(child: UrgencyButton(trip: EmergencyTrip(login: widget.login, kind: 'ride', reservationId: ride.reservationId))),
+                  if (follow) ...[
+                    ValueListenableBuilder<bool>(valueListenable: _mapHeld, builder: (context, held, _) =>
+                        !held ? const SizedBox.shrink() : _round(IconButton(tooltip: tr('Recentrer sur le taxi'),
+                            onPressed: () => _mapHeld.value = false, icon: const Icon(Icons.my_location)))),
+                  ],
+                ])),
+          MapShield(child: SizeReporter(
+            onSize: (size) {
+              if (mounted && size.height != _panelHeight && (ride != null || waiting || priced)) {
+                setState(() => _panelHeight = size.height);
+              }
+            },
+            child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.66, maxWidth: 640),
             // A solid panel: prices, the driver and the code must stay readable over any map. The shadow under the
             // panel, then the panel itself on top of it (a shadow painted over it would grey it).
@@ -834,9 +980,13 @@ class _CityRidePageState extends State<CityRidePage> {
                 Flexible(child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(ouimoonEdge, 10, ouimoonEdge, 16),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                    Center(child: Container(width: 38, height: 5, margin: const EdgeInsets.only(bottom: 14),
-                        decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(3)))),
-                    if (ride != null) ..._ridePanel(ride)
+                    Center(child: Container(width: 38, height: 4, margin: const EdgeInsets.only(bottom: 11),
+                        decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(3)),
+                        child: waiting ? ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(
+                            semanticsLabel: tr('Recherche en cours'), color: scheme.onSurface.withValues(alpha: 0.6),
+                            backgroundColor: scheme.outlineVariant)) : null)),
+                    if (ride != null) ..._ridePanel(ride, leg)
+                    else if (waiting) ..._waitingPanel(preview)
                     else if (search != null) ..._searchPanel(search)
                     else if (_pinning) ..._pinPanel()
                     else ..._pricePanel(),
@@ -849,7 +999,7 @@ class _CityRidePageState extends State<CityRidePage> {
                 ])),
               ),
             ),
-          )),
+          ))),
           ])),
       ])),
     )));
@@ -1444,9 +1594,9 @@ class _CityRidePageState extends State<CityRidePage> {
         borderRadius: BorderRadius.circular(OuimoonRadius.small),
         onTap: _busy ? null : () => _startPlan(_Field.destination),
         child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [
-          Expanded(child: Text('${_originText.text} – ${_destinationText.text}${km == null ? '' : ' · ${(km / 1000).toStringAsFixed(1).replaceAll('.', ',')} km'}',
-              maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
-          Icon(Icons.edit_outlined, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          Expanded(child: Text('${_originText.text} → ${_destinationText.text}${km == null ? '' : ' · ${shortDistance(km.toDouble())}'}',
+              maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700))),
+          Icon(Icons.chevron_right, size: 22, color: theme.colorScheme.onSurface),
         ])),
       )),
       if (_locating) Padding(padding: const EdgeInsets.only(top: 4, bottom: 8), child: _locatingText()),
@@ -1521,20 +1671,26 @@ class _CityRidePageState extends State<CityRidePage> {
         onTap: () => setState(() => _mode = mode),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.fromLTRB(8, 7, 12, 7),
+          constraints: const BoxConstraints(minHeight: 66),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(OuimoonRadius.medium),
             border: Border.all(color: on ? theme.colorScheme.primary : Colors.transparent, width: 2),
           ),
           child: Row(children: [
-            _car(vip: vip),
+            // The same two category illustrations as the approved quote.
+            // The actual vehicle and plate are only shown after payment.
+            ExcludeSemantics(child: SizedBox(width: MediaQuery.sizeOf(context).width < 355 ? 56 : 74,
+                height: 47, child: CarPicture(
+                    vehicle: vip ? 'Toyota Corolla' : 'Toyota Yaris', colour: vip ? 'noir' : 'argent',
+                    taxi: false, fallback: Center(child: _car(vip: vip))))),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              Text(title, style: theme.textTheme.titleMedium?.copyWith(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -0.35)),
               Text(detail, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               if (hint != null) Text(hint, style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
             ])),
-            Text(price ?? '…', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700,
+            Text(price ?? '…', style: theme.textTheme.titleMedium?.copyWith(fontSize: 18, fontWeight: FontWeight.w700,
                 fontFeatures: const [ui.FontFeature.tabularFigures()])),
           ]),
         ),
@@ -1542,25 +1698,98 @@ class _CityRidePageState extends State<CityRidePage> {
     );
   }
 
-  /// 3a. The search for a driver.
+  /// The search starts immediately on the same road the passenger just priced.
+  List<Widget> _waitingPanel(SearchPreview? preview) {
+    final theme = Theme.of(context), scheme = theme.colorScheme;
+    final muted = theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.33);
+    final alerts = _locked;
+    final alert = switch (alerts) {
+      LockedPhone.told => tr('Tu peux verrouiller ton téléphone : on te prévient dès qu’un chauffeur accepte.'),
+      LockedPhone.couldBeTold => tr('On peut te prévenir dès qu’un chauffeur accepte, même téléphone verrouillé.'),
+      LockedPhone.never => tr('Garde Ouimoon ouvert : dès qu’un chauffeur accepte, tu as 3 minutes pour payer.'),
+      null => null,
+    };
+    Widget stop(String label, String name, {required bool pickup}) => Row(children: [
+      SizedBox(width: 20, child: Center(child: Container(
+        width: pickup ? 13 : 12, height: pickup ? 13 : 12,
+        decoration: BoxDecoration(color: scheme.surface,
+            borderRadius: BorderRadius.circular(pickup ? 8 : 2),
+            border: Border.all(width: 4, color: pickup ? RidePath.blue : scheme.onSurface)),
+      ))),
+      const SizedBox(width: 7),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: muted),
+        Text(name.isEmpty ? _onMap : name, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleMedium?.copyWith(fontSize: 16, height: 1.25,
+                letterSpacing: -0.35, fontWeight: FontWeight.w700)),
+      ])),
+    ]);
+    return [
+      Text(tr('Recherche d’un chauffeur…'), style: theme.textTheme.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w700, fontSize: 23, letterSpacing: -0.8, height: 1.28)),
+      const SizedBox(height: 17),
+      if (preview != null)
+        Stack(children: [
+          Positioned(left: 9, top: 20, bottom: 20, width: 1.5, child: ColoredBox(color: scheme.outlineVariant)),
+          Column(children: [
+            stop(tr('Départ'), preview.originLabel, pickup: true),
+            const SizedBox(height: 10),
+            stop(tr('Destination'), preview.destinationLabel, pickup: false),
+          ]),
+        ])
+      else
+        Text(tr('Les détails du trajet ne sont pas disponibles dans cet onglet.'), style: muted),
+      Divider(height: 30, thickness: 1, color: scheme.outlineVariant),
+      Row(children: [
+        Expanded(child: Text(preview == null ? tr('Recherche en cours sur ton compte')
+            : '${preview.mode == 'vip' ? 'VIP' : tr('Partagé')} · ${preview.totalXaf} F',
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700,
+                fontFeatures: const [ui.FontFeature.tabularFigures()]))),
+        if (preview != null && alert != null && alerts != LockedPhone.never)
+          IconButton(
+            tooltip: alerts == LockedPhone.couldBeTold ? tr('Me prévenir') : alert,
+            icon: Icon(alerts == LockedPhone.told ? Icons.notifications_active_outlined : Icons.notifications_none_outlined,
+                size: 21, color: scheme.onSurfaceVariant),
+            onPressed: alerts == LockedPhone.couldBeTold ? _tellMe : () {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(alert)));
+            },
+          ),
+        const SizedBox(width: 6),
+        TextButton(
+          key: const ValueKey('cancel-current-search'),
+          style: TextButton.styleFrom(backgroundColor: scheme.surfaceContainerHigh,
+              foregroundColor: scheme.onSurface, shape: const StadiumBorder(),
+              minimumSize: const Size(72, 36), padding: const EdgeInsets.symmetric(horizontal: 14)),
+          onPressed: _busy ? null : _cancel,
+          child: Text(tr('Annuler'), semanticsLabel: tr('Annuler la recherche'),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+        ),
+      ]),
+      if (alert != null && (preview == null || alerts == LockedPhone.never)) ...[
+        const SizedBox(height: 8),
+        Row(children: [
+          Icon(alerts == LockedPhone.told ? Icons.notifications_active_outlined : Icons.notifications_none_outlined,
+              size: 20, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(child: Text(alert, style: muted)),
+          if (alerts == LockedPhone.couldBeTold) TextButton(onPressed: _tellMe, child: Text(tr('Me prévenir'))),
+        ]),
+      ],
+    ];
+  }
+
+  /// A search that has ended without a driver.
   List<Widget> _searchPanel(RideSearchView search) {
     final theme = Theme.of(context);
-    final searching = search.state == 'searching';
     final quote = _quotes[_mode];
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return [
-      // Like Uber: a firm title, a thin bar that runs while drivers are asked, what was ordered underneath.
       Text(switch (search.state) {
-        'searching' => tr('Recherche d’un chauffeur proche…'),
         'expired' => tr('Aucun chauffeur disponible pour l’instant.'),
         _ => tr('Recherche annulée.'),
       }, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 22)),
       const SizedBox(height: 14),
-      if (searching)
-        ClipRRect(borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(minHeight: 4, semanticsLabel: tr('Recherche en cours')))
-      else
-        Divider(height: 4, thickness: 1, color: theme.colorScheme.outlineVariant),
+      Divider(height: 4, thickness: 1, color: theme.colorScheme.outlineVariant),
       const SizedBox(height: 14),
       if (quote != null)
         Row(children: [
@@ -1572,48 +1801,42 @@ class _CityRidePageState extends State<CityRidePage> {
           Text('${quote.totalXaf} F', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700,
               fontFeatures: const [ui.FontFeature.tabularFigures()])),
         ]),
-      if (searching && _locked != null) ...[
-        const SizedBox(height: 12),
-        Row(children: [
-          Icon(_locked == LockedPhone.told ? Icons.notifications_active_outlined : Icons.notifications_none_outlined, size: 20,
-              color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 10),
-          Expanded(child: Text(switch (_locked!) {
-            LockedPhone.told => tr('Tu peux verrouiller ton téléphone : on te prévient dès qu’un chauffeur accepte.'),
-            LockedPhone.couldBeTold => tr('On peut te prévenir dès qu’un chauffeur accepte, même téléphone verrouillé.'),
-            LockedPhone.never => tr('Garde Ouimoon ouvert : dès qu’un chauffeur accepte, tu as 3 minutes pour payer.'),
-          }, style: muted)),
-          if (_locked == LockedPhone.couldBeTold) TextButton(onPressed: _tellMe, child: Text(tr('Me prévenir'))),
-        ]),
-      ],
       const SizedBox(height: 16),
-      if (searching)
-        OutlinedButton(onPressed: _busy ? null : _cancel, child: Text(tr('Annuler la recherche')))
-      else ...[
-        if (search.state == 'expired' && quote != null)
-          FilledButton(onPressed: _busy ? null : _searchAgain, child: Text(tr('Chercher encore'))),
-        if (search.state == 'expired' && quote != null) const SizedBox(height: 10),
-        (search.state == 'expired' && quote != null)
-            ? OutlinedButton(onPressed: _restart, child: Text(tr('Nouvelle course')))
-            : FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
-      ],
+      if (search.state == 'expired' && quote != null)
+        FilledButton(onPressed: _busy ? null : _searchAgain, child: Text(tr('Chercher encore'))),
+      if (search.state == 'expired' && quote != null) const SizedBox(height: 10),
+      (search.state == 'expired' && quote != null)
+          ? OutlinedButton(onPressed: _restart, child: Text(tr('Nouvelle course')))
+          : FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
     ];
   }
 
   void _openWallet() => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => WalletPage(login: widget.login)));
 
   /// 3b. The ride: pay, then who is coming and the code, in the same panel.
-  List<Widget> _ridePanel(CityRideView ride) {
+  List<Widget> _ridePanel(CityRideView ride, _PassengerLeg? leg) {
     final theme = Theme.of(context);
     final card = ride.driver;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final kept = ride.toPayXaf > 0 && const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state);
     return [
+      if (ride.state == 'boarded' && leg != null)
+        Row(children: [
+          Expanded(child: Text(_destination == ride.dropoff && _destinationText.text.isNotEmpty
+              ? _destinationText.text : tr('Destination'), maxLines: 1, overflow: TextOverflow.ellipsis, style: muted)),
+          Text(shortDistance(leg.metres), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+        ]),
       // The minutes left change at each reading: figures of one width, so that the line never jumps.
       Text(rideHeadline(ride), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24,
           fontFeatures: const [ui.FontFeature.tabularFigures()])),
       // On board, the time left comes first; the sentence that says so stays under it.
       if (ride.state == 'boarded' && ride.etaSeconds != null) Text(rideStateLabel(ride.state), style: muted),
+      if (ride.state == 'boarded' && leg != null && leg.total > 0 && leg.metres <= leg.total)
+        Padding(padding: const EdgeInsets.only(top: 10, bottom: 4), child: LinearProgressIndicator(
+          key: const ValueKey('ride-progress'), value: 1 - leg.metres / leg.total,
+          color: RidePath.blue, backgroundColor: theme.colorScheme.surfaceContainerHigh,
+          minHeight: 5, borderRadius: BorderRadius.circular(4),
+        )),
       // Founder, 16 December 2026: paid, the money stays in sight, kept by Ouimoon; at the top, seen right after paying on
       // a small phone too. Its sum is the price: the line further down says it only with an offer.
       if (kept) HeldForRide(xaf: ride.toPayXaf, onOpen: _openWallet),

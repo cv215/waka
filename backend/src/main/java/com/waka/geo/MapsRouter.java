@@ -75,6 +75,9 @@ public final class MapsRouter {
     public RoutePathProvider drawingForTheScreen() { return forTheScreen; }
 
     private final RoutePathProvider forTheScreen = new RoutePathProvider() {
+        @Override public Tour tour(List<GeoPoint> stops) throws RouteDistanceProvider.RouteUnavailableException {
+            return drawingFor(MapScreen.current()).tour(stops);
+        }
         @Override public String encodedPath(List<GeoPoint> stops) throws RouteDistanceProvider.RouteUnavailableException {
             return drawingFor(MapScreen.current()).encodedPath(stops);
         }

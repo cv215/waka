@@ -202,6 +202,7 @@ public final class PersistentRideService {
      * given to a screen showing the other ({@link com.waka.geo.MapScreen}).
      */
     private final Map<com.waka.geo.MapProvider, DriverRoads> roads = new java.util.EnumMap<>(com.waka.geo.MapProvider.class);
+    private final OnboardRoutes onboardRoutes = new OnboardRoutes();
     private final Map<com.waka.geo.MapProvider, DriverTrips> driverTrips = new java.util.EnumMap<>(com.waka.geo.MapProvider.class);
     /** The way of each paid ride's driver to his client, as that client sees it; by default the drivers' maps service. */
     private volatile RoutePathProvider clientPaths;
@@ -347,7 +348,7 @@ public final class PersistentRideService {
         if (online && position == null) throw invalid();
         GeoPoint direction = online ? destination : null;
         record Saved(AuthenticatedSession session, String driver, Instant positionAt, List<StopView> stops, boolean wasOnline, boolean frozen,
-                GeoPoint lastSeen, Instant now, List<Near> near, List<UUID> following) { }
+                GeoPoint lastSeen, Instant now, List<Near> near, List<UUID> following, Map<UUID, UUID> aboard) { }
         Saved saved = readRides(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
@@ -372,6 +373,7 @@ public final class PersistentRideService {
             List<StopView> stops = new ArrayList<>();
             List<Near> near = new ArrayList<>();
             List<UUID> following = new ArrayList<>();
+            Map<UUID, UUID> aboard = new HashMap<>();
             if (online) {
                 boolean moved = before.here() == null || metres(before.here(), position) >= MOVED_METRES;
                 // Only what his way needs: neither the prices, nor his clients' names, nor their messages.
@@ -386,13 +388,13 @@ public final class PersistentRideService {
                     near(ride, quote, pickup, position).ifPresent(near::add);
                     UUID id = UUID.fromString(ride.id());
                     if (!"boarded".equals(ride.state())) stops.add(new StopView("pickup", id, pickup));
+                    else aboard.put(id, ride.client());
                     stops.add(new StopView("dropoff", id, quote.destination()));
                 }
             }
-            return new Out<>(new Saved(session, actor, online ? now : null, stops, before.online(), before.frozen(), before.position(), now, near, following), null);
+            return new Out<>(new Saved(session, actor, online ? now : null, stops, before.online(), before.frozen(), before.position(), now, near, following, aboard), null);
         });
         keepPresence(saved.session(), online, position, direction, saved.now());
-        for (UUID passenger : saved.following()) signals.changed(passenger, ScreenSignals.Part.RIDES);
         for (Near n : saved.near()) if (markNear(n, saved.now())) tell(a -> a.driverNear(n.client(), n.minutes()));
         var alerting = alerts;
         if (alerting != null) {
@@ -403,7 +405,13 @@ public final class PersistentRideService {
         }
         // The drawn routes are asked outside the transaction, like every maps call.
         List<StopView> tour = online ? order(position, saved.stops()) : List.of();
-        String road = roads.get(com.waka.geo.MapScreen.current()).road(saved.driver(), position, tour, direction, saved.now());
+        var drawing = roads.get(com.waka.geo.MapScreen.current()).drawing(saved.driver(), position, tour, direction, saved.now());
+        String road = drawing.path();
+        // A newly accepted stop can change the road while the car is stationary. Wake passengers
+        // only after the visible part of that road is ready, including for this same position.
+        var following = new java.util.LinkedHashSet<>(saved.following());
+        following.addAll(onboardRoutes.publish(saved.now(), tour, drawing, saved.aboard()));
+        for (UUID passenger : following) signals.changed(passenger, ScreenSignals.Part.RIDES);
         return new PresenceView(online, saved.positionAt(), direction, tour.isEmpty() ? road : null,
                 tour.isEmpty() ? null : road, tour);
     }
@@ -1026,6 +1034,69 @@ public final class PersistentRideService {
     private static final BigDecimal ROUNDING = new BigDecimal("0.003");
 
     /**
+     * The passenger sees a few occupied map cells while choosing a fare or looking for a car.
+     * No driver identity, heading, destination, timestamps or individual positions leave this boundary.
+     * These hints do not reserve a seat or advance the search. Only DriverChoice decides whom to offer it to.
+     */
+    public List<GeoPoint> nearbyCars(char[] token, String client, UUID reference, boolean searching) {
+        if (reference == null) throw invalid();
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
+            Instant now = micros(session.serverTime());
+            String account = session.accountId().toString();
+            UUID quoteId = reference;
+            if (searching) {
+                var ids = jdbc.queryForList("SELECT quote_id FROM ride_search WHERE gate_hash=? AND id=? AND client_account_id=? "
+                        + "AND state='searching' AND expires_at>?", String.class, gate, reference.toString(), account, sql(now));
+                if (ids.isEmpty()) return new Out<List<GeoPoint>>(List.of(), null);
+                quoteId = UUID.fromString(ids.getFirst());
+            } else if (!jdbc.queryForList("SELECT 1 FROM ride_search WHERE gate_hash=? AND quote_id=? AND client_account_id=? LIMIT 1",
+                    Integer.class, gate, quoteId.toString(), account).isEmpty()) {
+                return new Out<List<GeoPoint>>(List.of(), null);
+            }
+            // In withAuthenticatedRead, rowLock() is empty. The SQL also restricts the quote to its owner.
+            // A live search has its own server deadline (the earlier of two minutes and the quote's expiry).
+            var quote = quotes.forRideLocked(session.accountId(), quoteId);
+            if (quote == null || (!searching && !now.isBefore(quote.expiresAt())) ||
+                    !jdbc.queryForList("SELECT 1 FROM ride_reservation WHERE gate_hash=? AND client_account_id=? "
+                            + "AND active_marker=1 LIMIT 1", Integer.class, gate, account).isEmpty()) {
+                return new Out<List<GeoPoint>>(List.of(), null);
+            }
+            var cars = onlineDrivers.read(now, this::online);
+            if (cars.isEmpty()) return new Out<List<GeoPoint>>(List.of(), null);
+            var loaded = carsLoaded.read(now, this::loads);
+            return new Out<>(nearbyCarCells(account, quote.origin(), cars, candidate -> {
+                var seats = rightsOf.read(candidate.driver(), now, at -> rights(candidate.driver(), at)).seats();
+                return seats != null && fits(candidate, loaded.getOrDefault(candidate.driver(), NOBODY),
+                        quote.mode(), quote.passengerCount(), seats);
+            }), null);
+        }));
+    }
+
+    /** Filter and order by the rounded cell itself so successive quotes cannot reveal finer distances. */
+    static List<GeoPoint> nearbyCarCells(String account, GeoPoint pickup, List<Candidate> cars,
+                                         java.util.function.Predicate<Candidate> eligible) {
+        record Cell(Candidate car, GeoPoint centre, double distance) { }
+        List<Cell> near = new ArrayList<>();
+        for (Candidate car : cars) {
+            if (car.position() == null || account.equals(car.driver())) continue;
+            GeoPoint centre = rounded(car.position());
+            double distance = metres(pickup, centre);
+            if (distance <= NEARBY_METRES) near.add(new Cell(car, centre, distance));
+        }
+        near.sort(Comparator.comparingDouble(Cell::distance).thenComparing(c -> c.centre().latitude())
+                .thenComparing(c -> c.centre().longitude()));
+        List<GeoPoint> cells = new ArrayList<>();
+        int checked = 0;
+        for (Cell cell : near) {
+            if (cells.contains(cell.centre())) continue;
+            if (++checked > 20) break; // Bound access checks even in a very busy neighbourhood.
+            if (eligible.test(cell.car())) cells.add(cell.centre());
+            if (cells.size() == 10) break;
+        }
+        return List.copyOf(cells);
+    }
+
+    /**
      * At most 10 nearby searches the driver could take, for a fresh driver online with a direction; none otherwise. Asked
      * every four seconds by half of the drivers: answered with the open searches, the positions and the rights read a
      * moment ago for everybody. Only shown: taking one of them reads everything again in the queue.
@@ -1228,7 +1299,23 @@ public final class PersistentRideService {
      */
     public DriverWay driverWay(char[] token, String client, UUID rideId) {
         // Asked outside every transaction, like every maps call.
-        return wayOf(ride(token, client, rideId), waysToClients.get(com.waka.geo.MapScreen.current()), clientPaths, micros(clock.instant()));
+        RideView ride = ride(token, client, rideId);
+        Instant now = micros(clock.instant());
+        var screen = com.waka.geo.MapScreen.current();
+        return wayOf(ride, waysToClients.get(screen), clientPaths, now, onboardRoutes, driverRoadsApart);
+    }
+
+    static DriverWay wayOf(RideView ride, DriverRoads ways, RoutePathProvider maps, Instant now,
+            OnboardRoutes onboard, BooleanSupplier apart) {
+        var section = onboard.forRide(ride, now);
+        if (section == null) return wayOf(ride, ways, maps, now);
+        if (com.waka.geo.MapScreen.current() == section.screen() && section.path() != null && !apart.getAsBoolean()) {
+            return new DriverWay(section.path());
+        }
+        // Different map, or no leg boundaries from the provider. Ask only for the authorized
+        // prefix, using the passenger's own map and the existing per-reservation allowance.
+        if (!maps.spare()) return new DriverWay(null);
+        return new DriverWay(ways.road(ride.reservationId().toString(), ride.driverPosition(), section.through(), null, now));
     }
     static DriverWay wayOf(RideView ride, DriverRoads ways, RoutePathProvider maps, Instant now) {
         if (!"client".equals(ride.viewerRole())) throw new RideException(RideException.Code.NOT_FOUND);

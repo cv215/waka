@@ -344,6 +344,26 @@ class DrivenRidesMySqlVerificationTest {
 
     // ---- Rides ----
 
+    @Test void onlyTheRequestingPassengerSeesNearbyCellsAndOnlyUntilMatched() {
+        Login driver = driver(phone(10), "CE 801-AB"), rider = login(phone(20)), other = login(phone(21));
+        rides.presence(driver.token, driver.client, true, CENTRE);
+        var quote = quotes.create(rider.token, rider.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE);
+        var cell = new GeoPoint(new BigDecimal("3.849"), new BigDecimal("11.502"));
+        assertEquals(List.of(cell), rides.nearbyCars(rider.token, rider.client, quote.quoteId(), false));
+        assertTrue(rides.nearbyCars(other.token, other.client, quote.quoteId(), false).isEmpty());
+        clock.advance(61);
+        assertTrue(rides.nearbyCars(rider.token, rider.client, quote.quoteId(), false).isEmpty());
+        rides.presence(driver.token, driver.client, true, CENTRE);
+        var search = rides.search(rider.token, rider.client, UUID.randomUUID(), quote.quoteId());
+        assertTrue(rides.nearbyCars(rider.token, rider.client, quote.quoteId(), false).isEmpty());
+        assertTrue(rides.nearbyCars(other.token, other.client, search.searchId(), true).isEmpty());
+        assertEquals(List.of(cell), rides.nearbyCars(rider.token, rider.client, search.searchId(), true));
+        var proposal = rides.proposals(driver.token, driver.client).getFirst();
+        rides.respond(driver.token, driver.client, proposal.proposalId(), true);
+        assertTrue(rides.nearbyCars(rider.token, rider.client, search.searchId(), true).isEmpty());
+        assertTrue(rides.nearbyCars(rider.token, rider.client, quote.quoteId(), false).isEmpty());
+    }
+
     private UUID accepted(Login rider, Login driver) { return accepted(rider, driver, Mode.SHARED); }
     private UUID accepted(Login rider, Login driver, Mode mode) {
         rides.presence(driver.token, driver.client, true, CENTRE);

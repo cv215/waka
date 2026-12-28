@@ -15,6 +15,19 @@ const ouimoonMapDay = 'assets/carte/ouimoon-jour.json', ouimoonMapNight = 'asset
 /// « ./ » matters: a module path without it is taken for a package name and refused.
 const mapLibreJs = ml.MapLibreJsSource.urls(scriptUrl: './maplibre/maplibre-gl.mjs', styleUrl: './maplibre/maplibre-gl.css');
 
+/// A pending passenger search or a driver's incoming offer, before live guidance.
+/// [bottom] is the actual height of the panel covering the bottom of the map.
+class RidePreview3D extends InheritedWidget {
+  const RidePreview3D({super.key, required this.active, required this.bottom, required super.child});
+  final bool active;
+  final double bottom;
+
+  static RidePreview3D? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<RidePreview3D>();
+
+  @override
+  bool updateShouldNotify(RidePreview3D old) => active != old.active || bottom != old.bottom;
+}
+
 /// The map of the pages, for the clients and the drivers. [onLongPress]: a long touch on the map (« Ajouter un lieu »).
 Widget ouimoonRideMap(BuildContext context, RidePoint? origin, RidePoint? destination, void Function(RidePoint point) onTap,
         {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
@@ -46,6 +59,49 @@ const mapLibreCameraAway = 1.5;
 /// shrink. The driver's navigation keeps its own ([drivingTilt]); Google's map stays flat.
 const mapLibreTilt = 55.0, mapLibreTripTilt = 45.0;
 
+/// The canvas continues under the floating panel. Only the visible area above it anchors the arrow.
+double _guidanceAnchor(double height, double covered, double top) {
+  final free = math.max(0.0, height - covered);
+  // On short screens leave the top controls and the thumb row 58 px each, plus the 26 px marker radius.
+  final centre = (free + math.min(top, free)) / 2;
+  return free <= 180 ? centre : math.max(centre, math.min(free * drivingAnchor, free - 84));
+}
+
+/// Keep the car on its screen anchor in both perspectives. The flat map shows a little more road.
+CameraPosition mapLibreGuidanceCamera(RidePoint car,
+    {required double height, required double heading, required bool flat, double covered = 0, double top = 0}) {
+  final tilt = flat ? 0.0 : drivingTilt, zoom = flat ? drivingZoom - 0.6 : drivingZoom;
+  return CameraPosition(zoom: zoom, tilt: tilt, bearing: heading,
+      target: height <= 0 ? LatLng(car.latitude, car.longitude)
+          : lookAhead(car, below: _guidanceAnchor(height, covered, top) - height / 2, height: height, zoom: zoom,
+              tilt: tilt, heading: heading, away: mapLibreCameraAway));
+}
+
+/// Look along the first actual street of the passenger's route. A restored search without coordinates
+/// gets a view of the city only. The camera target is never used to create a marker or a route.
+CameraPosition mapLibrePreviewCamera({required RidePoint? pickup, required RidePoint? destination,
+    required List<RidePoint> road, required Size size, required EdgeInsets safe, required double bottom,
+    required bool overview, required bool flat, RidePoint? driver}) {
+  final hidden = math.max(safe.bottom, bottom) + 44;
+  final top = safe.top + 64, low = size.height - hidden;
+  if (overview && pickup != null && low > top + 36 && size.width > 180) {
+    final compact = size.height - safe.top - bottom < 240;
+    final free = Rect.fromLTRB(safe.left + (driver == null ? 12 : 84), top,
+        size.width - safe.right - (compact ? 118 : 68), low);
+    if (free.width >= 60) {
+      return cameraOnLeaning([?driver, pickup, ...road, ?destination], free: free,
+          centre: size.center(Offset.zero), height: size.height, tilt: flat ? 0 : mapLibreTripTilt, room: 0.78);
+    }
+  }
+  var heading = 0.0;
+  if (pickup != null && road.length >= 2) {
+    final next = road.skip(1).where((p) => metresBetween(road.first, p) > 3).firstOrNull;
+    if (next != null) heading = bearingBetween(road.first, next);
+  }
+  return mapLibreGuidanceCamera(pickup ?? yaoundeCentre, height: size.height, heading: heading,
+      flat: flat, covered: hidden, top: top);
+}
+
 /// The camera on one place, leaning among its buildings.
 CameraPosition mapLibrePlaceCamera(RidePoint place) {
   final flat = placeCamera(place);
@@ -58,11 +114,15 @@ CameraPosition get mapLibreCityCamera {
   return CameraPosition(target: flat.target, zoom: flat.zoom, tilt: mapLibreTilt);
 }
 
-/// Where [point] is drawn on our map when its [camera] leans (north at the top), looking at the spot [centre] of a map
+/// Where [point] is drawn on our map when its [camera] turns and leans, looking at the spot [centre] of a map
 /// [height] points high from [mapLibreCameraAway] heights away: the far side shrinks, the near side grows. Flat, the flat
 /// spot ([spotOnMap]).
 Offset spotOnLeaningMap(RidePoint point, CameraPosition camera, Offset centre, {required double height}) {
-  final ground = spotOnMap(point, camera, centre) - centre;
+  var ground = spotOnMap(point, camera, centre) - centre;
+  if (camera.bearing != 0) {
+    final angle = camera.bearing * math.pi / 180, c = math.cos(angle), s = math.sin(angle);
+    ground = Offset(c * ground.dx + s * ground.dy, c * ground.dy - s * ground.dx);
+  }
   if (camera.tilt <= 0 || height <= 0) return centre + ground;
   final lean = camera.tilt * math.pi / 180, away = mapLibreCameraAway * height;
   final depth = away - ground.dy * math.sin(lean);
@@ -126,17 +186,19 @@ const mapLibreBuildingsFrom = 14.25;
 /// A building drawn in parts is raised once.
 const mapLibreBuildingsFilter = ['!=', ['get', 'hide_3d'], true];
 
-/// The raised buildings in the founder's greys (by day the higher the darker, at night the higher the lighter), shaded by
-/// his light (the styles' own) from bottom to top.
-Map<String, Object> mapLibreBuildingsPaint({required bool night}) => {
+/// During preview and guidance the charcoal roofs stand out against the white streets.
+Map<String, Object> mapLibreBuildingsPaint({required bool night, bool guiding = false}) => {
   'fill-extrusion-color': ['interpolate', ['linear'], ['to-number', ['get', 'render_height'], 6],
-    for (final (height, day, dark) in const [(0, '#d9d9d9', '#2a2d31'), (6, '#d4d4d4', '#33353a'), (13, '#d1d1d1', '#393c41'),
-        (26, '#cbcbcb', '#43464b'), (50, '#c7c7c7', '#4c5055'), (100, '#bfbfbf', '#55595d')]) ...[height, night ? dark : day]],
+    for (final (height, day, dark, charcoal) in const [
+      (0, '#d9d9d9', '#2a2d31', '#66696c'), (6, '#d4d4d4', '#33353a', '#5a5d60'),
+      (13, '#d1d1d1', '#393c41', '#55585c'), (26, '#cbcbcb', '#43464b', '#4c4f53'),
+      (50, '#c7c7c7', '#4c5055', '#45484c'), (100, '#bfbfbf', '#55595d', '#3b3e42'),
+    ]) ...[height, night ? dark : guiding ? charcoal : day]],
   'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], mapLibreBuildingsFrom, 0, 15.75,
     ['to-number', ['get', 'render_height'], 6]],
   'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], mapLibreBuildingsFrom, 0, 15.75,
     ['to-number', ['get', 'render_min_height'], 0]],
-  'fill-extrusion-opacity': 0.94,
+  'fill-extrusion-opacity': guiding ? 1.0 : 0.94,
   'fill-extrusion-vertical-gradient': true,
 };
 
@@ -148,18 +210,31 @@ Map<String, dynamic> _shapes(Iterable<Map<String, dynamic>> features) => {'type'
 
 List<double> _lngLat(RidePoint p) => [p.longitude, p.latitude];
 
-/// The lines of [paths], drawn in their order (the first one lowest), the way to the client over the rest of the trip,
-/// which often comes back along the same street. A little wider in navigation, seen from behind the car.
+/// Only the previewed or guided route gets a high contrast edge. Quotes, other offers and the passenger's yellow line
+/// keep their own colours. A pickup leg stays above the return trip on a shared street.
 @visibleForTesting
-Map<String, dynamic> mapLibreLines(List<RidePath> paths, {bool follow = false}) => _shapes([
-  for (final (i, path) in paths.indexed)
-    if (path.points.length > 1 && path.name != RidePath.toPassenger)
-      _line(path.name == RidePath.toClient ? paths.length : i, path.points, path.color, path.width + (follow ? 3 : 0)),
-]);
+Map<String, dynamic> mapLibreLines(List<RidePath> paths, {bool follow = false, bool night = false, RidePath? preview}) {
+  final ink = night ? Colors.white : const Color(0xFF090909);
+  final edge = night ? const Color(0xFF111215) : Colors.white;
+  final passengerInk = night ? const Color(0xFF4B91FF) : const Color(0xFF145EDF);
+  final features = <Map<String, dynamic>>[];
+  for (final (i, path) in paths.indexed) {
+    if (path.points.length < 2 || (!follow && path.name == RidePath.toPassenger)) continue;
+    final passenger = path.name == RidePath.toPassenger || path.aboard;
+    final approach = path.name == RidePath.toClient || path.name == RidePath.toPassenger;
+    final guiding = follow && (passenger || approach || path.name == 'normal' || path.name == 'combine');
+    final selected = !follow && identical(preview, path);
+    final colour = selected ? passengerInk : guiding ? (passenger ? passengerInk : ink) : path.color;
+    features.add(_line(selected || approach ? paths.length : i, path.points, colour,
+        selected ? 9 : path.width + (guiding ? 3 : 0), edge: guiding || selected ? edge : null));
+  }
+  return _shapes(features);
+}
 
-Map<String, dynamic> _line(int rank, List<RidePoint> points, Color colour, int width) => {
+Map<String, dynamic> _line(int rank, List<RidePoint> points, Color colour, int width, {Color? edge}) => {
   'type': 'Feature',
-  'properties': {'rang': rank, 'largeur': width, 'couleur': _hexColour(colour), 'opacite': colour.a},
+  'properties': {'rang': rank, 'largeur': width, 'couleur': _hexColour(colour), 'opacite': colour.a,
+    if (edge != null) 'bord': _hexColour(edge)},
   'geometry': {'type': 'LineString', 'coordinates': [for (final p in points) _lngLat(p)]},
 };
 
@@ -193,7 +268,9 @@ Map<String, dynamic> mapLibreCar(RidePoint? car, double heading, List<RidePoint>
 
 /// The driver's clients (blue) and the possible ones (orange), their figure standing over their place.
 @visibleForTesting
-Map<String, dynamic> mapLibrePeople(List<RidePoint> clients, List<RidePoint> prospects) => _shapes([
+Map<String, dynamic> mapLibrePeople(List<RidePoint> clients, List<RidePoint> prospects,
+    {List<RidePoint> nearbyCars = const []}) => _shapes([
+  for (final cell in nearbyCars) _mark('voiture-proche', cell, 0, more: {'rang': 0}),
   for (final client in clients) _mark('client', client, 0, more: {'rang': 2}),
   for (final prospect in prospects) _mark('possible', prospect, 0, more: {'rang': 1}),
 ]);
@@ -211,8 +288,11 @@ const _signalementsLayer = 'ouimoon-signalements';
 /// The layers over the streets, from the lowest.
 final _ourLayers = <(String, String, String, Map<String, Object>, Object?)>[
   // (layer, source, kind, properties, filter)
+  ('ouimoon-guidage-bord', _linesSource, 'line', {'line-cap': 'round', 'line-join': 'round',
+    'line-color': ['get', 'bord'], 'line-width': ['+', ['get', 'largeur'], 2]}, ['has', 'bord']),
   ('ouimoon-lignes', _linesSource, 'line', {'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'rang'],
-    'line-color': ['get', 'couleur'], 'line-width': ['get', 'largeur'], 'line-opacity': ['get', 'opacite']}, null),
+    'line-color': ['get', 'couleur'], 'line-width': ['case', ['has', 'bord'], ['-', ['get', 'largeur'], 3], ['get', 'largeur']],
+    'line-opacity': ['get', 'opacite']}, null),
   ('ouimoon-voiture-trait', _carSource, 'line', {'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'rang'],
     'line-color': ['get', 'couleur'], 'line-width': ['get', 'largeur'], 'line-opacity': ['get', 'opacite']},
     ['==', ['geometry-type'], 'LineString']),
@@ -222,10 +302,13 @@ final _ourLayers = <(String, String, String, Map<String, Object>, Object?)>[
     'icon-ignore-placement': true, 'symbol-sort-key': ['get', 'rang']}, null),
   ('ouimoon-personnes', _peopleSource, 'symbol', {'icon-image': ['get', 'image'], 'icon-allow-overlap': true,
     'icon-ignore-placement': true, 'icon-anchor': 'bottom', 'symbol-sort-key': ['get', 'rang']}, null),
-  // The car lies on the map and turns with it; the two ends stay upright.
+  // The vehicle lies on the map. The arrow remains circular while panning and rotates with the road.
   ('ouimoon-voiture', _carSource, 'symbol', {'icon-image': ['get', 'image'], 'icon-rotate': ['get', 'cap'],
     'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map'},
-    ['==', ['geometry-type'], 'Point']),
+    ['==', ['get', 'image'], 'voiture']),
+  ('ouimoon-fleche', _carSource, 'symbol', {'icon-image': ['get', 'image'], 'icon-rotate': ['get', 'cap'],
+    'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'viewport'},
+    ['==', ['get', 'image'], 'fleche']),
 ];
 
 /// Our places, with their pictures, drawn according to the moment (founder, 19 December 2026: « laisse les emoji, la map est
@@ -259,6 +342,83 @@ Map<String, Object> mapLibrePlacesLayout() {
 
 Map<String, Object> mapLibrePlacesPaint({required bool night}) =>
     Map.of(placesPaint(night: night))..removeWhere((key, _) => key.endsWith('emissive-strength'));
+
+/// Place the two quote labels on the visible map. Keep both markers clear even if a trip is very short.
+@visibleForTesting
+(Rect?, Rect?) mapLibreLabelRects(Offset origin, Offset destination, Rect free) {
+  if (free.height < 30 || free.width < 80) return (null, null);
+  final width = math.min(148.0, free.width * 0.48);
+  final marks = [for (final p in [origin, destination]) Rect.fromCircle(center: p, radius: 15)];
+  List<Rect> positions(Offset p, {required bool above}) {
+    if (!free.inflate(20).contains(p)) return [];
+    final left = (p.dx - width / 2).clamp(free.left, free.right - width).toDouble();
+    final up = Rect.fromLTWH(left, p.dy - 48, width, 30);
+    final down = Rect.fromLTWH(left, p.dy + 18, width, 30);
+    return [
+      for (final box in [
+        if (above) ...[up, down] else ...[down, up],
+        Rect.fromLTWH(p.dx + 18, p.dy - 15, width, 30),
+        Rect.fromLTWH(p.dx - 18 - width, p.dy - 15, width, 30),
+      ])
+        if (free.intersect(box) == box && !marks.any(box.overlaps)) box,
+    ];
+  }
+  final starts = positions(origin, above: false), ends = positions(destination, above: true);
+  for (final start in starts) {
+    for (final end in ends) {
+      if (!start.inflate(5).overlaps(end)) return (start, end);
+    }
+  }
+  return starts.isNotEmpty ? (starts.first, null) : (null, ends.firstOrNull);
+}
+
+Widget _quoteBubble(Rect rect, String name, {required bool square}) =>
+    Positioned.fromRect(rect: rect, child: DecoratedBox(
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+          boxShadow: OuimoonGlass.shadows(dark: false)),
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Row(children: [
+        Icon(square ? Icons.square_rounded : Icons.circle, color: Colors.black, size: 9),
+        const SizedBox(width: 6),
+        Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Colors.black))),
+      ])),
+    ));
+
+/// The same ringed marker is used on the screen and on the map when panning away.
+class _GuidanceArrow extends CustomPainter {
+  const _GuidanceArrow();
+  static const size = 60.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(size.width / _GuidanceArrow.size);
+    const ink = Color(0xFF090909);
+    canvas.drawCircle(const Offset(0, 2), 25, Paint()
+      ..color = const Color(0x57000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+    canvas.drawCircle(Offset.zero, 26, Paint()..color = Colors.white);
+    canvas.drawCircle(Offset.zero, 24, Paint()..color = ink);
+    canvas.drawCircle(Offset.zero, 21.5, Paint()..color = Colors.white);
+    final arrow = Path()
+      ..moveTo(0, -15)
+      ..lineTo(11, 12)
+      ..lineTo(0, 7)
+      ..lineTo(-11, 12)
+      ..close();
+    canvas.drawPath(arrow, Paint()..color = ink);
+    canvas.drawPath(arrow, Paint()
+      ..color = ink
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 3);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_GuidanceArrow old) => false;
+}
 
 class _MapLibreRideMap extends StatefulWidget {
   const _MapLibreRideMap({required this.origin, required this.destination, required this.onTap, required this.paths,
@@ -304,10 +464,34 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   late final AnimationController _arriving;
   CameraPosition? _arrivingFrom;
   bool _riding = false;
+  bool _flat = false;
+  RidePreview3D? _previewSettings;
+  bool _overview = false, _panned = false;
+  bool get _preview => !widget.follow && (_previewSettings?.active ?? false);
+  double get _previewBottom => (_previewSettings?.bottom ?? 0) > 0 ? _previewSettings!.bottom : _covered;
+  // For a driver, origin is the driver's position. The offer itself starts at the first passenger.
+  RidePoint? get _pickup => widget.prospects.firstOrNull ?? widget.origin;
+  RidePath? get _previewPath => _preview ? _previewRoad(widget) : null;
+
+  static RidePath? _previewRoad(_MapLibreRideMap map) {
+    final pickup = map.prospects.firstOrNull ?? map.origin;
+    if (pickup == null) return null;
+    // If the first offer has no route, a later offer must not take its place.
+    return map.paths.where((p) => p.name == 'client' && p.points.length > 1
+        && (map.prospects.isEmpty || metresBetween(pickup, p.points.first) <= WayLeft.offRoad)).firstOrNull;
+  }
+
+  CameraPosition _previewCamera() => mapLibrePreviewCamera(
+      pickup: _pickup, destination: widget.destination, road: _previewPath?.points ?? const [],
+      driver: widget.prospects.isEmpty ? null : widget.origin, size: _size, safe: MediaQuery.paddingOf(context),
+      bottom: _previewBottom, overview: _overview, flat: _flat);
+  // A local day/night change on this map never changes the account theme.
+  bool? _mapNight;
   DrivingView? _driving;
   EdgeInsets get _inset => widget.follow ? _driving?.inset ?? EdgeInsets.zero : EdgeInsets.zero;
-  // The map's own size, inside the driver's bar.
+  // The canvas extends under the floating bar. A landscape dashboard still takes the left side.
   Size _size = Size.zero;
+  double _barHeight = 0, _safeTop = 0;
 
   // How much of the bottom of the map the page's panel hides: the sources and « Recentrer » stay above it.
   double _covered = 0;
@@ -315,6 +499,8 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   Timer? _turning, _folding;
   // Google's way of writing a camera (its zoom levels), for the sums every map shares.
   late CameraPosition _camera;
+  // Reposition quote labels as the camera moves, without rebuilding the platform map.
+  late final _quoteCamera = ValueNotifier<CameraPosition>(_camera);
 
   @override
   void initState() {
@@ -334,6 +520,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   @override
   void dispose() {
     _turning?.cancel();
+    _quoteCamera.dispose();
     _folding?.cancel();
     _heldHere?.removeListener(_heldChanged);
     _ownHeld.dispose();
@@ -344,7 +531,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
 
   Duration get _now => WidgetsBinding.instance.currentSystemFrameTimeStamp;
 
-  bool get _night => Theme.of(context).brightness == Brightness.dark;
+  bool get _night => _mapNight ?? (Theme.of(context).brightness == Brightness.dark);
 
   void _created(ml.MapLibreMapController map) => _map = map;
 
@@ -356,6 +543,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     _ready = false;
     _linesDrawn = _endsDrawn = _peopleDrawn = _roadDrawn = null;
     _placesDrawn = null;
+    _buildingsDrawn = null;
     _picturesAtNight = null;
     _carDrawn = null;
     final night = _night;
@@ -367,9 +555,11 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
       }
       await _picture('client', const Size(64, 84), 28, (c) => paintPersonFigure(c, RidePath.blue));
       await _picture('possible', const Size(64, 84), 28, (c) => paintPersonFigure(c, RidePath.orange));
+      await _picture('voiture-proche', const Size(72, 120), 18, (c) => paintCarFromAbove(c, const Color(0xFFA6AFB9)));
       await _picture('route-rouge', const Size(48, 48), 26, (c) => paintRoadDot(c, roadRed));
       await _picture('route-orange', const Size(48, 48), 26, (c) => paintRoadDot(c, roadOrange));
-      await _picture('fleche', const Size(96, 96), 44, paintCarArrow);
+      await _picture('fleche', const Size.square(120), _GuidanceArrow.size,
+          (canvas) => const _GuidanceArrow().paint(canvas, const Size.square(120)));
       for (final (id, source, kind, properties, filter) in _ourLayers) {
         await map.addLayer(source, id, kind == 'line' ? ml.LineLayerProperties.fromJson(properties)
             : ml.SymbolLayerProperties.fromJson(properties), filter: filter);
@@ -382,7 +572,19 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     _ready = true;
     if (_folding == null) _foldSourcesLater();
     _draw();
-    _afterLayout(() { _panelMoved(); if (widget.follow) { _navigate(); } else { _open(); } });
+    _afterLayout(() {
+      _panelMoved();
+      if (!widget.follow) {
+        _open();
+      } else if (!_held.value) {
+        // A day/night switch should not replay the arrival or pull a panned map back to the car.
+        if (_riding && widget.driver != null) {
+          _look(_behindCar());
+        } else {
+          _navigate();
+        }
+      }
+    });
   }
 
   /// The sources fold into their « i » button five seconds after the opening, as OpenStreetMap's rules allow (founder,
@@ -418,10 +620,25 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     _placesDrawn = _placesShown;
   }
 
-  /// The buildings rise on the leaning map, under our places, our lines and the car.
-  Future<void> _raiseBuildings(ml.MapLibreMapController map, bool night) => map.addFillExtrusionLayer('openmaptiles', 'ouimoon-batiments',
-      ml.FillExtrusionLayerProperties.fromJson(mapLibreBuildingsPaint(night: night)),
-      sourceLayer: 'building', minzoom: mapLibreBuildingsFrom, filter: mapLibreBuildingsFilter, belowLayerId: placesLayerIfAny);
+  /// Only the extrusion changes. In 2D the original footprints in the street style remain visible.
+  static const _buildings = 'ouimoon-batiments';
+  (bool, bool)? _buildingsDrawn;
+
+  Future<void> _raiseBuildings(ml.MapLibreMapController map, bool night) async {
+    final mode = (widget.follow || _preview, (widget.follow || _preview) && _flat);
+    if (_buildingsDrawn == mode) return;
+    final properties = ml.FillExtrusionLayerProperties.fromJson({
+      ...mapLibreBuildingsPaint(night: night, guiding: mode.$1),
+      'visibility': mode.$2 ? 'none' : 'visible',
+    });
+    if (_buildingsDrawn == null) {
+      await map.addFillExtrusionLayer('openmaptiles', _buildings, properties, sourceLayer: 'building',
+          minzoom: mapLibreBuildingsFrom, filter: mapLibreBuildingsFilter, belowLayerId: placesLayerIfAny ?? 'ouimoon-guidage-bord');
+    } else {
+      await map.setLayerProperties(_buildings, properties);
+    }
+    _buildingsDrawn = mode;
+  }
 
   String? get placesLayerIfAny => kIsWeb || LocalApiConfiguration.fromDefines().baseUri != null ? placesLayer : null;
 
@@ -467,7 +684,8 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     await _map!.addImage(name, png!.buffer.asUint8List(), false, canvas.width / width);
   }
 
-  PlacesShown get _placesShown => placesShownFor(driving: widget.follow, trip: widget.paths.isNotEmpty || widget.driver != null);
+  PlacesShown get _placesShown => placesShownFor(driving: widget.follow || _preview,
+      trip: widget.paths.isNotEmpty || widget.driver != null);
   PlacesShown? _placesDrawn;
 
   Future<void> _drawOnce() async {
@@ -482,7 +700,15 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
         debugPrint('Ouimoon carte, lieux : $e'); // tried again at the next drawing; the lines are drawn all the same
       }
     }
-    _linesDrawn = await _fill(_linesSource, mapLibreLines(widget.paths, follow: widget.follow), _linesDrawn);
+    if (_buildingsDrawn != null) {
+      try {
+        await _raiseBuildings(_map!, night);
+      } catch (e) {
+        debugPrint('Ouimoon carte, bâtiments : $e');
+      }
+    }
+    _linesDrawn = await _fill(_linesSource, mapLibreLines(widget.paths, follow: widget.follow, night: night,
+        preview: _previewPath), _linesDrawn);
     if (night != _picturesAtNight) {
       _picturesAtNight = night;
       await _picture('depart', const Size(48, 48), 24, (c) => paintEndMark(c, square: false, night: night));
@@ -491,7 +717,9 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     // In navigation the car arrow already shows where the driver starts from.
     _endsDrawn = await _fill(_endsSource,
         mapLibreMarks({'depart': widget.follow ? null : widget.origin, 'arrivee': widget.destination}), _endsDrawn);
-    _peopleDrawn = await _fill(_peopleSource, mapLibrePeople(widget.clients, widget.prospects), _peopleDrawn);
+    if (!mounted) return;
+    final cells = widget.driver == null && !widget.follow ? NearbyCarsLayer.of(context) : const <RidePoint>[];
+    _peopleDrawn = await _fill(_peopleSource, mapLibrePeople(widget.clients, widget.prospects, nearbyCars: cells), _peopleDrawn);
     if (!mounted) return;
     final road = RoadMarks.maybeOf(context);
     _roadDrawn = await _fill(_roadSource, mapLibreRoad(road?.reports ?? const []), _roadDrawn);
@@ -507,7 +735,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   WayLeft? _way;
 
   /// The car alone, at its latest place: several times a second while it glides. In navigation the arrow is drawn over
-  /// the map by the app ([DrivingArrow]), except while the driver looks around.
+  /// the map by the app ([_GuidanceArrow]), except while the driver looks around.
   Future<void> _placeCar() async {
     if (!_ready) return;
     if (_placing) { _placeAgain = true; return; }
@@ -599,6 +827,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   void _moved(ml.CameraPosition position) {
     _camera = CameraPosition(target: LatLng(position.target.latitude, position.target.longitude), zoom: position.zoom + 1,
         tilt: position.tilt, bearing: position.bearing);
+    if (mounted && !widget.follow) _quoteCamera.value = _camera;
     // At each movement rather than once the map is still: « still » waits for every street to be downloaded.
     widget.onCentre?.call(RidePoint(position.target.latitude, position.target.longitude));
   }
@@ -620,11 +849,21 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
 
   /// Navigation: the view from behind the car as it is drawn now, the road ahead towards the top, the car in the lower
   /// third of the part the driver's bar leaves free.
-  CameraPosition _behindCar() {
-    final car = _shown ?? widget.driver!, height = _size.height;
-    return CameraPosition(zoom: drivingZoom, tilt: drivingTilt, bearing: _shownHeading,
-        target: lookAhead(car, below: height * (drivingAnchor - 0.5), height: height, zoom: drivingZoom,
-            tilt: drivingTilt, heading: _shownHeading, away: mapLibreCameraAway));
+  CameraPosition _behindCar() => mapLibreGuidanceCamera(_shown ?? widget.driver!,
+      height: _size.height, heading: _shownHeading, flat: _flat, covered: _barHeight, top: _safeTop);
+
+  void _switchPerspective() {
+    setState(() => _flat = !_flat);
+    _draw();
+    if (_preview && !_panned) {
+      _open(now: false);
+    } else if (_panned || _held.value) {
+      // When looking around, change perspective where the person is looking without taking the map back.
+      _goTo(CameraPosition(target: _camera.target, zoom: _camera.zoom, bearing: _camera.bearing,
+          tilt: _flat ? 0 : drivingTilt));
+    } else if (_riding && widget.driver != null) {
+      _look(_behindCar());
+    }
   }
 
   /// Down behind the car in one movement, when navigation starts or after the driver looked around; at once when the phone
@@ -680,9 +919,10 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
 
   /// How far above the bottom of the map its sources sit.
   double get _sourcesLift {
+    if (_preview) return math.max(_previewBottom, MediaQuery.paddingOf(context).bottom) + 6;
     // The driver's page floats « Signaler sur la route » (64 high) just above its panel, and in navigation the thumb row
     // (« Urgence », the road report) above its bottom bar: the sources go over them.
-    return widget.follow ? mapLibreThumbRoom
+    return widget.follow ? _inset.bottom + mapLibreThumbRoom
         : math.max(_covered, MediaQuery.paddingOf(context).bottom) + mapLibreNameRoom(riding: widget.driver != null)
             + (RoadMarks.maybeOf(context) != null ? 76 : 0);
   }
@@ -691,7 +931,9 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     final box = context.findRenderObject(), part = _free;
     if (part == null || points.isEmpty) return;
     // A client's figure stands above his place: room for it under the top of the screen.
-    final free = figures ? Rect.fromLTRB(part.left, part.top + math.min(44, part.height / 4), part.right, part.bottom) : part;
+    final margin = figures ? math.min(44.0, part.height / 4) :
+        _TripLabels.maybeOf(context) != null ? math.min(68.0, part.height / 3) : 0.0;
+    final free = Rect.fromLTRB(part.left, part.top + margin, part.right, part.bottom);
     final size = (box as RenderBox).size;
     _goTo(cameraOnLeaning(points, free: free, centre: size.center(Offset.zero), height: size.height, room: figures ? 0.78 : 0.85),
         now: now);
@@ -703,6 +945,14 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   /// What the map looks at when it opens, and each time the trip changes.
   void _open({bool now = true}) {
     if (widget.follow) return;
+    if (_preview) {
+      if (!_panned) {
+        final view = _previewCamera();
+        if (now) _quoteCamera.value = view;
+        _goTo(view, now: now);
+      }
+      return;
+    }
     final o = widget.origin, d = widget.destination, car = widget.driver;
     final all = [?o, ?d, for (final p in widget.paths) ...p.points, ...widget.clients, ...widget.prospects];
     if (car != null) {
@@ -732,6 +982,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   /// The person moves the map himself: the passenger's map stops following, the driver's waits for him.
   void _moveStarted(ml.CameraMoveReason reason) {
     if (reason == ml.CameraMoveReason.gesture) foldMapSources();
+    if (_preview && reason == ml.CameraMoveReason.gesture && !_panned) setState(() => _panned = true);
     if (reason != ml.CameraMoveReason.gesture || widget.driver == null) return;
     if (widget.follow) {
       _heldAt = _now;
@@ -743,6 +994,14 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
 
   void _recentre() {
     setState(() => _tracking = true);
+    _open(now: false);
+  }
+
+  void _togglePreview() {
+    setState(() {
+      _overview = !_panned && !_overview && _pickup != null && (widget.destination != null || _previewPath != null);
+      _panned = false;
+    });
     _open(now: false);
   }
 
@@ -784,14 +1043,18 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final before = _inset, driving = _driving = DrivingView.maybeOf(context);
+    final wasPreview = _preview;
+    _previewSettings = RidePreview3D.maybeOf(context);
+    if (wasPreview != _preview) {
+      _flat = _overview = _panned = false;
+      if (!widget.follow) _afterLayout(() => _open(now: false));
+    }
+    final driving = _driving = DrivingView.maybeOf(context);
     if (driving?.held != _heldHere) {
       _heldHere?.removeListener(_heldChanged);
       _heldHere = driving?.held;
       _heldHere?.addListener(_heldChanged);
     }
-    // The bar grew or shrank: the car takes its place again in the part left free.
-    if (before != _inset) _afterLayout(() { if (_riding && widget.driver != null) _look(_behindCar()); });
     // The road reports or the theme changed.
     if (_ready) _draw();
   }
@@ -805,6 +1068,9 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   @override
   void didUpdateWidget(_MapLibreRideMap old) {
     super.didUpdateWidget(old);
+    if (!_preview && !widget.follow && (old.follow || widget.paths.isEmpty)) _mapNight = null;
+    if (!_preview && !widget.follow) _flat = false;
+    if (widget.follow && !old.follow) _flat = _overview = _panned = false;
     _moveCar(old);
     _draw();
     final o = widget.origin, d = widget.destination, car = widget.driver;
@@ -813,13 +1079,28 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
       return;
     }
     if (old.follow) {
-      // Out of navigation: leaning as everywhere else, north at the top again.
+      // Leaving guidance: restore the overview in the room left by the page's panel.
       _arriving.stop();
       _riding = false;
-      _afterLayout(() => _held.value = false);
-      final seen = old.driver ?? widget.origin;
-      _goTo(CameraPosition(target: seen == null ? _camera.target : LatLng(seen.latitude, seen.longitude), zoom: 15,
-          tilt: mapLibreTilt));
+      _tracking = true;
+      _afterLayout(() {
+        _held.value = false;
+        if (widget.follow) return;
+        _panelMoved();
+        if (widget.driver != null || widget.origin != null || widget.destination != null || widget.paths.isNotEmpty) {
+          _open(now: false);
+        } else {
+          _goTo(CameraPosition(target: _camera.target, zoom: 15, tilt: mapLibreTilt));
+        }
+      });
+      return;
+    }
+    if (_preview) {
+      final changed = _pickup != (old.prospects.firstOrNull ?? old.origin) || d != old.destination;
+      if (changed) _overview = _panned = false;
+      if (changed || !listEquals(_previewPath?.points, _previewRoad(old)?.points)) {
+        _afterLayout(() => _open(now: false));
+      }
       return;
     }
     final look = car != old.driver || _goal(widget) != _goal(old);
@@ -849,14 +1130,31 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   Widget build(BuildContext context) {
     final night = _night, inset = _inset, safe = MediaQuery.paddingOf(context);
     final sources = _sourcesLift;
+    final previewBottom = _preview ? math.max(safe.bottom, _previewBottom) : 0.0;
+    final seeTrip = _preview && !_panned && !_overview && _pickup != null &&
+        (widget.destination != null || _previewPath != null);
+    final names = _TripLabels.maybeOf(context), origin = widget.origin, destination = widget.destination;
+    final passenger = context.dependOnInheritedWidgetOfExactType<_TripLabels>() != null;
     liftMapSources(sources);
     return Stack(fit: StackFit.expand, children: [
       // The ground colour of the map while it loads.
       ColoredBox(color: night ? const Color(0xFF2B2D33) : const Color(0xFFEEEEEE)),
-      // In navigation the map ends where the driver's bar begins: its sources stay in sight.
-      Padding(padding: inset, child: LayoutBuilder(builder: (context, constraints) {
-        _size = constraints.biggest;
-        return ml.MapLibreMap(
+      Padding(padding: inset.copyWith(bottom: 0), child: LayoutBuilder(builder: (context, constraints) {
+        final bottom = _preview ? previewBottom : inset.bottom;
+        if (_size != constraints.biggest || _barHeight != bottom || _safeTop != safe.top) {
+          _size = constraints.biggest;
+          _barHeight = bottom;
+          _safeTop = safe.top;
+          // A panel resize or rotation changes the projection even when the car has not moved.
+          _afterLayout(() {
+            if (widget.follow && _riding && widget.driver != null) _look(_behindCar());
+            if (_preview && _ready) _open();
+          });
+        }
+        final available = _size.height - _barHeight - safe.top;
+        final short = available < 300;
+        final compactPreview = available < 240;
+        final map = ml.MapLibreMap(
           styleString: night ? ouimoonMapNight : ouimoonMapDay,
           initialCameraPosition: _theirs(_first),
           onMapCreated: _created,
@@ -867,21 +1165,67 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
           onMapClick: _tapped,
           onMapLongClick: widget.onLongPress == null ? null : (_, at) => widget.onLongPress!(RidePoint(at.latitude, at.longitude)),
           compassEnabled: false,
-          // Two fingers zoom and turn the map; they neither lay it flat nor on its side: it keeps leaning, and the trips
-          // are framed for that view.
+          // The perspective button controls pitch. Two fingers still zoom and turn the map.
           tiltGesturesEnabled: false,
-          rotateGesturesEnabled: widget.follow,
+          rotateGesturesEnabled: widget.follow || _preview,
           attributionButtonPosition: ml.AttributionButtonPosition.bottomRight,
           attributionButtonMargins: math.Point(8, sources),
           gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)},
         );
+        return Stack(fit: StackFit.expand, children: [
+          map,
+          if (names != null && !widget.follow && origin != null && destination != null)
+            IgnorePointer(child: ValueListenableBuilder(valueListenable: _quoteCamera, builder: (context, camera, _) {
+              final centre = _size.center(Offset.zero);
+              final free = Rect.fromLTRB(safe.left + 8, safe.top + 64,
+                  _size.width - safe.right - (_preview ? (compactPreview ? 118 : 68) : 8),
+                  _size.height - sources - mapSourcesHeight() - 6);
+              final (start, end) = mapLibreLabelRects(
+                  spotOnLeaningMap(origin, camera, centre, height: _size.height),
+                  spotOnLeaningMap(destination, camera, centre, height: _size.height), free);
+              return Stack(children: [
+                if (start != null) _quoteBubble(start, names.origin, square: false),
+                if (end != null) _quoteBubble(end, names.destination, square: true),
+              ]);
+            })),
+          if (widget.follow && widget.driver != null && _riding)
+            Positioned(left: _size.width / 2 - _GuidanceArrow.size / 2,
+                top: _guidanceAnchor(_size.height, _barHeight, _safeTop) - _GuidanceArrow.size / 2,
+                child: const IgnorePointer(child: RepaintBoundary(
+                    child: CustomPaint(size: Size.square(_GuidanceArrow.size), painter: _GuidanceArrow())))),
+          if (_preview || names != null || (widget.follow && widget.driver != null && (passenger || available >= 360)))
+            Positioned(right: safe.right + (passenger || _preview ? 16 : 12),
+                top: passenger || _preview ? safe.top + 12 : null,
+                bottom: passenger || _preview ? null : _barHeight + 176,
+                child: OuimoonGlass(radius: passenger || _preview ? 22 : 14, child: Material(type: MaterialType.transparency,
+                  child: SizedBox.square(dimension: 44, child: IconButton(
+                    tooltip: night ? tr('Carte de jour') : tr('Carte de nuit'),
+                    onPressed: () => setState(() => _mapNight = !night),
+                    icon: Icon(night ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 22),
+                  ))))),
+          if (_preview)
+            Positioned(right: safe.right + 12, bottom: previewBottom + 44,
+                child: OuimoonGlass(radius: 14, child: Material(type: MaterialType.transparency,
+                  child: SizedBox.square(dimension: 44, child: IconButton(
+                    tooltip: seeTrip ? tr('Voir le trajet sur la carte') :
+                        _pickup == null ? tr('Recentrer') : tr('Recentrer sur le départ'),
+                    onPressed: _togglePreview,
+                    icon: Icon(seeTrip ? Icons.map_outlined : Icons.my_location, size: 22),
+                  ))))),
+          if (_preview || (widget.follow && widget.driver != null))
+            Positioned(right: safe.right + (_preview ? (compactPreview ? 64 : 12) : short ? 52 : 12),
+                bottom: _barHeight + (_preview ? (compactPreview ? 44 : 96) : short ? math.max(0.0, available / 2 - 22) : 124),
+                child: OuimoonGlass(radius: 14, child: Material(type: MaterialType.transparency, child: SizedBox.square(
+                    dimension: 44,
+                    child: IconButton(
+                      tooltip: _flat ? tr('Afficher la carte en 3D') : tr('Afficher la carte en 2D'),
+                      onPressed: _switchPerspective,
+                      icon: FittedBox(child: Text(_flat ? '3D' : '2D', style: const TextStyle(fontWeight: FontWeight.w800))),
+                    ))))),
+        ]);
       })),
-      if (widget.follow && widget.driver != null && _riding)
-        Positioned(left: inset.left + _size.width / 2 - DrivingArrow.size / 2,
-            top: inset.top + _size.height * drivingAnchor - DrivingArrow.size / 2,
-            child: const DrivingArrow()),
       // The passenger moved the map: one tap brings it back on the car, just above the panel.
-      if (widget.driver != null && !widget.follow && !_tracking)
+      if (widget.driver != null && !widget.follow && !_preview && !_tracking)
         Positioned(right: 16, bottom: math.max(_covered, safe.bottom) + 40,
             child: OuimoonGlass(radius: 24, child: Material(type: MaterialType.transparency, child: SizedBox.square(dimension: 48,
                 child: IconButton(tooltip: tr('Recentrer sur le taxi'), onPressed: _recentre, icon: const Icon(Icons.my_location)))))),
@@ -889,5 +1233,5 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   }
 
   // The first view never changes: the map would go back to it at each rebuild.
-  late final CameraPosition _first = _camera;
+  late final CameraPosition _first = _preview ? _previewCamera() : _camera;
 }

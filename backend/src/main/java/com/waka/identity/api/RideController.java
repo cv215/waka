@@ -100,6 +100,21 @@ public final class RideController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
+    /** Passenger map only. The server already has the pickup, so this never accepts a viewer-supplied map centre. */
+    @GetMapping(path = "/api/v1/quotes/{quoteId}/nearby-cars", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<GeoPoint>> nearQuote(@PathVariable String quoteId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(quoteId);
+        MeRequestReader.emptyGet(request);
+        return call(request, (token, client) -> service().nearbyCars(token, client, id, false), HttpStatus.OK);
+    }
+
+    @GetMapping(path = "/api/v1/searches/{searchId}/nearby-cars", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<GeoPoint>> nearSearch(@PathVariable String searchId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(searchId);
+        MeRequestReader.emptyGet(request);
+        return call(request, (token, client) -> service().nearbyCars(token, client, id, true), HttpStatus.OK);
+    }
+
     @GetMapping(path = "/api/v1/searches/{searchId}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentRideService.SearchView> readSearch(@PathVariable String searchId, HttpServletRequest request) throws IOException {
         UUID id = LoginRequestReader.uuid(searchId);

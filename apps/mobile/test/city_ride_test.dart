@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:waka_mobile/core/platform/browser_location.dart' show BrowserFix;
+import 'package:waka_mobile/core/platform/map_engine.dart' show mapLibreAvailableForTest;
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -37,6 +38,8 @@ class RideFixture extends PayFixture implements RideGateway, DriverWayGateway {
   int? vehicleCondition;
   /// Founder, 15 December 2026: the seconds left as the server estimates them (null: unknown).
   int? etaSeconds;
+  bool freshPosition = true;
+  Duration fixOffset = Duration.zero;
   /// The trip is longer than a city ride allows (the server's DISTANCE_OUT_OF_RANGE).
   bool farAway = false;
   /// A search of this client still runs on the server (found again after a reload).
@@ -49,8 +52,8 @@ class RideFixture extends PayFixture implements RideGateway, DriverWayGateway {
     'holdExpiresAt': iso(departure), 'arrivedAt': null, 'viewerRole': 'client',
     'boardingCode': rideState == 'awaiting_payment' ? null : '048213', 'refundXaf': rideState == 'cancelled_by_client' ? 370 : null,
     'pickup': {'latitude': 3.8667, 'longitude': 11.5167}, 'dropoff': {'latitude': 3.8935, 'longitude': 11.509},
-    'driverPosition': {'confirmed', 'boarded'}.contains(rideState) ? {'latitude': 3.87, 'longitude': 11.52} : null,
-    'driverPositionAt': {'confirmed', 'boarded'}.contains(rideState) ? iso(departure) : null, 'route': _shape,
+    'driverPosition': freshPosition && {'confirmed', 'boarded'}.contains(rideState) ? {'latitude': 3.87, 'longitude': 11.52} : null,
+    'driverPositionAt': freshPosition && {'confirmed', 'boarded'}.contains(rideState) ? iso(departure.add(fixOffset)) : null, 'route': _shape,
     'driver': {'confirmed', 'driver_arrived', 'boarded'}.contains(rideState)
         ? {'firstName': 'Paul', 'vehicle': 'Toyota Yaris', 'color': 'Grise', 'plate': 'LT 123 AB',
             if (sendsCondition) 'vehicleCondition': vehicleCondition} : null,
@@ -155,6 +158,7 @@ class RideFixture extends PayFixture implements RideGateway, DriverWayGateway {
 
 /// The car colour the page last gave the map.
 String? _carColour;
+(bool, RidePoint?, double?)? _guidance;
 /// What the map tells the page about its centre while the pin is shown (the client moving the map).
 void Function(RidePoint)? _centre;
 
@@ -162,6 +166,7 @@ Widget _fakeMap(BuildContext context, RidePoint? origin, RidePoint? destination,
         {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
         String? carColour, List<RidePoint>? prospects, void Function(RidePoint)? onCentre}) {
   _carColour = carColour;
+  _guidance = (follow, destination, heading);
   _centre = onCentre;
   return GestureDetector(
       key: const Key('carte'),
@@ -373,6 +378,42 @@ void main() {
     expect(bearingBetween(const RidePoint(3.86, 11.51), const RidePoint(3.86, 11.50)), closeTo(270, 0.1), reason: 'west');
   });
 
+  testWidgets('Ouimoon suit la voiture jusqu’au départ puis à destination et revient au plan sans GPS', (tester) async {
+    final old = mapLibreAvailableForTest;
+    addTearDown(() => mapLibreAvailableForTest = old);
+    mapLibreAvailableForTest = true;
+    await _googleThen(MapChoice.ouimoon)(tester);
+    final (_, server) = await _open(tester, pollEvery: const Duration(seconds: 2), size: const Size(360, 640),
+        before: (g) { g.inProgress = true; g.rideState = 'confirmed'; });
+    await tester.pumpAndSettle();
+    expect(_guidance?.$1, isTrue);
+    expect(_guidance?.$2, const RidePoint(3.8667, 11.5167));
+    expect(_guidance?.$3, isNotNull);
+    expect(find.byKey(const Key('urgence')), findsOneWidget);
+    expect(find.text('Montrer mon QR code'), findsOneWidget);
+    await tester.tap(find.byTooltip('Voir le trajet sur la carte'));
+    await tester.pump();
+    expect(_guidance?.$1, isFalse);
+    await tester.tap(find.byTooltip('Suivre la voiture'));
+    await tester.pump();
+    expect(_guidance?.$1, isTrue);
+    server.rideState = 'boarded';
+    server.etaSeconds = 600;
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(_guidance?.$2, const RidePoint(3.8935, 11.509));
+    expect(_guidance?.$1, isTrue);
+    expect(find.byKey(const Key('ride-progress')), findsOneWidget);
+    expect(find.text('Arrivée dans 10 min'), findsOneWidget);
+    server.freshPosition = false;
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(_guidance?.$1, isFalse);
+    expect(find.byTooltip('Suivre la voiture'), findsNothing);
+    expect(find.byKey(const Key('ride-progress')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('the driver who comes: a yellow line to the client, asked once, gone when he is there', (tester) async {
     final (_, gateway) = await _open(tester, before: (g) { g.inProgress = true; g.rideState = 'awaiting_payment'; }, pollEvery: const Duration(seconds: 3));
     expect(gateway.rideCalls.where((c) => c.startsWith('way')), isEmpty, reason: 'not paid yet');
@@ -400,6 +441,24 @@ void main() {
     expect(find.textContaining('vient'), findsNothing, reason: 'no yellow line once on board');
     for (var i = 0; i < 5; i++) { await tester.pump(const Duration(seconds: 3)); }
     expect(gateway.rideCalls.where((c) => c.startsWith('way')), hasLength(1), reason: 'the car follows it');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('à bord, un changement de tournée au même emplacement est visible dès le relevé suivant', (tester) async {
+    final (_, server) = await _open(tester, before: (g) { g.inProgress = true; g.rideState = 'boarded'; },
+        pollEvery: const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('client:4'), findsOneWidget);
+    server.way = const [RidePoint(3.87, 11.52), RidePoint(3.871, 11.521), RidePoint(3.883, 11.524), RidePoint(3.8935, 11.509)];
+    server.fixOffset = const Duration(seconds: 3);
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(server.rideCalls.where((c) => c.startsWith('way')), hasLength(2));
+    expect(find.textContaining('client:5'), findsOneWidget, reason: 'la ligne inclut le détour et s’arrête à la dépose');
+    expect(find.textContaining('vient'), findsNothing, reason: 'aucune prise en charge annoncée à bord');
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(server.rideCalls.where((c) => c.startsWith('way')), hasLength(2), reason: 'même relevé');
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -458,7 +517,14 @@ void main() {
     await tester.tap(find.text('Commander · 740 F'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('Recherche d’un chauffeur proche…'), findsOneWidget);
+    expect(find.text('Recherche d’un chauffeur…'), findsOneWidget);
+    expect(find.text('Départ'), findsOneWidget);
+    expect(find.text('Ma position'), findsOneWidget);
+    expect(find.text('Destination'), findsOneWidget);
+    expect(find.text('Bastos'), findsOneWidget);
+    expect(find.text('Partagé · 740 F'), findsOneWidget);
+    expect(find.text('Annuler'), findsOneWidget);
+    expect(find.text('carte DA client:3'), findsOneWidget);
     server.searchState = 'matched';
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
@@ -684,7 +750,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pump();
     await tester.pump();
-    expect(find.text('Recherche d’un chauffeur proche…'), findsOneWidget);
+    expect(find.text('Recherche d’un chauffeur…'), findsOneWidget);
     final searches = server.rideCalls.where((c) => c.startsWith('search:')).toList();
     expect(searches, hasLength(2));
     expect(searches.toSet(), hasLength(2), reason: 'a fresh price first: the server gives back the old search for the old one');
@@ -914,14 +980,43 @@ void main() {
     });
   }
 
+  testWidgets('la recherche ouvre la 3D dès la commande, le menu ne relance pas la recherche', (tester) async {
+    final old = mapLibreAvailableForTest;
+    addTearDown(() => mapLibreAvailableForTest = old);
+    mapLibreAvailableForTest = true;
+    await _googleThen(MapChoice.ouimoon)(tester);
+    final (_, server) = await _open(tester, size: const Size(390, 844), theme: buildWakaTheme(WakaThemeChoice.dark));
+    await _pinDestination(tester);
+    expect(tester.widget<RidePreview3D>(find.byType(RidePreview3D)).active, isFalse);
+    server.searchState = 'searching';
+    await tester.tap(find.text('Commander · 370 F'));
+    for (var i = 0; i < 4; i++) { await tester.pump(const Duration(milliseconds: 100)); }
+    final view = tester.widget<RidePreview3D>(find.byType(RidePreview3D));
+    expect(view.active, isTrue);
+    expect(view.bottom, greaterThan(140));
+    expect(_guidance?.$1, isFalse, reason: 'no driver fix yet');
+    expect(find.text('Partagé · 370 F'), findsOneWidget);
+    expect(find.text('Point sur la carte'), findsOneWidget);
+    await tester.tap(find.byTooltip('Afficher les onglets'));
+    await tester.pump();
+    expect(find.byTooltip('Masquer les onglets'), findsOneWidget);
+    expect(server.searchedQuotes, hasLength(1));
+    await tester.tap(find.byKey(const ValueKey('cancel-current-search')));
+    await settle(tester);
+    expect(tester.widget<RidePreview3D>(find.byType(RidePreview3D)).active, isFalse);
+    expect(server.rideCalls, contains('cancel-search:$_search'));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('rechargement pendant une recherche : « Recherche en cours » revient, « Annuler » annule cette recherche',
       (tester) async {
     final (_, server) = await _open(tester, settleAfter: false, before: (server) => server.searchRunning = true);
     expect(server.rideCalls, contains('current-search'));
-    expect(find.text('Recherche d’un chauffeur proche…'), findsOneWidget);
+    expect(find.text('Recherche d’un chauffeur…'), findsOneWidget);
+    expect(find.text('Les détails du trajet ne sont pas disponibles dans cet onglet.'), findsOneWidget);
     expect(find.bySemanticsLabel('Recherche en cours'), findsOneWidget);
     expect(find.text('Où vas-tu ?'), findsNothing, reason: 'not the home: the search is shown again');
-    await tester.tap(find.text('Annuler la recherche'));
+    await tester.tap(find.byKey(const ValueKey('cancel-current-search')));
     await settle(tester);
     expect(server.rideCalls, contains('cancel-search:$_search'), reason: 'the search found again, by its own id');
     expect(find.text('Recherche annulée.'), findsOneWidget);
@@ -950,7 +1045,7 @@ void main() {
       final (_, server) = await _open(tester, before: (server) => server.currentSearchProblem = problem);
       expect(server.rideCalls, contains('current-search'));
       expect(find.text('Où vas-tu ?'), findsOneWidget);
-      expect(find.text('Recherche d’un chauffeur proche…'), findsNothing);
+      expect(find.text('Recherche d’un chauffeur…'), findsNothing);
       expect(find.text('Pas de connexion'), findsNothing, reason: 'silent: nothing was asked by the client');
       expect(find.textContaining('Réessaie'), findsNothing);
       expect(find.textContaining('recharge la page'), findsNothing);

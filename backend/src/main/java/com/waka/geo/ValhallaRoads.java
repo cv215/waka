@@ -109,6 +109,13 @@ public final class ValhallaRoads implements RoadProvider {
         return road == null ? null : road.path();
     }
 
+    @Override public Tour tour(List<GeoPoint> stops) throws RouteUnavailableException {
+        List<List<GeoPoint>> legs = new ArrayList<>();
+        Road road = measure(stops, wait, legs);
+        if (road == null) return Tour.EMPTY;
+        return new Tour(road.path(), legs.size() == stops.size() - 1 ? legs : List.of());
+    }
+
     /** Ours and free: drawing again never takes from the prices. */
     @Override public boolean spare() { return true; }
 
@@ -123,6 +130,10 @@ public final class ValhallaRoads implements RoadProvider {
     }
 
     private Road measure(List<GeoPoint> stops, Duration within) throws RouteUnavailableException {
+        return measure(stops, within, null);
+    }
+
+    private Road measure(List<GeoPoint> stops, Duration within, List<List<GeoPoint>> sections) throws RouteUnavailableException {
         if (stops == null || stops.size() < 2 || stops.size() > MAX_STOPS || stops.stream().anyMatch(Objects::isNull)) {
             throw new IllegalArgumentException("INVALID_POINT");
         }
@@ -131,7 +142,7 @@ public final class ValhallaRoads implements RoadProvider {
         catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new RouteUnavailableException(); }
         if (!mine) throw new RouteUnavailableException();
         try {
-            return read(ask(stops, within));
+            return read(ask(stops, within), sections);
         } finally {
             turns.release();
         }
@@ -176,6 +187,10 @@ public final class ValhallaRoads implements RoadProvider {
 
     /** The engine's answer into a road; anything out of its usual shape is "unavailable", never half a road. */
     static Road read(JsonNode json) throws RouteUnavailableException {
+        return read(json, null);
+    }
+
+    static Road read(JsonNode json, List<List<GeoPoint>> sections) throws RouteUnavailableException {
         if (json == null) return null;
         JsonNode trip = json.path("trip"), legs = trip.path("legs"), summary = trip.path("summary");
         if (trip.path("status").asInt(-1) != 0 || !legs.isArray() || legs.isEmpty() || legs.size() >= MAX_STOPS
@@ -185,19 +200,32 @@ public final class ValhallaRoads implements RoadProvider {
         double km = summary.path("length").asDouble(), seconds = summary.path("time").asDouble();
         if (!(km >= 0 && km <= 2_000 && seconds >= 0 && seconds <= 200_000)) throw new RouteUnavailableException();
         List<GeoPoint> shape = new ArrayList<>();
+        List<Integer> ends = new ArrayList<>();
         for (JsonNode leg : legs) {
             if (!leg.path("shape").isString()) throw new RouteUnavailableException();
             List<GeoPoint> points = decode6(leg.path("shape").asString());
             if (points.isEmpty()) throw new RouteUnavailableException();
             // Each leg starts where the previous one ended: that point is kept once.
             shape.addAll(shape.isEmpty() ? points : points.subList(1, points.size()));
+            if (sections != null) ends.add(shape.size() - 1);
         }
         if (shape.size() < 2) throw new RouteUnavailableException();
         if (shape.size() > MAX_PATH_POINTS) {
-            int every = (shape.size() + MAX_PATH_POINTS - 1) / MAX_PATH_POINTS;
+            // Preserve each break in the driver's overview, even on a long route.
+            int budget = MAX_PATH_POINTS - ends.size();
+            int every = (shape.size() + budget - 1) / budget;
             List<GeoPoint> kept = new ArrayList<>();
-            for (int i = 0; i < shape.size(); i++) if (i % every == 0 || i == shape.size() - 1) kept.add(shape.get(i));
+            int next = 0;
+            for (int i = 0; i < shape.size(); i++) {
+                if (i % every == 0 || i == shape.size() - 1 || (next < ends.size() && ends.get(next) == i)) kept.add(shape.get(i));
+                while (next < ends.size() && ends.get(next) == i) ends.set(next++, kept.size() - 1);
+            }
             shape = kept;
+        }
+        int start = 0;
+        for (int end : ends) {
+            sections.add(List.copyOf(shape.subList(start, end + 1)));
+            start = end;
         }
         return new Road(Math.round(km * 1000), (int) Math.round(seconds * CITY_TIME_FACTOR), Polylines.encode(shape));
     }

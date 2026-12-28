@@ -195,6 +195,11 @@ abstract interface class PaymentGateway {
   void dispose();
 }
 
+/// Optional passenger map hints. A session can request only its own quote or active search.
+abstract interface class NearbyCarsGateway {
+  Future<List<RidePoint>> nearbyCars(LoginSession session, String client, String reference, {required bool searching});
+}
+
 /// City rides (K31) and the address search behind them (K35). Prices and distances are the server's.
 abstract interface class RideGateway {
   /// [near]: the point the phone knows (founder, 11 December 2026: every city of Cameroon); its places come first.

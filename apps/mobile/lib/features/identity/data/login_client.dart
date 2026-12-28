@@ -45,7 +45,7 @@ class LoginClient
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
         DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway, VoyageArrivalGateway, AccountEmailGateway,
         EmergencyAlertGateway, DriverRefusalGateway, DriverFileStepsGateway, DrivenRidesGateway, MonthlyOfferGateway, WelcomeGateway,
-        ContactNumberGateway, OrderAlertGateway {
+        ContactNumberGateway, OrderAlertGateway, NearbyCarsGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -367,6 +367,13 @@ class LoginClient
     return RideQuoteView.parse(await _photoSend(session, client, 'POST', '/api/v1/quotes', 201, alsoExpected: 200, key: key,
         contentType: 'application/json', bytes: _json({'mode': mode, 'passengerCount': passengerCount,
           'origin': origin.toJson(), 'destination': destination.toJson()})));
+  }
+
+  @override
+  Future<List<RidePoint>> nearbyCars(LoginSession session, String client, String reference, {required bool searching}) async {
+    if (!isLoginUuid(reference)) throw const PhotoProblem(PhotoFailure.invalid);
+    final scope = searching ? 'searches' : 'quotes';
+    return parseNearbyCars(await _photoSend(session, client, 'GET', '/api/v1/$scope/$reference/nearby-cars', 200, maxBytes: 2048));
   }
 
   @override

@@ -396,6 +396,23 @@ class DriverProposalView {
   }
 }
 
+/// Anonymous occupied cells, never individual drivers, identities or precise GPS positions.
+List<RidePoint> parseNearbyCars(Object? value) {
+  bool onGrid(double n) => n.isFinite && (n / .003 - (n / .003).round()).abs() < .000001;
+  try {
+    if (value is! List || value.length > 10) throw const FormatException();
+    final cells = <RidePoint>{};
+    for (final item in value) {
+      final p = RidePoint.parse(item);
+      if (!onGrid(p.latitude) || !onGrid(p.longitude)) throw const FormatException();
+      cells.add(p);
+    }
+    return List.unmodifiable(cells);
+  } on FormatException {
+    throw const PhotoProblem(PhotoFailure.invalidResponse);
+  }
+}
+
 /// A client near the driver whose trip does not go his way (R15): points rounded to about 300 m by the server, drawn
 /// faint red; the driver may still take him.
 class NearbyClientView {

@@ -920,6 +920,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
     _drawEnds(night);
     final road = RoadMarks.maybeOf(context);
     final carIcon = kIsWeb ? _turnedCar?.at(_shownHeading - _camera.bearing) : _car;
+    final cells = widget.driver == null && !widget.follow ? NearbyCarsLayer.of(context) : const <RidePoint>[];
     final arrowIcon = kIsWeb ? _turnedArrow?.at(_shownHeading - _camera.bearing) : _arrow;
     final turn = kIsWeb ? 0.0 : _shownHeading;
     final browser = kIsWeb && _driving != null, inset = _inset;
@@ -984,6 +985,10 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
             zIndex: path.name == RidePath.toClient ? widget.paths.length : i, startCap: Cap.roundCap, endCap: Cap.roundCap, jointType: JointType.round),
     },
     markers: {
+      if (carIcon != null)
+        for (final (i, cell) in cells.indexed)
+          Marker(markerId: MarkerId('voiture-proche-$i'), position: _at(cell), icon: carIcon,
+              alpha: .68, zIndexInt: -1, anchor: const Offset(.5, 1)),
       // In navigation the car arrow already shows where the driver starts from.
       if (widget.origin != null && !widget.follow)
         Marker(markerId: const MarkerId('depart'), position: _at(widget.origin!), infoWindow: InfoWindow(title: tr('Départ')),

@@ -33,11 +33,63 @@ class DrivingNotice {
   final bool alert;
 }
 
+/// The next stop or, on a named road of the Ouimoon map, the approaching turn.
+class DrivingGuidance extends StatelessWidget {
+  const DrivingGuidance({super.key, required this.pickup, required this.metres, required this.instruction,
+      required this.muted, required this.onToggleSound, this.compact = false, this.turnRight});
+
+  final bool pickup, muted, compact;
+  final bool? turnRight;
+  final double metres;
+  final String instruction;
+  final VoidCallback onToggleSound;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), scheme = theme.colorScheme;
+    return MediaQuery.withClampedTextScaling(maxScaleFactor: 1.4, child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: OuimoonGlass(radius: 22, padding: EdgeInsets.all(compact ? 10 : 15),
+        child: Material(type: MaterialType.transparency, child: Column(
+          mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+              width: compact ? 48 : 56, height: compact ? 48 : 56,
+              decoration: BoxDecoration(color: scheme.onSurface, borderRadius: BorderRadius.circular(16)),
+              child: Icon(turnRight == null ? (pickup ? Icons.person_pin_circle_outlined : Icons.flag_outlined)
+                  : (turnRight! ? Icons.turn_right_rounded : Icons.turn_left_rounded), size: 32, color: scheme.surface),
+            ),
+            const SizedBox(width: 11),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text((turnRight != null ? tr('Prochain virage') : pickup ? tr('Point de rendez-vous') : tr('Destination')).toUpperCase(),
+                  maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(fontSize: 10, letterSpacing: 0.9,
+                      color: scheme.onSurfaceVariant, fontWeight: FontWeight.w800, height: 1.2)),
+              const SizedBox(height: 3),
+              FittedBox(fit: BoxFit.scaleDown, child: Text(shortDistance(metres).replaceAll(' ', '\u00a0'),
+                  style: theme.textTheme.headlineSmall?.copyWith(fontSize: 27, fontWeight: FontWeight.w800, height: 1.1))),
+            ])),
+            IconButton(
+              tooltip: muted ? tr('Activer les annonces de trajet') : tr('Couper les annonces de trajet'),
+              onPressed: onToggleSound,
+              style: IconButton.styleFrom(backgroundColor: scheme.surfaceContainerHigh, foregroundColor: scheme.onSurface),
+              icon: Icon(muted ? Icons.volume_off_outlined : Icons.volume_up_outlined, size: 22),
+            ),
+          ]),
+          const SizedBox(height: 9),
+          Text(instruction, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium?.copyWith(fontSize: compact ? 16 : 18, fontWeight: FontWeight.w700, height: 1.25)),
+        ])),
+      ),
+    ));
+  }
+}
+
 /// The low bar of the driver's navigation view (founder, 15 December 2026): the next stop, the minutes, the road left and
 /// the time of arrival, then the action of the moment. Touched or dragged up, it opens the whole panel.
 class DrivingBar extends StatelessWidget {
   const DrivingBar({super.key, required this.stop, required this.pickup, this.metres, this.time, this.waiting, required this.notices,
-      required this.actions, required this.onOpen, required this.onStop, required this.busy});
+      required this.actions, required this.onOpen, required this.onStop, required this.busy, this.progress, this.floating = false});
   /// « Awa », « Arrivée »; null when there is nowhere to go.
   final String? stop;
   final bool pickup;
@@ -50,60 +102,77 @@ class DrivingBar extends StatelessWidget {
   final List<Widget> actions;
   final VoidCallback onOpen, onStop;
   final bool busy;
+  final bool floating;
+  /// Only when the car has been located on the route to this stop.
+  final double? progress;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context), scheme = theme.colorScheme;
     final time = this.time, metres = this.metres;
-    final figures = theme.textTheme.headlineSmall?.copyWith(fontSize: 27, fontWeight: FontWeight.w800, height: 1.15,
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final figures = theme.textTheme.headlineSmall?.copyWith(fontSize: 25, fontWeight: FontWeight.w800, height: 1.15,
         fontFeatures: const [FontFeature.tabularFigures()]);
-    final quiet = theme.textTheme.titleMedium?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600, height: 1.2,
+    final quiet = theme.textTheme.titleMedium?.copyWith(fontSize: 14, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600, height: 1.2,
         fontFeatures: const [FontFeature.tabularFigures()]);
-    return GestureDetector(
+    final bar = GestureDetector(
       onVerticalDragEnd: (drag) { if ((drag.primaryVelocity ?? 0) < -100) onOpen(); },
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // The line under the thumb that says it opens; it runs while the server answers, without moving anything.
-        SizedBox(height: 10, child: Center(child: busy ? const LinearProgressIndicator(minHeight: 3)
+        SizedBox(height: 8, child: Center(child: busy ? const LinearProgressIndicator(minHeight: 3)
             : Container(width: 36, height: 4, decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(2))))),
         for (final notice in notices) _NoticeLine(notice),
-        Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 6), child: Row(children: [
-          IconButton(tooltip: tr('Arrêter le suivi'), onPressed: onStop, constraints: const BoxConstraints(minWidth: 52, minHeight: 52),
-              style: IconButton.styleFrom(backgroundColor: scheme.surfaceContainerHigh, foregroundColor: scheme.onSurface),
-              icon: const Icon(Icons.close_rounded, size: 26)),
-          const SizedBox(width: 4),
-          Expanded(child: InkWell(
-            borderRadius: BorderRadius.circular(OuimoonRadius.small),
-            excludeFromSemantics: true, // the button beside it says the same, with its name
-            onTap: onOpen,
-            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: MergeSemantics(child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              if (stop != null) Row(children: [
-                Icon(pickup ? Icons.person_pin_circle_rounded : Icons.flag_rounded, size: 18, color: scheme.onSurfaceVariant),
-                const SizedBox(width: 4),
-                Flexible(child: Text(stop!, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, height: 1.2))),
-              ]),
+        Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 6), child: Row(children: [
+          Expanded(child: Tooltip(message: tr('Ouvrir le panneau de conduite'), child: InkWell(
+            borderRadius: BorderRadius.circular(OuimoonRadius.small), onTap: onOpen,
+            child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               if (waiting != null)
                 Text(waiting!, style: theme.textTheme.titleLarge?.copyWith(height: 1.2))
               else if (time != null && metres != null)
-                Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Wrap(spacing: 7, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   Text(drivingMinutes(time), style: figures),
-                  Text('${shortDistance(metres)} · ${clockTime(DateTime.now().add(time))}', style: quiet),
+                  Text(shortDistance(metres), style: quiet?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w800)),
+                  Container(padding: const EdgeInsets.only(left: 7),
+                    decoration: BoxDecoration(border: Border(left: BorderSide(color: scheme.outlineVariant))),
+                    child: Text(clockTime(DateTime.now().add(time)), style: quiet)),
                 ])
               else
                 Text(tr('Suivi en cours'), style: theme.textTheme.titleLarge),
-            ]))),
-          )),
-          const SizedBox(width: 4),
-          IconButton(tooltip: tr('Ouvrir le panneau de conduite'), onPressed: onOpen,
-              constraints: const BoxConstraints(minWidth: 52, minHeight: 52), icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 30)),
+              Row(children: [
+                if (stop != null) ...[
+                  Icon(pickup ? Icons.person_pin_circle_outlined : Icons.flag_outlined, size: 17, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 5),
+                  Flexible(child: Text(stop!, maxLines: 1, overflow: TextOverflow.ellipsis, style: quiet)),
+                ],
+                Icon(Icons.keyboard_arrow_up_rounded, size: 21, color: scheme.onSurfaceVariant),
+              ]),
+            ])),
+          ))),
+          const SizedBox(width: 6),
+          Tooltip(message: tr('Arrêter le suivi'), child: FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 10),
+                backgroundColor: scheme.onSurface, foregroundColor: scheme.surface,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+            onPressed: onStop, child: largeText ? const Icon(Icons.close_rounded) :
+                SizedBox(width: 58, child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Quitter')))))),
         ])),
-        if (actions.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10), child: Row(children: [
+        if (progress != null && waiting == null)
+          Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8), child: LinearProgressIndicator(
+            key: const Key('progression-conduite'), value: progress, minHeight: 5,
+            borderRadius: BorderRadius.circular(3), color: scheme.onSurface, backgroundColor: scheme.outlineVariant,
+          )),
+        if (actions.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: Row(children: [
           Expanded(child: actions.first),
           for (final action in actions.skip(1)) ...[const SizedBox(width: 8), action],
         ])),
       ]),
     );
+    if (!floating) return bar;
+    return Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: Material(
+      color: scheme.surface, surfaceTintColor: Colors.transparent, elevation: 5,
+      borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias, child: bar,
+    ));
   }
 }
 

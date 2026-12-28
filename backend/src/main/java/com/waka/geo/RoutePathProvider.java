@@ -11,6 +11,20 @@ public interface RoutePathProvider {
     String encodedPath(List<GeoPoint> stops) throws RouteDistanceProvider.RouteUnavailableException;
 
     /**
+     * The same drawing, with one section per pair of stops when the provider supplies their boundaries.
+     * An overview alone is never split by guessing which crossing is somebody's destination.
+     */
+    record Tour(String path, List<List<GeoPoint>> legs) {
+        public static final Tour EMPTY = new Tour(null, List.of());
+        public Tour { legs = legs.stream().map(List::copyOf).toList(); }
+        @Override public String toString() { return "Tour[REDACTED]"; }
+    }
+
+    default Tour tour(List<GeoPoint> stops) throws RouteDistanceProvider.RouteUnavailableException {
+        return new Tour(encodedPath(stops), List.of());
+    }
+
+    /**
      * Whether a call may be spent on comfort (drawing again for a driver who took another road): the day's allowance is
      * shared with the prices, which must never run out because of it.
      */
