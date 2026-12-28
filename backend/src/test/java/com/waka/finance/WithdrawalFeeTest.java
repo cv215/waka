@@ -46,7 +46,7 @@ class WithdrawalFeeTest {
     @Test void everySumWithdrawnPaysItsFeeAndNeverCostsWakaMoney() {
         for (String pocket : new String[] { "credit", "earnings" }) {
             for (String method : new String[] { "cm.mtn", "cm.orange" }) {
-                for (int total = PaymentService.WITHDRAW_MIN; total <= PaymentService.WITHDRAW_MAX; total++) {
+                for (int total = WithdrawalMinimum.LOWEST_XAF; total <= PaymentService.WITHDRAW_MAX; total++) {
                     int received = PaymentService.receivedXaf(pocket, method, total), fee = total - received;
                     String which = pocket + " " + method + " " + total;
                     assertTrue(received > 0 && received < total, which);
@@ -73,9 +73,14 @@ class WithdrawalFeeTest {
         assertThrows(IllegalArgumentException.class, () -> PaymentService.payoutCost("cm.other", 500));
     }
 
+    /** The least that ever arrives on a number: what is left of the lowest minimum the founder may set (K104). */
+    private static int smallest(String pocket, String method) {
+        return PaymentService.receivedXaf(pocket, method, WithdrawalMinimum.LOWEST_XAF);
+    }
+
     @Test void aWithdrawalNeverCostsWakaMoney() {
         for (String method : new String[] { "cm.mtn", "cm.orange" }) {
-            for (int amount = PaymentService.WITHDRAW_MIN; amount <= PaymentService.WITHDRAW_MAX; amount++) {
+            for (int amount = smallest("earnings", method); amount <= PaymentService.WITHDRAW_MAX; amount++) {
                 int fee = PaymentService.withdrawalFee("earnings", method, amount), cost = PaymentService.payoutCost(method, amount);
                 assertTrue(fee >= cost, method + " " + amount);
             }
@@ -85,12 +90,21 @@ class WithdrawalFeeTest {
     /** Deposit X + F, take X back without riding: after collection and payout, WAKA keeps at least 1 % of X. */
     @Test void aDepositTakenBackWithoutRidingLeavesWakaOnePercent() {
         for (String method : new String[] { "cm.mtn", "cm.orange" }) {
-            for (int amount = PaymentService.WITHDRAW_MIN; amount <= PaymentService.WITHDRAW_MAX; amount++) {
+            for (int amount = smallest("credit", method); amount <= PaymentService.WITHDRAW_MAX; amount++) {
                 int fee = PaymentService.withdrawalFee("credit", method, amount);
                 int kept = fee - PaymentService.payoutCost(method, amount)
                         - PaymentService.perMilleUp((long) amount + fee, PaymentService.PROVIDER_COLLECT_PER_MILLE);
                 assertTrue(kept >= PaymentService.perMilleUp(amount, PaymentService.WITHDRAW_MARGIN_PER_MILLE), method + " " + amount);
             }
         }
+    }
+
+    /** K104 (founder, 28 December 2026): what he may set, and what everybody has until he does. */
+    @Test void theMinimumGoesFrom500To10000ByHundreds() {
+        for (long yes : new long[] { 500, 600, 2_000, 2_500, 10_000 }) assertTrue(WithdrawalMinimum.allowed(yes), "" + yes);
+        for (long no : new long[] { Long.MIN_VALUE, -2_000, 0, 1, 400, 499, 501, 1_050, 1_999, 10_001, 10_100, 200_000, Long.MAX_VALUE }) {
+            assertFalse(WithdrawalMinimum.allowed(no), "" + no);
+        }
+        assertEquals(2_000, WithdrawalMinimum.DEFAULT_XAF, "his choice of 3 December 2026");
     }
 }

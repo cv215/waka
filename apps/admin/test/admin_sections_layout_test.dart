@@ -28,6 +28,7 @@ import 'monthly_offers_test.dart' as monthly;
 import 'people_page_test.dart' as people;
 import 'promotions_test.dart' as promos;
 import 'settings_test.dart' as settings;
+import 'withdrawal_minimum_test.dart' as minimum;
 import 'staff_notices_test.dart' as notices;
 
 void _answer(g.Server server, String path, Object body, {String method = 'GET'}) =>
@@ -166,7 +167,8 @@ void main() {
       view('Réglages et notifications d’activité', ['HABILITATIONS'], (server, s) {
         _answer(server, 'settings/payment-dispute-window', settings.window());
         _answer(server, 'settings/activity-notifications', activity.setting());
-        return (SettingsPage(session: s), [find.textContaining('4\u202fh'), find.textContaining('5 par jour')]);
+        _answer(server, 'settings/withdrawal-minimum', minimum.minimum());
+        return (SettingsPage(session: s), [find.textContaining('4\u202fh'), find.textContaining('5 par jour'), find.text('Minimum de retrait')]);
       });
 
       view('Médiathèque', ['MEDIA'], (server, s) {

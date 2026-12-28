@@ -3,6 +3,7 @@ package com.waka.identity.admin;
 import com.waka.finance.Ledger;
 import com.waka.finance.PaymentProvider;
 import com.waka.finance.PaymentService;
+import com.waka.finance.WithdrawalMinimum;
 import com.waka.identity.email.EmailException;
 import com.waka.identity.email.EmailSender;
 import com.waka.identity.email.PasswordHasher;
@@ -108,7 +109,7 @@ class AccountDeletionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("contact_number", "driver_order_notice", "driver_file_reminder", "car_paper_reminder", "driver_piece_review", "vehicle_photo", "activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
+                for (String table : List.of("platform_setting", "contact_number", "driver_order_notice", "driver_file_reminder", "car_paper_reminder", "driver_piece_review", "vehicle_photo", "activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
                         "push_device", "notification_preference", "identity_nickname", "commercial_link", "commercial", "account_welcome", "voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
                         "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_policy", "subscription_period", "account_deletion",
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
@@ -385,6 +386,34 @@ class AccountDeletionMySqlVerificationTest {
         assertEquals("DELETED", status(paul.account));
     }
 
+    private void minimum(int xaf, UUID by) {
+        jdbc.update("INSERT INTO platform_setting (gate_hash,name,int_value,updated_at,updated_by) VALUES (?,?,?,UTC_TIMESTAMP(6),?) ON DUPLICATE KEY UPDATE int_value=?",
+                gate, WithdrawalMinimum.SETTING, xaf, by.toString(), xaf);
+    }
+
+    /** K104: what was given up in writing stays given up when the minimum is lowered before the day of the erasure. */
+    @Test void aLowerMinimumNeverHoldsBackADeletionAlreadyAcceptedAndNewMoneyStillDoes() {
+        Login paul = register(PAUL), amina = register(AMINA);
+        minimum(5_000, amina.account);
+        for (Login person : List.of(paul, amina)) {
+            Ledger.post(jdbc, gate, "topup:" + person.account, clock.instant(),
+                    List.of(new Ledger.Line("provider:fake", Ledger.account(person.account.toString()), 4_000)));
+            UUID codeId = emails.startDeletion(person.token, client);
+            emails.confirmDeletion(person.token, client, codeId, mailbox.code(), 4_000);
+            clock.advance(61);
+        }
+        minimum(1_000, amina.account);
+        Ledger.post(jdbc, gate, "late:" + amina.account, clock.instant(),
+                List.of(new Ledger.Line("provider:fake", Ledger.account(amina.account.toString()), 1)));
+        clock.advance(AccountDeletions.DELAY.toSeconds() + 60);
+        var round = emails.deletions().eraseDue(100);
+        assertEquals(1, round.erased(), "4 000 F given up, and nothing came since");
+        assertEquals("DELETED", status(paul.account));
+        assertEquals(1, round.postponed());
+        assertEquals("CLOSING", status(amina.account), "one more franc: never taken without her");
+        assertEquals("MONEY_TO_WITHDRAW", round.waiting().getFirst().reason());
+    }
+
     /** Review of 5 December 2026: what still blocks, and what no longer traps the person. */
     @Test void aPaymentUnderReviewAVoyageJustDepartedBlockButABalanceTooSmallToWithdrawCanBeGivenUp() {
         Login paul = register(PAUL);
@@ -392,7 +421,7 @@ class AccountDeletionMySqlVerificationTest {
         String account = paul.account.toString();
 
         // 1 999 F cannot be withdrawn: it can be given up, the person is not stuck. From 2 000 F, fee included, it can leave.
-        long smallest = PaymentService.WITHDRAW_MIN;
+        long smallest = WithdrawalMinimum.DEFAULT_XAF;
         assertEquals(2_000, smallest);
         Ledger.post(jdbc, gate, "topup:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), smallest - 1)));
         var check = emails.deletionCheck(paul.token, client);
@@ -400,6 +429,19 @@ class AccountDeletionMySqlVerificationTest {
         assertTrue(check.renounceNeeded());
         Ledger.post(jdbc, gate, "topup2:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), 1)));
         assertEquals(AccountDeletions.Blocker.MONEY_TO_WITHDRAW, emails.deletionCheck(paul.token, client).blocker(), "this one can be withdrawn");
+        assertEquals(2_000, emails.deletionCheck(paul.token, client).withdrawFirstXaf());
+        // K104: a higher minimum of the founder's lets the same 2 000 F be given up; a lower one changes nothing here, so that
+        // nobody whose copy of the app still asks for 2 000 F is left unable both to withdraw and to delete.
+        for (int minimum : new int[] { 2_100, 500 }) {
+            minimum(minimum, amina.account);
+            var under = emails.deletionCheck(paul.token, client);
+            assertEquals(Math.max(minimum, 2_000), under.withdrawFirstXaf());
+            assertEquals(minimum > 2_000 ? null : AccountDeletions.Blocker.MONEY_TO_WITHDRAW, under.blocker());
+            assertEquals(minimum > 2_000, under.renounceNeeded());
+            assertEquals(minimum > 2_000 ? Long.valueOf(2_000) : Long.valueOf(0), new org.springframework.transaction.support.TransactionTemplate(
+                    new DataSourceTransactionManager(jdbc.getDataSource())).execute(s -> emails.deletions().renounceOffer(paul.account)));
+        }
+        jdbc.update("DELETE FROM platform_setting WHERE gate_hash=?", gate);
         Ledger.post(jdbc, gate, "spent:" + account, clock.instant(), List.of(new Ledger.Line(Ledger.account(account), Ledger.REVENUE, smallest)));
 
         // A payment under review (amount different at the operator) waits for an agent: it blocks.

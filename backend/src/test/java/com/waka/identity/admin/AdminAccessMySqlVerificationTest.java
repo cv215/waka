@@ -332,6 +332,73 @@ class AdminAccessMySqlVerificationTest {
         assertFailure(AdminException.Code.INVALID_ADMIN_SESSION, () -> admin.resume("x".repeat(43).toCharArray(), otherTab));
     }
 
+    /**
+     * Founder, 28 December 2026 (« je n'ai pas boite d'assistance, vérifie que j'ai tout les accès »): a function added
+     * after his last sign-in with the code reached him only at the next code, so a device trusted before never showed it.
+     */
+    @Test void aTrustedDeviceGivesTheSuperAdministratorTheFunctionsAddedSinceAndNobodyElse() {
+        // As on the real server: a grant without its seal opens nothing, so those added here must carry theirs.
+        com.waka.finance.LedgerGuard.open(jdbc, manager, gate, enc, clock);
+        Login founder = login(contact);
+        admin.bootstrapFounder(founder.account, Set.of(AdminFunction.HABILITATIONS, AdminFunction.ADMISSION));
+        byte[] secret = decode(admin.enroll(founder.token, client).secret());
+        admin.confirmEnrollment(founder.token, client, current(secret));
+        clock.advance(30);
+        char[] device;
+        try (var grant = admin.open(founder.token, client, current(secret))) {
+            assertEquals(EnumSet.allOf(AdminFunction.class), EnumSet.copyOf(grant.context().functions()));
+            device = admin.trustDevice(founder.token, client, grant.token(), "Chrome/140");
+        }
+        // Two functions created after that day: one nobody has given yet, one a migration wrote by hand (no seal).
+        jdbc.update("DELETE FROM admin_grant WHERE gate_hash=? AND admin_function IN ('SUPPORT_MAIL','PROMOTION_APPROVAL')", gate);
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,'PROMOTION_APPROVAL',?,'MIGRATION','SUPER_ADMIN_ALL')",
+                gate, UUID.randomUUID().toString(), founder.account.toString(), java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
+        clock.advance(24 * 3600);
+        String tab = UUID.randomUUID().toString();
+        try (var resumed = admin.resume(device, tab)) {
+            device = resumed.deviceToken();
+            assertEquals(EnumSet.allOf(AdminFunction.class), EnumSet.copyOf(resumed.admin().context().functions()), "said to the page at once");
+            var context = admin.authenticate(resumed.client().token(), tab, resumed.admin().token());
+            assertTrue(context.allows(AdminFunction.SUPPORT_MAIL), "and accepted on each request");
+            assertTrue(context.allows(AdminFunction.PROMOTION_APPROVAL));
+        }
+        String added = "SELECT COUNT(*) FROM audit_event WHERE event_type='ADMIN_SUPER_ADMIN_FUNCTIONS' AND actor_ref=?";
+        assertEquals(2, jdbc.queryForObject(added, Integer.class, founder.account.toString()), "written in the journal, as at the sign-in");
+        clock.advance(3600);
+        try (var again = admin.resume(device, tab)) { device = again.deviceToken(); }
+        assertEquals(2, jdbc.queryForObject(added, Integer.class, founder.account.toString()), "nothing is given twice");
+
+        // Someone who is not the super administrator keeps exactly what was given.
+        jdbc.update("UPDATE admin_grant SET revoked_at=granted_at,revoked_by='x',revoke_reason='FIN_DE_MISSION' WHERE gate_hash=? AND admin_function NOT IN ('ADMISSION','AUDIT')", gate);
+        clock.advance(3600);
+        try (var agent = admin.resume(device, tab)) {
+            assertEquals(EnumSet.of(AdminFunction.ADMISSION, AdminFunction.AUDIT), EnumSet.copyOf(agent.admin().context().functions()));
+        }
+        assertEquals(2, jdbc.queryForObject(added, Integer.class, founder.account.toString()));
+    }
+
+    /** Founder, 28 December 2026 (« que je peux donner tout les accès possible »): each one, alone and without a post. */
+    @Test void theSuperAdministratorGivesEveryAccessExceptHisOwnOneByOne() {
+        Login founder = login(contact), other = login(otherContact);
+        admin.bootstrapFounder(founder.account, Set.of(AdminFunction.HABILITATIONS));
+        byte[] secret = decode(admin.enroll(founder.token, client).secret());
+        admin.confirmEnrollment(founder.token, client, current(secret));
+        clock.advance(30);
+        try (var grant = admin.open(founder.token, client, current(secret))) {
+            Set<AdminFunction> given = EnumSet.noneOf(AdminFunction.class);
+            for (AdminFunction function : EnumSet.complementOf(EnumSet.of(AdminFunction.HABILITATIONS))) {
+                clock.advance(1);
+                var view = admin.grant(founder.token, client, grant.token(), other.account, function, "NOUVELLE_MISSION");
+                given.add(function);
+                assertEquals(given, EnumSet.copyOf(admin.functionsOf(other.account.toString())), function.name());
+                assertNull(view.revokedAt());
+            }
+            assertFailure(AdminException.Code.SUPER_ADMIN_ONLY, () -> admin.grant(founder.token, client, grant.token(), other.account,
+                    AdminFunction.HABILITATIONS, "NOUVELLE_MISSION"));
+            assertEquals(AdminFunction.values().length - 1, admin.functionsOf(other.account.toString()).size(), "never the last one");
+        }
+    }
+
     @Test void aDeviceIsTrustedOnlyRightAfterAFullSignInAndEndsWhenUnusedOrSignedOut() {
         var longer = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(enc, mac, "test-key", new SecureRandom()),
                 new AdminPolicy(Duration.ofMinutes(20), Duration.ofMinutes(50), 3, Duration.ofSeconds(120), Duration.ofSeconds(300)), clock);

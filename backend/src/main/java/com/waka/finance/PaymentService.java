@@ -36,10 +36,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 public final class PaymentService {
     public static final int TOPUP_MIN = 500, TOPUP_MAX = 200_000, CREDIT_MAX = 300_000;
     /**
-     * Founder, 3 December 2026: at least 2 000 F, so the fixed part of the fee stays a small share. Founder, 15 December
-     * 2026: that sum is what leaves the pocket, fee included (the older copies of the app still ask for the sum received).
+     * The smallest withdrawal is the founder's setting ({@link WithdrawalMinimum}). Founder, 15 December 2026: that sum is
+     * what leaves the pocket, fee included (the older copies of the app still ask for the sum received).
      */
-    public static final int WITHDRAW_MIN = 2_000, WITHDRAW_MAX = 200_000;
+    public static final int WITHDRAW_MAX = 200_000;
     /**
      * Founder's rule (30 October 2026): WAKA bears the provider's collection fee, so a client never sees it in
      * their credit; the fee is charged at withdrawal. Founder, 3 December 2026: from the earnings, the operator's
@@ -554,7 +554,7 @@ public final class PaymentService {
     public WithdrawalView withdrawTotal(char[] token, String client, UUID key, String pocketName, int totalXaf, String method, String phone) {
         checkWithdrawal(key, pocketName, totalXaf, method);
         int amount = receivedXaf(pocketName, method, totalXaf);
-        return withdraw(token, client, key, pocketName, amount, totalXaf - amount, method, phone);
+        return withdraw(token, client, key, pocketName, totalXaf, amount, totalXaf - amount, method, phone);
     }
 
     /**
@@ -563,14 +563,16 @@ public final class PaymentService {
      */
     public WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int amountXaf, String method, String phone) {
         checkWithdrawal(key, pocketName, amountXaf, method);
-        return withdraw(token, client, key, pocketName, amountXaf, withdrawalFee(pocketName, method, amountXaf), method, phone);
+        return withdraw(token, client, key, pocketName, amountXaf, amountXaf, withdrawalFee(pocketName, method, amountXaf), method, phone);
     }
 
     private static void checkWithdrawal(UUID key, String pocketName, int xaf, String method) {
-        if (key == null || !POCKETS.contains(pocketName) || !CHANNELS.contains(method) || xaf < WITHDRAW_MIN || xaf > WITHDRAW_MAX) throw invalid();
+        if (key == null || !POCKETS.contains(pocketName) || !CHANNELS.contains(method) || xaf <= 0 || xaf > WITHDRAW_MAX) throw invalid();
+        if (xaf < WithdrawalMinimum.LOWEST_XAF) throw new PaymentException(PaymentException.Code.WITHDRAWAL_TOO_SMALL);
     }
 
-    private WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int amountXaf, int fee, String method, String phone) {
+    /** {@code asked}: the sum the person wrote, held to the minimum of the moment. */
+    private WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int asked, int amountXaf, int fee, String method, String phone) {
         String number = phone(phone);
         var watched = guard;
         List<Long> forged = new java.util.ArrayList<>();
@@ -580,6 +582,8 @@ public final class PaymentService {
             var previous = jdbc.query("SELECT id FROM withdrawal WHERE gate_hash=? AND request_mac=?", (rs, n) -> rs.getString(1), gate, request);
             if (!previous.isEmpty()) return sameWithdrawal(previous.getFirst());
             open.accept(com.waka.controls.AppService.WITHDRAWALS);
+            // After the request already answered: a minimum raised since never hides a withdrawal that left.
+            if (asked < WithdrawalMinimum.xaf(jdbc, gate)) return new Object[] { null, PaymentException.Code.WITHDRAWAL_TOO_SMALL };
             if (!sessions.isAccountPhone(session.accountId(), number)
                     || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PHONE, actor)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
             Instant now = micros(session.serverTime());
@@ -655,6 +659,12 @@ public final class PaymentService {
      */
     public WithdrawalOpening withdrawalOpening(char[] token, String client) {
         return sessions.withAuthenticatedRead(token, client, session -> new WithdrawalOpening(notOpen() ? "soon" : "open"));
+    }
+
+    /** The smallest withdrawal, beside the wallet, whose older copies of the app accept no new field. */
+    public record WithdrawalMinimumView(int minimumXaf) { }
+    public WithdrawalMinimumView withdrawalMinimum(char[] token, String client) {
+        return sessions.withAuthenticatedRead(token, client, session -> new WithdrawalMinimumView(WithdrawalMinimum.xaf(jdbc, gate)));
     }
 
     /**

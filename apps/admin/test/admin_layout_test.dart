@@ -252,7 +252,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('320 px : les neuf droits restent lisibles avant de confirmer ou annuler', (tester) async {
+  testWidgets('320 px : tous les droits à donner restent lisibles avant de confirmer ou annuler', (tester) async {
     final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
     server.on('GET /api/v1/admin/grants', (_) => g.json(200, []));
     await mount(tester, GrantsPage(session: s));

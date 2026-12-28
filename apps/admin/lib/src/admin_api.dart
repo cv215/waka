@@ -1013,6 +1013,29 @@ class AdminApi {
   /// Set by this client when the window's answer is readable but does not carry the hours asked.
   static const windowChanged = 'WINDOW_CHANGED';
 
+  /// Founder, 28 December 2026: the smallest withdrawal. The super administrator only.
+  Future<WithdrawalMinimum> withdrawalMinimum(ClientSession session, String clientRef, AdminSession admin) async =>
+      WithdrawalMinimum.parse(await _json('GET', _withdrawalMinimum, 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// Changes it, at once for everybody. [key] stays the same when the agent retries after a lost answer. An answer with
+  /// another sum is [settingChanged]; one that cannot be read leaves the outcome unknown.
+  Future<WithdrawalMinimum> setWithdrawalMinimum(ClientSession session, String clientRef, AdminSession admin, String key, int xaf) async {
+    if (!uuidPattern.hasMatch(key)) throw const ApiProblem(400, null);
+    if (!WithdrawalMinimum.valid(xaf)) throw const ApiProblem(422, 'SETTING_OUT_OF_RANGE');
+    final response = await _send('PUT', _withdrawalMinimum, session: session, clientRef: clientRef, admin: admin, key: key,
+        body: {'minimumXaf': xaf});
+    final value = _accepted(response, {200});
+    final WithdrawalMinimum minimum;
+    try {
+      minimum = WithdrawalMinimum.parse(value);
+    } on ResponseShapeError {
+      throw const ApiProblem(0, null);
+    }
+    if (minimum.xaf != xaf) throw ApiProblem(response.statusCode, settingChanged);
+    return minimum;
+  }
+  static const _withdrawalMinimum = '/api/v1/admin/settings/withdrawal-minimum';
+
   /// Founder, 20 December 2026 (« Bouton dans l'admin »): the map of the passengers and the drivers' one. The super
   /// administrator only.
   Future<MapsSettings> maps(ClientSession session, String clientRef, AdminSession admin) async =>

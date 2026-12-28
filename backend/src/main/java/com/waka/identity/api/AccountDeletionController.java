@@ -70,7 +70,7 @@ public class AccountDeletionController {
             var view = invoke(() -> service().deletionCheck(token, client));
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Check(view.creditXaf(), view.earningsXaf(),
                     view.blocker() == null ? null : view.blocker().name(), view.renounceNeeded(), AccountDeletions.DELAY.toDays(),
-                    AccountDeletions.WITHDRAW_FIRST_XAF));
+                    view.withdrawFirstXaf()));
         } finally { Arrays.fill(token, '\0'); }
     }
 

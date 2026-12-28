@@ -34,7 +34,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *   founder included. No route does it.</li>
  *   <li>Apart from the referral: a commercial receives nothing here, no amount is kept nor paid.</li>
  *   <li>« Toi, l'adjoint, les finances » read the counts: exactly those who hold PROMOTION_APPROVAL, which comes with their
- *   post. The drivers' names are for those who examine the files too (ADMISSION): the founder and the deputy. Only the
+ *   post, or which the founder gives alone (K104). The drivers' names are for those who examine the files too (ADMISSION): the founder and the deputy. Only the
  *   founder creates, stops or resumes a commercial (HABILITATIONS).</li>
  * </ul>
  * A driver counts as approved the month of the first approval of any of his files, which never moves. Nothing is taken off

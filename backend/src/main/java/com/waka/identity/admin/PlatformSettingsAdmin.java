@@ -1,5 +1,6 @@
 package com.waka.identity.admin;
 
+import com.waka.finance.WithdrawalMinimum;
 import com.waka.mobility.incident.DisputeWindow;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -17,11 +18,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * changed. Each change is kept with its author and audited; the same Idempotency-Key with the same value is the same
  * change, with another value IDEMPOTENCY_KEY_REUSED. A ride keeps the deadline it got when it ended: a change applies to
  * the rides that end after it, and never moves a deadline already set.
+ *
+ * <p>K104 (28 December 2026, « que je peux … mettre le minimum de retrait »): the smallest withdrawal, by the same rules
+ * ({@link WithdrawalMinimum}); the next withdrawals follow it at once, one already sent never changes.
  */
 public final class PlatformSettingsAdmin {
     /** {@code updatedBy}: a post label (« Fondateur »...), never an address; null with {@code updatedAt} until a change. */
     public record WindowView(int hours, int minHours, int maxHours, Instant updatedAt, String updatedBy) { }
     public record ChangeOutcome(WindowView window, boolean idempotentReplay) { }
+    public record MinimumView(int minimumXaf, int lowestXaf, int highestXaf, int stepXaf, Instant updatedAt, String updatedBy) { }
+    private record Changed(Instant at, String by) { }
     private record Outcome<T>(T value, AdminException.Code refusal) { }
 
     private final PersistentAdminService admin;
@@ -52,38 +58,71 @@ public final class PlatformSettingsAdmin {
             if (hours == null || hours < DisputeWindow.MIN_HOURS || hours > DisputeWindow.MAX_HOURS) {
                 return new Outcome<WindowView>(null, AdminException.Code.WINDOW_OUT_OF_RANGE);
             }
-            int value = hours.intValue();
-            String actor = context.accountId().toString();
-            String request = admin.crypto().requestHash("waka-platform-setting-v1", gate, actor, key.toString());
-            String payload = admin.crypto().requestHash("waka-platform-setting-payload-v1", gate, actor, DisputeWindow.SETTING, Integer.toString(value));
-            List<String> previous = jdbc.query("SELECT payload_mac FROM platform_setting_change WHERE gate_hash=? AND request_mac=? FOR UPDATE",
-                    (rs, n) -> rs.getString(1), gate, request);
-            if (!previous.isEmpty()) {
-                if (!AdminCrypto.equal(previous.getFirst(), payload)) return new Outcome<WindowView>(null, AdminException.Code.IDEMPOTENCY_KEY_REUSED);
-                replay[0] = true;
-                return new Outcome<>(view(), null);
-            }
-            Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
-            jdbc.update("INSERT INTO platform_setting (gate_hash,name,int_value,updated_at,updated_by) VALUES (?,?,?,?,?) "
-                    + "ON DUPLICATE KEY UPDATE int_value=?,updated_at=?,updated_by=?", gate, DisputeWindow.SETTING, value, sql(now), actor,
-                    value, sql(now), actor);
-            jdbc.update("INSERT INTO platform_setting_change (gate_hash,id,name,int_value,changed_at,changed_by,request_mac,payload_mac) VALUES (?,?,?,?,?,?,?,?)",
-                    gate, UUID.randomUUID().toString(), DisputeWindow.SETTING, value, sql(now), actor, request, payload);
-            admin.auditEvent(now, "PLATFORM_SETTING_CHANGED", actor, AdminFunction.HABILITATIONS.name(), "platform_setting", DisputeWindow.SETTING,
-                    "PAYMENT_DISPUTE_WINDOW_" + value + "H", context.adminSessionId().toString());
-            return new Outcome<>(view(), null);
+            Written written = write(session.serverTime(), context, key, DisputeWindow.SETTING, hours.intValue(), "PAYMENT_DISPUTE_WINDOW_" + hours + "H");
+            replay[0] = written == Written.BEFORE;
+            return written == Written.KEY_REUSED ? new Outcome<WindowView>(null, AdminException.Code.IDEMPOTENCY_KEY_REUSED) : new Outcome<>(view(), null);
         }, code -> new Outcome<WindowView>(null, code)));
         return new ChangeOutcome(window, replay[0]);
     }
 
+    public MinimumView withdrawalMinimum(char[] token, String client, char[] adminToken) {
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS,
+                (session, context) -> new Outcome<>(minimum(), null), code -> new Outcome<MinimumView>(null, code)));
+    }
+
+    /**
+     * Sets the smallest withdrawal. {@code xaf} null: present but not a whole number. Out of {@link WithdrawalMinimum#allowed}
+     * (or null): SETTING_OUT_OF_RANGE, after the rights.
+     */
+    public MinimumView changeWithdrawalMinimum(char[] token, String client, char[] adminToken, UUID key, Long xaf) {
+        if (key == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+            if (xaf == null || !WithdrawalMinimum.allowed(xaf)) return new Outcome<MinimumView>(null, AdminException.Code.SETTING_OUT_OF_RANGE);
+            Written written = write(session.serverTime(), context, key, WithdrawalMinimum.SETTING, xaf.intValue(), "WITHDRAWAL_MINIMUM_" + xaf + "_XAF");
+            return written == Written.KEY_REUSED ? new Outcome<MinimumView>(null, AdminException.Code.IDEMPOTENCY_KEY_REUSED) : new Outcome<>(minimum(), null);
+        }, code -> new Outcome<MinimumView>(null, code)));
+    }
+
+    private enum Written { NOW, BEFORE, KEY_REUSED }
+
+    /** Writes one change, its author and its audit line, once per key. */
+    private Written write(Instant at, PersistentAdminService.AdminContext context, UUID key, String setting, int value, String reason) {
+        String actor = context.accountId().toString();
+        String request = admin.crypto().requestHash("waka-platform-setting-v1", gate, actor, key.toString());
+        String payload = admin.crypto().requestHash("waka-platform-setting-payload-v1", gate, actor, setting, Integer.toString(value));
+        List<String> previous = jdbc.query("SELECT payload_mac FROM platform_setting_change WHERE gate_hash=? AND request_mac=? FOR UPDATE",
+                (rs, n) -> rs.getString(1), gate, request);
+        if (!previous.isEmpty()) {
+            return AdminCrypto.equal(previous.getFirst(), payload) ? Written.BEFORE : Written.KEY_REUSED;
+        }
+        Instant now = at.truncatedTo(ChronoUnit.MICROS);
+        jdbc.update("INSERT INTO platform_setting (gate_hash,name,int_value,updated_at,updated_by) VALUES (?,?,?,?,?) "
+                + "ON DUPLICATE KEY UPDATE int_value=?,updated_at=?,updated_by=?", gate, setting, value, sql(now), actor, value, sql(now), actor);
+        jdbc.update("INSERT INTO platform_setting_change (gate_hash,id,name,int_value,changed_at,changed_by,request_mac,payload_mac) VALUES (?,?,?,?,?,?,?,?)",
+                gate, UUID.randomUUID().toString(), setting, value, sql(now), actor, request, payload);
+        admin.auditEvent(now, "PLATFORM_SETTING_CHANGED", actor, AdminFunction.HABILITATIONS.name(), "platform_setting", setting, reason,
+                context.adminSessionId().toString());
+        return Written.NOW;
+    }
+
     private WindowView view() {
+        Changed last = changed(DisputeWindow.SETTING);
+        return new WindowView(DisputeWindow.hours(jdbc, gate), DisputeWindow.MIN_HOURS, DisputeWindow.MAX_HOURS, last.at, last.by);
+    }
+
+    private MinimumView minimum() {
+        Changed last = changed(WithdrawalMinimum.SETTING);
+        return new MinimumView(WithdrawalMinimum.xaf(jdbc, gate), WithdrawalMinimum.LOWEST_XAF, WithdrawalMinimum.HIGHEST_XAF,
+                WithdrawalMinimum.STEP_XAF, last.at, last.by);
+    }
+
+    /** When and by which post the setting was changed last; both null until a change. */
+    private Changed changed(String setting) {
         var rows = jdbc.query("SELECT updated_at,updated_by FROM platform_setting WHERE gate_hash=? AND name=?",
-                (rs, n) -> new Object[] { rs.getObject(1, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getString(2) }, gate, DisputeWindow.SETTING);
-        int hours = DisputeWindow.hours(jdbc, gate);
-        if (rows.isEmpty()) return new WindowView(hours, DisputeWindow.MIN_HOURS, DisputeWindow.MAX_HOURS, null, null);
-        String by = (String) rows.getFirst()[1];
-        return new WindowView(hours, DisputeWindow.MIN_HOURS, DisputeWindow.MAX_HOURS, (Instant) rows.getFirst()[0],
-                team.postLabels(List.of(by)).getOrDefault(by, "Ancien membre"));
+                (rs, n) -> new Changed(rs.getObject(1, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getString(2)), gate, setting);
+        if (rows.isEmpty()) return new Changed(null, null);
+        String by = rows.getFirst().by;
+        return new Changed(rows.getFirst().at, team.postLabels(List.of(by)).getOrDefault(by, "Ancien membre"));
     }
 
     private static <T> T unwrap(Outcome<T> outcome) {

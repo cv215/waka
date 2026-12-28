@@ -424,6 +424,7 @@ public final class PersistentAdminService {
                 endDevice(row.id, now, "NO_ACCOUNT");
                 return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
             }
+            functions = everyFunctionOfTheSuperAdministrator(row.account, functions, now);
             var clientGrant = sessions.openForTrustedDevice(UUID.fromString(row.account), client, now);
             char[] adminToken = crypto.newToken();
             String adminId = UUID.randomUUID().toString();
@@ -597,14 +598,7 @@ public final class PersistentAdminService {
             Instant now = session.serverTime();
             AdminException.Code refusal = checkCode(actor, row, code, now);
             if (refusal != null) return new Outcome<AdminGrant>(null, refusal);
-            // K42: the super administrator holds every function, including those added after the first grants.
-            if (functions.contains(AdminFunction.HABILITATIONS) && functions.size() < AdminFunction.values().length) {
-                for (AdminFunction missing : EnumSet.complementOf(EnumSet.copyOf(functions))) {
-                    insertGrantIfMissing(actor, missing, actor, SUPER_ADMIN_ALL, now);
-                }
-                auditEvent(now, "ADMIN_SUPER_ADMIN_FUNCTIONS", actor, "HABILITATIONS", "identity_account", actor, SUPER_ADMIN_ALL, null);
-                functions = activeFunctions(actor);
-            }
+            functions = everyFunctionOfTheSuperAdministrator(actor, functions, now);
             char[] adminToken = crypto.newToken();
             UUID id = UUID.randomUUID();
             Instant absolute = earliest(now.plus(policy.absoluteLifetime()), session.absoluteExpiresAt());
@@ -615,6 +609,20 @@ public final class PersistentAdminService {
             MoneySeals.seal(jdbc, gate, MoneySeals.Kind.ADMIN_SESSION, id.toString());
             return new Outcome<>(new AdminGrant(adminToken, new AdminContext(session.accountId(), id, functions, idle, absolute, now)), null);
         }));
+    }
+
+    /**
+     * K42: the super administrator holds every function, including those added after the first grants. Founder, 28 December
+     * 2026 (« je n'ai pas boite d'assistance »): on a trusted device too, which may never ask for the code again for three
+     * months. Whoever does not hold HABILITATIONS keeps exactly what was given.
+     */
+    private List<AdminFunction> everyFunctionOfTheSuperAdministrator(String actor, List<AdminFunction> functions, Instant now) {
+        if (!functions.contains(AdminFunction.HABILITATIONS) || functions.size() >= AdminFunction.values().length) return functions;
+        for (AdminFunction missing : EnumSet.complementOf(EnumSet.copyOf(functions))) {
+            insertGrantIfMissing(actor, missing, actor, SUPER_ADMIN_ALL, now);
+        }
+        auditEvent(now, "ADMIN_SUPER_ADMIN_FUNCTIONS", actor, "HABILITATIONS", "identity_account", actor, SUPER_ADMIN_ALL, null);
+        return activeFunctions(actor);
     }
 
     /** Checks both proofs and the current grants; every administrative route starts here. */

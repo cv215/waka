@@ -1411,7 +1411,7 @@ class AdmissionReviewMySqlVerificationTest {
         // Withdrawals go only to the account's own number; a failed transfer gives everything back.
         assertEquals(com.waka.finance.PaymentException.Code.PHONE_NOT_ACCOUNT,
                 refused.apply(() -> pay.withdraw(rider.token, client, UUID.randomUUID(), "credit", 2000, "cm.mtn", candidatePhone)));
-        assertEquals(com.waka.finance.PaymentException.Code.INVALID_REQUEST,
+        assertEquals(com.waka.finance.PaymentException.Code.WITHDRAWAL_TOO_SMALL,
                 refused.apply(() -> pay.withdraw(rider.token, client, UUID.randomUUID(), "credit", 1999, "cm.mtn", thirdPhone)), "2 000 F at least");
         var failed = pay.withdraw(rider.token, client, UUID.randomUUID(), "credit", 2000, "cm.mtn", thirdPhone);
         assertEquals(235, failed.feeXaf(), "the credit: MTN 6.5 % of 2 000 = 130, plus 105 F (collection paid back, then 1 %)");

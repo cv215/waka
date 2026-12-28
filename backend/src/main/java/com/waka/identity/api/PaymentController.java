@@ -99,6 +99,13 @@ public final class PaymentController {
         return call(request, (token, client) -> service().withdrawalOpening(token, client));
     }
 
+    /** {minimumXaf} (K104): the smallest withdrawal, set by the founder. Beside the wallet for the same reason. */
+    @GetMapping(path = "/api/v1/wallet/withdrawal-minimum", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PaymentService.WithdrawalMinimumView> withdrawalMinimum(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        return call(request, (token, client) -> service().withdrawalMinimum(token, client));
+    }
+
     /**
      * Body {pocket: credit|earnings, totalXaf, method, phone}: only to the account's own verified number; Idempotency-Key.
      * {@code totalXaf} leaves the pocket, fee included (founder, 15 December 2026); the copies of the app installed before
@@ -195,7 +202,7 @@ public final class PaymentController {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT, WITHDRAWALS_PAUSED -> HttpStatus.CONFLICT;
-                case PHONE_NOT_ACCOUNT -> HttpStatus.UNPROCESSABLE_CONTENT;
+                case PHONE_NOT_ACCOUNT, WITHDRAWAL_TOO_SMALL -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case NOT_AUTHENTIC -> HttpStatus.UNAUTHORIZED;
                 // WITHDRAWALS_SOON as a 5xx: a page opened before 16 December 2026 does not know the code, and then says « momentanément
                 // indisponible, réessaie plus tard » instead of an answer it could not check (founder's recording, 17 December 2026).

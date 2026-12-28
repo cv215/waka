@@ -6,6 +6,7 @@ import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'email_budget_page.dart' show doualaMoment;
 import 'models.dart';
+import 'withdrawal_minimum_card.dart';
 
 /// « 4 h »: whole hours as the page writes them.
 String hoursLabel(int hours) => '$hours\u202fh';
@@ -36,8 +37,8 @@ class _Pending {
   final int hours;
 }
 
-/// Founder, 6 December 2026: « on va passer à 1 h minimum et 4 h maximum ». The super administrator's settings; for now,
-/// the time a client has to dispute a city ride's payment. A finished ride keeps the deadline set when it ended.
+/// Founder, 6 December 2026: « on va passer à 1 h minimum et 4 h maximum ». The super administrator's settings:
+/// the time a client has to dispute a city ride's payment, the smallest withdrawal, the activity notifications. A finished ride keeps the deadline set when it ended.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.session});
   final AgentSession session;
@@ -158,6 +159,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer')))),
         const SizedBox(height: 16),
         AdminColumns(minWidth: 325, children: [
+          WithdrawalMinimumCard(key: const ValueKey('withdrawal-minimum-setting'), session: s),
           if (view != null) _window(context, view) else const SizedBox.shrink(),
           // Keep the notification card alive while the independent dispute window loads.
           ActivitySettingsCard(key: const ValueKey('activity-settings'), session: s),

@@ -1,7 +1,7 @@
 package com.waka.identity.session;
 
 import com.waka.finance.Ledger;
-import com.waka.finance.PaymentService;
+import com.waka.finance.WithdrawalMinimum;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -20,7 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   <li>Refused while something is under way (a ride, a voyage just before or after its departure, a payment or a
  *   withdrawal, a dispute of the payment of one of a driver's rides or seats), for a member of the team, while a pocket
  *   is below zero (a debt, settled first), and while a pocket can
- *   still be withdrawn (2 000 F, fee included):
+ *   still be withdrawn (from {@link WithdrawalMinimum#beforeDeletionXaf}, fee included):
  *   that money is withdrawn first. A smaller balance cannot be withdrawn, so the person may give up that exact amount
  *   in writing; it then stays in the accounts under its own journal, and never more than the amount accepted.</li>
  *   <li>Closed at once: every session ends, a driver goes offline and their position is forgotten, phones stop receiving
@@ -34,8 +34,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public final class AccountDeletions {
     public static final Duration DELAY = Duration.ofDays(30);
-    /** The withdrawal minimum, shown to the person; a pocket can be withdrawn from this amount plus its fee. */
-    public static final long WITHDRAW_FIRST_XAF = PaymentService.WITHDRAW_MIN;
     /**
      * A voyage keeps an account open from its booking until two days after its departure (boarding, absence and
      * settlement happen around the departure); a payment waiting for the provider, for a day. A paid seat keeps its passenger's
@@ -61,7 +59,7 @@ public final class AccountDeletions {
          * settled first (a driver's next rides fill it), never erased with the account (review R2, 6 December 2026).
          */
         DEBT_TO_SETTLE,
-        /** A pocket can still be withdrawn: 2 000 F or more (the fee is part of the sum, founder, 15 December 2026). */
+        /** A pocket can still be withdrawn: {@link WithdrawalMinimum#beforeDeletionXaf} or more, fee included. */
         MONEY_TO_WITHDRAW,
         /** A deletion asked to an agent, while money is left: only the person can give it up. */
         MONEY_LEFT,
@@ -71,7 +69,8 @@ public final class AccountDeletions {
         SUSPENDED
     }
 
-    public record Eligibility(long creditXaf, long earningsXaf, Blocker blocker) {
+    /** {@code withdrawFirstXaf}: a pocket that holds this much is withdrawn first, not given up. */
+    public record Eligibility(long creditXaf, long earningsXaf, Blocker blocker, long withdrawFirstXaf) {
         /** A balance is left that cannot be withdrawn: the person must give it up to go on. */
         public boolean renounceNeeded() { return blocker == null && creditXaf + earningsXaf > 0; }
     }
@@ -115,13 +114,14 @@ public final class AccountDeletions {
     public long renounceOffer(UUID accountId) {
         String account = accountId.toString();
         long credit = Ledger.balance(jdbc, gate, Ledger.account(account)), earnings = Ledger.balance(jdbc, gate, Ledger.earnings(account));
-        if (credit >= WITHDRAW_FIRST_XAF || earnings >= WITHDRAW_FIRST_XAF) return 0;
+        if (Math.max(credit, earnings) >= WithdrawalMinimum.beforeDeletionXaf(jdbc, gate)) return 0;
         return Math.max(credit, 0) + Math.max(earnings, 0);
     }
 
     /** Inside a transaction, after the account row is locked. */
     Eligibility eligibility(String account, Instant now) {
         long credit = Ledger.balance(jdbc, gate, Ledger.account(account)), earnings = Ledger.balance(jdbc, gate, Ledger.earnings(account));
+        long minimum = WithdrawalMinimum.beforeDeletionXaf(jdbc, gate);
         Blocker blocker = null;
         if (count("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL", account) > 0
                 || count("SELECT COUNT(*) FROM admin_staff_post WHERE gate_hash=? AND account_id=?", account) > 0) {
@@ -157,10 +157,10 @@ public final class AccountDeletions {
         } else if (credit < 0 || earnings < 0) {
             // A debt is never netted against the other pocket nor dropped by the erasure.
             blocker = Blocker.DEBT_TO_SETTLE;
-        } else if (credit >= WITHDRAW_FIRST_XAF || earnings >= WITHDRAW_FIRST_XAF) {
+        } else if (credit >= minimum || earnings >= minimum) {
             blocker = Blocker.MONEY_TO_WITHDRAW;
         }
-        return new Eligibility(Math.max(credit, 0), Math.max(earnings, 0), blocker);
+        return new Eligibility(Math.max(credit, 0), Math.max(earnings, 0), blocker, minimum);
     }
 
     /**
@@ -320,7 +320,10 @@ public final class AccountDeletions {
         long accepted = (Long) deletion.getFirst()[1];
         Eligibility check = eligibility(account, now);
         long left = check.creditXaf() + check.earningsXaf();
-        if (check.blocker() != null) return new Postponed(UUID.fromString(deletionId), check.blocker().name());
+        // The last blocker looked at. What the person gave up in writing stays given up when the founder lowers the minimum
+        // meanwhile (K104): the promised date holds, and money that came since still waits below.
+        boolean givenUp = check.blocker() == Blocker.MONEY_TO_WITHDRAW && left <= accepted;
+        if (check.blocker() != null && !givenUp) return new Postponed(UUID.fromString(deletionId), check.blocker().name());
         // A payment still waiting at the operator, however old: its money could reach the account after the erasure. After
         // an hour it is also among the finance cases, where an agent settles it.
         if (count("SELECT COUNT(*) FROM payment WHERE gate_hash=? AND account_id=? AND state='pending'", account) > 0) {

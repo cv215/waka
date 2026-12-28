@@ -70,6 +70,19 @@ class PaymentControllerTest {
         mvc.perform(get("/api/v1/wallet/withdrawal-opening").header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
     }
 
+    /** K104 (28 December 2026): the founder's minimum, beside the wallet, and the refusal that names it. */
+    @Test void theSmallestWithdrawalIsReadBesideTheWalletAndARefusalUnderItSaysSo() throws Exception {
+        when(payments.withdrawalMinimum(any(), eq(client))).thenReturn(new PaymentService.WithdrawalMinimumView(1_000));
+        mvc.perform(get("/api/v1/wallet/withdrawal-minimum").header("Authorization", bearer).header("X-Waka-Client-Instance", client))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().json("{\"minimumXaf\":1000}", org.springframework.test.json.JsonCompareMode.STRICT));
+        mvc.perform(get("/api/v1/wallet/withdrawal-minimum").header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
+        when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString()))
+                .thenThrow(new PaymentException(PaymentException.Code.WITHDRAWAL_TOO_SMALL));
+        send("/api/v1/withdrawals", withdrawal("\"totalXaf\":900,")).andExpect(status().isUnprocessableContent())
+                .andExpect(content().contentType("application/problem+json")).andExpect(jsonPath("$.code").value("WITHDRAWAL_TOO_SMALL"));
+    }
+
     /** Founder, 16 December 2026: what he paid and nobody has received yet, beside the wallet, whose older apps accept no new field. */
     @Test void theMoneyKeptForTheClientIsReadBesideTheWallet() throws Exception {
         UUID ride = UUID.randomUUID();

@@ -106,7 +106,7 @@ class OnePaymentPerServiceMySqlVerificationTest {
     @AfterEach void cleanOnlyRandomNamespacesAndRespectForeignKeys() {
         try {
             if (jdbc != null && gate != null) {
-                for (String table : List.of("ledger_entry", "withdrawal", "payment", "subscription_policy", "subscription_period", "driver_trial",
+                for (String table : List.of("platform_setting", "ledger_entry", "withdrawal", "payment", "subscription_policy", "subscription_period", "driver_trial",
                         "identity_session", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -652,9 +652,13 @@ class OnePaymentPerServiceMySqlVerificationTest {
         String credit = Ledger.account(person.account.toString());
         Ledger.post(jdbc, gate, "topup:" + person.account, clock.instant(), List.of(new Ledger.Line("provider:fake", credit, 2_000)));
 
-        for (int wrong : new int[] { -2_000, 0, 500, 1_999, 200_001, Integer.MAX_VALUE }) {
+        for (int wrong : new int[] { -2_000, 0, 200_001, Integer.MAX_VALUE }) {
             assertEquals(PaymentException.Code.INVALID_REQUEST, assertThrows(PaymentException.class, () -> payments.withdrawTotal(person.token, client,
                     UUID.randomUUID(), "credit", wrong, "cm.orange", "688888888")).code(), "" + wrong);
+        }
+        for (int small : new int[] { 1, 104, 499, 500, 1_999 }) {
+            assertEquals(PaymentException.Code.WITHDRAWAL_TOO_SMALL, assertThrows(PaymentException.class, () -> payments.withdrawTotal(person.token, client,
+                    UUID.randomUUID(), "credit", small, "cm.orange", "688888888")).code(), "" + small);
         }
         assertEquals(PaymentException.Code.INSUFFICIENT_CREDIT, assertThrows(PaymentException.class, () -> payments.withdrawTotal(person.token, client,
                 UUID.randomUUID(), "credit", 2_001, "cm.orange", "688888888")).code());
@@ -681,6 +685,52 @@ class OnePaymentPerServiceMySqlVerificationTest {
         // The same request again, even with another sum: the same withdrawal, nothing sent twice.
         assertEquals(done.withdrawalId(), payments.withdrawTotal(person.token, client, key, "credit", 5_000, "cm.orange", "688888888").withdrawalId());
         assertEquals(2, provider.sent.size());
+    }
+
+    /**
+     * K104 (founder, 28 December 2026, « mettre le minimum de retrait »): 2 000 F until he changes it, then his figure at
+     * once, for the newer apps and the older ones alike. A withdrawal already sent keeps its answer when the minimum rises.
+     */
+    @Test void theSmallestWithdrawalIsTheOneTheFounderSet() {
+        Login person = login("+2376" + "8".repeat(8)), founder = login("+2376" + "5".repeat(8));
+        String credit = Ledger.account(person.account.toString());
+        Ledger.post(jdbc, gate, "topup:" + person.account, clock.instant(), List.of(new Ledger.Line("provider:fake", credit, 9_000)));
+        assertEquals(2_000, payments.withdrawalMinimum(person.token, client).minimumXaf());
+
+        minimum(founder, 600);
+        assertEquals(600, payments.withdrawalMinimum(person.token, client).minimumXaf());
+        assertTooSmall(() -> payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 599, "cm.orange", "688888888"));
+        assertTooSmall(() -> payments.withdraw(person.token, client, UUID.randomUUID(), "credit", 599, "cm.orange", "688888888"));
+        assertEquals(9_000, Ledger.balance(jdbc, gate, credit), "nothing left the pocket");
+        UUID key = UUID.randomUUID();
+        var small = payments.withdrawTotal(person.token, client, key, "credit", 600, "cm.orange", "688888888");
+        assertEquals("pending", small.state());
+        assertEquals(504, small.amountXaf(), "8 % of 504 = 40.3, up to 41, + 55 = 96");
+        assertEquals(8_400, Ledger.balance(jdbc, gate, credit));
+
+        minimum(founder, 5_000);
+        assertTooSmall(() -> payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 4_999, "cm.orange", "688888888"));
+        var again = payments.withdrawTotal(person.token, client, key, "credit", 600, "cm.orange", "688888888");
+        assertTrue(again.idempotentReplay(), "the same request again: the withdrawal that left, never « too small »");
+        assertEquals(small.withdrawalId(), again.withdrawalId());
+        assertEquals("pending", payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 5_000, "cm.orange", "688888888").state());
+        assertEquals(3_400, Ledger.balance(jdbc, gate, credit));
+        assertEquals(2, provider.sent.size());
+
+        // The database itself refuses what he may not set, and nobody reads the minimum without a session.
+        for (int wrong : new int[] { 0, 400, 550, 10_100 }) {
+            assertThrows(org.springframework.dao.DataAccessException.class, () -> minimum(founder, wrong), "" + wrong);
+        }
+        assertEquals(5_000, payments.withdrawalMinimum(person.token, client).minimumXaf());
+        char[] nobody = "Z".repeat(43).toCharArray();
+        assertThrows(com.waka.identity.session.SessionException.class, () -> payments.withdrawalMinimum(nobody, client));
+    }
+    private void minimum(Login founder, int xaf) {
+        jdbc.update("INSERT INTO platform_setting (gate_hash,name,int_value,updated_at,updated_by) VALUES (?,?,?,UTC_TIMESTAMP(6),?) ON DUPLICATE KEY UPDATE int_value=?",
+                gate, WithdrawalMinimum.SETTING, xaf, founder.account.toString(), xaf);
+    }
+    private static void assertTooSmall(Runnable request) {
+        assertEquals(PaymentException.Code.WITHDRAWAL_TOO_SMALL, assertThrows(PaymentException.class, request::run).code());
     }
 
     /** Six withdrawals of the whole pocket at the same moment: one leaves, the pocket never goes below zero. */

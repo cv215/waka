@@ -39,16 +39,18 @@ const functionDetails = {
   'CONNECTION_ZONES': 'Carte du Cameroun par ville, chauffeurs et passagers sans aucun nom. Chaque consultation est inscrite au journal.',
   'STATISTICS_RESET': 'Par catégorie, carte comprise si accessible. Retour aux totaux possible. Chaque remise à zéro est inscrite au journal, sans effacement.',
   'SUPPORT_MAIL': 'Lire et répondre sur assistance@ouimoon.com. Chaque envoi est inscrit au journal avec le nom de la personne.',
-  'PROMOTION_APPROVAL': 'Accorder ou refuser une offre de lancement créée par quelqu’un d’autre, avant qu’elle commence. Vient avec '
-      'le poste de suppléant ou de responsable des Finances.',
+  'PROMOTION_APPROVAL': 'Accorder ou refuser une offre de lancement créée par quelqu’un d’autre, avant qu’elle commence. Jamais '
+      'la sienne. Ouvre aussi la page Commerciaux, en lecture.',
 };
 
 /// The accesses a super administrator can give: every one except his own. EMAIL_BUDGET (founder, 6 December 2026) is
 /// given only here, by him: no post carries it and no chief can give it; so are CONNECTION_ZONES (7 December 2026) and
 /// STATISTICS_RESET (13 December 2026). SUPPORT_MAIL (13 December 2026) is given here too, or by the chief of the customer
-/// service to the members of his service from « Boîte assistance ». PROMOTION_APPROVAL (16 December 2026) comes with a post only.
+/// service to the members of his service from « Boîte assistance ». Founder, 28 December 2026 (« que je peux donner tout les
+/// accès possible »): STATISTICS, MEDIA, PROMOTIONS and PROMOTION_APPROVAL too, without a post. TEAM alone opens nothing: what
+/// it lets a person manage comes from the post, so it is given with the post, on « Équipe ».
 const grantableFunctions = ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'PRIVACY', 'AUDIT', 'EMAIL_BUDGET', 'CONNECTION_ZONES',
-  'STATISTICS_RESET', 'SUPPORT_MAIL'];
+  'STATISTICS_RESET', 'SUPPORT_MAIL', 'STATISTICS', 'MEDIA', 'PROMOTIONS', 'PROMOTION_APPROVAL'];
 
 /// Reasons kept in the journal, as server codes with their words.
 const grantReasons = {'NOUVEL_AGENT': 'Nouvel agent', 'NOUVELLE_MISSION': 'Nouvelle mission', 'REMPLACEMENT': 'Remplacement temporaire'};
@@ -287,7 +289,7 @@ class _GrantsPageState extends State<GrantsPage> {
           onChanged: (value) => setState(() => _reason = value ?? _reason),
         ),
         const SizedBox(height: 12),
-        Text('Le rôle de super administrateur reste à toi seul.',
+        Text('« Équipe » vient avec un poste : donne-le depuis la page Équipe. Le rôle de super administrateur reste à toi seul.',
             style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 12),
         FilledButton(onPressed: _busy ? null : _grant, child: const Row(mainAxisSize: MainAxisSize.min, children: [

@@ -1344,6 +1344,31 @@ class DisputeWindow {
 /// The contract's bounds (6 December 2026): nothing outside them is sent or accepted.
 const disputeWindowLowest = 1, disputeWindowHighest = 4;
 
+/// Founder, 28 December 2026: the smallest withdrawal, from 500 to 10 000 F by hundreds. [updatedAt] and [updatedBy] (a
+/// post label) are null until the first change.
+class WithdrawalMinimum {
+  const WithdrawalMinimum(this.xaf, this.updatedAt, this.updatedBy);
+  final int xaf;
+  final DateTime? updatedAt;
+  final String? updatedBy;
+
+  static bool valid(int xaf) => xaf >= withdrawalMinimumLowest && xaf <= withdrawalMinimumHighest && xaf % withdrawalMinimumStep == 0;
+
+  factory WithdrawalMinimum.parse(Object? value) {
+    final m = exact(value, {'minimumXaf', 'lowestXaf', 'highestXaf', 'stepXaf', 'updatedAt', 'updatedBy'});
+    final xaf = m['minimumXaf'], by = m['updatedBy'];
+    final at = optionalInstant(m['updatedAt']);
+    if (xaf is! int || !valid(xaf) || m['lowestXaf'] != withdrawalMinimumLowest || m['highestXaf'] != withdrawalMinimumHighest ||
+        m['stepXaf'] != withdrawalMinimumStep || (at == null) != (by == null) || (by != null && !_postLabel(by))) {
+      throw const ResponseShapeError();
+    }
+    return WithdrawalMinimum(xaf, at, by as String?);
+  }
+}
+
+/// The contract's bounds (K104): nothing outside them is sent or accepted.
+const withdrawalMinimumLowest = 500, withdrawalMinimumHighest = 10000, withdrawalMinimumStep = 100;
+
 /// Founder, 20 December 2026 (« Bouton dans l'admin »): the two maps a public can be on, and the two publics.
 const mapProviders = {'google', 'ouimoon'}, mapAudiences = {'passengers', 'drivers'};
 
