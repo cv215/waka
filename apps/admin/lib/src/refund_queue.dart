@@ -187,7 +187,7 @@ class _RefundQueueState extends State<RefundQueue> with AutomaticKeepAliveClient
       if (pending && r.decisionDueAt != null) DecisionDue(due: r.decisionDueAt!, overdue: r.overdue(DateTime.now())),
       if (settled != null)
         Text(r.superseded ? refundReasonLabel(settled) : 'Motif du refus : ${refundReasonLabel(settled)}', style: theme.textTheme.titleSmall),
-      Text('En tort : ${r.fault == 'driver' ? 'le chauffeur' : 'personne (panne, erreur d’Ouimoon)'}'),
+      Text('En tort : ${r.fault == 'driver' ? 'le chauffeur' : 'personne (panne, erreur de Ouimoon)'}'),
       const Divider(),
       Wrap(spacing: 20, runSpacing: 4, children: [
         Text('Payé par le client : ${francs(r.paidXaf)}', style: theme.textTheme.titleSmall),

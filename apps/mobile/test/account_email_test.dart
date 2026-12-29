@@ -230,7 +230,7 @@ void main() {
     await show(tester, AccountTab(login: await signedIn(gateway)));
     await tester.tap(find.text('Changer d’adresse'));
     await tester.pumpAndSettle();
-    expect(find.text('Adresse actuelle : $_typo'), findsOneWidget);
+    expect(find.text('Adresse actuelle\u00a0: $_typo'), findsOneWidget);
     expect(find.textContaining('pendant 48 heures'), findsOneWidget, reason: 'said before, not after');
     expect(find.text('Ton adresse actuelle sera prévenue du changement.'), findsNothing, reason: 'never confirmed: it may be a stranger’s');
     await tester.tap(find.text('Recevoir un code'));
@@ -241,7 +241,7 @@ void main() {
 
     await tester.enterText(email, 'paul.etoa@gmail.con');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Utiliser $_paul ?'));
+    await tester.tap(find.text('Utiliser $_paul\u00a0?'));
     await tester.pumpAndSettle();
     await tester.enterText(current, 'Chutes de la Lobe 9');
     gateway.refusal = const LoginProblem(LoginFailure.alreadyLinked, code: 'WRONG_PROOF');
@@ -335,7 +335,7 @@ void main() {
       await tester.enterText(email, address);
       await tester.enterText(find.byKey(const ValueKey('Mot de passe')), _password);
       await tester.pumpAndSettle();
-      expect(find.text('Ton adresse :'), findsOneWidget);
+      expect(find.text('Ton adresse\u00a0:'), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(const ValueKey('address-in-clear'))).data, address);
       expect(tester.takeException(), isNull);
       return gateway;
@@ -360,7 +360,7 @@ void main() {
     });
     testWidgets('une faute se corrige d’un toucher', (tester) async {
       final gateway = await signUp(tester, _typo);
-      await tester.tap(find.text('Utiliser $_paul ?'));
+      await tester.tap(find.text('Utiliser $_paul\u00a0?'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Créer mon compte'));
       await tester.pumpAndSettle();
@@ -370,7 +370,7 @@ void main() {
       final gateway = await signUp(tester, _typo);
       await tester.tap(find.text('Créer mon compte'));
       await tester.pumpAndSettle();
-      expect(find.text('C’est bien ton adresse ?'), findsOneWidget);
+      expect(find.text('C’est bien ton adresse\u00a0?'), findsOneWidget);
       await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
       expect(gateway.requests, isEmpty, reason: 'closing the question creates nothing');

@@ -46,11 +46,11 @@ void main() {
       }
       // Figures of the rules in force (R01, R03, R04, R06, R11, R13 to R15) and of the screens.
       for (final fact in [
-        '5 au maximum', 'En ville, une course prend 4 passagers au plus : 3 derrière, 1 devant', 'Tu as 30 secondes', '3 minutes pour payer', '5 minutes d’attente', 'de 1 à 10 000\u00a0F',
+        '5 au maximum', 'En ville, une course prend 4 passagers au plus\u00a0: 3 derrière, 1 devant', 'Tu as 30 secondes', '3 minutes pour payer', '5 minutes d’attente', 'de 1 à 10 000\u00a0F',
         'Ouimoon garde 10 % du prix', '15 % sont retenus (30 % à moins de 3 h)', 'jusqu’à 200 000\u00a0F par retrait, frais compris',
         'MTN 2,5 % + 100\u00a0F, Orange 4,2 % + 50\u00a0F', 'retirer 10 000\u00a0F par MTN coûte ${10000 - withdrawalReceived('earnings', 'cm.mtn', 10000)}\u00a0F',
         'une place à 580\u00a0F, ta part est de 493\u00a0F', 'un VIP à 1 260\u00a0F, elle est de 1 071\u00a0F',
-        'ton compte s’ouvre tout de suite, sans code', 'Quatre onglets : Conduire', 'Autorise ta position', '« Passer en ligne »',
+        'ton compte s’ouvre tout de suite, sans code', 'Quatre onglets\u00a0: Conduire', 'Autorise ta position', '«\u00a0Passer en ligne\u00a0»',
         'Activer la localisation', 'Signaler un problème', 'Client absent',
       ]) {
         expect(text, contains(fact), reason: '$category: $fact');
@@ -68,7 +68,7 @@ void main() {
     expect(taxi, isNot(contains('Ton accès de particulier')));
     expect(private, contains('Ouvre ton dossier particulier'));
     // Before the server has answered, no price is written (the subscription's own words: subscription_words_test).
-    expect(private, contains('Particulier : essai gratuit, puis abonnement de 30 jours.'));
+    expect(private, contains('Particulier\u00a0: essai gratuit, puis abonnement de 30 jours.'));
     expect(private, contains('lance ton essai gratuit'));
     expect(private, isNot(contains('3 000')));
     expect(private, contains('Ton accès de particulier'));
@@ -134,7 +134,7 @@ void main() {
       await pump(tester, login, position: false);
       expect(find.text('Ta progression'), findsOneWidget);
       expect(find.text('1 étape faite sur 8'), findsOneWidget);
-      expect(find.text('Prochaine étape : Ouvre ton dossier taxi'), findsOneWidget);
+      expect(find.text('Prochaine étape\u00a0: Ouvre ton dossier taxi'), findsOneWidget);
       expect(find.byIcon(Icons.check), findsOneWidget, reason: 'the account is ticked');
       // The button of the next step does it here: the taxi file opens, the guided file follows.
       await tester.tap(find.text('Ouvrir mon dossier taxi').first);
@@ -145,7 +145,7 @@ void main() {
       await pump(tester, login2, position: false);
       await tester.tap(find.text('Particulier'));
       await settle(tester);
-      expect(find.text('Prochaine étape : Ouvre ton dossier particulier'), findsOneWidget);
+      expect(find.text('Prochaine étape\u00a0: Ouvre ton dossier particulier'), findsOneWidget);
       await tester.tap(find.text('Ouvrir mon dossier particulier').first);
       await settle(tester);
       expect(server2.created, ['private']);
@@ -157,7 +157,7 @@ void main() {
       final opened = <int>[];
       await pump(tester, login, position: false, opened: opened);
       expect(find.text('2 étapes faites sur 8'), findsOneWidget);
-      expect(find.text('Prochaine étape : Décris ton véhicule'), findsOneWidget);
+      expect(find.text('Prochaine étape\u00a0: Décris ton véhicule'), findsOneWidget);
       expect(find.text('À faire maintenant'), findsOneWidget);
       await tester.tap(find.text('Décrire mon véhicule').first);
       await settle(tester);
@@ -189,13 +189,13 @@ void main() {
       final asked = <bool>[];
       await pump(tester, login, position: false, asked: asked);
       expect(find.text('7 étapes faites sur 8'), findsOneWidget);
-      expect(find.text('Prochaine étape : Autorise ta position'), findsOneWidget);
+      expect(find.text('Prochaine étape\u00a0: Autorise ta position'), findsOneWidget);
       expect(find.text('Dossier approuvé'), findsOneWidget);
       await tester.tap(find.text('Autoriser la position').first);
       await settle(tester);
       expect(asked, [true]);
       expect(find.text('8 étapes faites sur 8'), findsOneWidget);
-      expect(find.text('Tout est prêt : tu peux passer en ligne.'), findsOneWidget);
+      expect(find.text('Tout est prêt\u00a0: tu peux passer en ligne.'), findsOneWidget);
       expect(find.text('Disponible une fois ton dossier approuvé.'), findsNothing);
     });
 

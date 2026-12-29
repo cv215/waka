@@ -8,14 +8,14 @@ void main() {
   test('ce qui est tapé est décrit, majuscules et espaces', () {
     expect(passwordNotes(''), '128 caractères au maximum');
     expect(passwordNotes('marche-du-matin7'), 'Aucune majuscule');
-    expect(passwordNotes('Marche-du-matin7'), 'Majuscule : 1er caractère');
-    expect(passwordNotes('marche-Du-matin7'), 'Majuscule : 8e caractère');
-    expect(passwordNotes('Marche-Du-Matin7'), 'Majuscules : caractères 1, 8, 11');
+    expect(passwordNotes('Marche-du-matin7'), 'Majuscule\u00a0: 1er caractère');
+    expect(passwordNotes('marche-Du-matin7'), 'Majuscule\u00a0: 8e caractère');
+    expect(passwordNotes('Marche-Du-Matin7'), 'Majuscules\u00a0: caractères 1, 8, 11');
     expect(passwordNotes('MArChe-Du-Matin7'), '5 majuscules');
     expect(passwordNotes('MARCHE-DU-MATIN7'), 'Tout est en majuscules');
     expect(passwordNotes('1234567890'), '', reason: 'no letter, nothing to say');
-    expect(passwordNotes('École-du-matin'), 'Majuscule : 1er caractère', reason: 'an accented capital counts');
-    expect(passwordNotes('😀Marche'), 'Majuscule : 2e caractère', reason: 'one drawing is one character');
+    expect(passwordNotes('École-du-matin'), 'Majuscule\u00a0: 1er caractère', reason: 'an accented capital counts');
+    expect(passwordNotes('😀Marche'), 'Majuscule\u00a0: 2e caractère', reason: 'one drawing is one character');
     expect(passwordNotes('marche7 '), 'Attention, espace à la fin');
     expect(passwordNotes(' marche7'), 'Attention, espace au début');
   });
@@ -34,7 +34,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'a' * 140);
     await tester.pump();
     expect(typed.text.length, 128);
-    expect(find.text('Maximum atteint : 128 caractères'), findsOneWidget);
+    expect(find.text('Maximum atteint\u00a0: 128 caractères'), findsOneWidget);
     expect(find.text('128/128'), findsOneWidget);
   });
 

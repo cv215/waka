@@ -56,6 +56,20 @@ void main() {
     expect(rideHeadline(ride('driver_arrived', 0), metresLeft: 5400), 'Ton chauffeur est là');
   });
 
+  test('un signe de ponctuation français ne commence jamais une ligne', () {
+    expect(tr('Annuler cette course ?'), 'Annuler cette course\u00a0?');
+    expect(tr('Un « ? » sur la carte : à confirmer ; merci !'), 'Un «\u00a0?\u00a0» sur la carte\u00a0: à confirmer\u00a0; merci\u00a0!');
+    appLanguage.value = AppLanguage.en;
+    expect(tr('Annuler cette course ?'), 'Cancel this ride?');
+  });
+
+  test('une date de cette année se dit sans l’année, une autre avec', () {
+    expect(momentText(DateTime(2026, 12, 9, 0, 33)), '9 déc. à 00:33');
+    expect(momentText(DateTime(2025, 12, 9, 14, 5)), '9 déc. 2025 à 14:05');
+    appLanguage.value = AppLanguage.en;
+    expect(momentText(DateTime(2026, 12, 9, 0, 33)), '9 Dec at 00:33');
+  });
+
   test('la couleur de la voiture se dit dans la langue du lecteur', () {
     expect([for (final c in ['Jaune', 'Grise', 'Yellow', 'grey']) carColourName(c)], ['Jaune', 'Grise', 'Jaune', 'Gris']);
     appLanguage.value = AppLanguage.en;
@@ -76,6 +90,24 @@ void main() {
     expect([filled(24, 5), filled(5, 24), filled(43, 24), filled(24, 43)], everyElement(isTrue), reason: 'its four points');
     // On a disc of the same size, the diagonal is as far as the points.
     expect([filled(9, 9), filled(39, 9), filled(9, 39), filled(39, 39)], everyElement(isFalse));
+  });
+
+  test('le chauffeur est une flèche, le point de départ un rond ; le client a des épaules plus larges que sa tête', () async {
+    Future<Uint8List> pixels(void Function(Canvas) paint, int width, int height) async {
+      final recorder = ui.PictureRecorder();
+      paint(Canvas(recorder));
+      final image = await recorder.endRecording().toImage(width, height);
+      return (await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba))!.buffer.asUint8List();
+    }
+
+    final own = await pixels(paintOwnMark, 48, 48), start = await pixels((c) => paintEndMark(c, square: false, night: false), 48, 48);
+    int red(Uint8List picture, int width, int x, int y) => picture[(y * width + x) * 4];
+    expect(red(own, 48, 24, 24), lessThan(60), reason: 'the arrow fills the middle');
+    expect(red(start, 48, 24, 24), greaterThan(200), reason: 'the ring is empty in the middle');
+
+    final person = await pixels((c) => paintPersonFigure(c, const Color(0xFFEF6C00)), 64, 84);
+    int wide(int y) => [for (var x = 0; x < 64; x++) if (person[(y * 64 + x) * 4 + 3] > 250) x].length;
+    expect(wide(64), greaterThan(wide(22) + 12));
   });
 
   test('de nuit, une fenêtre et la barre d’onglets se détachent du noir de la page', () {

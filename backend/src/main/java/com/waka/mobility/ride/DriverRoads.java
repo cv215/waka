@@ -30,6 +30,11 @@ final class DriverRoads {
     private static final Duration OFF_ROUTE_SPACING = Duration.ofMinutes(1), ON_ROUTE_KEPT = Duration.ofMinutes(30), REFRESH = Duration.ofMinutes(5);
     /** A working day of rides, their new roads and a few detours; far from what one account would need to empty the allowance. */
     static final int PER_TEN_MINUTES = 6, PER_DAY = 80;
+    /**
+     * For a tour that has just changed (a client taken, dropped off or lost): four shared clients taken in a row, after a few
+     * detours, left the driver without any road to follow for ten minutes (seen on 29 December 2026). The day's limit stays.
+     */
+    static final int CLIENTS_PER_TEN_MINUTES = 14;
     private static final Duration FORGOTTEN_AFTER = Duration.ofDays(1);
 
     private record Drawn(String direction, List<StopView> tour, GeoPoint from, Instant at, Tour drawing, boolean retry) {
@@ -77,7 +82,7 @@ final class DriverRoads {
         if (same && keep(known.at, known.from, known.drawing.path(), position, now, spare, prompt)) return known.drawing;
         Tour waiting = same ? known.drawing : Tour.EMPTY;
         // Past the comfort share of the day, only a driver with paid clients gets a new road; prices keep the rest.
-        if ((!spare && tour.isEmpty()) || !allowed(driver, now)) return waiting;
+        if ((!spare && tour.isEmpty()) || !allowed(driver, now, same || tour.isEmpty() ? PER_TEN_MINUTES : CLIENTS_PER_TEN_MINUTES)) return waiting;
         List<GeoPoint> points = new ArrayList<>();
         points.add(position);
         for (StopView stop : tour) points.add(stop.point());
@@ -103,11 +108,11 @@ final class DriverRoads {
                 && CircleServiceArea.metres(position, known.tour.get(served - 1).point()) <= SERVED_METRES;
     }
 
-    private boolean allowed(String driver, Instant now) {
+    private boolean allowed(String driver, Instant now, int perTenMinutes) {
         Deque<Instant> mine = asked.computeIfAbsent(driver, d -> new ArrayDeque<>());
         synchronized (mine) {
             while (!mine.isEmpty() && !mine.peekFirst().isAfter(now.minus(FORGOTTEN_AFTER))) mine.removeFirst();
-            if (mine.size() >= PER_DAY || mine.stream().filter(at -> at.isAfter(now.minus(Duration.ofMinutes(10)))).count() >= PER_TEN_MINUTES) return false;
+            if (mine.size() >= PER_DAY || mine.stream().filter(at -> at.isAfter(now.minus(Duration.ofMinutes(10)))).count() >= perTenMinutes) return false;
             mine.addLast(now);
             return true;
         }

@@ -132,7 +132,7 @@ void main() {
     final opened = <String>[];
     final (login, server) = await _signedIn(tester);
     await _openRide(tester, login, [], opened: opened);
-    await tester.tap(find.text('Où vas-tu ?'));
+    await tester.tap(find.text('Où vas-tu\u00a0?'));
     await settle(tester);
     await tester.enterText(find.byKey(const ValueKey('champ-depart')), 'Poste');
     await settle(tester);

@@ -68,13 +68,13 @@ void main() {
 
     await save('699 00 00 00');
     expect(server.sent, ['Franck \u{1F60E}'], reason: 'a phone number never leaves the phone');
-    expect(find.text('Ce surnom n’est pas accepté : pas de gros mots, de numéro, d’e-mail ni de lien.'), findsOneWidget);
+    expect(find.text('Ce surnom n’est pas accepté\u00a0: pas de gros mots, de numéro, d’e-mail ni de lien.'), findsOneWidget);
     await tester.tap(find.text('Annuler'));
     await settle(tester);
 
     server.refuse = const PhotoProblem(PhotoFailure.invalid);
     await save('Connard');
     expect(server.sent.last, 'Connard', reason: 'swear words are the server’s to judge');
-    expect(find.text('Ce surnom n’est pas accepté : pas de gros mots, de numéro, d’e-mail ni de lien.'), findsOneWidget);
+    expect(find.text('Ce surnom n’est pas accepté\u00a0: pas de gros mots, de numéro, d’e-mail ni de lien.'), findsOneWidget);
   });
 }

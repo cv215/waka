@@ -136,7 +136,7 @@ void main() {
     expect(find.text('1 300\u00a0F'), findsOneWidget);
     expect(find.text('Partagé · 2 places'), findsOneWidget);
 
-    await tester.tap(find.text('Commander : créer mon compte'));
+    await tester.tap(find.text('Commander\u00a0: créer mon compte'));
     await settle(tester);
     expect(chosen, isTrue);
     expect(tester.takeException(), isNull);

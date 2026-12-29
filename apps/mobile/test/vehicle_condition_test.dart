@@ -113,7 +113,7 @@ void main() {
     await tester.tap(find.text('Envoyer pour vérification'));
     await settle(tester);
     expect(gateway.declared, [3]);
-    expect(find.text('En vérification : Excellent'), findsOneWidget);
+    expect(find.text('En vérification\u00a0: Excellent'), findsOneWidget);
     expect(find.text('Envoyé. Un agent de Ouimoon va vérifier ton choix.'), findsOneWidget);
     expect(send().onPressed, isNull, reason: 'the same level again would change nothing');
     await tester.pumpWidget(const SizedBox());
@@ -125,14 +125,14 @@ void main() {
     gateway.condition = conditionJson(validated: 2, left: 3);
     await tester.pumpWidget(MaterialApp(home: VehicleConditionPage(login: login)));
     await settle(tester);
-    expect(find.text('Validé : Bon'), findsOneWidget);
+    expect(find.text('Validé\u00a0: Bon'), findsOneWidget);
     expect(find.text('C’est ce que voient tes clients pendant la course.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
 
     gateway.condition = conditionJson(validated: 2, refused: 3, reason: 'LEVEL_TOO_HIGH', left: 3);
     await tester.pumpWidget(MaterialApp(home: VehicleConditionPage(login: login)));
     await settle(tester);
-    expect(find.text('Non validé : Excellent'), findsOneWidget);
+    expect(find.text('Non validé\u00a0: Excellent'), findsOneWidget);
     expect(find.text('Le niveau choisi est plus haut que ce que montrent les photos.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();

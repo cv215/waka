@@ -12,9 +12,7 @@ import '../../../core/presentation/language_choice.dart';
 
 /// « 5 déc. 2026 à 14:32 », on the phone's clock.
 String activityMoment(DateTime at) {
-  final l = at.toLocal();
-  return tr('{day} {month} {year} à {time}', {'day': l.day, 'month': monthName(l.month, short: true), 'year': l.year,
-      'time': '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}'});
+  return momentText(at);
 }
 
 /// « Yaoundé – Douala », or « Voyage entre villes » when the server did not name the places.

@@ -32,11 +32,7 @@ Map<String, String> get _stateLabels => {
 };
 
 /// « 1 nov. à 08:00 ».
-String _when(DateTime at) {
-  final l = at.toLocal();
-  return tr('{day} {month} à {time}', {'day': l.day, 'month': monthName(l.month, short: true),
-      'time': '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}'});
-}
+String _when(DateTime at) => momentText(at);
 
 /// « Mes données » : ask for one's data, delete one's account (5 December 2026, blocker B2), and see one's own activity.
 class MyDataPage extends StatefulWidget {

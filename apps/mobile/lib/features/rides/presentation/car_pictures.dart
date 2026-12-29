@@ -138,7 +138,7 @@ class CarPicture extends StatelessWidget {
       root.resolve('/$path').toString(),
       fit: BoxFit.contain,
       filterQuality: FilterQuality.medium,
-      semanticLabel: [vehicle, colour].whereType<String>().join(' '),
+      semanticLabel: [vehicle, if (colour != null) carColourName(colour!)].whereType<String>().join(' '),
       frameBuilder: (context, child, frame, synchronous) => synchronous || frame != null ? child : fallback,
       errorBuilder: (context, error, stack) => fallback,
     );

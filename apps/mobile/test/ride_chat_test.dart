@@ -111,7 +111,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Appelle-moi au 690 12 34 56');
     await tester.tap(find.byTooltip('Envoyer'));
     await settle(tester);
-    expect(find.text('Pas de numéro, de lien ni d’adresse e-mail dans les messages : tout passe par Ouimoon.'), findsOneWidget);
+    expect(find.text('Pas de numéro, de lien ni d’adresse e-mail dans les messages\u00a0: tout passe par Ouimoon.'), findsOneWidget);
     expect(server.messages, hasLength(2), reason: 'nothing recorded');
     await tester.pageBack();
     await settle(tester);

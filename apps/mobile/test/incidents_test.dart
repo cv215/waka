@@ -227,9 +227,9 @@ void main() {
     await client.reportIncident(session, _context, randomLoginId(), _rideId, 'delay', 'Départ avec une heure de retard.');
     expect(bodies.last, {'reservationId': _rideId, 'category': 'delay', 'description': 'Départ avec une heure de retard.'},
         reason: 'a voyage keeps the body older servers know');
-    await client.reportIncident(session, _context, randomLoginId(), _rideId, 'payment', 'Motif : Payé deux fois\n$_extra',
+    await client.reportIncident(session, _context, randomLoginId(), _rideId, 'payment', 'Motif\u00a0: Payé deux fois\n$_extra',
         reservationKind: 'ride', acknowledged: true);
-    expect(bodies.last, {'reservationId': _rideId, 'category': 'payment', 'description': 'Motif : Payé deux fois\n$_extra',
+    expect(bodies.last, {'reservationId': _rideId, 'category': 'payment', 'description': 'Motif\u00a0: Payé deux fois\n$_extra',
       'reservationKind': 'ride', 'acknowledged': true});
     await expectLater(client.reportIncident(session, _context, randomLoginId(), _rideId, 'safety', _lostBag,
         reservationKind: 'ride', acknowledged: true), throwsA(isA<PhotoProblem>()), reason: 'the warning belongs to a dispute only');
@@ -241,8 +241,8 @@ void main() {
   test('chaque refus du serveur garde son code (et le délai des 429) et a ses mots en français', () => _realHttp(() async {
     final session = fixture.grant();
     for (final (status, code, words) in [
-      (422, 'NOT_DISPUTABLE', 'Ce paiement ne peut pas être contesté : seule une course terminée, ou un voyage où tu es monté, peut l’être.'),
-      (422, 'DISPUTE_WINDOW_CLOSED', 'Le délai est passé : un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet.'),
+      (422, 'NOT_DISPUTABLE', 'Ce paiement ne peut pas être contesté\u00a0: seule une course terminée, ou un voyage où tu es monté, peut l’être.'),
+      (422, 'DISPUTE_WINDOW_CLOSED', 'Le délai est passé\u00a0: un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet.'),
       (422, 'TEXT_TOO_SHORT', 'Explique ce qui s’est passé en 30 caractères au moins.'),
       (422, 'ACKNOWLEDGEMENT_REQUIRED', 'Coche la case pour confirmer que tu as lu l’avertissement.'),
       (429, 'TOO_MANY_DISPUTES', 'Tu as déjà contesté 3 paiements en 30 jours. Trop de demandes. Réessaie dans 14 minutes.'),
@@ -251,7 +251,7 @@ void main() {
       final (client, _) = await _serve(status, {'code': code}, headers: status == 429 ? const {'Retry-After': '840'} : const {});
       PhotoProblem? problem;
       try {
-        await client.reportIncident(session, _context, randomLoginId(), _rideId, 'payment', 'Motif : Payé deux fois\n$_extra',
+        await client.reportIncident(session, _context, randomLoginId(), _rideId, 'payment', 'Motif\u00a0: Payé deux fois\n$_extra',
             reservationKind: 'ride', acknowledged: true);
       } on PhotoProblem catch (refused) {
         problem = refused;
@@ -268,9 +268,9 @@ void main() {
     final session = fixture.grant();
     for (final (code, report, dispute) in [
       ('NOT_REPORTABLE', 'Tu pourras signaler un problème une fois le trajet payé.',
-          'Ce trajet n’a pas été payé : il n’y a pas de paiement à contester.'),
-      ('REPORT_WINDOW_CLOSED', 'Ce trajet date de plus de 30 jours : écris à l’assistance Ouimoon.',
-          'Ce trajet date de plus de 30 jours : écris à l’assistance Ouimoon.'),
+          'Ce trajet n’a pas été payé\u00a0: il n’y a pas de paiement à contester.'),
+      ('REPORT_WINDOW_CLOSED', 'Ce trajet date de plus de 30 jours\u00a0: écris à l’assistance Ouimoon.',
+          'Ce trajet date de plus de 30 jours\u00a0: écris à l’assistance Ouimoon.'),
     ]) {
       final (client, _) = await _serve(422, {'code': code});
       PhotoProblem? problem;
@@ -305,7 +305,7 @@ void main() {
         reason: 'the same type, yet completed: never a plain success');
     expect(reportSentText(IncidentView.parse(_incident('lost_item')), 'lost_item'), 'Signalement envoyé à l’assistance Ouimoon.');
     expect(reportSentText(IncidentView.parse(_incident('safety')), 'lost_item'),
-        'Tu as déjà un signalement en cours pour ce trajet : l’assistance Ouimoon le suit. Écris-lui dans son suivi.',
+        'Tu as déjà un signalement en cours pour ce trajet\u00a0: l’assistance Ouimoon le suit. Écris-lui dans son suivi.',
         reason: 'an older server: recognised by the other type');
   }));
 
@@ -313,14 +313,14 @@ void main() {
     final view = IncidentView.parse(_incident('delay', messages: [
       _message('report', 'client', 'Le chauffeur est arrivé avec 40 minutes de retard.'),
       _message('decision', 'assistance', 'Retard confirmé par le trajet.', decision: 'refund_review'),
-      _message('refund', 'finance', 'Remboursement accordé : 370\u00a0F ajoutés à ton crédit Ouimoon.'),
+      _message('refund', 'finance', 'Remboursement accordé\u00a0: 370\u00a0F ajoutés à ton crédit Ouimoon.'),
     ]));
     expect(incidentCategories[view.category], 'Retard');
     expect(view.reservationKind, 'ride');
     expect(view.messages.map(incidentLine), [
-      'Client : Le chauffeur est arrivé avec 40 minutes de retard.',
-      'Assistance Ouimoon – décision : Remboursement à étudier · Retard confirmé par le trajet.',
-      'Ouimoon : Remboursement accordé : 370\u00a0F ajoutés à ton crédit Ouimoon.',
+      'Client\u00a0: Le chauffeur est arrivé avec 40 minutes de retard.',
+      'Assistance Ouimoon – décision\u00a0: Remboursement à étudier · Retard confirmé par le trajet.',
+      'Ouimoon\u00a0: Remboursement accordé\u00a0: 370\u00a0F ajoutés à ton crédit Ouimoon.',
     ]);
     expect(IncidentView.parse(_incident('other', kind: null)).reservationKind, isNull, reason: 'a server that does not say it');
     expect(() => IncidentView.parse(_incident('other', kind: 'taxi')), throwsA(isA<PhotoProblem>()));
@@ -404,7 +404,7 @@ void main() {
     await tester.tap(find.text('Appeler la gendarmerie (113)'));
     await settle(tester);
     expect(dialer.calls, ['tel:113']);
-    expect(find.text('L’appel n’a pas pu s’ouvrir. Compose ce numéro sur ton téléphone :'), findsOneWidget);
+    expect(find.text('L’appel n’a pas pu s’ouvrir. Compose ce numéro sur ton téléphone\u00a0:'), findsOneWidget);
     expect(tester.widget<SelectableText>(find.byKey(const Key('numero-urgence'))).data, '113');
     await _close(tester, login);
   });
@@ -501,7 +501,7 @@ void main() {
     await tester.pump();
     for (final (code, words) in [
       ('NOT_REPORTABLE', 'Tu pourras signaler un problème une fois le trajet payé.'),
-      ('REPORT_WINDOW_CLOSED', 'Ce trajet date de plus de 30 jours : écris à l’assistance Ouimoon.'),
+      ('REPORT_WINDOW_CLOSED', 'Ce trajet date de plus de 30 jours\u00a0: écris à l’assistance Ouimoon.'),
     ]) {
       server.reportProblem = PhotoProblem(PhotoFailure.invalidResponse, code);
       await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
@@ -531,7 +531,7 @@ void main() {
     await _tapText(tester, 'Signaler un problème');
     await tester.tap(find.text('Sécurité'));
     await tester.pump();
-    expect(find.text('En danger maintenant ? Appelle la police (117), la gendarmerie (113) ou les pompiers (118).'), findsOneWidget);
+    expect(find.text('En danger maintenant\u00a0? Appelle la police (117), la gendarmerie (113) ou les pompiers (118).'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Ce qui s’est passé'), 'Le client a menacé de me frapper.');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
@@ -589,7 +589,7 @@ void main() {
     await tester.tap(find.text('Je sais qu’un faux signalement peut entraîner une revue de mon compte.'));
     await tester.pump();
     await _tapText(tester, 'Envoyer la contestation');
-    expect(server.reports.single, ('a1111111-2222-4333-8444-555555555555', 'payment', 'Motif : Payé deux fois\n$_extra', 'ride', true));
+    expect(server.reports.single, ('a1111111-2222-4333-8444-555555555555', 'payment', 'Motif\u00a0: Payé deux fois\n$_extra', 'ride', true));
     expect(find.text('Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.'), findsOneWidget);
     expect(find.text('Suivi'), findsOneWidget);
     expect(find.text('Paiement · en examen'), findsOneWidget, reason: 'the dispute in the same follow-up as the other incidents');
@@ -723,7 +723,7 @@ void main() {
     }
     IncidentView view(String category, {bool? existing}) =>
         IncidentView.parse({..._incident(category), 'existing': ?existing, if (existing == true) 'idempotentReplay': true});
-    const other = 'Tu as déjà un signalement en cours pour ce trajet : l’assistance Ouimoon le suit. Écris-lui dans son suivi.';
+    const other = 'Tu as déjà un signalement en cours pour ce trajet\u00a0: l’assistance Ouimoon le suit. Écris-lui dans son suivi.';
     const disputed = 'Contestation envoyée à l’assistance Ouimoon. Sa réponse s’affichera dans le suivi ci-dessous.';
     expect(reportSentText(view('delay', existing: false), 'delay'), 'Signalement envoyé à l’assistance Ouimoon.');
     expect(reportSentText(view('delay', existing: true), 'vehicle'), reportCompletedText);
@@ -737,7 +737,7 @@ void main() {
     // The server's own answer to a dispute found again: 200, the first dispute, idempotentReplay and existing true.
     final (client, bodies) = await _serve(200, {..._incident('payment'), 'idempotentReplay': true, 'existing': true});
     final found = await client.reportIncident(fixture.grant(), _context, randomLoginId(), _rideId, 'payment',
-        'Motif : Payé deux fois\n$_extra', reservationKind: 'ride', acknowledged: true);
+        'Motif\u00a0: Payé deux fois\n$_extra', reservationKind: 'ride', acknowledged: true);
     expect(found.existing, isTrue);
     expect(disputeSentText(found), disputeCompletedText);
     expect(bodies.single['acknowledged'], isTrue);
@@ -754,12 +754,12 @@ void main() {
     final first = server.incidents.last;
     server.incidents[server.incidents.length - 1] = {...first, 'state': 'decided', 'version': 2, 'messages': [
       ...(first['messages'] as List),
-      _message('decision', 'assistance', 'Nous avons prévenu ton chauffeur : il te rendra ton parapluie.', decision: 'no_action'),
+      _message('decision', 'assistance', 'Nous avons prévenu ton chauffeur\u00a0: il te rendra ton parapluie.', decision: 'no_action'),
     ]};
     await tester.pump(const Duration(seconds: 31));
     await settle(tester);
     expect(find.text('Objet oublié · décidé'), findsOneWidget, reason: 'read again while the page stays open');
-    expect(find.text('Assistance Ouimoon : Nous avons prévenu ton chauffeur : il te rendra ton parapluie.'), findsOneWidget);
+    expect(find.text('Assistance Ouimoon\u00a0: Nous avons prévenu ton chauffeur\u00a0: il te rendra ton parapluie.'), findsOneWidget);
     expect(find.textContaining('Sans suite'), findsNothing);
     await _close(tester, login);
   });
@@ -767,9 +767,9 @@ void main() {
   test('« Sans suite » reste dit sur un litige de paiement, pas sur un objet oublié', () {
     final decision = IncidentView.parse(_incident('payment', messages: [
         _message('decision', 'assistance', 'Prix conforme au trajet.', decision: 'no_action')])).messages.single;
-    expect(incidentLine(decision, category: 'payment'), 'Assistance Ouimoon – décision : Sans suite · Prix conforme au trajet.');
-    expect(incidentLine(decision, category: 'lost_item'), 'Assistance Ouimoon : Prix conforme au trajet.');
-    expect(incidentLine(decision), 'Assistance Ouimoon – décision : Sans suite · Prix conforme au trajet.');
+    expect(incidentLine(decision, category: 'payment'), 'Assistance Ouimoon – décision\u00a0: Sans suite · Prix conforme au trajet.');
+    expect(incidentLine(decision, category: 'lost_item'), 'Assistance Ouimoon\u00a0: Prix conforme au trajet.');
+    expect(incidentLine(decision), 'Assistance Ouimoon – décision\u00a0: Sans suite · Prix conforme au trajet.');
   });
 
   testWidgets('Activité : au-delà de 20 messages sur un signalement, la limite est dite dans son suivi', (tester) async {
@@ -803,7 +803,7 @@ void main() {
     await tester.pump();
     for (final (problem, words) in [
       (const PhotoProblem(PhotoFailure.invalidResponse, 'NOT_DISPUTABLE'),
-          'Ce paiement ne peut pas être contesté : seule une course terminée, ou un voyage où tu es monté, peut l’être.'),
+          'Ce paiement ne peut pas être contesté\u00a0: seule une course terminée, ou un voyage où tu es monté, peut l’être.'),
       (const PhotoProblem(PhotoFailure.invalidResponse, 'DISPUTE_WINDOW_CLOSED'),
           'Le délai pour contester le paiement de cette course est passé.'),
       (const PhotoProblem(PhotoFailure.invalidResponse, 'TEXT_TOO_SHORT'), 'Explique ce qui s’est passé en 30 caractères au moins.'),
@@ -909,7 +909,7 @@ void main() {
     await tester.tap(find.byType(Checkbox));
     await tester.pump();
     await _tapText(tester, 'Envoyer la contestation');
-    expect(find.text('Le délai est passé : un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet.'), findsOneWidget,
+    expect(find.text('Le délai est passé\u00a0: un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet.'), findsOneWidget,
         reason: 'a voyage keeps its 48 h');
     expect(server.reports, hasLength(1));
     await _close(tester, login);
@@ -991,10 +991,10 @@ void main() {
       for (var n = 0; n < decisions; n++) _message('decision', 'assistance', null, decision: 'no_action'),
     ]});
     expect(incidentFinalText(closed(1)),
-        'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire à l’assistance Ouimoon par e-mail.');
+        'Cette décision est définitive\u00a0: l’assistance a clos ce signalement. Tu peux écrire à l’assistance Ouimoon par e-mail.');
     expect(incidentFinalText(closed(2)), incidentFinalText(closed(1)));
     expect(incidentFinalText(closed(20)),
-        'Cette décision est définitive : l’assistance a déjà répondu 20 fois. Tu peux écrire à l’assistance Ouimoon par e-mail.');
+        'Cette décision est définitive\u00a0: l’assistance a déjà répondu 20 fois. Tu peux écrire à l’assistance Ouimoon par e-mail.');
     expect(incidentRefusalText(const PhotoProblem(PhotoFailure.invalidResponse, 'DECISION_FINAL')), incidentFinalAnyText);
   });
 

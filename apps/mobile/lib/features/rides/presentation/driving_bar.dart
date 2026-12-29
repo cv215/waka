@@ -89,13 +89,15 @@ class DrivingGuidance extends StatelessWidget {
 /// the time of arrival, then the action of the moment. Touched or dragged up, it opens the whole panel.
 class DrivingBar extends StatelessWidget {
   const DrivingBar({super.key, required this.stop, required this.pickup, this.metres, this.time, this.waiting, required this.notices,
-      required this.actions, required this.onOpen, required this.onStop, required this.busy, this.progress, this.floating = false});
+      required this.actions, required this.onOpen, required this.onStop, required this.busy, this.progress, this.floating = false, this.estimated = false});
   /// « Awa », « Arrivée »; null when there is nowhere to go.
   final String? stop;
   final bool pickup;
   /// The road and the time left, as worked out on the phone; null when unknown.
   final double? metres;
   final Duration? time;
+  /// No road known: figures worked out from the straight line, said « environ ».
+  final bool estimated;
   /// At the stop: said instead of the figures.
   final String? waiting;
   final List<DrivingNotice> notices;
@@ -131,7 +133,8 @@ class DrivingBar extends StatelessWidget {
                 Text(waiting!, style: theme.textTheme.titleLarge?.copyWith(height: 1.2))
               else if (time != null && metres != null)
                 Wrap(spacing: 7, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  Text(drivingMinutes(time), style: figures),
+                  Text('${estimated ? '≈\u00a0' : ''}${drivingMinutes(time)}', style: figures,
+                      semanticsLabel: estimated ? tr('Environ {temps}', {'temps': drivingMinutes(time)}) : null),
                   Text(shortDistance(metres), style: quiet?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w800)),
                   // Its own sign: alone on the second line of a narrow phone, it still says what it is.
                   Row(mainAxisSize: MainAxisSize.min, children: [
@@ -155,7 +158,8 @@ class DrivingBar extends StatelessWidget {
           const SizedBox(width: 6),
           Tooltip(message: tr('Arrêter le guidage'), child: FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 10),
-                backgroundColor: scheme.onSurface, foregroundColor: scheme.surface,
+                // Never as strong as the action of the moment just below.
+                backgroundColor: scheme.surfaceContainerHigh, foregroundColor: scheme.onSurface,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
             onPressed: onStop, child: largeText ? const Icon(Icons.close_rounded) :
                 // It stops the guidance, never the ride: said in full.
@@ -208,15 +212,16 @@ class _NoticeLineState extends State<_NoticeLine> {
     final scheme = Theme.of(context).colorScheme, notice = widget.notice, until = notice.until;
     final left = until?.difference(DateTime.now()).inSeconds.clamp(0, 3600);
     final ink = notice.alert ? scheme.error : scheme.onSurface;
+    final style = Theme.of(context).textTheme.bodyLarge?.copyWith(color: ink, fontWeight: FontWeight.w600, height: 1.25,
+        fontFeatures: const [FontFeature.tabularFigures()]);
     return Semantics(button: true, child: InkWell(onTap: notice.onTap, child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
       child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6), child: Row(children: [
         Icon(notice.icon, size: 20, color: ink),
         const SizedBox(width: 10),
-        Expanded(child: Text(left == null ? notice.text : '${notice.text} · ${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}',
-            maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: ink, fontWeight: FontWeight.w600, height: 1.25,
-                fontFeatures: const [FontFeature.tabularFigures()]))),
+        Expanded(child: Text(notice.text, maxLines: 2, overflow: TextOverflow.ellipsis, style: style)),
+        if (left != null) Padding(padding: const EdgeInsetsDirectional.only(start: 10),
+            child: Text('${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}', style: style)),
       ])),
     )));
   }

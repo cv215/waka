@@ -157,9 +157,9 @@ const darkMapStyle = '['
 
 /// The pickup on the map: a black ring with a white heart; the destination: a black square with a white heart (the
 /// two ends of the line in the search box, as on Uber). White at night, so they stand out on the dark map.
-Future<BitmapDescriptor> _endMark({required bool square, required bool night, double width = 24}) async {
+Future<BitmapDescriptor> _endMark({required bool square, required bool night, double width = 24, bool own = false}) async {
   final recorder = ui.PictureRecorder();
-  paintEndMark(Canvas(recorder), square: square, night: night);
+  own ? paintOwnMark(Canvas(recorder)) : paintEndMark(Canvas(recorder), square: square, night: night);
   final image = await recorder.endRecording().toImage(48, 48);
   final png = await image.toByteData(format: ui.ImageByteFormat.png);
   return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: width, height: width);
@@ -179,6 +179,19 @@ void paintEndMark(Canvas canvas, {required bool square, required bool night}) {
     canvas.drawCircle(const Offset(size / 2, size / 2), 13, Paint()..color = ink);
     canvas.drawCircle(const Offset(size / 2, size / 2), 5, Paint()..color = paper);
   }
+}
+
+/// Where the driver himself is, before he follows a road: the arrow of the guidance, never the ring of a meeting point.
+void paintOwnMark(Canvas canvas) {
+  const centre = Offset(24, 24), ink = Color(0xFF090909);
+  canvas.drawCircle(const Offset(24, 25.5), 19, Paint()..color = const Color(0x57000000)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
+  canvas.drawCircle(centre, 20.5, Paint()..color = const Color(0xFFFFFFFF));
+  canvas.drawCircle(centre, 19, Paint()..color = ink);
+  canvas.drawCircle(centre, 17, Paint()..color = const Color(0xFFFFFFFF));
+  final arrow = Path()..moveTo(24, 12)..lineTo(32.7, 33.5)..lineTo(24, 29.5)..lineTo(15.3, 33.5)..close();
+  canvas.drawPath(arrow, Paint()..color = ink);
+  canvas.drawPath(arrow, Paint()..color = ink..style = PaintingStyle.stroke..strokeJoin = StrokeJoin.round..strokeWidth = 2.4);
 }
 
 /// The car seen from above: a dark arrow on a white disc, drawn once and turned by the marker.
@@ -282,10 +295,12 @@ void paintPersonFigure(Canvas canvas, Color colour, {bool hollow = false}) {
     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
   // A white ring around everything, so the figure stands out on any map.
   final ring = Paint()..color = hollow ? colour : const Color(0xFFFFFFFF);
-  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(14, 36, 36, 42), const Radius.circular(18)), ring);
+  // Shoulders wider than the head: a round head on a narrow body read as an « i » (« information »).
+  RRect shoulders(double grown) => RRect.fromRectAndCorners(Rect.fromLTRB(8 - grown, 42 - grown, 56 + grown, 74 + grown),
+      topLeft: Radius.circular(22 + grown), topRight: Radius.circular(22 + grown), bottomLeft: Radius.circular(9 + grown), bottomRight: Radius.circular(9 + grown));
+  canvas.drawRRect(shoulders(4), ring);
   canvas.drawCircle(const Offset(32, 22), 17, ring);
-  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(18, 40, 28, 34), const Radius.circular(14)),
-      Paint()..shader = ui.Gradient.linear(const Offset(18, 0), const Offset(46, 0), [tone(0.14), tone(-0.14)]));
+  canvas.drawRRect(shoulders(0), Paint()..shader = ui.Gradient.linear(const Offset(8, 0), const Offset(56, 0), [tone(0.14), tone(-0.14)]));
   canvas.drawCircle(const Offset(32, 22), 13, Paint()..shader = ui.Gradient.radial(const Offset(27, 17), 16,
       [tone(0.28), tone(0), tone(-0.16)], const [0, 0.55, 1]));
 }
@@ -908,7 +923,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
     if (_endsNight == night) return;
     _endsNight = night;
     // A driver waiting for a ride: his own place, larger than the meeting points of the others.
-    _endMark(square: false, night: night, width: RoadMarks.maybeOf(context) == null ? 24 : 38).then((icon) { if (mounted && _endsNight == night) setState(() => _start = icon); });
+    _endMark(square: false, night: night, width: RoadMarks.maybeOf(context) == null ? 24 : 38, own: RoadMarks.maybeOf(context) != null).then((icon) { if (mounted && _endsNight == night) setState(() => _start = icon); });
     _endMark(square: true, night: night).then((icon) { if (mounted && _endsNight == night) setState(() => _end = icon); });
   }
 
@@ -990,7 +1005,9 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
       // In navigation the car arrow already shows where the driver starts from.
       if (widget.origin != null && !widget.follow)
         Marker(markerId: const MarkerId('depart'), position: _at(widget.origin!), infoWindow: InfoWindow(title: tr('Départ')),
-            icon: _start ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), anchor: _start != null ? const Offset(0.5, 0.5) : const Offset(0.5, 1)),
+            icon: _start ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), anchor: _start != null ? const Offset(0.5, 0.5) : const Offset(0.5, 1),
+            // The driver's own arrow points where the car goes; the ring of a departure has no direction.
+            rotation: _start != null && RoadMarks.maybeOf(context) != null ? widget.heading ?? 0 : 0, flat: RoadMarks.maybeOf(context) != null),
       if (widget.destination != null)
         Marker(markerId: const MarkerId('arrivee'), position: _at(widget.destination!), infoWindow: InfoWindow(title: tr('Arrivée')),
             icon: _end ?? BitmapDescriptor.defaultMarker, anchor: _end != null ? const Offset(0.5, 0.5) : const Offset(0.5, 1)),

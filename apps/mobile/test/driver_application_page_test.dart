@@ -61,7 +61,7 @@ void main() {
     expect(_field(tester, 'Modèle'), 'Corolla');
     expect(_field(tester, 'Immatriculation'), 'CE 3187 TX');
     // « Blanche », typed before the colours were proposed, stays as it was written.
-    expect(_field(tester, 'Quelle couleur ?'), 'Blanche');
+    expect(_field(tester, 'Quelle couleur\u00a0?'), 'Blanche');
     await _continue(tester);
     expect(gateway.sent, isEmpty, reason: 'nothing changed: nothing to send');
     expect(gateway.vehicle.toJson(), _corolla.toJson());
@@ -83,7 +83,7 @@ void main() {
 
   testWidgets('tous les champs vidés sur un véhicule déjà déclaré : rien n’est effacé', (tester) async {
     final (login, gateway) = await _preloaded(tester, _corolla);
-    for (final label in ['Marque', 'Modèle', 'Quelle couleur ?', 'Immatriculation']) {
+    for (final label in ['Marque', 'Modèle', 'Quelle couleur\u00a0?', 'Immatriculation']) {
       await tester.enterText(find.widgetWithText(TextField, label), '');
     }
     await _continue(tester);

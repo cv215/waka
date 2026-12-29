@@ -188,7 +188,7 @@ void main() {
     await tester.tap(trial);
     await settle(tester);
     expect(gateway.trials, [phoneToken], reason: 'this phone only');
-    expect(find.text('Envoyée : elle arrive dans quelques secondes sur ce téléphone.'), findsOneWidget);
+    expect(find.text('Envoyée\u00a0: elle arrive dans quelques secondes sur ce téléphone.'), findsOneWidget);
 
     gateway.trialFailure = PhotoFailure.tooManyAttempts;
     await tester.tap(trial);
@@ -203,7 +203,7 @@ void main() {
     gateway.trialFailure = PhotoFailure.notFound;
     await tester.tap(trial);
     await settle(tester);
-    expect(find.text('Ce téléphone n’est plus inscrit. Réactive « Activité et bons plans », puis réessaie.'), findsOneWidget);
+    expect(find.text('Ce téléphone n’est plus inscrit. Réactive «\u00a0Activité et bons plans\u00a0», puis réessaie.'), findsOneWidget);
     expect(trial, findsNothing, reason: 'turned on again first');
     expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Activité et bons plans')).value, isFalse);
     expect(gateway.trials, [phoneToken]);
@@ -247,7 +247,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
     await tester.pumpAndSettle();
-    expect(find.text('Recevoir les bons plans de Ouimoon ?'), findsOneWidget);
+    expect(find.text('Recevoir les bons plans de Ouimoon\u00a0?'), findsOneWidget);
     expect(find.text('Plus tard'), findsOneWidget);
     await tester.tap(find.text('Activer les notifications'));
     await settle(tester);
@@ -286,12 +286,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Oui, je suis arrivé'), findsOneWidget);
     await offer();
-    expect(find.text('Recevoir les bons plans de Ouimoon ?'), findsNothing);
+    expect(find.text('Recevoir les bons plans de Ouimoon\u00a0?'), findsNothing);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     expect(find.text('Oui, je suis arrivé'), findsNothing);
     await offer();
-    expect(find.text('Recevoir les bons plans de Ouimoon ?'), findsOneWidget, reason: 'asked at the next opening');
+    expect(find.text('Recevoir les bons plans de Ouimoon\u00a0?'), findsOneWidget, reason: 'asked at the next opening');
     await tester.tap(find.text('Plus tard'));
     await settle(tester);
   });
@@ -310,7 +310,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       });
       await tester.pumpAndSettle();
-      expect(find.text('Recevoir les bons plans de Ouimoon ?'), findsOneWidget, reason: 'asked even though Android never asked');
+      expect(find.text('Recevoir les bons plans de Ouimoon\u00a0?'), findsOneWidget, reason: 'asked even though Android never asked');
       expect(gateway.registered, [phoneToken], reason: 'tied to the account for the ride alerts');
       expect(gateway.push, isFalse, reason: 'nothing before the answer');
       await tester.tap(find.text(answer));
@@ -328,7 +328,7 @@ void main() {
   });
 
   testWidgets('dès l’ouverture ; après « Plus tard », une seule fois encore au premier prix, puis plus jamais ; rien après un '
-      'oui déjà donné ; un oui perdu en route est redemandé (fondateur, 14 décembre 2026)', (tester) async {
+      'oui déjà donné\u00a0; un oui perdu en route est redemandé (fondateur, 14 décembre 2026)', (tester) async {
     FlutterSecureStorage.setMockInitialValues({}); // the phone's own store, played here, so that an answer is remembered
     Future<(NotificationFixture, bool)> offer({bool push = false, bool unreachable = false, String? answer, bool reset = true,
         bool atOpening = false}) async {
@@ -346,8 +346,8 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       });
       await tester.pumpAndSettle();
-      expect(find.text('Recevoir les bons plans de Ouimoon ?').evaluate().length, lessThan(2), reason: 'never two sheets');
-      final shown = find.text('Recevoir les bons plans de Ouimoon ?').evaluate().isNotEmpty;
+      expect(find.text('Recevoir les bons plans de Ouimoon\u00a0?').evaluate().length, lessThan(2), reason: 'never two sheets');
+      final shown = find.text('Recevoir les bons plans de Ouimoon\u00a0?').evaluate().isNotEmpty;
       if (shown) {
         await tester.tap(find.text(answer ?? 'Plus tard')); // never left open: the expectations below say what went wrong
         await settle(tester);

@@ -118,7 +118,7 @@ void main() {
     await realTypeface(tester);
     await open(tester, s, const Size(1440, 900));
     expect(sectionsFor(s).first, AdminSection.today);
-    for (final words in ['Inscrits', '1 350', 'Clients', '1 291', 'Chauffeurs', '59', 'Solde d’Ouimoon  avant les frais de SasPay', '45 230 F',
+    for (final words in ['Inscrits', '1 350', 'Clients', '1 291', 'Chauffeurs', '59', 'Solde de Ouimoon  avant les frais de SasPay', '45 230 F',
         'Gardé pour les clients et chauffeurs  84 745 F', 'Au total chez SasPay  129 975 F',
         'Nouveaux inscrits  comptes créés', '50', '+12 · 38 avant', 'Argent reçu  63 paiements', '214 500 F', '+20 000 F · 194 500 F avant',
         'Courses terminées  en ville', '101', '−19 · 120 avant', 'Ont ouvert Ouimoon', '412', 'Comptes supprimés', '+1 · 1 avant',
@@ -143,7 +143,7 @@ void main() {
     expect(find.text('Novembre 2026'), findsOneWidget);
     await tester.tap(find.text('Que compte chaque chiffre ?'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Solde d’Ouimoon : '), findsOneWidget);
+    expect(find.textContaining('Solde de Ouimoon : '), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -194,7 +194,7 @@ void main() {
       expect(find.textContaining(' F'), findsNothing);
       expect(find.textContaining('traiter'), findsNothing, reason: 'aucun travail en attente pour ce poste');
       await enter(['FINANCE'], money: true, size: size);
-      expect(find.textContaining('Solde d’Ouimoon'), findsOneWidget);
+      expect(find.textContaining('Solde de Ouimoon'), findsOneWidget);
       for (final word in ['Inscrits', 'Clients', 'Nouveaux inscrits', 'Pas revenus', 'Courses terminées']) {
         expect(find.textContaining(RegExp('^$word')), findsNothing, reason: '$word : pas pour les finances');
       }
@@ -257,7 +257,7 @@ void main() {
     await tester.tap(find.byTooltip('Actualiser'));
     await _settle(tester);
     expect(_says('45 230 F'), findsNothing);
-    expect(find.textContaining('Solde d’Ouimoon'), findsNothing);
+    expect(find.textContaining('Solde de Ouimoon'), findsNothing);
     expect(find.text('Argent reçu'), findsNothing);
     expect(_says('1 350'), findsOneWidget);
     // Then refuses: nothing already read stays under the refusal, whatever its period.

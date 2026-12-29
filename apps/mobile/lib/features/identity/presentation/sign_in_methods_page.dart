@@ -235,7 +235,7 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
   }
 
   Widget _ownAddress(String address, {required bool confirmed}) => ListTile(
-    contentPadding: EdgeInsets.zero,
+    contentPadding: const EdgeInsetsDirectional.only(start: 40), // under the words of the line above, not under its sign
     title: Text(address),
     subtitle: EmailState(confirmed: confirmed),
     trailing: const Icon(Icons.chevron_right),

@@ -318,9 +318,9 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
 
   Widget _count(String label, int value, int max, ValueChanged<int> change) => Row(children: [
     Expanded(child: Text(label)),
-    IconButton(tooltip: '$label : ${tr('Moins')}', onPressed: value <= 0 ? null : () => change(value - 1), icon: const Icon(Icons.remove_circle_outline)),
+    IconButton(tooltip: '$label\u00a0: ${tr('Moins')}', onPressed: value <= 0 ? null : () => change(value - 1), icon: const Icon(Icons.remove_circle_outline)),
     Text('$value', style: Theme.of(context).textTheme.titleMedium),
-    IconButton(tooltip: '$label : ${tr('Plus')}', onPressed: value >= max ? null : () => change(value + 1), icon: const Icon(Icons.add_circle_outline)),
+    IconButton(tooltip: '$label\u00a0: ${tr('Plus')}', onPressed: value >= max ? null : () => change(value + 1), icon: const Icon(Icons.add_circle_outline)),
   ]);
 
   Widget _carCard(ThemeData theme) => Card(margin: const EdgeInsets.only(bottom: 12), child: Padding(

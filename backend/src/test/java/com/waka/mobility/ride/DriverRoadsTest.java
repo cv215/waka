@@ -54,6 +54,19 @@ class DriverRoadsTest {
         assertNull(roads.road("mallory", HOME, List.of(), at(3.60, 11.50), START.plusSeconds(82_000)), "no road, and no error");
     }
 
+    @Test void aClientJustTakenGetsHisRoadEvenAfterABusyTenMinutes() {
+        for (int i = 0; i < 300; i++) roads.road("paul", at(3.80 + (i % 2) * 0.05, 11.45), List.of(), BASTOS, START.plusSeconds(i));
+        for (int i = maps.calls.size(); i < DriverRoads.PER_TEN_MINUTES; i++) roads.road("paul", HOME, List.of(), at(3.70 + i * 0.001, 11.50), START.plusSeconds(300 + i));
+        assertEquals(DriverRoads.PER_TEN_MINUTES, maps.calls.size(), "his own limit is reached");
+        for (int i = 0; i < DriverRoads.CLIENTS_PER_TEN_MINUTES - DriverRoads.PER_TEN_MINUTES; i++) {
+            assertNotNull(roads.road("paul", HOME, List.of(new StopView("dropoff", UUID.randomUUID(), at(3.85 + i * 0.001, 11.51))), null,
+                    START.plusSeconds(320 + i)), "client " + i);
+        }
+        assertNull(roads.road("paul", HOME, List.of(new StopView("dropoff", UUID.randomUUID(), at(3.89, 11.51))), null, START.plusSeconds(400)),
+                "clients taken and lost in a loop stay limited");
+        assertEquals(DriverRoads.CLIENTS_PER_TEN_MINUTES, maps.calls.size());
+    }
+
     @Test void jumpingPositionsAreStoppedToo() {
         for (int i = 0; i < 1_200; i++) roads.road("mallory", at(3.80 + (i % 2) * 0.05, 11.45), List.of(), BASTOS, START.plusSeconds(i));
         assertTrue(maps.calls.size() <= 2 * DriverRoads.PER_TEN_MINUTES, "twenty minutes: " + maps.calls.size());

@@ -266,7 +266,7 @@ class _ControlsPageState extends State<ControlsPage> {
       // Not a lazy list: a form half written must not be lost when it leaves the screen.
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: Text('Commandes', style: text.headlineSmall)),
+          Expanded(child: Text('Interrupteurs', style: text.headlineSmall)),
           IconButton(tooltip: 'Actualiser', onPressed: _loading || _busy ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),

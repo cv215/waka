@@ -437,7 +437,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump();
     expect(server.shareReads, 1);
-    expect(find.text('Course terminée : ta part est dans tes gains.'), findsOneWidget);
+    expect(find.text('Course terminée\u00a0: ta part est dans tes gains.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -450,7 +450,7 @@ void main() {
         readPosition: () async => const RidePoint(3.8601, 11.5202), newRideAlert: () => true,
         voice: (_) => true, rideAlerts: (_) async => true, presenceEvery: null)));
     await settle(tester);
-    await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
+    await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu\u00a0? (facultatif)'), 'Bast');
     await tester.pump(const Duration(milliseconds: 450));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await settle(tester);

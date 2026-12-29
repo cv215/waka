@@ -10,7 +10,7 @@ import 'refund_queue.dart';
 const _methods = {'cm.mtn': 'MTN', 'cm.orange': 'Orange', 'credit': 'crédit', 'earnings': 'gains'};
 const financeStateLabels = {'pending': 'en attente', 'sent': 'envoyé', 'review': 'à vérifier', 'succeeded': 'réussi', 'failed': 'échoué'};
 const _providers = {'saspay': 'SasPay', 'campay': 'CamPay', 'fapshi': 'Fapshi', 'notchpay': 'NotchPay', 'moneyfusion': 'MoneyFusion',
-  'fake': 'le prestataire local', 'none': 'aucun prestataire'};
+  'simulated': 'SasPay (paiements simulés)', 'fake': 'le prestataire local', 'none': 'aucun prestataire'};
 
 /// 1450300 -> "1 450 300 F".
 String francs(int amount) => '${amount.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '\u202f')}\u00a0F';
@@ -170,7 +170,7 @@ extension on _FinancePageState {
             style: text.headlineMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))),
       ])),
       const Divider(),
-      AdminFacts([for (final (label, amount) in entries) (label, '$amount F')]),
+      AdminFacts([for (final (label, amount) in entries) (label, francs(amount))]),
     ]);
   }
 
@@ -233,7 +233,7 @@ extension on _FinancePageState {
           if (canRestart) OutlinedButton.icon(onPressed: _balanceBusy ? null : _restart,
               icon: const Icon(Icons.restart_alt), label: const Text('Repartir du solde actuel')),
         ]),
-        AdminHelp(title: 'Comment lire la jauge ?', child: Text(
+        if (b != null && b.percent != null) AdminHelp(title: 'Comment lire la jauge ?', child: Text(
             'Chaque prestataire a sa jauge, calculée depuis son premier solde ou le dernier départ choisi.\n\n'
             'Le total attendu doit égaler la somme des soldes d’encaissement et de retrait chez le prestataire.',
             style: theme.textTheme.bodySmall)),

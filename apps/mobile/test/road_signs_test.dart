@@ -101,6 +101,6 @@ void main() {
     await tester.pumpAndSettle();
     final sign = tester.widget<RoadSign>(find.byType(RoadSign));
     expect((sign.kind, sign.confirmed), ('accident', false));
-    expect(find.text('Attention : à confirmer'), findsOneWidget, reason: 'said in words too');
+    expect(find.text('Attention\u00a0: à confirmer'), findsOneWidget, reason: 'said in words too');
   });
 }

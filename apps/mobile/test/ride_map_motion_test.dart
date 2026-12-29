@@ -126,6 +126,22 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  // Independent review of 29 December 2026: the driver's own place looked like a meeting point.
+  testWidgets('la flèche du chauffeur à l’arrêt pointe où va sa voiture ; le rond du passager ne tourne pas', (tester) async {
+    final map = RecordedMap(), before = GoogleMapsFlutterPlatform.instance;
+    GoogleMapsFlutterPlatform.instance = map;
+    addTearDown(() => GoogleMapsFlutterPlatform.instance = before);
+    for (final (own, turned) in [(true, 120.0), (false, 0.0)]) {
+      final shown = page(heading: 120, still: true);
+      await tester.pumpWidget(own ? RoadMarks(reports: const [], onTap: (_) {}, child: shown) : shown);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 600)));
+      await tester.pump();
+      expect(map.marker('depart').icon, isA<BytesMapBitmap>());
+      expect(map.marker('depart').rotation, turned);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   group('les calculs', () {
     test('la position glisse en ligne droite, exacte aux deux bouts', () {
       const a = RidePoint(3.8600, 11.5000), b = RidePoint(3.8620, 11.5040);

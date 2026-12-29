@@ -76,11 +76,11 @@ void main() {
   });
 
   test('Une nouvelle course : l’enregistrement, puis ce qu’elle rapporte', () async {
-    speak('Nouvelle course : tu gagnes 255 francs.', english: false);
+    speak('Nouvelle course\u00a0: tu gagnes 255 francs.', english: false);
     await pumpEventQueue();
     expect(said().single['clip'], 'new');
     expect(said().single['then'], isTrue);
-    expect(said().single['text'], 'Nouvelle course : tu gagnes 255 francs.');
+    expect(said().single['text'], 'Nouvelle course\u00a0: tu gagnes 255 francs.');
   });
 
   test('Une rue enregistrée : la voix du téléphone seulement si l’enregistrement ne part pas', () async {
@@ -139,7 +139,7 @@ void main() {
     await pumpEventQueue();
     expect(calls.map((c) => c.method), ['voices']);
     expect(calls.single.arguments, {'lang': 'fr'});
-    speak('Nouvelle course : tu gagnes 255 francs.', english: false);
+    speak('Nouvelle course\u00a0: tu gagnes 255 francs.', english: false);
     await pumpEventQueue();
     expect(read(), 1, reason: 'déjà trouvée');
     expect(said().single['voice'], 'fr-fr-x-frc-local');

@@ -75,7 +75,7 @@ void main() {
     expect(tester.getCenter(label), end);
     await tester.pumpWidget(_map([_vehicle('V01', lon: null)]));
     expect(label, findsNothing);
-    expect(find.text('Aucune position disponible'), findsOneWidget);
+    expect(find.text('Aucune voiture en route en ce moment'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

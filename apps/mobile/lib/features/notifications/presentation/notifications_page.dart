@@ -160,7 +160,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
           // switch « Rappels par e-mail » is gone; and a device that can receive nothing is told so.
           Text(widget.phone.available
               ? tr('Les alertes de tes courses et de tes voyages arrivent toujours, comme les e-mails importants (codes, sécurité du compte), quels que soient ces choix.')
-              : tr('Cet appareil ne peut pas recevoir de notifications. Garde Ouimoon ouvert pendant une course ou un voyage : tout s’affiche à l’écran.'), style: muted),
+              : tr('Cet appareil ne peut pas recevoir de notifications. Garde Ouimoon ouvert tant que tu attends ou suis une course ou un voyage : tout s’affiche à l’écran.'),
+              style: widget.phone.available ? muted : theme.textTheme.bodyLarge),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 16),
             child: Semantics(liveRegion: true, child: Text(_message!))),

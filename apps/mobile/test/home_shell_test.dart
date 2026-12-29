@@ -53,7 +53,7 @@ void main() {
     expect(find.text('Devenir chauffeur'), findsWidgets);
     expect(find.text('Chauffeur particulier'), findsOneWidget, reason: 'the file in progress, one profile at a time');
     // Founder, 10 December 2026: a file not yet sent may still switch type, in place (never a second file).
-    expect(find.text('Tu t’es trompé de type ?'), findsOneWidget);
+    expect(find.text('Tu t’es trompé de type\u00a0?'), findsOneWidget);
     expect(find.text('Taxi'), findsOneWidget, reason: 'the other type, to switch the same file');
   });
 
@@ -125,7 +125,7 @@ void main() {
     var selected = 0;
     await tester.pumpWidget(MaterialApp(home: StatefulBuilder(builder: (context, setState) => Scaffold(
       extendBody: true,
-      body: Center(child: TextButton(onPressed: () {}, child: const Text('Où vas-tu ?'))),
+      body: Center(child: TextButton(onPressed: () {}, child: const Text('Où vas-tu\u00a0?'))),
       bottomNavigationBar: FloatingTabs(selected: selected, onSelected: (i) => setState(() { opened.add(i); selected = i; })),
     ))));
     await tester.pumpAndSettle();
@@ -134,7 +134,7 @@ void main() {
 
   /// The name of what holds the keyboard focus: one of the tabs, the button, or something else.
   String focusedName(WidgetTester tester) {
-    for (final name in ['Course', 'Voyages', 'Activité', 'Compte', 'Où vas-tu ?']) {
+    for (final name in ['Course', 'Voyages', 'Activité', 'Compte', 'Où vas-tu\u00a0?']) {
       if (Focus.of(tester.element(find.text(name))).hasPrimaryFocus) return name;
     }
     return FocusManager.instance.primaryFocus?.toString() ?? 'rien';
@@ -149,7 +149,7 @@ void main() {
       await tester.pumpAndSettle();
       reached.add(focusedName(tester));
     }
-    expect(reached, ['Où vas-tu ?', 'Course', 'Voyages', 'Activité', 'Compte', 'Où vas-tu ?'],
+    expect(reached, ['Où vas-tu\u00a0?', 'Course', 'Voyages', 'Activité', 'Compte', 'Où vas-tu\u00a0?'],
         reason: 'the four tabs in order, then back to the page: the surface under them is never reached');
     // Back to Voyages, then Enter opens it; Space opens Compte.
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);

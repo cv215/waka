@@ -106,7 +106,7 @@ void main() {
   for (final (size, text) in const [(Size(280, 653), 1.0), (Size(320, 568), 1.0), (Size(320, 568), 2.0), (Size(390, 844), 1.3),
       (Size(844, 390), 1.0), (Size(800, 360), 1.3), (Size(568, 320), 1.0)]) {
     testWidgets('tous les chiffres sont sous le pouce : $size, texte ×$text', (tester) async {
-      await open(tester, size: size, text: text, send: (_) async => 'Ce code ne correspond pas : demande au client le code affiché sur son téléphone.');
+      await open(tester, size: size, text: text, send: (_) async => 'Ce code ne correspond pas\u00a0: demande au client le code affiché sur son téléphone.');
       await type(tester, '111111');
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

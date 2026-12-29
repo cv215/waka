@@ -252,7 +252,8 @@ void main() {
   testWidgets('l’attente du paiement et une course annulée se voient sans ouvrir le panneau', (tester) async {
     final server = await _open(tester, state: 'awaiting_payment',
         before: (s) => s.holdUntil = DateTime.now().toUtc().add(const Duration(minutes: 2, seconds: 30)));
-    expect(find.textContaining(RegExp(r'En attente du paiement du client · 2:\d\d')), findsOneWidget);
+    expect(find.text('En attente du paiement du client'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^2:\d\d$')), findsOneWidget, reason: 'the time left stands apart from the words');
     expect(find.text('Je suis arrivé au départ'), findsNothing, reason: 'not before payment');
     server.accepted.add(_second);
     server.states[rideId] = 'boarded';
@@ -298,7 +299,7 @@ void main() {
     testWidgets('en route, une nouvelle course garde sa carte et ses boutons : $size, texte ×$text', (tester) async {
       // He drives towards his own direction and may receive clients on his way (R15).
       final server = await _open(tester, text: text, before: (s) => s.accepted.clear());
-      await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
+      await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu\u00a0? (facultatif)'), 'Bast');
       await tester.pump(const Duration(milliseconds: 450));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await settle(tester);

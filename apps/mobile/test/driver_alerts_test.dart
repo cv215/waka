@@ -102,13 +102,13 @@ void main() {
     final (login, gateway) = await _login(tester, AskingFixture.new);
     await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null)));
     await settle(tester);
-    expect(find.text('Pas de voyage qui te convient ?'), findsOneWidget, reason: 'offered under the results too');
+    expect(find.text('Pas de voyage qui te convient\u00a0?'), findsOneWidget, reason: 'offered under the results too');
 
     await tester.enterText(find.byType(TextField).at(0), 'Kribi');
     await tester.enterText(find.byType(TextField).at(1), 'Douala');
     await tester.pumpAndSettle();
     expect(find.text('Aucun voyage pour cette recherche.'), findsOneWidget);
-    expect(find.text('Personne ne fait encore ce voyage ?'), findsOneWidget);
+    expect(find.text('Personne ne fait encore ce voyage\u00a0?'), findsOneWidget);
 
     await tester.tap(find.text('Publier une demande'));
     await tester.pumpAndSettle();

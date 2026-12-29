@@ -105,7 +105,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Crée ton compte'), findsOneWidget);
     expect(find.text('De 10 à 128 caractères'), findsOneWidget);
-    expect(find.text('Déjà un compte ? Se connecter'), findsOneWidget);
+    expect(find.text('Déjà un compte\u00a0? Se connecter'), findsOneWidget);
     expect(find.textContaining('numéro'), findsNothing, reason: 'no phone number to open an account any more');
     await tester.enterText(_email, 'paul.etoa');
     await tester.enterText(_password, 'court');
@@ -153,12 +153,12 @@ void main() {
     server.registerFailure = LoginFailure.conflict;
     await tester.tap(find.text('Créer mon compte'));
     await tester.pumpAndSettle();
-    expect(find.text('Cette adresse a déjà un compte. Connecte-toi, ou choisis « Mot de passe oublié ».'), findsOneWidget);
+    expect(find.text('Cette adresse a déjà un compte. Connecte-toi, ou choisis «\u00a0Mot de passe oublié\u00a0».'), findsOneWidget);
     await tester.tap(find.widgetWithText(OutlinedButton, 'Me connecter avec cette adresse'));
     await tester.pumpAndSettle();
     expect(find.text('Connecte-toi'), findsOneWidget);
     expect(tester.widget<TextField>(_email).controller!.text, paulEmail, reason: 'the address stays');
-    expect(find.text('Mot de passe oublié ?'), findsOneWidget);
+    expect(find.text('Mot de passe oublié\u00a0?'), findsOneWidget);
   });
 
   testWidgets('après le lancement, un client déjà inscrit arrive directement sur la carte', (tester) async {
@@ -178,8 +178,8 @@ void main() {
     await tester.tap(find.text('J’ai déjà un compte'));
     await tester.pumpAndSettle();
     expect(find.text('Connecte-toi'), findsOneWidget);
-    expect(find.text('Mot de passe oublié ?'), findsOneWidget);
-    expect(find.text('Pas encore de compte ? Créer un compte'), findsOneWidget);
+    expect(find.text('Mot de passe oublié\u00a0?'), findsOneWidget);
+    expect(find.text('Pas encore de compte\u00a0? Créer un compte'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Se connecter'));
     await tester.pumpAndSettle();
     expect(find.text('Saisis ton mot de passe.'), findsOneWidget);
@@ -215,7 +215,7 @@ void main() {
     await tester.tap(find.text('J’ai déjà un compte'));
     await tester.pumpAndSettle();
     await tester.enterText(_email, paulEmail);
-    await tester.tap(find.text('Mot de passe oublié ?'));
+    await tester.tap(find.text('Mot de passe oublié\u00a0?'));
     await tester.pumpAndSettle();
     expect(find.text('Mot de passe oublié'), findsOneWidget);
     await tester.tap(find.text('Recevoir un code'));
@@ -297,7 +297,7 @@ void main() {
     await tester.tap(find.text('J’ai déjà un compte'));
     await tester.pumpAndSettle();
     await tester.enterText(_email, paulEmail);
-    await tester.tap(find.text('Mot de passe oublié ?'));
+    await tester.tap(find.text('Mot de passe oublié\u00a0?'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Recevoir un code'));
     await tester.pumpAndSettle();
@@ -331,7 +331,7 @@ void main() {
     expect(find.text('128 caractères au maximum'), findsOneWidget);
     await tester.enterText(_password, 'Marche-du-matin7');
     await tester.pump();
-    expect(find.text('Majuscule : 1er caractère'), findsOneWidget);
+    expect(find.text('Majuscule\u00a0: 1er caractère'), findsOneWidget);
     expect(find.text('16/128'), findsOneWidget);
     await tester.tap(find.byTooltip('Masquer le mot de passe'));
     await tester.pump();
@@ -354,11 +354,11 @@ void main() {
     await tester.tap(find.text('Créer un compte'));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(_password).autofillHints, [AutofillHints.newPassword]);
-    await tester.ensureVisible(find.text('Déjà un compte ? Se connecter')); // a low window scrolls to it
-    await tester.tap(find.text('Déjà un compte ? Se connecter'));
+    await tester.ensureVisible(find.text('Déjà un compte\u00a0? Se connecter')); // a low window scrolls to it
+    await tester.tap(find.text('Déjà un compte\u00a0? Se connecter'));
     await tester.pumpAndSettle();
     expect(find.text('Connecte-toi'), findsOneWidget);
-    await tester.tap(find.text('Pas encore de compte ? Créer un compte'));
+    await tester.tap(find.text('Pas encore de compte\u00a0? Créer un compte'));
     await tester.pumpAndSettle();
     expect(find.text('Crée ton compte'), findsOneWidget);
     await tester.tap(find.byTooltip('Retour'));
@@ -425,10 +425,10 @@ void main() {
       await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
       await expectLater(tester, meetsGuideline(textContrastGuideline));
-      await tester.tap(find.text('Déjà un compte ? Se connecter'));
+      await tester.tap(find.text('Déjà un compte\u00a0? Se connecter'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.ensureVisible(find.text('Mot de passe oublié ?'));
+      await tester.ensureVisible(find.text('Mot de passe oublié\u00a0?'));
       await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     } finally {

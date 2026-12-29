@@ -150,7 +150,7 @@ void main() {
     final gateway = await open(tester, (g) => g.reservations.add({...reservationJson(g.voyageId, state: 'boarded'),
       'arrival': arrivalJson('asked', confirmable: true)}));
     await bookings(tester);
-    expect(find.text('Es-tu bien arrivé ?'), findsOneWidget);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
     await tester.tap(find.text('Je suis bien arrivé'));
     await tester.pumpAndSettle();
     expect(gateway.calls, isEmpty);
@@ -162,8 +162,8 @@ void main() {
     await tester.tap(find.text('Oui, je suis arrivé'));
     await settle(tester);
     expect(gateway.calls, ['arrivée']);
-    expect(find.text('Merci ! Ton chauffeur est payé.'), findsOneWidget);
-    expect(find.text('Es-tu bien arrivé ?'), findsNothing);
+    expect(find.text('Merci\u00a0! Ton chauffeur est payé.'), findsOneWidget);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -213,7 +213,7 @@ void main() {
   testWidgets('en route, rien n’est demandé au passager', (tester) async {
     await open(tester, (g) => g.reservations.add({...reservationJson(g.voyageId, state: 'boarded'), 'arrival': arrivalJson('riding', confirmable: false)}));
     await bookings(tester);
-    expect(find.text('Es-tu bien arrivé ?'), findsNothing);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
     expect(find.text('Je suis bien arrivé'), findsNothing);
   });
 
@@ -281,7 +281,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '482913');
     await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
     await settle(tester);
-    expect(find.text('Passager embarqué : 2 places. 3 240\u00a0F pour ton carburant tout de suite, 7 560\u00a0F à l’arrivée.'), findsOneWidget);
+    expect(find.text('Passager embarqué\u00a0: 2 places. 3 240\u00a0F pour ton carburant tout de suite, 7 560\u00a0F à l’arrivée.'), findsOneWidget);
     expect(find.text('À bord · 3 240\u00a0F reçus, 7 560\u00a0F à l’arrivée'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -312,7 +312,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '482913');
     await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
     await settle(tester);
-    expect(find.text('C’est trop tôt : un passager monte au plus tôt 3 h avant l’heure prévue à son arrêt.'), findsOneWidget);
+    expect(find.text('C’est trop tôt\u00a0: un passager monte au plus tôt 3 h avant l’heure prévue à son arrêt.'), findsOneWidget);
     expect(gateway.boardings, isEmpty);
   });
 

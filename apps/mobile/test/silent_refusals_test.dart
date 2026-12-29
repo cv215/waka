@@ -131,7 +131,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CityRidePage(login: login, mapBuilder: fakeRideMap, pollEvery: null,
         readPosition: () => gps.future, typingDelay: Duration.zero)));
     await settle(tester);
-    await tester.tap(find.text('Où vas-tu ?'));
+    await tester.tap(find.text('Où vas-tu\u00a0?'));
     await settle(tester);
     expect(find.text('Choisir sur la carte'), findsOneWidget, reason: 'the page answers while the phone looks for itself');
     await tester.enterText(find.byKey(const ValueKey('champ-arrivee')), 'Bastos');
@@ -151,7 +151,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CityRidePage(login: login, mapBuilder: fakeRideMap, pollEvery: null,
         readPosition: () async => const RidePoint(3.8667, 11.5167), typingDelay: Duration.zero)));
     await settle(tester);
-    await tester.tap(find.text('Où vas-tu ?'));
+    await tester.tap(find.text('Où vas-tu\u00a0?'));
     await settle(tester);
     await tester.tap(find.text('Choisir sur la carte'));
     await settle(tester);
@@ -193,7 +193,7 @@ void main() {
         readPosition: () async => const RidePoint(3.8601, 11.5202), rideAlerts: (_) async => true, newRideAlert: () => true, voice: (_) => true,
         pollEvery: null, presenceEvery: null)));
     await settle(tester);
-    final field = find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)');
+    final field = find.widgetWithText(TextField, 'Où vas-tu\u00a0? (facultatif)');
     await tester.enterText(field, 'Bast');
     await tester.pump(const Duration(milliseconds: 450));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

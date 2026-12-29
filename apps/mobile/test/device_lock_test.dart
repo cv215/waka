@@ -79,7 +79,7 @@ void main() {
 
   Future<void> gate(WidgetTester tester, {bool Function()? quiet, DateTime Function()? clock}) => tester.pumpWidget(MaterialApp(
       builder: (context, child) => AppLockGate(quiet: quiet ?? () => true, clock: clock, child: child!),
-      home: const Scaffold(body: Text('Mon argent : 5 000\u00a0F'))));
+      home: const Scaffold(body: Text('Mon argent\u00a0: 5 000\u00a0F'))));
 
   testWidgets('verrou à l’ouverture : éteint au départ, rien n’est demandé', (tester) async {
     await gate(tester);
@@ -96,7 +96,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(phone.asked, hasLength(1), reason: 'asked at once, without a tap');
     expect(find.text('Déverrouiller'), findsOneWidget);
-    expect(find.bySemanticsLabel('Mon argent : 5 000\u00a0F'), findsNothing, reason: 'a screen reader says nothing of what is behind');
+    expect(find.bySemanticsLabel('Mon argent\u00a0: 5 000\u00a0F'), findsNothing, reason: 'a screen reader says nothing of what is behind');
     phone.answer = DeviceLockAnswer.confirmed;
     await tester.tap(find.text('Déverrouiller'));
     await tester.pumpAndSettle();
@@ -172,7 +172,7 @@ void main() {
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(appLock.value, isFalse);
-    expect(find.text('Non confirmé : le verrou n’a pas changé.'), findsOneWidget);
+    expect(find.text('Non confirmé\u00a0: le verrou n’a pas changé.'), findsOneWidget);
     phone.answer = DeviceLockAnswer.confirmed;
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();

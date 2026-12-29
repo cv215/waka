@@ -275,7 +275,7 @@ void main() {
     _figure('Sur la carte', '1');
     await tester.pump(const Duration(milliseconds: 3100));
     expect(_reads(server), 1);
-    expect(find.text('Aucune position disponible'), findsOneWidget);
+    expect(find.text('Aucune voiture en route en ce moment'), findsOneWidget);
     _figure('Sur la carte', '0');
     _figure('À bord', '3');
     await _close(tester);
@@ -291,7 +291,7 @@ void main() {
     final map = find.byType(LiveFleetMap);
     expect(tester.widget<LiveFleetMap>(map).vehicles.where((v) => v.position != null), isEmpty);
     expect(find.descendant(of: map, matching: find.textContaining(RegExp(r'V0[12]'))), findsNothing);
-    expect(find.text('Aucune position disponible'), findsOneWidget);
+    expect(find.text('Aucune voiture en route en ce moment'), findsOneWidget);
     await _close(tester);
   });
 

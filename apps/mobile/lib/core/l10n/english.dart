@@ -669,7 +669,7 @@ const english = <String, String>{
   'Paie toujours dans Ouimoon, jamais en espèces : sinon, ni remboursement ni assistance. Un chauffeur te demande des espèces ? Signale-le.':
       'Always pay in Ouimoon, never in cash: otherwise there is no refund and no help. A driver asks you for cash? Report it.',
   'Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.':
-      'Your money stays in sight in “My money”. Your driver is paid only at the end. If you do not get in, everything comes back to your credit.',
+      'You can always see your money in “My money”. Your driver is paid only at the end. If you do not get in, everything comes back to your credit.',
   'Argent gardé':
       'Money kept safe',
   'Ni dans ton crédit, ni chez ton chauffeur.':
@@ -778,7 +778,7 @@ const english = <String, String>{
   'Guide du chauffeur : toutes les étapes':
       'Driver’s guide: every step',
   'Chauffeur {v1}':
-      'Driver {v1}',
+      'Driver: {v1}',
   'Voyage entre villes':
       'Trip between cities',
   '{title} · {v1} · {priceXaf} F':
@@ -1534,7 +1534,7 @@ const english = <String, String>{
       'Sending did not go through. Try again in a moment.',
   'Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.':
       'Notifications are blocked for this site. Allow them in the browser settings, then try again.',
-  'Cet appareil ne peut pas recevoir de notifications. Garde Ouimoon ouvert pendant une course ou un voyage : tout s’affiche à l’écran.':
+  'Cet appareil ne peut pas recevoir de notifications. Garde Ouimoon ouvert tant que tu attends ou suis une course ou un voyage : tout s’affiche à l’écran.':
       'This device cannot receive notifications. Keep Ouimoon open during a ride or a trip: everything shows on the screen.',
   'Les alertes de tes courses et de tes voyages arrivent toujours, comme les e-mails importants (codes, sécurité du compte), quels que soient ces choix.':
       'The alerts about your rides and trips always arrive, like important e-mails (codes, account security), whatever these choices.',
@@ -2182,7 +2182,7 @@ const english = <String, String>{
   'En route vers {text} : clients dans ton sens':
       'On the way to {text}: clients going your way',
   'Position envoyée à {v1}':
-      'Location sent {v1}',
+      'Location sent at {v1}',
   'Passer en ligne':
       'Go online',
   'Où es-tu ?':
@@ -2496,7 +2496,7 @@ const english = <String, String>{
   'Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute nouvelle modification.':
       'A saved request is waiting to be resumed. Its result must be known before any new change.',
   '{day} {month} à {hour}':
-      '{month} {day} at {hour}',
+      '{day} {month} at {hour}',
   '1er':
       '1',
   'Je sais qu’un faux signalement peut entraîner une revue de mon compte.':
@@ -2554,7 +2554,7 @@ const english = <String, String>{
   'Demande envoyée à l’équipe Ouimoon. Elle te répond à l’adresse de ton compte, puis ferme le compte.':
       'Request sent to the Ouimoon team. They will answer you at your account’s address, then close the account.',
   '{day} {month} à {time}':
-      '{month} {day} at {time}',
+      '{day} {month} at {time}',
   'Tu peux demander une copie de tes données : Ouimoon te répondra après examen. Tu peux aussi supprimer ton compte.':
       'You can ask for a copy of your data: Ouimoon will answer you after review. You can also delete your account.',
   'Demande d’accès reçue. Rien n’a encore été supprimé.':
@@ -3052,7 +3052,7 @@ const english = <String, String>{
   'Une pièce obligatoire n’est plus valable : les nouvelles courses reprennent dès que la nouvelle est acceptée.': 'A required document is no longer valid: new rides resume as soon as the new one is accepted.',
   'Tu continues de rouler pendant qu’un agent regarde tes pièces.': 'You keep driving while an agent looks at your documents.',
   'Toutes tes pièces sont acceptées. Rien à faire.': 'All your documents are accepted. Nothing to do.',
-  'À envoyer': 'To send',
+  'À envoyer': 'Not sent yet',
   'Expirée pendant l’examen : envoies-en une autre': 'Expired while being checked: send another one',
   'Expirée : envoie la nouvelle': 'Expired: send the new one',
   'À refaire': 'To redo',
@@ -3474,7 +3474,7 @@ const english = <String, String>{
       'This file is closed. Account, “Become a driver”, shows what comes next.',
   'Ta connexion n’a pas pu être confirmée. Vérifie ton réseau, puis réessaie.':
       'Your sign-in could not be confirmed. Check your network, then try again.',
-  'Obligatoire pour ton dossier chauffeur : l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.':
+  'Demandée pour ton dossier chauffeur, avant ou après son envoi : l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.':
       'Required for your driver file: the team checks that you are the person on your national ID card.',
   'À venir': 'Coming up',
   '{when} · {totalXaf} F · {outcome}': '{when} · {totalXaf} F · {outcome}',
@@ -3620,8 +3620,8 @@ const english = <String, String>{
       '{v1} away',
   'Tu as gagné {driverXaf} F · {mode}':
       'You earned {driverXaf} F · {mode}',
-  '{instruction} · tu es sur {street}':
-      '{instruction} · you are on {street}',
+  '{instruction}. Tu es ici : {street}':
+      '{instruction}. You are on {street}',
   '{priceXaf} F payés':
       '{priceXaf} F paid',
   'Argenté':
@@ -3646,4 +3646,9 @@ const english = <String, String>{
       ' · nothing paid',
   'Nouvelles courses, messages et demandes de voyage : Ouimoon te prévient. Les rappels sont rares, jamais la nuit.':
       'New rides, messages and trip requests: Ouimoon tells you. Reminders are rare, never at night.',
+  'Environ {temps}': 'About {temps}',
+  'Coche d’abord la case ci-dessus.': 'Tick the box above first.',
+  'Tes offres apparaîtront ici': 'Your offers will appear here',
+  'Pas assez pour ce paiement': 'Not enough for this payment',
+  'Fermer cette fenêtre n’annule pas le paiement.': 'Closing this window does not cancel the payment.',
 };

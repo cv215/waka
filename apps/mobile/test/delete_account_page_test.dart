@@ -163,7 +163,7 @@ void main() {
   testWidgets('le code n’arrive pas : la fermeture peut être demandée à l’équipe', (tester) async {
     final (login, gateway) = await _open(tester, (_) {});
     await _tap(tester, 'Recevoir le code par e-mail');
-    expect(find.text('Tu ne reçois pas le code ?'), findsOneWidget);
+    expect(find.text('Tu ne reçois pas le code\u00a0?'), findsOneWidget);
     await _tap(tester, 'Demander la fermeture à l’équipe');
     expect(gateway.sent.single.kind, 'deletion');
     expect(find.textContaining('Elle te répond à l’adresse de ton compte'), findsOneWidget);
@@ -222,7 +222,7 @@ void main() {
     final (login, gateway) = await _open(tester, (_) {});
     gateway.blocker = 'DEBT_TO_SETTLE';
     await _tap(tester, 'Recevoir le code par e-mail');
-    expect(find.textContaining('Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro.'), findsOneWidget);
+    expect(find.textContaining('Ton solde Ouimoon est négatif\u00a0: il doit d’abord revenir à zéro.'), findsOneWidget);
     expect(find.text('Cette action n’est pas possible maintenant. Réessaie.'), findsNothing);
     expect(gateway.codes, isEmpty);
     expect(find.byType(TextField), findsNothing, reason: 'no code field without a code sent');
@@ -235,7 +235,7 @@ void main() {
   // decision; he never escapes a refund by deleting his account.
   testWidgets('contestation de paiement en cours : le chauffeur attend la décision, aucun code', (tester) async {
     final (login, gateway) = await _open(tester, (g) { g.earnings = 3500; g.blocker = 'PAYMENT_DISPUTE_OPEN'; });
-    expect(find.text('Un client conteste le paiement d’un de tes trajets : attends la décision de l’assistance Ouimoon, puis reviens ici.'),
+    expect(find.text('Un client conteste le paiement d’un de tes trajets\u00a0: attends la décision de l’assistance Ouimoon, puis reviens ici.'),
         findsOneWidget);
     expect(find.text('La réponse n’a pas pu être vérifiée. Réessaie.'), findsNothing);
     expect(find.text('Recevoir le code par e-mail'), findsNothing);

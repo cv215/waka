@@ -207,7 +207,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
       if (canFilm) ...[
         const SizedBox(height: 20),
         Text(widget.forDriver
-            ? tr('Obligatoire pour ton dossier chauffeur : l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.')
+            ? tr('Demandée pour ton dossier chauffeur, avant ou après son envoi : l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.')
             : tr('Facultatif pour voyager. Une fois ta vidéo acceptée, ton chauffeur voit « Identité vérifiée » à côté de ton prénom pendant une course en ville, rien de plus.'),
             style: theme.textTheme.bodyLarge),
         const SizedBox(height: 16),
@@ -239,6 +239,8 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
           icon: const Icon(Icons.videocam_outlined),
           label: Text(status.refused ? tr('Refaire la vidéo') : tr('Ouvrir la caméra')),
         ),
+        if (!_consent && !flow.busy) Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text(tr('Coche d’abord la case ci-dessus.'), style: hint, textAlign: TextAlign.center)),
         if (status.sendingsLeft < 5) Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(status.sendingsLeft == 1 ? tr('Encore 1 envoi possible aujourd’hui.') : tr('Encore {sendingsLeft} envois possibles aujourd’hui.', {'sendingsLeft': status.sendingsLeft}),

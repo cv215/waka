@@ -202,9 +202,9 @@ void main() {
         await tester.tap(card);
         expect(voyages, [null]);
 
-        await tester.ensureVisible(find.text('Où vas-tu ?'));
+        await tester.ensureVisible(find.text('Où vas-tu\u00a0?'));
         await settle(tester);
-        await tester.tap(find.text('Où vas-tu ?'));
+        await tester.tap(find.text('Où vas-tu\u00a0?'));
         await settle(tester);
         expect(find.text('Ton trajet'), findsOneWidget);
         expect(find.text('Maintenant'), findsNothing);
@@ -251,7 +251,7 @@ void main() {
     testWidgets('dossier refusé : une phrase, et la suite', (tester) async {
       await signedIn(tester, (s) => HubFixture(s)..fileCategory = 'taxi'..fileState = 'refused', (login) => DriverApplicationPage(flow: login));
       expect(find.text('Dossier refusé'), findsOneWidget);
-      expect(find.text('Ton dossier n’a pas été accepté. Tu peux en commencer un nouveau dans Compte, « Devenir chauffeur ».'), findsOneWidget);
+      expect(find.text('Ton dossier n’a pas été accepté. Tu peux en commencer un nouveau dans Compte, «\u00a0Devenir chauffeur\u00a0».'), findsOneWidget);
     });
 
     testWidgets('« Mon accès chauffeur » sans connexion confirmée : le motif et « Réessayer », jamais une attente sans fin', (tester) async {
@@ -269,7 +269,7 @@ void main() {
     });
 
     for (final (app, said, unsaid) in const [(AppVariant.client, 'Facultatif pour voyager', 'Obligatoire'),
-        (AppVariant.driver, 'Obligatoire pour ton dossier chauffeur', 'Facultatif')]) {
+        (AppVariant.driver, 'Demandée pour ton dossier chauffeur, avant ou après son envoi', 'Facultatif')]) {
       testWidgets('« Vérifier mon identité », app ${app.name} : $said', (tester) async {
         variant(app);
         await signedIn(tester, (s) => VideoFixture(s, status('none')), size: const Size(390, 2400), (login) => AccountTab(login: login));

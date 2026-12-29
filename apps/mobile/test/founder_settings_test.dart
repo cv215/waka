@@ -101,7 +101,7 @@ void main() {
     await _decide(active: false);
     expect(privateDriverText, 'Gratuit pour le moment');
     expect((subscriptionAsked, subscriptionOnSale(DateTime.now())), (false, false));
-    expect(_guide(), contains('Particulier : gratuit pour le moment.'));
+    expect(_guide(), contains('Particulier\u00a0: gratuit pour le moment.'));
     expect(_guide(), contains('Aucun abonnement n’est demandé pour le moment. Si cela change, tu es prévenu'));
     expect(_guide(), isNot(contains('3\u00a0000')));
   });
@@ -116,7 +116,7 @@ void main() {
     // Over: a new driver still has the trial after the first ride.
     await _decide(active: true, starts: now.subtract(const Duration(days: 30)), until: now.subtract(const Duration(days: 20)), price: 12500, days: 10);
     expect(privateDriverText, 'Essai de 10 jours, puis 12\u00a0500\u00a0F pour 30 jours');
-    expect(_guide(), contains('lance ton essai gratuit : 10 jours.'));
+    expect(_guide(), contains('lance ton essai gratuit\u00a0: 10 jours.'));
     expect(_guide(), contains('Ensuite, 12\u00a0500\u00a0F pour 30 jours'));
     expect(subscriptionLabel, 'Abonnement de 30 jours (12\u00a0500\u00a0F)');
     appLanguage.value = AppLanguage.en;
@@ -160,7 +160,7 @@ void main() {
     await tester.tap(find.text('Prendre 30 jours d’abonnement (5\u00a0000\u00a0F)'));
     await settle(tester);
     expect(driver.bought, 1);
-    expect(find.text('Aucun abonnement n’est demandé pour le moment : il n’y a rien à payer.'), findsOneWidget);
+    expect(find.text('Aucun abonnement n’est demandé pour le moment\u00a0: il n’y a rien à payer.'), findsOneWidget);
     expect(find.textContaining('Prendre 30 jours'), findsNothing);
   });
 

@@ -145,7 +145,8 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
     ),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: scheme.onSurface, shape: buttonShape)),
     chipTheme: base.chipTheme.copyWith(shape: RoundedRectangleBorder(borderRadius: small), side: BorderSide.none,
-        backgroundColor: scheme.surfaceContainerHigh),
+        backgroundColor: scheme.surfaceContainerHigh, selectedColor: scheme.primary, checkmarkColor: scheme.onPrimary,
+        secondaryLabelStyle: (base.chipTheme.secondaryLabelStyle ?? base.textTheme.labelLarge)?.copyWith(color: scheme.onPrimary)),
     segmentedButtonTheme: SegmentedButtonThemeData(style: SegmentedButton.styleFrom(
         selectedBackgroundColor: scheme.primary, selectedForegroundColor: scheme.onPrimary,
         shape: buttonShape, side: BorderSide(color: scheme.outlineVariant))),

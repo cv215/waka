@@ -296,27 +296,27 @@ void main() {
     String all(BrowserDevice d, WebBrowser b) => locationSteps(d, b, 'ouimoon.com').join('\n');
     // iPhone: the system's list, then the browser's own line.
     expect(all(BrowserDevice.iphoneBrowser, WebBrowser.safari), allOf(contains('Service de localisation'),
-        contains('« Sites web Safari »'), contains('« Position exacte »'), contains('à gauche de l’adresse')));
-    expect(all(BrowserDevice.iphoneApp, WebBrowser.safari), allOf(contains('« Sites web Safari »'), contains('« Position exacte »')));
+        contains('«\u00a0Sites web Safari\u00a0»'), contains('«\u00a0Position exacte\u00a0»'), contains('à gauche de l’adresse')));
+    expect(all(BrowserDevice.iphoneApp, WebBrowser.safari), allOf(contains('«\u00a0Sites web Safari\u00a0»'), contains('«\u00a0Position exacte\u00a0»')));
     for (final (b, name) in [(WebBrowser.chrome, 'Chrome'), (WebBrowser.firefox, 'Firefox'), (WebBrowser.edge, 'Edge')]) {
       final steps = all(BrowserDevice.iphoneBrowser, b);
-      expect(steps, allOf(contains('touche « $name »'), contains('« Position exacte »'), isNot(contains('Sites web Safari'))), reason: name);
+      expect(steps, allOf(contains('touche «\u00a0$name\u00a0»'), contains('«\u00a0Position exacte\u00a0»'), isNot(contains('Sites web Safari'))), reason: name);
     }
     expect(all(BrowserDevice.iphoneBrowser, WebBrowser.inApp), allOf(contains('Facebook'), contains('Safari')));
     // Android: the phone's location, the browser's menu, then the browser's own permission.
-    expect(all(BrowserDevice.androidBrowser, WebBrowser.chrome), allOf(contains('« Commandes du site »'), contains('« Autorisations »'),
-        contains('« Applications », « Chrome »'), contains('deux fois')));
-    expect(all(BrowserDevice.androidBrowser, WebBrowser.samsung), allOf(contains('cadenas'), contains('« Samsung Internet »'),
+    expect(all(BrowserDevice.androidBrowser, WebBrowser.chrome), allOf(contains('«\u00a0Commandes du site\u00a0»'), contains('«\u00a0Autorisations\u00a0»'),
+        contains('«\u00a0Applications\u00a0», «\u00a0Chrome\u00a0»'), contains('deux fois')));
+    expect(all(BrowserDevice.androidBrowser, WebBrowser.samsung), allOf(contains('cadenas'), contains('«\u00a0Samsung Internet\u00a0»'),
         isNot(contains('Commandes du site'))));
-    expect(all(BrowserDevice.androidBrowser, WebBrowser.firefox), allOf(contains('« Paramètres des sites »'), contains('ouimoon.com')));
-    expect(all(BrowserDevice.androidBrowser, WebBrowser.opera), contains('« Économies de données »'));
+    expect(all(BrowserDevice.androidBrowser, WebBrowser.firefox), allOf(contains('«\u00a0Paramètres des sites\u00a0»'), contains('ouimoon.com')));
+    expect(all(BrowserDevice.androidBrowser, WebBrowser.opera), contains('«\u00a0Économies de données\u00a0»'));
     expect(all(BrowserDevice.androidBrowser, WebBrowser.inApp), allOf(contains('Facebook'), contains('Chrome')));
-    expect(all(BrowserDevice.androidApp, WebBrowser.samsung), allOf(contains('« Infos sur l’appli »'), contains('ouimoon.com dans Samsung Internet')));
+    expect(all(BrowserDevice.androidApp, WebBrowser.samsung), allOf(contains('«\u00a0Infos sur l’appli\u00a0»'), contains('ouimoon.com dans Samsung Internet')));
     // Computer: each browser's own words.
-    expect(all(BrowserDevice.computer, WebBrowser.edge), allOf(contains('« Emplacement »'), contains('clique')));
-    expect(all(BrowserDevice.computer, WebBrowser.firefox), contains('« Accéder à votre position »'));
-    expect(all(BrowserDevice.computer, WebBrowser.safari), contains('mets ouimoon.com sur « Autoriser »'));
-    expect(all(BrowserDevice.computer, WebBrowser.chrome), contains('« Paramètres des sites »'));
+    expect(all(BrowserDevice.computer, WebBrowser.edge), allOf(contains('«\u00a0Emplacement\u00a0»'), contains('clique')));
+    expect(all(BrowserDevice.computer, WebBrowser.firefox), contains('«\u00a0Accéder à votre position\u00a0»'));
+    expect(all(BrowserDevice.computer, WebBrowser.safari), contains('mets ouimoon.com sur «\u00a0Autoriser\u00a0»'));
+    expect(all(BrowserDevice.computer, WebBrowser.chrome), contains('«\u00a0Paramètres des sites\u00a0»'));
     for (final d in BrowserDevice.values) {
       for (final b in WebBrowser.values) {
         final steps = locationSteps(d, b, 'ouimoon.com');

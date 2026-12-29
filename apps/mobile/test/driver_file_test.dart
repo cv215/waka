@@ -233,7 +233,7 @@ void main() {
     });
     await _show(tester, phone, size: const Size(360, 640), theme: buildWakaTheme());
     expect(find.text('Tout est prêt'), findsOneWidget);
-    expect(tester.getRect(find.text('Un commercial Ouimoon t’a aidé ?')).bottom,
+    expect(tester.getRect(find.text('Un commercial Ouimoon t’a aidé\u00a0?')).bottom,
         lessThan(tester.getRect(find.widgetWithText(FilledButton, 'Envoyer mon dossier')).top));
   });
 
@@ -259,7 +259,7 @@ void main() {
     expect(find.text('L’avant, avec la plaque'), findsOneWidget);
     for (final step in ['Étape 3 sur 4', 'Étape 4 sur 4', 'Tout est prêt']) {
       await _press(tester, 'Prendre la photo');
-      expect(find.text('Envoyer sans date de validité ?'), findsNothing);
+      expect(find.text('Envoyer sans date de validité\u00a0?'), findsNothing);
       await _press(tester, 'Continuer');
       expect(find.text(step), findsOneWidget);
     }
@@ -359,7 +359,7 @@ void main() {
     phone.server.refusals.add(const PhotoProblem(PhotoFailure.uncertain));
     await _show(tester, phone);
     await _press(tester, 'Prendre la photo');
-    expect(find.text('Le réseau a coupé. Ta photo est gardée ici : réessaie.'), findsOneWidget);
+    expect(find.text('Le réseau a coupé. Ta photo est gardée ici\u00a0: réessaie.'), findsOneWidget);
     await _tap(tester, find.widgetWithText(FilledButton, 'Réessayer l’envoi'));
     expect(find.text('Reçue'), findsOneWidget);
     await _press(tester, 'Continuer');
@@ -561,7 +561,7 @@ void main() {
     await _show(tester, phone);
     await _tap(tester, find.byKey(const ValueKey('suite-car')));
     await _fill(tester, 'Capacité totale autorisée', '4');
-    expect(find.text('Tes places pour les passagers passent de 4 à 3 : la capacité compte le chauffeur.'), findsOneWidget);
+    expect(find.text('Tes places pour les passagers passent de 4 à 3\u00a0: la capacité compte le chauffeur.'), findsOneWidget);
     await _press(tester, 'Enregistrer');
     expect(phone.server.vehicle.authorizedTotalCapacity, 4);
     expect(phone.server.vehicle.offeredPassengerSeats, 3);

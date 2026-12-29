@@ -92,8 +92,8 @@ class ProviderGap {
   final int? oursXaf, theirsXaf;
   final DateTime occurredAt, foundAt;
   static const kinds = {
-    'UNKNOWN_IN': 'Argent reçu chez SasPay, inconnu d’Ouimoon',
-    'UNKNOWN_OUT': 'Argent sorti de SasPay, inconnu d’Ouimoon',
+    'UNKNOWN_IN': 'Argent reçu chez SasPay, inconnu de Ouimoon',
+    'UNKNOWN_OUT': 'Argent sorti de SasPay, inconnu de Ouimoon',
     'RECEIVED_NOT_CREDITED': 'Paiement reçu chez SasPay, pas compté dans Ouimoon',
     'CREDITED_NOT_RECEIVED': 'Compté dans Ouimoon, jamais reçu chez SasPay',
     'SENT_AND_GIVEN_BACK': 'Retrait payé par SasPay et aussi rendu dans Ouimoon',

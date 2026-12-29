@@ -127,7 +127,7 @@ void main() {
     await tester.tap(find.text('Partager sur WhatsApp'));
     await tester.pump();
     expect(opened.single.host, 'wa.me');
-    expect(opened.single.queryParameters['text'], 'Rejoins Ouimoon avec mon code de parrainage : ${ReferralFixture.own}');
+    expect(opened.single.queryParameters['text'], 'Rejoins Ouimoon avec mon code de parrainage\u00a0: ${ReferralFixture.own}');
     final field = find.widgetWithText(TextField, 'Code de mon parrain');
     await tester.enterText(field, 'waka 2345');
     await tester.tap(find.text('Enregistrer ce parrain'));
@@ -189,10 +189,10 @@ void main() {
         ReferralView('ABCDEFGH', false, null, pendingXaf: pending, nextPayoutAt: at, validationHours: hours);
     final now = payout.subtract(const Duration(hours: 3, minutes: 20));
     expect(referralPendingText(view(1250, at: payout), now),
-        'En attente : 1\u202f250\u00a0F – versé à 4\u202fh (dans 3\u202fh\u202f20) si tout est en ordre.');
-    expect(referralPendingText(view(1250), now), 'En attente : 1\u202f250\u00a0F – versé à 4\u202fh si tout est en ordre.',
+        'En attente\u00a0: 1\u202f250\u00a0F – versé à 4\u202fh (dans 3\u202fh\u202f20) si tout est en ordre.');
+    expect(referralPendingText(view(1250), now), 'En attente\u00a0: 1\u202f250\u00a0F – versé à 4\u202fh si tout est en ordre.',
         reason: 'a server that does not send the payout time');
-    expect(referralPendingText(view(1250, at: payout), payout), 'En attente : 1\u202f250\u00a0F – versé à 4\u202fh si tout est en ordre.',
+    expect(referralPendingText(view(1250, at: payout), payout), 'En attente\u00a0: 1\u202f250\u00a0F – versé à 4\u202fh si tout est en ordre.',
         reason: 'payout time reached: no countdown');
     expect(referralPendingText(view(0, at: payout), now), isNull);
     expect(referralRuleText(view(0, hours: 2)), 'Les bonus d’une journée sont validés 2\u202fh après chaque course s’il n’y a pas '
@@ -232,7 +232,7 @@ void main() {
     final login = await openReferral(tester, {'bonusesXaf': 100, 'bonusCount': 1, 'pendingXaf': 1250,
       'nextPayoutAt': '2026-12-08T03:00:00Z', 'validationHours': 2}, clock: () => now);
     String? pending() => tester.widget<Text>(find.byKey(const Key('bonus-en-attente'))).data;
-    expect(pending(), 'En attente : 1\u202f250\u00a0F – versé à 4\u202fh (dans 3\u202fh\u202f20) si tout est en ordre.');
+    expect(pending(), 'En attente\u00a0: 1\u202f250\u00a0F – versé à 4\u202fh (dans 3\u202fh\u202f20) si tout est en ordre.');
     expect(find.text('Tu as reçu 100\u00a0F de bonus sur une course.'), findsOneWidget);
     final rule = find.byKey(const Key('regle-bonus'));
     expect(tester.widget<Text>(rule).data, startsWith('Les bonus d’une journée sont validés 2\u202fh après chaque course'));
@@ -249,7 +249,7 @@ void main() {
     expect(pending(), contains('(dans 1\u202fmin)'));
     now = DateTime.utc(2026, 12, 8, 3);
     await tester.pump(const Duration(minutes: 1));
-    expect(pending(), 'En attente : 1\u202f250\u00a0F – versé à 4\u202fh si tout est en ordre.', reason: 'payout time reached');
+    expect(pending(), 'En attente\u00a0: 1\u202f250\u00a0F – versé à 4\u202fh si tout est en ordre.', reason: 'payout time reached');
     // No timer is left once the payout time passed: the test binding would report one still pending after the page is gone.
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -259,7 +259,7 @@ void main() {
     final login = await openReferral(tester, {'pendingXaf': 300, 'nextPayoutAt': '2026-12-08T03:00:00Z', 'validationHours': 3},
         clock: () => DateTime.utc(2026, 12, 7, 16, 30, 15));
     expect(tester.widget<Text>(find.byKey(const Key('bonus-en-attente'))).data,
-        'En attente : 300\u00a0F – versé à 4\u202fh (dans 10\u202fh\u202f30) si tout est en ordre.');
+        'En attente\u00a0: 300\u00a0F – versé à 4\u202fh (dans 10\u202fh\u202f30) si tout est en ordre.');
     // The countdown is armed here; leaving the page must cancel it (the test binding fails on a timer still pending).
     await tester.pumpWidget(const SizedBox());
     login.dispose();

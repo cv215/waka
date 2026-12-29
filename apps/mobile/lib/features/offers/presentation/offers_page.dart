@@ -105,7 +105,7 @@ class _OffersPageState extends State<OffersPage> {
       busy: _busy,
       title: tr('Offres et codes promo'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        OuimoonPhoto('amies-offres.webp', height: 150, alignment: Alignment(0, -0.85), caption: tr('Les offres de lancement Ouimoon')),
+        OuimoonPhoto('amies-offres.webp', height: 150, alignment: Alignment(0, -0.85), caption: offers != null && offers.isEmpty && !monthly ? tr('Tes offres apparaîtront ici') : tr('Les offres de lancement Ouimoon')),
         const SizedBox(height: 16),
         if (widget.login.gateway is MonthlyOfferGateway)
           MonthlyOfferSection(login: widget.login, onView: (view) => setState(() => _monthly = view)),

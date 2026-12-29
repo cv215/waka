@@ -20,7 +20,7 @@ void main() {
       var taps = 0;
       final theme = ThemeData(brightness: brightness);
       await tester.pumpWidget(MaterialApp(theme: theme, home: Scaffold(body: Center(child: OuimoonGlass(radius: 24,
-          child: TextButton(onPressed: () => taps++, child: const Text('Où vas-tu ?')))))));
+          child: TextButton(onPressed: () => taps++, child: const Text('Où vas-tu\u00a0?')))))));
       final surface = _surfaceOf(tester);
       expect(surface.color!.a, 1.0, reason: 'founder, 5/12: no glass, nothing of the map shows through');
       expect(surface.color, brightness == Brightness.dark ? theme.colorScheme.surfaceContainer : theme.colorScheme.surface,
@@ -28,7 +28,7 @@ void main() {
       expect(surface.boxShadow, isNotEmpty, reason: 'a soft shadow lifts it off the map, as in the demo');
       expect(find.byType(BackdropFilter), findsNothing, reason: 'no blur any more');
       expect(_contrast(theme.colorScheme.onSurface, surface.color!), greaterThanOrEqualTo(7));
-      await tester.tap(find.text('Où vas-tu ?'));
+      await tester.tap(find.text('Où vas-tu\u00a0?'));
       expect(taps, 1);
     });
   }

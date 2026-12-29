@@ -50,7 +50,7 @@ class OrderHubServer extends AlertHubFixture implements OrderAlertGateway {
 
 final _title = find.text('Ton numéro WhatsApp');
 final _field = find.byKey(const Key('contact-number'));
-const _missing = 'Il manque ton numéro : l’équipe en a besoin pour te joindre au sujet de ton dossier. Rien n’est perdu.';
+const _missing = 'Il manque ton numéro\u00a0: l’équipe en a besoin pour te joindre au sujet de ton dossier. Rien n’est perdu.';
 
 Future<(LoginFlow, T)> _login<T extends LoginGateway>(WidgetTester tester, T Function(LoginSession session) make,
     [void Function(T server)? before]) async {

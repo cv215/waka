@@ -238,6 +238,7 @@ class _ReferralPageState extends State<ReferralPage> {
           const SizedBox(height: 8),
           TextField(controller: _code, textCapitalization: TextCapitalization.characters, maxLength: 12,
               decoration: InputDecoration(labelText: tr('Code de mon parrain'))),
+          const SizedBox(height: 8),
           FilledButton(onPressed: _busy ? null : _attach, child: Text(tr('Enregistrer ce parrain'))),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),

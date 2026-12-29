@@ -156,7 +156,7 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
         await tester.pump(const Duration(milliseconds: 250));
       }
-      expect(find.text('Où vas-tu ?'), shown ? findsOneWidget : findsNothing, reason: 'the ride itself is on the screen');
+      expect(find.text('Où vas-tu\u00a0?'), shown ? findsOneWidget : findsNothing, reason: 'the ride itself is on the screen');
       expect(find.text('Mettre à jour').hitTestable(), shown ? findsOneWidget : findsNothing, reason: '$state, recherche : $searching');
       expect(tester.takeException(), isNull);
     }

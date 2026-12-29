@@ -301,11 +301,11 @@ void main() {
     expect(find.textContaining('Paul · Toyota Hiace · 4 places'), findsOneWidget);
     await tester.tap(find.text('Yaoundé – Edéa – Douala'));
     await tester.pumpAndSettle();
-    expect(find.text('Total : 6 000\u00a0F (6 000\u00a0F la place).'), findsOneWidget);
+    expect(find.text('Total\u00a0: 6 000\u00a0F (6 000\u00a0F la place).'), findsOneWidget);
     await tester.tap(find.text('Réserver · 6 000\u00a0F'));
     await settle(tester);
     expect(gateway.reserved.single, endsWith(':0-2:1'));
-    expect(find.textContaining('Tes places sont gardées 3 minutes : paie maintenant.'), findsOneWidget);
+    expect(find.textContaining('Tes places sont gardées 3 minutes\u00a0: paie maintenant.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -324,7 +324,7 @@ void main() {
     await tester.tap(find.text('Yaoundé – Edéa – Douala'));
     await tester.pumpAndSettle();
     final reached = departure.add(const Duration(hours: 2, minutes: 30)), leaves = departure.add(const Duration(hours: 3));
-    expect(find.text('Edéa : arrivée ${voyageHour(reached)}, reprise ${voyageHour(leaves)}'), findsOneWidget);
+    expect(find.text('Edéa\u00a0: arrivée ${voyageHour(reached)}, reprise ${voyageHour(leaves)}'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -341,7 +341,7 @@ void main() {
     expect(find.textContaining('Gratuit jusqu’à 12 h avant le départ'), findsOneWidget);
     await tester.tap(find.text('Annuler la réservation'));
     await settle(tester);
-    expect(find.text('Réservation annulée : 10 200\u00a0F remboursés (frais 15 %).'), findsOneWidget);
+    expect(find.text('Réservation annulée\u00a0: 10 200\u00a0F remboursés (frais 15 %).'), findsOneWidget);
     expect(find.textContaining('482913'), findsNothing, reason: 'a cancelled reservation no longer shows its code');
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -435,7 +435,7 @@ void main() {
     expect(find.textContaining('Une fois la voiture partie, tu ne peux plus annuler.'), findsOneWidget);
     await tester.tap(find.text('Annuler la réservation'));
     await settle(tester);
-    expect(find.text('Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».'), findsOneWidget);
+    expect(find.text('Le voyage a commencé\u00a0: cette réservation ne s’annule plus. En cas de problème, touche «\u00a0Signaler\u00a0».'), findsOneWidget);
     expect(find.text('Signaler'), findsOneWidget);
     expect(find.textContaining('482913'), findsWidgets, reason: 'still booked: the driver can take the code late');
     await tester.pumpWidget(const SizedBox());
@@ -479,7 +479,7 @@ void main() {
     await writeRoad(tester);
     await tester.enterText(find.widgetWithText(TextField, 'Yaoundé – Douala (F)'), '6000');
     await tester.pump();
-    expect(find.text('Temps de trajet : 4 h'), findsOneWidget, reason: 'calculated by the server');
+    expect(find.text('Temps de trajet\u00a0: 4 h'), findsOneWidget, reason: 'calculated by the server');
     await tester.tap(find.byType(DropdownButtonFormField<int>));
     await tester.pumpAndSettle();
     expect(find.text('16'), findsNothing, reason: 'never above the seats set');
@@ -630,7 +630,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Mes réservations'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Code d’embarquement : 482913'), findsOneWidget);
+    expect(find.textContaining('Code d’embarquement\u00a0: 482913'), findsOneWidget);
     await tester.tap(find.text('Mes voyages'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Passagers'));
@@ -644,7 +644,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '482913');
     await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
     await settle(tester);
-    expect(find.text('Passager embarqué : 2 places.'), findsOneWidget);
+    expect(find.text('Passager embarqué\u00a0: 2 places.'), findsOneWidget);
     expect(find.text('Embarqué · 10 800\u00a0F pour toi'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -682,7 +682,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Déclarer absent'));
     await settle(tester);
     expect(gateway.absents, hasLength(1));
-    expect(find.text('Passager déclaré absent : 30 % retenus, 1 800\u00a0F pour toi, le reste lui est remboursé.'), findsOneWidget);
+    expect(find.text('Passager déclaré absent\u00a0: 30 % retenus, 1 800\u00a0F pour toi, le reste lui est remboursé.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -712,7 +712,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Annuler le voyage'));
     await settle(tester);
     expect(gateway.cancelledVoyages, [gateway.voyageId]);
-    expect(find.text('Voyage annulé : chaque passager est remboursé en entier.'), findsOneWidget);
+    expect(find.text('Voyage annulé\u00a0: chaque passager est remboursé en entier.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -745,7 +745,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Mes signalements'));
     await tester.pumpAndSettle();
-    expect(find.text('Assistance Ouimoon – décision : Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget);
+    expect(find.text('Assistance Ouimoon – décision\u00a0: Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, 'Contester'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'Pas suffisant');
@@ -753,7 +753,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
     await settle(tester);
     expect(gateway.sentMessages, ['contest:Pas suffisant']);
-    expect(find.text('Contestation envoyée : l’examen est rouvert.'), findsOneWidget);
+    expect(find.text('Contestation envoyée\u00a0: l’examen est rouvert.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -777,11 +777,11 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
       await settle(tester);
       expect(find.text(limit), findsOneWidget, reason: button);
-      expect(find.text('Demande refusée : vérifie les informations saisies.'), findsNothing, reason: button);
+      expect(find.text('Demande refusée\u00a0: vérifie les informations saisies.'), findsNothing, reason: button);
       expect(find.text('Réponse envoyée.'), findsNothing, reason: button);
     }
     expect(gateway.sentMessages, ['reply:Le chauffeur ne m’a toujours pas rappelé.', 'contest:Le rappel ne suffit pas.']);
-    expect(find.text('Assistance Ouimoon – décision : Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget,
+    expect(find.text('Assistance Ouimoon – décision\u00a0: Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget,
         reason: 'the follow-up stays as it was');
     // Another refusal keeps its usual words.
     gateway.messageProblem = const PhotoProblem(PhotoFailure.unavailable);
@@ -807,7 +807,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Mes signalements'));
     await tester.pumpAndSettle();
-    const tooLong = 'Message trop long : 1\u202f000 caractères au plus (moins avec des émojis).';
+    const tooLong = 'Message trop long\u00a0: 1\u202f000 caractères au plus (moins avec des émojis).';
     for (final button in ['Répondre', 'Contester']) {
       await tester.tap(find.widgetWithText(TextButton, button));
       await tester.pumpAndSettle();
@@ -816,18 +816,18 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
       await settle(tester);
       expect(find.text(tooLong), findsOneWidget, reason: button);
-      expect(find.text('Demande refusée : vérifie les informations saisies.'), findsNothing, reason: button);
+      expect(find.text('Demande refusée\u00a0: vérifie les informations saisies.'), findsNothing, reason: button);
       expect(find.text('Réponse envoyée.'), findsNothing, reason: button);
     }
     expect(gateway.sentMessages, hasLength(2));
-    expect(find.text('Assistance Ouimoon – décision : Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget);
+    expect(find.text('Assistance Ouimoon – décision\u00a0: Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
 
   // Review 8, M-1 (founder, 6 December 2026): a final decision closes the follow-up; after twenty decisions, his words.
-  const closedByAgent = 'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire à l’assistance Ouimoon par e-mail.';
-  const closedAfter20 = 'Cette décision est définitive : l’assistance a déjà répondu 20 fois. Tu peux écrire à l’assistance Ouimoon par e-mail.';
+  const closedByAgent = 'Cette décision est définitive\u00a0: l’assistance a clos ce signalement. Tu peux écrire à l’assistance Ouimoon par e-mail.';
+  const closedAfter20 = 'Cette décision est définitive\u00a0: l’assistance a déjà répondu 20 fois. Tu peux écrire à l’assistance Ouimoon par e-mail.';
 
   testWidgets('Incidents : une décision définitive ferme le suivi, sans « Répondre » ni « Contester »', (tester) async {
     final (login, gateway) = await show(tester);
@@ -875,7 +875,7 @@ void main() {
     await settle(tester);
     expect(gateway.sentMessages, ['contest:Le rappel ne suffit pas.']);
     expect(find.text(closedAfter20), findsNWidgets(2), reason: 'the answer, and the card read again');
-    expect(find.text('Contestation envoyée : l’examen est rouvert.'), findsNothing);
+    expect(find.text('Contestation envoyée\u00a0: l’examen est rouvert.'), findsNothing);
     expect(find.widgetWithText(TextButton, 'Contester'), findsNothing);
     expect(find.widgetWithText(TextButton, 'Répondre'), findsNothing);
     await tester.pumpWidget(const SizedBox());

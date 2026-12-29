@@ -163,7 +163,7 @@ void main() {
     expect(find.text('1\u202f500\u00a0F · Course en ville'), findsOneWidget);
     expect(find.text('3\u202f000\u00a0F · Voyage'), findsOneWidget);
     expect(find.text('En tort : le chauffeur'), findsNWidgets(2));
-    expect(find.text('En tort : personne (panne, erreur d’Ouimoon)'), findsOneWidget);
+    expect(find.text('En tort : personne (panne, erreur de Ouimoon)'), findsOneWidget);
     expect(find.text('Payé par le client : 9\u202f000\u00a0F'), findsOneWidget);
     expect(find.text('Déjà rendu : 1\u202f000\u00a0F'), findsOneWidget);
     expect(find.text('Part du chauffeur : 2\u202f250\u00a0F'), findsOneWidget);

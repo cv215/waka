@@ -223,7 +223,7 @@ void main() {
     await _open(tester, [controls(paused: true, alarms: [alarm()], gaps: [gap('UNKNOWN_OUT', theirs: 70000)], mayDecide: false)]);
     expect(find.textContaining('Seul le super administrateur peut rouvrir'), findsOneWidget);
     expect(find.text('Rouvrir les retraits'), findsNothing);
-    expect(find.text('Argent sorti de SasPay, inconnu d’Ouimoon'), findsOneWidget);
+    expect(find.text('Argent sorti de SasPay, inconnu de Ouimoon'), findsOneWidget);
     expect(find.textContaining('SasPay : 70\u202f000\u00a0F'), findsOneWidget);
     expect(find.text('Vérifié, classer'), findsNothing);
   });

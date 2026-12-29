@@ -148,7 +148,7 @@ void main() {
     final total = find.byKey(const Key('car-total')), seats = find.byKey(const Key('car-seats')), save = find.byKey(const Key('save-seats'));
     for (final (t, s, words) in [('', '', 'Écris un nombre entre 2 et 99 (souvent 5).'), ('1', '1', 'Écris un nombre entre 2 et 99 (souvent 5).'),
         ('5', '0', 'Écris un nombre entre 1 et 5.'), ('9', '6', 'Écris un nombre entre 1 et 5.'),
-        ('5', '5', 'Au plus 4 : la capacité de 5 compte déjà le chauffeur.')]) {
+        ('5', '5', 'Au plus 4\u00a0: la capacité de 5 compte déjà le chauffeur.')]) {
       await tester.enterText(total, t);
       await tester.enterText(seats, s);
       await tester.tap(save);
@@ -241,7 +241,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CityRidePage(login: login, mapBuilder: fakeRideMap, pollEvery: null,
         readPosition: () async => const RidePoint(3.8667, 11.5167), typingDelay: Duration.zero)));
     await settle(tester);
-    await tester.tap(find.text('Où vas-tu ?'));
+    await tester.tap(find.text('Où vas-tu\u00a0?'));
     await settle(tester);
     final field = find.byKey(const ValueKey('champ-arrivee'));
     await _search(tester, field, 'Zzqqx');
@@ -291,7 +291,7 @@ void main() {
     final (login, _) = await _login(tester, _NoPlaceDriver.new);
     await tester.pumpWidget(MaterialApp(home: driving(login)));
     await settle(tester);
-    await _search(tester, find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Zzqqx');
+    await _search(tester, find.widgetWithText(TextField, 'Où vas-tu\u00a0? (facultatif)'), 'Zzqqx');
     expect(find.textContaining('touche l’endroit sur la carte'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -318,7 +318,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CityRidePage(login: login, mapBuilder: fakeRideMap, pollEvery: null,
         readPosition: () async => allowed ? const RidePoint(3.8667, 11.5167) : null, typingDelay: Duration.zero)));
     await settle(tester);
-    await tester.tap(find.text('Où vas-tu ?'));
+    await tester.tap(find.text('Où vas-tu\u00a0?'));
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('champ-depart')));
     await settle(tester);
@@ -327,7 +327,7 @@ void main() {
     expect(find.textContaining('Position introuvable'), findsOneWidget);
     await tester.tap(find.text('Autoriser ma position'));
     await settle(tester);
-    expect(find.textContaining('autorise « Position »'), findsOneWidget);
+    expect(find.textContaining('autorise «\u00a0Position\u00a0»'), findsOneWidget);
     expect(find.textContaining('Pour conduire'), findsNothing, reason: 'a client does not drive');
     allowed = true;
     await tester.tap(find.text('J’ai autorisé'));

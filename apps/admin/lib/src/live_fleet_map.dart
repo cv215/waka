@@ -289,7 +289,7 @@ class _LiveFleetMapState extends State<LiveFleetMap> with SingleTickerProviderSt
                       decoration: BoxDecoration(color: AdminColors.paper, borderRadius: AdminRadii.control),
                       child: const Padding(
                         padding: EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-                        child: Text('Aucune position disponible'),
+                        child: Text('Aucune voiture en route en ce moment'),
                       ),
                     ),
                   ),

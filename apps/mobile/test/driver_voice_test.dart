@@ -69,7 +69,7 @@ Future<void> _open(WidgetTester tester) async {
       newRideAlert: () => true, voice: (sentence) { _spoken.add(sentence); return true; }, pollEvery: null, presenceEvery: null)));
   await settle(tester);
   // His direction, then online and « Démarrer le trajet ».
-  await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
+  await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu\u00a0? (facultatif)'), 'Bast');
   await tester.pump(const Duration(milliseconds: 450));
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
   await settle(tester);

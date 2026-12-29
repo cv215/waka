@@ -67,7 +67,7 @@ void main() {
     var asked = 0;
     final opened = await show(tester, DriverAccessView.parse(answer()).withdrawal!, onNewFile: () => asked++);
     expect(find.text('Autorisation retirée'), findsOneWidget);
-    expect(find.text('Motif : Conduite dangereuse'), findsOneWidget);
+    expect(find.text('Motif\u00a0: Conduite dangereuse'), findsOneWidget);
     expect(find.textContaining('CONDUITE_DANGEREUSE'), findsNothing);
     expect(find.text('Tu ne reçois plus de courses ni de réservations de voyages.'), findsOneWidget);
     expect(find.textContaining('rien n’est effacé'), findsOneWidget);

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 Future<bool> askBefore(BuildContext context, {required String title, required String text, required String keep, required String act}) async =>
     await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       scrollable: true,
-      title: Text(title.replaceFirst(' ?', '\u00a0?')), // the « ? » never alone on its line
+      title: Text(title),
       content: Text(text),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep)),

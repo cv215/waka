@@ -171,7 +171,7 @@ void main() {
     await fill(tester);
     expect(find.text('arrivée vers 9 h 25 · reprise de la route 9 h 55'), findsOneWidget);
     expect(find.text('arrivée vers 11 h 20'), findsOneWidget);
-    expect(find.text('Temps de trajet : 4 h 20'), findsOneWidget);
+    expect(find.text('Temps de trajet\u00a0: 4 h 20'), findsOneWidget);
     expect(server.computed, [tomorrowAt(7)], reason: 'one calculation once everything is chosen, not one per change');
   });
 

@@ -790,7 +790,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
         Text(tr('Publie ta demande : les chauffeurs qui font ce trajet sont prévenus, et toi aussi dès qu’un voyage y répond.'),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 12),
-        OutlinedButton.icon(onPressed: _busy ? null : _openRequest, icon: const Icon(Icons.post_add_rounded),
+        FilledButton.icon(onPressed: _busy ? null : _openRequest, icon: const Icon(Icons.post_add_rounded),
             label: Text(tr('Publier une demande'))),
       ]))),
       if (open.isNotEmpty) ...[

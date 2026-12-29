@@ -299,7 +299,10 @@ final _ourLayers = <(String, String, String, Map<String, Object>, Object?)>[
     'line-color': ['get', 'couleur'], 'line-width': ['get', 'largeur'], 'line-opacity': ['get', 'opacite']},
     ['==', ['geometry-type'], 'LineString']),
   ('ouimoon-reperes', _endsSource, 'symbol', {'icon-image': ['get', 'image'], 'icon-allow-overlap': true,
-    'icon-ignore-placement': true, 'icon-rotation-alignment': 'viewport'}, null),
+    'icon-ignore-placement': true, 'icon-rotation-alignment': 'viewport'}, ['!=', ['get', 'image'], 'moi']),
+  // The driver's own arrow points where the car goes, like the arrow of the guidance.
+  ('ouimoon-moi', _endsSource, 'symbol', {'icon-image': ['get', 'image'], 'icon-rotate': ['get', 'cap'], 'icon-allow-overlap': true,
+    'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'viewport'}, ['==', ['get', 'image'], 'moi']),
   (_signalementsLayer, _roadSource, 'symbol', {'icon-image': ['get', 'image'], 'icon-allow-overlap': true,
     'icon-ignore-placement': true, 'symbol-sort-key': ['get', 'rang']}, null),
   ('ouimoon-personnes', _peopleSource, 'symbol', {'icon-image': ['get', 'image'], 'icon-allow-overlap': true,
@@ -758,7 +761,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
       _picturesAtNight = night;
       await _picture('depart', const Size(48, 48), 24, (c) => paintEndMark(c, square: false, night: night));
       await _picture('arrivee', const Size(48, 48), 24, (c) => paintEndMark(c, square: true, night: night));
-      await _picture('moi', const Size(48, 48), 38, (c) => paintEndMark(c, square: false, night: night));
+      await _picture('moi', const Size(48, 48), 38, paintOwnMark);
     }
     if (!mounted) return;
     final road = RoadMarks.maybeOf(context);
@@ -769,7 +772,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
           road == null ? 'depart' : 'moi': widget.follow ? null : widget.origin,
           // The passenger's driver comes to the meeting point: a ring, as before he set off; the square is where one goes.
           _toMeeting ? 'depart' : 'arrivee': widget.destination,
-        }), _endsDrawn);
+        }, heading: widget.heading ?? 0), _endsDrawn);
     if (!mounted) return;
     final cells = widget.driver == null && !widget.follow ? NearbyCarsLayer.of(context) : const <RidePoint>[];
     _peopleDrawn = await _fill(_peopleSource, mapLibrePeople(widget.clients, widget.prospects, nearbyCars: cells, offWay: OffWayClients.of(context)), _peopleDrawn);

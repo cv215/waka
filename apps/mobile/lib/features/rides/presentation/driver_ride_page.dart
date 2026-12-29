@@ -492,7 +492,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         return old.kind == next.kind && old.reservationId == next.reservationId && old.point == next.point;
       });
       _stops = presence.stops;
-      final plan = _stops.isEmpty || drawnFor != mapsSetting.shown ? null : presence.plan ?? (sameTour ? _plan : null);
+      final plan = _stops.isEmpty || drawnFor != mapsSetting.shown ? null : presence.plan ?? (sameTour ? _plan : null) ?? _rideRoad;
       if (!listEquals(plan, _plan)) _plan = plan;
       _followRoad();
       if (!online) {
@@ -553,6 +553,15 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   /// Never derive progress or a driving instruction from the fallback
   /// straight-line estimate, a stale route or a missing GPS reading.
+  /// The server drew no road and the next stop is a drop-off: the one his client's price was counted on, which the client
+  /// reads too (5,4 km for the client was 3,1 km for the driver, seen on 29 December 2026).
+  List<RidePoint>? get _rideRoad {
+    final next = _stops.firstOrNull;
+    if (next == null || next.pickup) return null;
+    final way = _rides.where((r) => r.reservationId == next.reservationId && r.state == 'boarded').firstOrNull?.route;
+    return way == null || way.length < 2 ? null : way;
+  }
+
   double? get _roadLeft {
     final leg = _leg, road = _road, next = _stops.firstOrNull;
     final to = next?.point ?? _destination;
@@ -1232,7 +1241,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _message = null;
   });
 
-  String _minutes(int seconds) => seconds < 60 ? tr('moins d’une minute') : '${(seconds / 60).round()} min';
+  /// « 1 min » at least, as the driving bar says it.
+  String _minutes(int seconds) => '${math.max(1, (seconds / 60).round())} min';
 
   Widget _placeField(_Spot spot, TextEditingController controller, String label, IconData icon, RidePoint? chosen) =>
       TextField(
@@ -1456,7 +1466,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
             onPressed: _busy ? null : () => _answer(p, false), child: _answerLabel(tr('Refuser')))),
         const SizedBox(width: 10),
         Expanded(child: FilledButton(style: FilledButton.styleFrom(padding: _answerPadding, minimumSize: const Size(48, 51), textStyle: answerStyle,
-            backgroundColor: scheme.onSurface, foregroundColor: scheme.surface, shape: shape),
+            backgroundColor: scheme.primary, foregroundColor: scheme.onPrimary, shape: shape),
             onPressed: _busy ? null : () => _answer(p, true), child: _answerLabel(tr('Accepter')))),
       ]),
     ]);
@@ -1548,7 +1558,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     final compactOffer = toggleOffer && !expanded;
     // A phone lying down: the dashboard on the left, the map beside it.
     final lying = _following && media.size.width > media.size.height && media.size.height < 500;
-    final guidance = !_following || _panelOpen || _notice != null || (offer != null && media.size.height < 720)
+    final guidance = !_following || _panelOpen || (lying && _notice != null) || (offer != null && media.size.height < 720)
         ? null : _guidance(compact: media.size.height < 640);
     return PopScope(
       canPop: !(_following && _panelOpen) && !(toggleOffer && _offerExpanded == true),
@@ -1597,8 +1607,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
           // A temporary alert takes priority over the next stop, clear of the back arrow.
           if (guidance != null)
             Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
-                padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 14 : 70, 14, 14, 0), child: guidance))),
-          if (_following && _notice != null)
+                padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 14 : 70, 14, 14, 0), child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  guidance,
+                  // Under the next turn, never over it.
+                  if (_notice != null) Padding(padding: const EdgeInsets.only(top: 8), child: _noticeCard(scheme)),
+                ]))))
+          else if (_following && _notice != null)
             Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
                 padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0), child: _noticeCard(scheme)))),
           // In a browser the map is a page element that would take the touches meant for the panel over it.
@@ -1631,13 +1645,14 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 },
                 child: ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: media.size.height * 0.66, maxWidth: 640),
-                child: Material(
+                // A shadow over the map only: it also fell on the bar under the panel, as if the panel were cut there.
+                child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.vertical(top: Radius.circular(preview ? 26 : 22)),
+                    boxShadow: const [BoxShadow(color: Color(0x2E000000), blurRadius: 10, offset: Offset(0, -9))]), child: Material(
                   color: scheme.surface,
-                  elevation: 8,
                   borderRadius: BorderRadius.vertical(top: Radius.circular(preview ? 26 : 22)),
                   child: SafeArea(top: false, child: compactOffer
                       ? _fixedOffer(theme, offer, preview: true) : _panel(theme, drawn, tour, offer)),
-                ),
+                )),
               )))),
           ])),
         ],
@@ -1739,7 +1754,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       instruction: mapsSetting.shown == MapChoice.ouimoon
           ? _turnInstruction ?? (_onStreet == null ? instruction
               // The street under the wheels, not the client's address: said so.
-              : tr('{instruction} · tu es sur {street}', {'instruction': instruction, 'street': _onStreet}))
+              : tr('{instruction}. Tu es ici : {street}', {'instruction': instruction, 'street': _onStreet}))
           : instruction,
       muted: _tripMuted, compact: compact,
       onToggleSound: () => setState(() {
@@ -1773,7 +1788,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       floating: floating,
       progress: short || left == null || length == null || length <= 0 || left > length || ride?.state == 'awaiting_payment'
           ? null : 1 - left / length,
-      stop: stop, pickup: pickup, metres: metres, time: metres == null ? null : townTime(metres),
+      stop: stop, pickup: pickup, metres: metres, time: metres == null ? null : townTime(metres), estimated: left == null,
       waiting: ride?.state == 'driver_arrived' ? tr('Au point de départ') : null,
       busy: _busy,
       onOpen: () => _openPanel(true), onStop: _toggleFollow,
@@ -1844,7 +1859,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
             if (_online && !widget.stay.reachableHidden)
               Padding(key: const Key('site-devant'), padding: const EdgeInsets.only(top: 4), child: Text(
                   tr('Sur le site, garde Ouimoon devant toi, écran allumé : caché plus d’une minute (écran éteint, WhatsApp…), aucune course ne t’arrive.'),
-                  style: theme.textTheme.bodySmall)),
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
           ])),
           if (_online || _carrying)
             IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(() => _refreshNow(shares: true)), icon: const Icon(Icons.refresh)),

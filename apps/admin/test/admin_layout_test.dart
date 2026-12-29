@@ -105,7 +105,7 @@ void main() {
       await tester.pumpAndSettle();
     }
     // K103: the figures come first, the emergencies are said beside their title, and all that was here follows.
-    expect(find.textContaining('Solde d’Ouimoon').hitTestable(), findsOneWidget);
+    expect(find.textContaining('Solde de Ouimoon').hitTestable(), findsOneWidget);
     expect(find.text('2 urgences').hitTestable(), findsOneWidget);
     await reach(find.text('Clients actifs'));
     expect(tester.getSize(find.bySemanticsLabel('Clients actifs, aujourd’hui 4, hier 2')).height, greaterThanOrEqualTo(48));

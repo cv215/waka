@@ -47,13 +47,13 @@ void main() {
   });
 
   testWidgets('correction : le motif en mots, plus le code brut, et chaque élément sur sa ligne', (tester) async {
-    const details = 'Merci pour ton dossier. 2 éléments sont à reprendre avant de pouvoir le valider :\n'
-        '• Photo « Arrière avec plaque lisible » : plaque d’immatriculation illisible.\n'
-        '• Attestation d’assurance : date de validité dépassée.\n'
+    const details = 'Merci pour ton dossier. 2 éléments sont à reprendre avant de pouvoir le valider\u00a0:\n'
+        '• Photo «\u00a0Arrière avec plaque lisible\u00a0»\u00a0: plaque d’immatriculation illisible.\n'
+        '• Attestation d’assurance\u00a0: date de validité dépassée.\n'
         'Corrige-les dans l’application, puis renvoie ton dossier.';
     await show(tester, decision('request_correction', 'SEVERAL_ITEMS_TO_CORRECT', details));
     expect(find.text('Dernière décision'), findsOneWidget);
-    expect(find.text('Correction demandée – motif : Plusieurs éléments à reprendre'), findsOneWidget);
+    expect(find.text('Correction demandée – motif\u00a0: Plusieurs éléments à reprendre'), findsOneWidget);
     expect(find.textContaining('SEVERAL_ITEMS_TO_CORRECT'), findsNothing);
     expect(find.text(details), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -66,7 +66,7 @@ void main() {
     await show(tester, decision('refuse', 'VEHICLE_NOT_ELIGIBLE'));
     expect(find.text('Latest decision'), findsOneWidget);
     expect(find.text('Refused – reason: Vehicle not eligible'), findsOneWidget);
-    await show(tester, decision('approve', 'APPLICATION_COMPLETE', 'Bonne nouvelle : ton dossier est approuvé.'));
+    await show(tester, decision('approve', 'APPLICATION_COMPLETE', 'Bonne nouvelle\u00a0: ton dossier est approuvé.'));
     expect(find.text('Approved – reason: Application complete and compliant'), findsOneWidget);
   });
 

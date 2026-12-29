@@ -117,7 +117,7 @@ void main() {
     server.slow!.complete();
     await tester.pumpAndSettle();
     expect(_state(tester), startsWith('L’équipe Ouimoon est prévenue ('));
-    expect(_state(tester), endsWith('Elle n’a pas ta position : ton téléphone ne l’a pas donnée.'));
+    expect(_state(tester), endsWith('Elle n’a pas ta position\u00a0: ton téléphone ne l’a pas donnée.'));
     expect(find.textContaining('Ouimoon n’envoie pas de secours'), findsOneWidget);
     expect(find.textContaining('secours arrive'), findsNothing);
     // Closed and opened again: the same words, and no new touch.
@@ -138,7 +138,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(calls, ['113']);
-    expect(_state(tester), 'L’équipe Ouimoon n’est pas encore prévenue : pas de réponse. On réessaie tout seul. N’attends pas : appelle un des numéros ci-dessus.');
+    expect(_state(tester), 'L’équipe Ouimoon n’est pas encore prévenue\u00a0: pas de réponse. On réessaie tout seul. N’attends pas\u00a0: appelle un des numéros ci-dessus.');
     // Even with the sheet closed.
     await tester.tap(find.text('Fermer'));
     await tester.pump(const Duration(seconds: 2));
@@ -159,7 +159,7 @@ void main() {
     await tester.tap(find.byKey(const Key('prevenir-equipe')));
     for (final seconds in [0, 2, 5, 10, 20, 30]) { await tester.pump(Duration(seconds: seconds)); await tester.pump(); }
     expect(server.touches, hasLength(6));
-    expect(_state(tester), 'L’équipe Ouimoon n’est pas prévenue : pas de réponse. Appelle un des numéros ci-dessus, puis réessaie.');
+    expect(_state(tester), 'L’équipe Ouimoon n’est pas prévenue\u00a0: pas de réponse. Appelle un des numéros ci-dessus, puis réessaie.');
     await tester.tap(find.text('Réessayer de prévenir l’équipe'));
     await tester.pumpAndSettle();
     expect(server.touches, hasLength(7));
@@ -171,8 +171,8 @@ void main() {
   testWidgets('un refus du serveur ne se répète pas et ne dit jamais « prévenue »', (tester) async {
     for (final (problem, words) in const [
       (PhotoProblem(PhotoFailure.invalidResponse, 'REPORT_WINDOW_CLOSED'), null),
-      (PhotoProblem(PhotoFailure.notFound, 'RESOURCE_NOT_FOUND'), 'n’a pas été prévenue : ce trajet n’est plus en cours'),
-      (PhotoProblem(PhotoFailure.denied), 'n’est pas prévenue : tu n’es plus connecté'),
+      (PhotoProblem(PhotoFailure.notFound, 'RESOURCE_NOT_FOUND'), 'n’a pas été prévenue\u00a0: ce trajet n’est plus en cours'),
+      (PhotoProblem(PhotoFailure.denied), 'n’est pas prévenue\u00a0: tu n’es plus connecté'),
       (PhotoProblem(PhotoFailure.tooManyAttempts, 'TOO_MANY_REPORTS', Duration(minutes: 9)), 'Beaucoup d’appuis en peu de temps'),
     ]) {
       final (login, server) = await _signedIn(tester, _Client.new);
@@ -182,7 +182,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(minutes: 2));
       expect(server.touches, hasLength(1), reason: '${problem.code} ${problem.failure}');
-      expect(_state(tester), contains(words ?? 'n’a pas été prévenue : ce trajet n’est plus en cours'));
+      expect(_state(tester), contains(words ?? 'n’a pas été prévenue\u00a0: ce trajet n’est plus en cours'));
       expect(_state(tester), contains('appelle un des numéros ci-dessus'.substring(1)));
       await _close(tester, login);
     }

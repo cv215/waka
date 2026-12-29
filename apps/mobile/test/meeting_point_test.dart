@@ -105,7 +105,7 @@ void main() {
     await tester.tap(find.text('Proposer ce point'));
     await settle(tester);
     expect(server.meetingCalls.last, 'propose:{latitude: 3.8695, longitude: 11.5167}');
-    expect(find.text('Tu as proposé un autre point de rendez-vous (111 m) : ton chauffeur doit répondre.'), findsOneWidget);
+    expect(find.text('Tu as proposé un autre point de rendez-vous (111 m)\u00a0: ton chauffeur doit répondre.'), findsOneWidget);
   });
 
   testWidgets('trop loin du départ commandé : le refus du serveur est expliqué', (tester) async {
@@ -116,7 +116,7 @@ void main() {
     await tester.tap(find.text('Proposer ce point'));
     await settle(tester);
     expect(server.meetingCalls, hasLength(1));
-    expect(find.text('Ce point est à plus de 500 m du départ commandé : choisis-en un plus près.'), findsOneWidget);
+    expect(find.text('Ce point est à plus de 500 m du départ commandé\u00a0: choisis-en un plus près.'), findsOneWidget);
   });
 
   testWidgets('le chauffeur est au départ : plus de changement de point', (tester) async {

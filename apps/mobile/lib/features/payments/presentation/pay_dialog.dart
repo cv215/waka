@@ -109,13 +109,17 @@ class _PayDialogState extends State<PayDialog> {
   @override
   void initState() {
     super.initState();
-    if (!_topup) {
-      _run(() async {
-        final (session, client) = _context();
-        final wallet = await _gateway.wallet(session, client);
-        if (mounted) setState(() => _wallet = wallet);
-      });
-    }
+    _readPockets();
+  }
+
+  /// Read again each time the choice comes back: money that arrived while a payment was waiting can be chosen.
+  void _readPockets() {
+    if (_topup) return;
+    _run(() async {
+      final (session, client) = _context();
+      final wallet = await _gateway.wallet(session, client);
+      if (mounted) setState(() => _wallet = wallet);
+    });
   }
 
   @override
@@ -176,6 +180,7 @@ class _PayDialogState extends State<PayDialog> {
       _openedFor = null;
       _pageShut = false;
     });
+    _readPockets();
   }
 
   /// [auto]: asked by the timer, not by the payer's touch.
@@ -247,8 +252,10 @@ class _PayDialogState extends State<PayDialog> {
   @override
   Widget build(BuildContext context) {
     final payment = _payment, wallet = _wallet;
-    Widget choice(String value, String label) => RadioListTile<String>(value: value, title: Text(label), contentPadding: EdgeInsets.zero,
-        visualDensity: const VisualDensity(vertical: -2));
+    // A pocket that cannot pay the whole amount is said so, and never chosen for nothing.
+    Widget choice(String value, String label, {int? holds}) => RadioListTile<String>(value: value, title: Text(label), contentPadding: EdgeInsets.zero,
+        enabled: holds == null || holds >= widget.amountXaf, visualDensity: const VisualDensity(vertical: -2),
+        subtitle: holds == null || holds >= widget.amountXaf ? null : Text(tr('Pas assez pour ce paiement')));
     return AlertDialog(
       title: Text(payment?.state == 'succeeded' && (payment!.applied || _topup)
           ? _topup ? tr('Recharge faite') : tr('C’est payé') : widget.title ?? tr('Payer')),
@@ -269,9 +276,9 @@ class _PayDialogState extends State<PayDialog> {
                     maxLength: 16, decoration: InputDecoration(labelText: tr('Numéro qui paie'), hintText: '6XX XX XX XX', counterText: ''))),
               if (!_topup) ...[
                 choice('credit', wallet == null ? tr('Mon crédit Ouimoon')
-                    : tr('Mon crédit Ouimoon ({creditXaf} F)', {'creditXaf': wallet.creditXaf})),
+                    : tr('Mon crédit Ouimoon ({creditXaf} F)', {'creditXaf': wallet.creditXaf}), holds: wallet?.creditXaf),
                 choice('earnings', wallet == null ? tr('Mes gains')
-                    : tr('Mes gains ({earningsXaf} F)', {'earningsXaf': wallet.earningsXaf})),
+                    : tr('Mes gains ({earningsXaf} F)', {'earningsXaf': wallet.earningsXaf}), holds: wallet?.earningsXaf),
               ],
             ]),
           ),
@@ -288,6 +295,8 @@ class _PayDialogState extends State<PayDialog> {
           'failed' => Outcome.bad,
           _ => Outcome.waiting,
         })),
+        if (payment != null && payment.pending) Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text(tr('Fermer cette fenêtre n’annule pas le paiement.'), style: Theme.of(context).textTheme.bodySmall)),
         if (payment != null && payment.pending && !_topup && _canGiveUp) ...[
           Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Rien ne vient ? Tu peux payer autrement. Si les deux paiements sont confirmés, un seul paie : l’argent de l’autre ira dans ton crédit Ouimoon.'),
               style: Theme.of(context).textTheme.bodySmall)),

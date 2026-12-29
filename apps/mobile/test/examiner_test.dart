@@ -92,7 +92,7 @@ void main() {
     expect(rideMessage(PhotoFailure.denied), 'La session est refusée. Reconnecte-toi.');
     examinerNotice.value = const ExaminerNotice();
     addTearDown(() => examinerNotice.value = null);
-    expect(rideMessage(PhotoFailure.denied), 'Compte d’examen : ici, seule la course simulée du chauffeur fonctionne.');
+    expect(rideMessage(PhotoFailure.denied), 'Compte d’examen\u00a0: ici, seule la course simulée du chauffeur fonctionne.');
   });
 
   test('une course entière : demande, paiement, code du client, arrivée, et la part à 85 %', () async {
@@ -203,7 +203,7 @@ void main() {
               const SizedBox.expand()),
     ));
     await settle(tester);
-    expect(find.text('Démonstration : course simulée, sans argent réel'), findsOneWidget);
+    expect(find.text('Démonstration\u00a0: course simulée, sans argent réel'), findsOneWidget);
     Future<void> later(int seconds) async {
       now = now.add(Duration(seconds: seconds));
       await tester.tap(find.byTooltip('Actualiser'));
@@ -218,7 +218,7 @@ void main() {
     await openDrivingPanel(tester);
     await later(6);
     final code = examinerNotice.value!.code!;
-    expect(find.text('Démonstration : le code du client est ${code.substring(0, 3)} ${code.substring(3)}'), findsOneWidget);
+    expect(find.text('Démonstration\u00a0: le code du client est ${code.substring(0, 3)} ${code.substring(3)}'), findsOneWidget);
     await tester.tap(find.text('Je suis arrivé au départ'));
     await settle(tester);
     await tester.tap(find.text('Écrire le code du client'));
@@ -228,9 +228,9 @@ void main() {
     await tester.tap(find.text('Terminer la course'));
     await settle(tester);
     // Short on purpose: ended where the examiner stands, without the question about a far arrival.
-    expect(find.text('Terminer loin de l’arrivée ?'), findsNothing);
-    expect(find.textContaining('Course terminée : ta part est dans tes gains.'), findsOneWidget);
-    expect(find.text('Démonstration : course simulée, sans argent réel'), findsOneWidget);
+    expect(find.text('Terminer loin de l’arrivée\u00a0?'), findsNothing);
+    expect(find.textContaining('Course terminée\u00a0: ta part est dans tes gains.'), findsOneWidget);
+    expect(find.text('Démonstration\u00a0: course simulée, sans argent réel'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     login.dispose();

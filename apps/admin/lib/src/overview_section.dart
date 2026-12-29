@@ -460,7 +460,7 @@ class _Standing extends StatelessWidget {
     ]);
     final own = MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text.rich(TextSpan(children: [
-        TextSpan(text: 'Solde d’Ouimoon', style: text.labelMedium?.copyWith(color: AdminColors.soft)),
+        TextSpan(text: 'Solde de Ouimoon', style: text.labelMedium?.copyWith(color: AdminColors.soft)),
         TextSpan(text: '  avant les frais de SasPay', style: text.bodySmall),
       ])),
       const SizedBox(height: 1),
@@ -507,10 +507,10 @@ class _Explanations extends StatelessWidget {
     ('Places de voyage', 'les passagers montés à bord d’un voyage entre villes.'),
   ];
   static const _money = [
-    ('Solde d’Ouimoon', 'les commissions et les frais gagnés depuis l’ouverture, moins les offres et les bonus donnés. '
+    ('Solde de Ouimoon', 'les commissions et les frais gagnés depuis l’ouverture, moins les offres et les bonus donnés. '
         'Ce que SasPay prend sur chaque paiement et chaque retrait n’en est pas encore retiré.'),
     ('Gardé pour les clients et chauffeurs', 'les crédits, les gains et les paiements en cours. Cet argent ne t’appartient pas.'),
-    ('Au total chez SasPay', 'les deux ensemble, d’après les comptes d’Ouimoon. Les frais pris par SasPay n’y sont pas déduits.'),
+    ('Au total chez SasPay', 'les deux ensemble, d’après les comptes de Ouimoon. Les frais pris par SasPay n’y sont pas déduits.'),
     ('Argent reçu', 'les paiements Mobile Money vraiment arrivés. Un trajet payé avec du crédit n’est pas compté une deuxième fois.'),
     ('Gagné par Ouimoon', 'les commissions et les frais de la période, moins les offres et les bonus.'),
     ('Retraits envoyés', 'l’argent vraiment parti vers le Mobile Money des clients et des chauffeurs.'),

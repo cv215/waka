@@ -55,7 +55,7 @@ class WelcomeServer extends SignUpGateway implements WelcomeGateway, ReferralGat
   }
 }
 
-final _question = find.text('Comment as-tu connu Ouimoon ?');
+final _question = find.text('Comment as-tu connu Ouimoon\u00a0?');
 final _codeField = find.byKey(const Key('invitation-code'));
 final _map = find.text('carte de Paul Etoa');
 
@@ -117,7 +117,7 @@ void main() {
     expect(_question, findsOneWidget);
     expect(_map, findsNothing);
     await _tap(tester, find.text('Continuer'));
-    expect(find.text('Choisis une réponse, ou touche « Passer ».'), findsOneWidget);
+    expect(find.text('Choisis une réponse, ou touche «\u00a0Passer\u00a0».'), findsOneWidget);
     await _tap(tester, find.text('Un proche'));
     await _tap(tester, find.text('Continuer'));
     expect(server.calls, ['answer:FRIEND']);

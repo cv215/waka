@@ -87,7 +87,7 @@ Future<LinkFixture> _ride(WidgetTester tester, RidePoint from, RidePoint to, {vo
   addTearDown(() => tester.pumpWidget(const SizedBox()));
   await tester.pumpWidget(MaterialApp(home: _Home(login: login, from: from)));
   await settle(tester);
-  await tester.tap(find.text('Où vas-tu ?'));
+  await tester.tap(find.text('Où vas-tu\u00a0?'));
   await settle(tester);
   await tester.tap(find.text('Choisir sur la carte'));
   await settle(tester);
@@ -173,7 +173,7 @@ void main() {
     expect(find.text(rideMessage(PhotoFailure.distanceOutOfRange)), findsOneWidget);
     expect(find.text('Yaoundé → Douala'), findsOneWidget);
     expect(find.text('Entre les villes les plus proches'), findsNothing);
-    expect(find.text('Prochain départ : Demain, 06:00 · 5 001\u00a0F la place'), findsOneWidget);
+    expect(find.text('Prochain départ\u00a0: Demain, 06:00 · 5 001\u00a0F la place'), findsOneWidget);
     expect(server.reads, 2, reason: 'the Voyages tab at opening, then this route once');
     await tester.tap(_open);
     await settle(tester);

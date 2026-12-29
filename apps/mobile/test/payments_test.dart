@@ -236,9 +236,9 @@ void main() {
     final wallet = WalletView.parse({'creditXaf': 2000, 'earningsXaf': -800, 'lines': [
       {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': -800, 'kind': 'other'}]});
     expect(wallet.earningsXaf, -800);
-    expect(walletDebtText(wallet), 'Tes gains sont négatifs : tes prochaines courses les remettent à zéro.');
+    expect(walletDebtText(wallet), 'Tes gains sont négatifs\u00a0: tes prochaines courses les remettent à zéro.');
     expect(walletDebtText(WalletView.parse({'creditXaf': -300, 'earningsXaf': 0, 'lines': const []})),
-        'Ton crédit est négatif : une recharge le remet à zéro.');
+        'Ton crédit est négatif\u00a0: une recharge le remet à zéro.');
     expect(walletDebtText(WalletView.parse({'creditXaf': 0, 'earningsXaf': 0, 'lines': const []})), isEmpty);
     for (final bad in [-100000001, 100000001, 1.5, '-800', null]) {
       expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': bad, 'lines': const []}), throwsA(isA<PhotoProblem>()),
@@ -250,7 +250,7 @@ void main() {
       (tester) async {
     final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: -800);
     expect(find.text('-800\u00a0F'), findsOneWidget);
-    expect(find.text('Tes gains sont négatifs : tes prochaines courses les remettent à zéro.'), findsOneWidget);
+    expect(find.text('Tes gains sont négatifs\u00a0: tes prochaines courses les remettent à zéro.'), findsOneWidget);
     expect(tester.widget<ButtonStyleButton>(find.ancestor(of: find.text('Retirer'),
         matching: find.byWidgetPredicate((w) => w is ButtonStyleButton))).onPressed, isNotNull,
         reason: 'the credit of 2 000\u00a0F can still be withdrawn');
@@ -290,11 +290,11 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: WalletPage(login: login, pollEvery: null)));
     await settle(tester);
     final bonus = find.widgetWithText(ListTile, 'Bonus de parrainage · gains');
-    expect(find.descendant(of: bonus, matching: find.text('5 déc. 2026')), findsOneWidget,
+    expect(find.descendant(of: bonus, matching: find.text('5 déc.')), findsOneWidget,
         reason: 'the day alone, never « 00:00 », and the Douala day whatever the zone of the phone running the test');
     final deposit = find.widgetWithText(ListTile, 'Recharge · crédit');
     final here = topUp.toLocal();
-    expect(find.descendant(of: deposit, matching: find.text('${here.day} déc. 2026 à ${here.toString().substring(11, 16)}')), findsOneWidget);
+    expect(find.descendant(of: deposit, matching: find.text('${here.day} déc. à ${here.toString().substring(11, 16)}')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -308,15 +308,15 @@ void main() {
       {'at': iso(at), 'pocket': 'credit', 'amountXaf': 280, 'kind': 'settlement'},
     ];
     addTearDown(() => appLanguage.value = AppLanguage.fr);
-    for (final (language, gain, refund, month) in const [(AppLanguage.fr, 'Gain d’un trajet', 'Remboursement · crédit', 'déc.'),
-        (AppLanguage.en, 'Trip earnings', 'Refund · credit', 'Dec')]) {
+    for (final (language, gain, refund, day) in const [(AppLanguage.fr, 'Gain d’un trajet', 'Remboursement · crédit', '16 déc. à '),
+        (AppLanguage.en, 'Trip earnings', 'Refund · credit', '16 Dec at ')]) {
       appLanguage.value = language;
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(MaterialApp(home: WalletPage(login: login, pollEvery: null)));
       await settle(tester);
       expect(find.descendant(of: find.widgetWithText(ListTile, gain), matching: find.text('+252\u00a0F')), findsOneWidget);
       expect(find.descendant(of: find.widgetWithText(ListTile, refund), matching: find.text('+280\u00a0F')), findsOneWidget);
-      expect(find.textContaining('16 $month 2026'), findsNWidgets(2), reason: 'a date people read, not 2026-12-16');
+      expect(find.textContaining(day), findsNWidgets(2), reason: 'a date people read, not 2026-12-16');
     }
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -364,7 +364,7 @@ void main() {
     expect(find.textContaining('Confirme le paiement de 5 000\u00a0F sur ton téléphone'), findsOneWidget);
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5 000\u00a0F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(find.text('Recharge reçue\u00a0: 5 000\u00a0F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     await tester.tap(find.text('Fermer'));
     await settle(tester);
     expect(find.text('7 000\u00a0F'), findsOneWidget);
@@ -387,7 +387,7 @@ void main() {
     expect(opened, hasLength(2));
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5 000\u00a0F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(find.text('Recharge reçue\u00a0: 5 000\u00a0F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     expect(find.text('Ouvrir la page de paiement'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -408,7 +408,7 @@ void main() {
     expect(find.textContaining('MoneyFusion'), findsNothing);
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5 000\u00a0F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(find.text('Recharge reçue\u00a0: 5 000\u00a0F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -427,7 +427,7 @@ void main() {
     }
     await tester.pump(const Duration(seconds: 4));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5 000\u00a0F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(find.text('Recharge reçue\u00a0: 5 000\u00a0F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     expect(gateway.calls.where((c) => c.startsWith('check:')), hasLength(3));
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -509,7 +509,7 @@ void main() {
     gateway.failedChecks = 0;
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5 000\u00a0F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(find.text('Recharge reçue\u00a0: 5 000\u00a0F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -645,7 +645,7 @@ void main() {
     gateway.lostWallets = 1;
     await tryWithdrawal(tester);
     expect(find.textContaining('Retrait de 2 000\u00a0F en cours'), findsOneWidget);
-    expect(find.textContaining('Le solde affiché n’est pas encore à jour : touche la flèche en haut à droite.'), findsOneWidget);
+    expect(find.textContaining('Le solde affiché n’est pas encore à jour\u00a0: touche la flèche en haut à droite.'), findsOneWidget);
     expect(find.textContaining('sans double paiement'), findsNothing, reason: 'a new try would be a second withdrawal');
     expect(find.text('5 000\u00a0F'), findsOneWidget);
     // Still no network: the withdrawal stays said, and nothing speaks of sending it again.
@@ -708,31 +708,31 @@ void main() {
     }
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
     await refused('', 'Écris la somme à retirer, entre 2 000 et 200 000\u00a0F.');
-    await refused('500', 'Le minimum est de 2 000\u00a0F : écris une somme plus grande.');
-    await refused('1999', 'Le minimum est de 2 000\u00a0F : écris une somme plus grande.');
+    await refused('500', 'Le minimum est de 2 000\u00a0F\u00a0: écris une somme plus grande.');
+    await refused('1999', 'Le minimum est de 2 000\u00a0F\u00a0: écris une somme plus grande.');
     await refused('200001', 'Le maximum est de 200 000\u00a0F par retrait.');
-    await refused('5001', 'Cette poche contient 5 000\u00a0F : écris une somme plus petite.');
+    await refused('5001', 'Cette poche contient 5 000\u00a0F\u00a0: écris une somme plus petite.');
 
     await tester.enterText(amount, '2000');
     await tester.pump();
-    expect(find.text('Tu reçois 1 853\u00a0F · frais compris : 147\u00a0F'), findsOneWidget);
+    expect(find.text('Tu reçois 1 853\u00a0F · frais compris\u00a0: 147\u00a0F'), findsOneWidget);
     expect(find.textContaining('2 000\u00a0F coûtent 147\u00a0F de frais'), findsOneWidget);
     expect(find.textContaining('Un seul gros retrait coûte moins cher que plusieurs petits'), findsOneWidget);
     await tester.tap(find.text(operatorLabels['cm.orange']!));
     await tester.pump();
-    expect(find.text('Tu reçois 1 871\u00a0F · frais compris : 129\u00a0F'), findsOneWidget);
+    expect(find.text('Tu reçois 1 871\u00a0F · frais compris\u00a0: 129\u00a0F'), findsOneWidget);
     await tester.tap(find.text(operatorLabels['cm.mtn']!));
     await tester.pump();
     await tester.tap(find.textContaining('Mon crédit (2 000\u00a0F)'));
     await tester.pump();
-    expect(find.text('Tu reçois 1 779\u00a0F · frais compris : 221\u00a0F'), findsOneWidget, reason: 'the credit also pays back the deposit fee');
+    expect(find.text('Tu reçois 1 779\u00a0F · frais compris\u00a0: 221\u00a0F'), findsOneWidget, reason: 'the credit also pays back the deposit fee');
     expect(find.textContaining('Le crédit sert à payer tes courses sans aucun frais'), findsOneWidget);
     expect(gateway.calls.where((call) => call.startsWith('withdraw')), isEmpty);
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
     expect(gateway.calls.last, 'withdraw:credit:2000:cm.mtn:+237600000000', reason: 'a pocket of 2 000\u00a0F can be emptied');
     expect(gateway.credit, 0);
-    expect(find.textContaining('Retrait de 2 000\u00a0F en cours : tu reçois 1 779\u00a0F (221\u00a0F de frais)'), findsOneWidget);
+    expect(find.textContaining('Retrait de 2 000\u00a0F en cours\u00a0: tu reçois 1 779\u00a0F (221\u00a0F de frais)'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -749,16 +749,16 @@ void main() {
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await tester.pumpAndSettle();
-    expect(find.text('Le minimum est de 600\u00a0F : écris une somme plus grande.'), findsOneWidget);
+    expect(find.text('Le minimum est de 600\u00a0F\u00a0: écris une somme plus grande.'), findsOneWidget);
     expect(find.textContaining('600\u00a0F coûtent 113\u00a0F de frais'), findsOneWidget);
     // He raises it while this window is open: refused with the reason, nothing leaves, and the next window shows his.
     gateway.raisedTo = 1000;
     await tester.enterText(amount, '600');
     await tester.pump();
-    expect(find.text('Tu reçois 487\u00a0F · frais compris : 113\u00a0F'), findsOneWidget);
+    expect(find.text('Tu reçois 487\u00a0F · frais compris\u00a0: 113\u00a0F'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
-    expect(find.text('Cette somme est sous le minimum de retrait. Rien n’est parti : ton argent est toujours là.'), findsOneWidget);
+    expect(find.text('Cette somme est sous le minimum de retrait. Rien n’est parti\u00a0: ton argent est toujours là.'), findsOneWidget);
     expect(gateway.earnings, 1200);
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
@@ -817,7 +817,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
       await tester.pumpAndSettle();
-      final reason = find.text('Le minimum est de 2 000\u00a0F : écris une somme plus grande.');
+      final reason = find.text('Le minimum est de 2 000\u00a0F\u00a0: écris une somme plus grande.');
       expect(tester.takeException(), isNull, reason: 'nothing overflows, keyboard still there');
       expect(tester.getRect(reason).top, inInclusiveRange(0, size.height - keyboard), reason: 'already in view above the keyboard');
       expect(tester.testTextInput.isVisible, isFalse, reason: 'the button closes the keyboard');
@@ -850,13 +850,13 @@ void main() {
       await settle(tester);
       await tester.pumpAndSettle();
       expect(find.text('Retrait non envoyé').hitTestable(), findsOneWidget);
-      expect(find.textContaining('Tes 2 000\u00a0F sont revenus dans Ouimoon, frais compris : tu n’as rien perdu.').hitTestable(), findsOneWidget);
+      expect(find.textContaining('Tes 2 000\u00a0F sont revenus dans Ouimoon, frais compris\u00a0: tu n’as rien perdu.').hitTestable(), findsOneWidget);
       expect(find.textContaining(operatorLabels['cm.orange']!), findsWidgets);
       expect(tester.takeException(), isNull, reason: 'nothing overflows');
       await tester.tap(find.text('J’ai compris'));
       await tester.pumpAndSettle();
       expect(find.text('Retrait non envoyé'), findsNothing);
-      final line = find.text('Le retrait a échoué : 2 000\u00a0F ont été rendus, frais compris.');
+      final line = find.text('Le retrait a échoué\u00a0: 2 000\u00a0F ont été rendus, frais compris.');
       expect(line, findsOneWidget, reason: 'the page keeps it');
       expect(tester.widget<Text>(line).style?.color, Theme.of(tester.element(line)).colorScheme.error);
       expect(gateway.calls.where((call) => call.startsWith('withdraw')), hasLength(1), reason: 'never sent twice by itself');
@@ -916,14 +916,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Payer'));
     await settle(tester);
-    expect(find.text('Montant : 12 000\u00a0F'), findsOneWidget);
-    await tester.tap(find.textContaining('Mon crédit Ouimoon (2 000\u00a0F)'));
+    expect(find.text('Montant\u00a0: 12 000\u00a0F'), findsOneWidget);
+    // The credit holds 2 000 F: said at once, and never chosen for nothing.
+    expect(find.text('Pas assez pour ce paiement'), findsOneWidget);
+    bool? chosen(String pocket) => tester.widget<RadioListTile<String>>(find.ancestor(of: find.textContaining(pocket),
+        matching: find.byType(RadioListTile<String>))).enabled;
+    expect(chosen('Mon crédit Ouimoon (2 000\u00a0F)'), isFalse);
+    expect(chosen('Mes gains (20 000\u00a0F)'), isNot(isFalse));
+    // Spent elsewhere in the meantime: the server still has the last word.
+    gateway.earnings = 500;
+    await tester.tap(find.textContaining('Mes gains (20 000\u00a0F)'));
     await tester.pump();
     await tester.tap(find.text('Payer 12 000\u00a0F'));
     await settle(tester);
     expect(find.text('Le solde de cette poche ne suffit pas.'), findsOneWidget);
-    await tester.tap(find.textContaining('Mes gains (20 000\u00a0F)'));
-    await tester.pump();
+    gateway.earnings = 20000;
     await tester.tap(find.text('Payer 12 000\u00a0F'));
     await settle(tester);
     expect(gateway.calls.last, 'pay:voyage:earnings:-:-');
@@ -949,6 +956,7 @@ void main() {
     await payByMtn();
     expect(find.textContaining('Confirme le paiement de 12 000\u00a0F sur ton téléphone'), findsOneWidget);
     expect(find.textContaining('Un paiement était déjà en cours'), findsNothing);
+    expect(find.text('Fermer cette fenêtre n’annule pas le paiement.'), findsOneWidget, reason: 'true: found again below');
     await tester.tap(find.text('Fermer'));
     await settle(tester);
     // The payer closed the window before confirming on the phone, then opens it again.
@@ -991,7 +999,7 @@ void main() {
     expect(find.textContaining('Confirme le paiement de 12 000\u00a0F'), findsOneWidget);
     expect(find.text('Payer autrement'), findsNothing, reason: 'time first for the operator\'s request to reach the phone');
     await tester.pump(const Duration(seconds: 31));
-    expect(find.textContaining('Rien ne vient ? Tu peux payer autrement'), findsOneWidget);
+    expect(find.textContaining('Rien ne vient\u00a0? Tu peux payer autrement'), findsOneWidget);
     expect(find.textContaining('l’argent de l’autre ira dans ton crédit Ouimoon'), findsOneWidget);
     final stuck = gateway.keys.single;
     expect(gateway.replaced.single, isNull);
@@ -1022,10 +1030,10 @@ void main() {
     expect(gateway.replaced.last, orange);
     expect(gateway.payments, hasLength(2), reason: 'nobody else is asked to pay');
     expect(find.textContaining('Mobile Money a déjà été sollicité'), findsOneWidget);
-    // Found already waiting: the way out shows at once.
+    // Found already waiting: the way out shows at once; the pockets are read again, with what arrived meanwhile.
+    gateway.credit = 20000;
     await tester.tap(find.text('Payer autrement'));
     await settle(tester);
-    gateway.credit = 20000;
     await tester.tap(find.textContaining('Mon crédit Ouimoon'));
     await tester.pump();
     await tester.tap(find.text('Payer 12 000\u00a0F'));
@@ -1078,7 +1086,7 @@ void main() {
     gateway.frozen.add(second);
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.textContaining('Ce paiement n’a pas servi : le service était déjà payé'), findsOneWidget);
+    expect(find.textContaining('Ce paiement n’a pas servi\u00a0: le service était déjà payé'), findsOneWidget);
     expect(find.textContaining('Paiement reçu après le délai'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();

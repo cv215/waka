@@ -35,9 +35,9 @@ class _Told extends RideFixture implements NotificationGateway {
   Future<void> sendTrialNotification(LoginSession session, String client, String token) async {}
 }
 
-const _locked = 'Tu peux verrouiller ton téléphone : on te prévient dès qu’un chauffeur accepte.';
+const _locked = 'Tu peux verrouiller ton téléphone\u00a0: on te prévient dès qu’un chauffeur accepte.';
 const _offer = 'On peut te prévenir dès qu’un chauffeur accepte, même téléphone verrouillé.';
-const _stay = 'Garde Ouimoon ouvert : dès qu’un chauffeur accepte, tu as 3 minutes pour payer.';
+const _stay = 'Garde Ouimoon ouvert\u00a0: dès qu’un chauffeur accepte, tu as 3 minutes pour payer.';
 
 Future<_Told> _searching(WidgetTester tester, PhoneFixture phone, {void Function(_Told)? before}) async {
   tester.view.physicalSize = const Size(360, 640);

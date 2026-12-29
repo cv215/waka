@@ -104,7 +104,7 @@ void main() {
     expect(find.text('Argent gardé'), findsNothing);
   });
 
-  for (final (state, text) in [('riding', 'Payé à ton chauffeur à la fin de la course.'), ('disputed', 'Bloqué par un signalement. L’assistance étudie, puis décide : remboursé ou payé au chauffeur.'),
+  for (final (state, text) in [('riding', 'Payé à ton chauffeur à la fin de la course.'), ('disputed', 'Bloqué par un signalement. L’assistance étudie, puis décide\u00a0: remboursé ou payé au chauffeur.'),
       ('leaving', 'Va être payé à ton chauffeur.')]) {
     testWidgets('chaque moment a ses mots : $state', (tester) async {
       await _open(tester, (login) => WalletPage(login: login), before: (s) => s.items = [_item(state: state)]);
@@ -113,7 +113,7 @@ void main() {
     });
   }
 
-  for (final (state, text) in [('leaving', 'Va être payé à ton chauffeur, sauf si tu signales un problème.'), ('disputed', 'Bloqué par un signalement. L’assistance étudie, puis décide : remboursé ou payé au chauffeur.')]) {
+  for (final (state, text) in [('leaving', 'Va être payé à ton chauffeur, sauf si tu signales un problème.'), ('disputed', 'Bloqué par un signalement. L’assistance étudie, puis décide\u00a0: remboursé ou payé au chauffeur.')]) {
     testWidgets('une place de voyage après l’arrivée prévue : $state', (tester) async {
       await _open(tester, (login) => WalletPage(login: login), before: (s) => s.items = [_item(kind: 'voyage', xaf: 6000, state: state)]);
       expect(find.text(text), findsOneWidget);
@@ -137,7 +137,7 @@ void main() {
       s.items = [_item(state: 'asked')];
       s.rows = [_asked()];
     });
-    expect(find.text('Attend ta réponse : es-tu bien arrivé ?'), findsOneWidget);
+    expect(find.text('Attend ta réponse\u00a0: es-tu bien arrivé\u00a0?'), findsOneWidget);
     await tester.ensureVisible(find.text('Répondre'));
     await tester.tap(find.text('Répondre'));
     await settle(tester);
@@ -157,7 +157,7 @@ void main() {
     await tester.ensureVisible(find.text('Répondre'));
     await tester.tap(find.text('Répondre'));
     await settle(tester);
-    expect(find.text('Es-tu bien arrivé ?'), findsNothing);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
     expect(find.textContaining('connexion'), findsWidgets);
     expect(find.text('Argent gardé'), findsOneWidget);
   });
@@ -173,7 +173,7 @@ void main() {
     await settle(tester);
   });
 
-  const unread = 'Argent gardé : pas pu être lu. Touche la flèche en haut à droite.';
+  const unread = 'Argent gardé\u00a0: pas pu être lu. Touche la flèche en haut à droite.';
 
   testWidgets('une première lecture perdue se dit : un crédit plus bas ne reste pas sans explication', (tester) async {
     final (_, server) = await _open(tester, (login) => WalletPage(login: login), before: (s) { s.items = [_item()]; s.lost = true; });

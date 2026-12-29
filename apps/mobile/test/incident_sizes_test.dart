@@ -181,7 +181,7 @@ void main() {
       expect(problem?.code, 'TEXT_TOO_LONG');
       for (final payment in [false, true]) {
         expect(incidentRefusalText(problem!, payment: payment),
-            'Message trop long : 1\u202f000 caractères au plus (moins avec des émojis).', reason: 'payment $payment');
+            'Message trop long\u00a0: 1\u202f000 caractères au plus (moins avec des émojis).', reason: 'payment $payment');
       }
     }
   }));

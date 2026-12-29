@@ -101,7 +101,7 @@ void main() {
     await tester.runAsync(() async => gateway.gate.complete());
     await tester.pump();
     await tester.pump();
-    expect(find.text('Messages pas encore lus : nouvel essai dans un instant…'), findsOneWidget);
+    expect(find.text('Messages pas encore lus\u00a0: nouvel essai dans un instant…'), findsOneWidget);
     expect(find.textContaining('Écris à ton chauffeur'), findsNothing);
     expect(tester.takeException(), isNull);
   });

@@ -137,7 +137,7 @@ void main() {
     final (_, server, opened) = await _open(tester, (s) => s.withdrawal = {'reasonCode': 'PLAINTES_REPETEES', 'category': 'private',
         'withdrawnAt': '2026-12-13T09:30:00Z'});
     expect(find.text('Autorisation retirée'), findsOneWidget);
-    expect(find.text('Motif : Plaintes répétées de clients'), findsOneWidget);
+    expect(find.text('Motif\u00a0: Plaintes répétées de clients'), findsOneWidget);
     expect(find.text('Ou choisis un autre type de chauffeur pour ton nouveau dossier.'), findsOneWidget);
     expect(find.text('Taxi'), findsOneWidget, reason: 'the other type stays possible');
     await tester.tap(find.text('Déposer un nouveau dossier'));
@@ -153,7 +153,7 @@ void main() {
     final (_, server, opened) = await _open(tester, make: RefusalFixture.new, (s) =>
         refusedWith(s, _refused('VEHICLE_NOT_ELIGIBLE', details: 'Le véhicule a plus de quinze ans.')));
     expect(find.text('Dossier refusé'), findsOneWidget);
-    expect(find.text('Motif : Véhicule non éligible'), findsOneWidget);
+    expect(find.text('Motif\u00a0: Véhicule non éligible'), findsOneWidget);
     expect(find.text('Le véhicule a plus de quinze ans.'), findsOneWidget);
     expect(find.text('Tu peux déposer un nouveau dossier avec un autre véhicule.'), findsOneWidget);
     expect(find.text('assistance@ouimoon.com'), findsOneWidget);
@@ -168,9 +168,9 @@ void main() {
 
   testWidgets('motif saisi à la main par l’agent : « Autre motif », jamais le code', (tester) async {
     await _open(tester, make: RefusalFixture.new, (s) => refusedWith(s, _refused('TROP_DE_KILOMETRES')));
-    expect(find.text('Motif : Autre motif'), findsOneWidget);
+    expect(find.text('Motif\u00a0: Autre motif'), findsOneWidget);
     expect(find.textContaining('KILOMETRES'), findsNothing);
-    expect(find.text('Corrige ce qui est indiqué, puis dépose un nouveau dossier : un agent l’examinera.'), findsOneWidget);
+    expect(find.text('Corrige ce qui est indiqué, puis dépose un nouveau dossier\u00a0: un agent l’examinera.'), findsOneWidget);
   });
 
   testWidgets('changement de situation refusé : le chauffeur approuvé le lit et garde son profil', (tester) async {
@@ -206,7 +206,7 @@ void main() {
     await tester.tap(find.text('Réessayer'));
     await settle(tester);
     expect(find.textContaining('sa décision n’a pas pu être lue'), findsNothing);
-    expect(find.text('Motif : Pièce non conforme'), findsOneWidget);
+    expect(find.text('Motif\u00a0: Pièce non conforme'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await _open(tester, make: RefusalFixture.new, (s) => (s as RefusalFixture).failure = PhotoFailure.notFound);
     expect(find.textContaining('sa décision n’a pas pu être lue'), findsNothing);
@@ -230,7 +230,7 @@ void main() {
     expect(opened, ['taxi']);
     await tester.pumpWidget(MaterialApp(home: DriverApplicationPage(flow: login)));
     await settle(tester);
-    expect(find.text('Un agent demande une correction : Éléments manquants'), findsOneWidget);
+    expect(find.text('Un agent demande une correction\u00a0: Éléments manquants'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -264,11 +264,11 @@ void main() {
       s.fileCategory = 'taxi';
       s.fileState = 'draft';
     });
-    expect(find.text('Tu t’es trompé de type ?'), findsOneWidget);
+    expect(find.text('Tu t’es trompé de type\u00a0?'), findsOneWidget);
     expect(find.text('Particulier'), findsOneWidget);
     await tester.tap(find.text('Particulier'));
     await settle(tester);
-    expect(find.text('Plutôt chauffeur particulier ?'), findsOneWidget);
+    expect(find.text('Plutôt chauffeur particulier\u00a0?'), findsOneWidget);
     await tester.tap(find.text('Devenir particulier'));
     await settle(tester);
     expect(server.switched, ['private']);
@@ -282,7 +282,7 @@ void main() {
       s.fileCategory = 'taxi';
       s.fileState = 'submitted';
     });
-    expect(find.text('Tu t’es trompé de type ?'), findsNothing);
+    expect(find.text('Tu t’es trompé de type\u00a0?'), findsNothing);
     expect(find.text('Particulier'), findsNothing);
   });
 
@@ -296,7 +296,7 @@ void main() {
     expect(find.text('Chauffeur taxi'), findsOneWidget);
     expect(find.text('Approuvé'), findsOneWidget);
     expect(find.text('Taxi'), findsNothing, reason: 'one profile at a time: no second card');
-    await tester.tap(find.text('Changer de situation : devenir particulier'));
+    await tester.tap(find.text('Changer de situation\u00a0: devenir particulier'));
     await settle(tester);
     expect(find.textContaining('Ton profil actuel reste actif'), findsOneWidget);
     expect(find.textContaining('remboursés'), findsNothing, reason: 'only taxi drivers coming from private lose paid days');
@@ -358,7 +358,7 @@ void main() {
       s.access = 'active';
       s.accessCategory = 'private';
     });
-    await tester.tap(find.text('Changer de situation : devenir taxi'));
+    await tester.tap(find.text('Changer de situation\u00a0: devenir taxi'));
     await settle(tester);
     expect(find.textContaining('les jours déjà payés ne sont pas remboursés'), findsOneWidget);
   });

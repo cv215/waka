@@ -91,11 +91,22 @@ String tr(String french, [Map<String, Object?> values = const {}]) {
     if (value is int) text = text.replaceAll(RegExp('\\{$name\\}(?=(?: (?:à|et|to|and) [{}\\w\u202f]+)?[ \u00a0]F(?![A-Za-z]))'), _grouped(value));
     text = text.replaceAll('{$name}', '${value ?? ''}');
   });
-  return text.contains(' F') ? text.replaceAll(_apart, '\u00a0F') : text;
+  return text.replaceAll(_apart, '\u00a0');
 }
 
-/// The space before the « F » of a sum: a sum cut in two at the end of a line is misread (review of 28 December 2026).
-final _apart = RegExp(r'(?<=\d) F(?![A-Za-zÀ-ÿ’])');
+/// The spaces a line never breaks at: before the « F » of a sum (cut in two, it is misread) and, in French, before « ? »,
+/// « ! », « : », « ; », « » » and after « « » (alone at the start of a line, they look like a mistake).
+final _apart = RegExp(r'(?<=\d) (?=F(?![A-Za-zÀ-ÿ’]))| (?=[?!:;»])|(?<=«) ');
+
+/// The clock [momentText] reads; the tests stop it, so that they do not change with the year.
+DateTime Function() momentClock = DateTime.now;
+
+/// « 29 déc. à 00:33 »; another year than this one is said (« 29 déc. 2025 à 00:33 »).
+String momentText(DateTime at) {
+  final l = at.toLocal(), day = {'day': l.day, 'month': monthName(l.month, short: true), 'time': clockTime(l)};
+  return l.year == momentClock().year ? tr('{day} {month} à {time}', day)
+      : tr('{day} {month} {year} à {time}', {...day, 'year': l.year});
+}
 
 /// « 14:32 », the same in both languages and on every screen.
 String clockTime(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';

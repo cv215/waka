@@ -524,7 +524,7 @@ void main() {
         reason: 'un serveur qui ne donne pas les montants : la règle est dite, le serveur tranche');
     await tester.enterText(find.widgetWithText(TextField, 'Montant à rembourser (F)'), '700');
     await tester.enterText(find.widgetWithText(TextField, 'Motif (code)'), 'PANNE_VEHICULE');
-    await tester.tap(find.text('Personne (panne, erreur d’Ouimoon)'));
+    await tester.tap(find.text('Personne (panne, erreur de Ouimoon)'));
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -719,16 +719,16 @@ void main() {
     final (server, incident) = await _assistance(tester);
     final route = 'POST /api/v1/admin/incidents/$incident/decisions';
     for (final (status, code, fault, expected) in [
-      (422, 'REFUND_NOT_ALLOWED', 'Personne (panne, erreur d’Ouimoon)',
+      (422, 'REFUND_NOT_ALLOWED', 'Personne (panne, erreur de Ouimoon)',
           'Un remboursement ne se décide que sur un litige de paiement : rien n’est enregistré. Choisis une autre décision.'),
-      (409, 'ACCOUNT_NOT_ACTIVE', 'Personne (panne, erreur d’Ouimoon)',
+      (409, 'ACCOUNT_NOT_ACTIVE', 'Personne (panne, erreur de Ouimoon)',
           'Le compte du client n’est pas actif (fermé, suspendu ou en cours de suppression) : aucun remboursement ne peut lui être '
           'décidé, rien n’est enregistré. Choisis une autre décision, ou réessaie quand son compte sera de nouveau actif.'),
       (409, 'DRIVER_NOT_ACTIVE', 'Le chauffeur',
           'Le compte du chauffeur n’est pas actif : rien ne peut être repris sur ses gains, rien n’est enregistré. Réponds « Personne » '
           'à « Qui est en tort ? » (Ouimoon paie alors le remboursement), ou choisis une décision sans remboursement.'),
       // Founder, 6 December 2026 (« Plus d’argent, le reste oui »).
-      (409, 'PAYMENT_DECISION_FINAL', 'Personne (panne, erreur d’Ouimoon)',
+      (409, 'PAYMENT_DECISION_FINAL', 'Personne (panne, erreur de Ouimoon)',
           'Le paiement de cette réservation a déjà reçu une décision définitive : aucun nouveau remboursement n’est possible, '
           'rien n’est enregistré. Choisis une décision sans remboursement : elle sera définitive.'),
       (422, 'INVALID_REQUEST', 'Le chauffeur', 'Ce code est réservé à Ouimoon. Choisis-en un autre.'),

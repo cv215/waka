@@ -481,7 +481,7 @@ void main() {
       final (login, gateway) = await signedIn(tester);
       gateway.known = road();
       final early = start.add(const Duration(hours: 1)), now = early.add(const Duration(minutes: 10));
-      final resume = 'Escale à Edéa : reprise de la route vers ${voyageHour(stops[1].plannedAt)}.';
+      final resume = 'Escale à Edéa\u00a0: reprise de la route vers ${voyageHour(stops[1].plannedAt)}.';
       final arrives = stops[2].plannedAt.toLocal().toString().substring(11, 16);
       gateway.followed = live(departed: start, reached: 1, from: 1, at: edea, now: now, timings: timings(arrivedAt: early));
       await follow(tester, login, reservation(gateway.voyageId, from: 1), now: now);
@@ -577,7 +577,7 @@ void main() {
       final (login, gateway) = await signedIn(tester);
       gateway.followed = live(departed: start, reached: 0, at: yaounde, positionAt: start.subtract(const Duration(minutes: 12)));
       await follow(tester, login, reservation(gateway.voyageId));
-      expect(find.text('Dernière position de la voiture : il y a 12\u00A0min.'), findsOneWidget);
+      expect(find.text('Dernière position de la voiture\u00a0: il y a 12\u00A0min.'), findsOneWidget);
       gateway.followed = live(departed: start, reached: 0, at: yaounde, still: start.subtract(const Duration(minutes: 25)));
       await tester.pump(const Duration(seconds: 20));
       await settle(tester);
@@ -716,7 +716,7 @@ void main() {
       await card(tester, login, g, beacon);
       await tester.tap(find.text('Je repars d’Edéa'));
       await settle(tester);
-      expect(find.text('1 passager n’est pas encore monté. Partir quand même ?'), findsOneWidget);
+      expect(find.text('1 passager n’est pas encore monté. Partir quand même\u00a0?'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Attendre'));
       await settle(tester);
@@ -813,7 +813,7 @@ void main() {
       await card(tester, login, gateway, beacon);
       await tester.tap(find.text('Démarrer le voyage'));
       await settle(tester);
-      expect(find.textContaining('Places payées sans code : 3'), findsOneWidget);
+      expect(find.textContaining('Places payées sans code\u00a0: 3'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Demander les codes'));
       await settle(tester);
@@ -939,11 +939,11 @@ void main() {
       await tester.enterText(find.widgetWithText(TextField, 'Yaoundé – Douala (F)'), '6000');
       await tester.pump();
       for (var i = 0; i < 2; i++) {
-        await tester.tap(find.byTooltip('Courtes pauses (10 min) : Plus'));
+        await tester.tap(find.byTooltip('Courtes pauses (10 min)\u00a0: Plus'));
         await tester.pump();
       }
       for (var i = 0; i < 5; i++) {
-        await tester.tap(find.byTooltip('Pauses repas (30 min) : Plus'), warnIfMissed: false);
+        await tester.tap(find.byTooltip('Pauses repas (30 min)\u00a0: Plus'), warnIfMissed: false);
         await tester.pump();
       }
       await timesRead(tester);

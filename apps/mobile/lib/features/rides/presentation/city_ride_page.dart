@@ -1910,7 +1910,7 @@ class _CityRidePageState extends State<CityRidePage> {
               ),
             if (card.vehicle != null || card.color != null) ...[
               const SizedBox(height: 6),
-              Text([card.vehicle, carColourName(card.color)].whereType<String>().join(' · '), textAlign: TextAlign.end,
+              Text([card.vehicle, carColourName(card.color)?.toLowerCase()].whereType<String>().join(', '), textAlign: TextAlign.end,
                   style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
             ],
             if (card.firstName != null) Text(card.firstName!, textAlign: TextAlign.end, style: muted),

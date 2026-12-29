@@ -377,7 +377,7 @@ void main() {
       await tester.tap(find.text('Google'));
       await tester.pumpAndSettle();
       expect(gateway.linkPasswords, ['Soleil de Kribi', 'Soleil de Kribi 7', 'Soleil de Kribi 7']);
-      expect(find.text('Ton compte Google est associé : il ouvre maintenant ce compte Ouimoon.'), findsOneWidget);
+      expect(find.text('Ton compte Google est associé\u00a0: il ouvre maintenant ce compte Ouimoon.'), findsOneWidget);
       expect(find.text('Associé'), findsOneWidget);
       expect(password, findsNothing);
     });
@@ -406,7 +406,7 @@ void main() {
       await tester.enterText(find.byType(TextField), '690000001');
       await tester.tap(find.text('Recevoir un code par e-mail'));
       await tester.pumpAndSettle();
-      expect(find.text('Ton compte n’a pas encore d’adresse e-mail : le code ne peut pas t’être envoyé.'), findsOneWidget);
+      expect(find.text('Ton compte n’a pas encore d’adresse e-mail\u00a0: le code ne peut pas t’être envoyé.'), findsOneWidget);
       expect(find.text('Pas encore ajoutée'), findsOneWidget);
     });
   });

@@ -175,8 +175,8 @@ void main() {
   test('les mots de chaque refus, avec l’heure', () {
     final now = DateTime(2026, 12, 22, 14, 10, 30);
     String said(String code, [Duration? wait]) => voyageProblemText(PhotoProblem(PhotoFailure.tooManyAttempts, code, wait), now: now);
-    expect(said('UNPAID_WAITING', const Duration(seconds: 100)), 'Tu as déjà une réservation à payer : paie-la ou annule-la dans '
-        '« Mes réservations », puis réserve celle-ci. Sinon, tu pourras réserver à 14 h 13.');
+    expect(said('UNPAID_WAITING', const Duration(seconds: 100)), 'Tu as déjà une réservation à payer\u00a0: paie-la ou annule-la dans '
+        '«\u00a0Mes réservations\u00a0», puis réserve celle-ci. Sinon, tu pourras réserver à 14 h 13.');
     expect(said('UNPAID_PAUSE', const Duration(minutes: 90)), 'Tu as réservé plusieurs fois sans payer. Tu pourras réserver de nouveau à 15 h 41.');
     expect(said('UNPAID_PAUSE', const Duration(hours: 11)), endsWith('Tu pourras réserver de nouveau demain à 1 h 11.'));
     expect(said('UNPAID_PAUSE'), endsWith('dans 24 h au plus.'));
@@ -270,7 +270,7 @@ void main() {
     expect(server.carReads.toSet(), {paid['reservationId']});
     expect(find.text('CE 482 AK'), findsOneWidget);
     expect(find.text('Toyota Hiace · Blanc'), findsOneWidget);
-    expect(find.text('Chauffeur : Paul'), findsOneWidget);
+    expect(find.text('Chauffeur\u00a0: Paul'), findsOneWidget);
     expect(find.text('Yaoundé Mvan, gare routière'), findsOneWidget);
     expect(find.text('Demain à ${voyageHour(tomorrow)}'), findsOneWidget);
   });
@@ -301,7 +301,7 @@ void main() {
       s..reservations.add(seat)..contestUntil = DateTime.now().add(const Duration(hours: 47));
     });
     await bookings(tester);
-    expect(find.textContaining('t’a déclaré absent. Tu étais au rendez-vous ?'), findsOneWidget);
+    expect(find.textContaining('t’a déclaré absent. Tu étais au rendez-vous\u00a0?'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Contester'));
     await settle(tester);
     expect(find.text('Contester le paiement'), findsOneWidget);

@@ -169,14 +169,14 @@ void main() {
     await tester.pumpWidget(_page(login, gateway, until: DateTime(2027, 6, 30)));
     await settle(tester);
     expect(_in('INSURANCE', 'Attestation d’assurance'), findsOneWidget);
-    expect(_in('PH01', 'À refaire : Photo floue ou trop sombre'), findsOneWidget);
+    expect(_in('PH01', 'À refaire\u00a0: Photo floue ou trop sombre'), findsOneWidget);
     expect(find.byKey(const ValueKey('piece-IDENTITY')), findsNothing, reason: 'accepted: one line, no button');
     expect(find.text('Valable jusqu’au 31 janvier 2030'), findsOneWidget);
     await tester.tap(_in('INSURANCE', 'Choisir une image'));
     await settle(tester);
     expect((gateway.sent.single.application, gateway.sent.single.code, gateway.sent.single.until),
         (gateway.approved, 'INSURANCE', DateTime(2027, 6, 30)));
-    expect(find.text('Attestation d’assurance : c’est envoyé. Un agent de Ouimoon va regarder.'), findsOneWidget,
+    expect(find.text('Attestation d’assurance\u00a0: c’est envoyé. Un agent de Ouimoon va regarder.'), findsOneWidget,
         reason: 'at the bottom of the screen: his card has left for another section');
     expect(_in('INSURANCE', 'Un agent la regarde. Rien à faire.'), findsOneWidget);
     expect(_in('INSURANCE', 'Choisir une image'), findsNothing, reason: 'under examination: nothing to send');
@@ -212,12 +212,12 @@ void main() {
   testWidgets('chaque refus du serveur est dit en clair, sans laisser d’envoi en attente', (tester) async {
     final (login, gateway) = await _login(tester);
     for (final (problem, text) in const [
-      (PhotoProblem(PhotoFailure.notEditable, 'PIECE_STILL_VALID'), 'Cette pièce est déjà acceptée et encore valable : garde-la.'),
+      (PhotoProblem(PhotoFailure.notEditable, 'PIECE_STILL_VALID'), 'Cette pièce est déjà acceptée et encore valable\u00a0: garde-la.'),
       (PhotoProblem(PhotoFailure.notEditable, 'PIECE_UNDER_REVIEW'), 'Un agent a déjà cette pièce. Attends sa réponse.'),
       (PhotoProblem(PhotoFailure.rejectedFile, 'FILE_REJECTED'),
-          'Cette image a été refusée : photographie la pièce en entier, nette et lisible (JPEG ou PNG).'),
+          'Cette image a été refusée\u00a0: photographie la pièce en entier, nette et lisible (JPEG ou PNG).'),
       (PhotoProblem(PhotoFailure.expired, 'DOCUMENT_EXPIRED'),
-          'La date de fin de validité est déjà passée : il faut une pièce en cours de validité.'),
+          'La date de fin de validité est déjà passée\u00a0: il faut une pièce en cours de validité.'),
       (PhotoProblem(PhotoFailure.notEditable, 'NOT_EDITABLE'), 'Ce dossier ne reçoit plus de pièces. Actualise.'),
     ]) {
       gateway.pieces = [document('DRIVING_LICENCE', 'missing')];
@@ -235,7 +235,7 @@ void main() {
     await settle(tester);
     await tester.tap(_in('DRIVING_LICENCE', 'Choisir une image'));
     await settle(tester);
-    expect(_in('DRIVING_LICENCE', 'Format non accepté : seules les images JPEG ou PNG sont possibles.'), findsOneWidget);
+    expect(_in('DRIVING_LICENCE', 'Format non accepté\u00a0: seules les images JPEG ou PNG sont possibles.'), findsOneWidget);
     expect(gateway.sent, hasLength(before), reason: 'nothing leaves the phone for a file that is not an image');
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -254,8 +254,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Ouvrir mes pièces'));
     await settle(tester);
-    expect(_in('DRIVING_LICENCE', 'Expirée : envoie la nouvelle'), findsOneWidget);
-    expect(find.text('Une pièce obligatoire n’est plus valable : les nouvelles courses reprennent dès que la nouvelle est acceptée.'), findsOneWidget);
+    expect(_in('DRIVING_LICENCE', 'Expirée\u00a0: envoie la nouvelle'), findsOneWidget);
+    expect(find.text('Une pièce obligatoire n’est plus valable\u00a0: les nouvelles courses reprennent dès que la nouvelle est acceptée.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

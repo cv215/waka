@@ -1496,7 +1496,7 @@ Les limites de Google restent chaque fois que Google pourrait répondre : une re
 
 Preuves : `PaymentPromptsMySqlVerificationTest` (chaque limite et son délai exact, la même clé, le crédit, « Payer autrement », dix demandes d'un compte puis huit comptes vers un numéro au même moment sur deux serveurs, l'effacement, cinquante paiements puis cinquante retraits bloqués, une relecture par heure), `PaymentControllerTest` (corps et en-têtes du 429, 120 et 3 000 par adresse), `PublicPreviewControllerTest` (chaque nombre, le changement de carte en cours de route, l'écran Google, sans notre moteur), `QuoteMySqlVerificationTest.theServiceThatMeasuresIsSaidAtEachRequest`.
 
-### K77 - Commandes du fondateur : pauses, abonnement, prix en pourcentage, message à tous, versions Android (21 décembre 2026)
+### K77 - Commandes du fondateur : pauses, abonnement, prix en pourcentage, message à tous (rubrique « Interrupteurs » depuis le 29 décembre 2026), versions Android (21 décembre 2026)
 
 Le fondateur, le 21 décembre : « laisse moi la main pour decider depuis cet espace quand l'activer et à combien et met aussi d'autres fonctionnalité du style dans le mode admin pour que je puisse avoir une main mise total sur l'app ». Ses choix : abonnement éteint au départ, essai complet pour tous les chauffeurs particuliers à l'activation, et les trois blocs (pauses, prix, message). Tables et colonnes : migration V99.
 

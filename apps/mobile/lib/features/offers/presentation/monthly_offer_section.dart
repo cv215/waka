@@ -80,7 +80,7 @@ class _MonthlyOfferSectionState extends State<MonthlyOfferSection> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(tr('Recevoir des offres sur mesure ?').replaceFirst(' ?', '\u00a0?'), style: theme.textTheme.titleLarge),
+          Text(tr('Recevoir des offres sur mesure ?'), style: theme.textTheme.titleLarge),
           const SizedBox(height: 8),
           Text(tr('Au début de chaque mois, Ouimoon regarde ton mois passé et te propose une remise adaptée. Certains mois, il n’y en a pas.')),
           line(Icons.receipt_long_outlined, tr('Ce qui est regardé :'), tr('tes courses terminées, leur prix, partagées ou VIP, et celles qui ont été remboursées ou signalées.')),

@@ -44,13 +44,9 @@ const _dayOnlyKinds = {'referral_bonus', 'referral_bonus_reversal'};
 /// The day of [at] in Douala (UTC+1, no daylight saving), whatever the phone's own zone: the server dates a day-only line
 /// at Douala midnight, which a phone set to UTC or further west would otherwise show as the day before.
 String _doualaDay(DateTime at) => _day(at.toUtc().add(const Duration(hours: 1)));
-String _day(DateTime at) => '${at.day} ${monthName(at.month, short: true)} ${at.year}';
+String _day(DateTime at) => '${at.day} ${monthName(at.month, short: true)}${at.year == momentClock().year ? '' : ' ${at.year}'}';
 /// The day and the time on this phone.
-String _moment(DateTime at) {
-  final here = at.toLocal();
-  return tr('{day} {month} {year} à {time}', {'day': here.day, 'month': monthName(here.month, short: true), 'year': here.year,
-    'time': here.toString().substring(11, 16)});
-}
+String _moment(DateTime at) => momentText(at);
 
 /// A pocket below zero (a driver's earnings after a refund taken back from them), with the way back to zero.
 String walletDebtText(WalletView wallet) => [

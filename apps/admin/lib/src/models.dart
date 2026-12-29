@@ -716,7 +716,7 @@ const maxIncidentDecisions = 20;
 const reservationKindLabels = {'ride': 'Course en ville', 'voyage': 'Voyage'};
 
 /// E5 (founder, 5 December 2026, « Du chauffeur s'il est en tort »): who pays a refund the service client grants.
-const refundFaultLabels = {'driver': 'Le chauffeur', 'none': 'Personne (panne, erreur d’Ouimoon)'};
+const refundFaultLabels = {'driver': 'Le chauffeur', 'none': 'Personne (panne, erreur de Ouimoon)'};
 
 /// An incident as ASSISTANCE sees it (K30): roles and texts, never the parties' identities.
 class AdminIncident {

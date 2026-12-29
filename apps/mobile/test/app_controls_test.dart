@@ -241,7 +241,7 @@ void main() {
       opens = false;
       await tester.tap(find.text('Mettre à jour'));
       await tester.pumpAndSettle();
-      expect(find.text('Le Play Store ne s’ouvre pas. Ouvre-le toi-même et cherche « Ouimoon ».'), findsOneWidget);
+      expect(find.text('Le Play Store ne s’ouvre pas. Ouvre-le toi-même et cherche «\u00a0Ouimoon\u00a0».'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

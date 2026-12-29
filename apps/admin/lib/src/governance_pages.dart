@@ -63,12 +63,19 @@ String reasonLabel(String? code) {
   if (code.startsWith('POST_') && staffPosts.containsKey(code.substring(5))) return 'Poste ${staffPosts[code.substring(5)]}';
   return grantReasons[code] ?? revokeReasons[code] ?? const {
     'SUPER_ADMIN_ALL': 'Super administrateur',
+    'FOUNDER_BOOTSTRAP': 'Fondateur, à la création de l’administration',
     'TEAM_POST_CHANGE': 'Changement de poste',
     'TEAM_REMOVAL': 'Retrait de l’équipe',
   }[code] ?? code;
 }
 
-String shortDate(DateTime value) => value.toLocal().toString().substring(0, 16);
+const _months = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+
+/// « 29 déc. 2026 à 00:33 ».
+String shortDate(DateTime value) {
+  final d = value.toLocal();
+  return '${d.day == 1 ? '1er' : d.day} ${_months[d.month - 1]} ${d.year} à ${'${d.hour}'.padLeft(2, '0')}:${'${d.minute}'.padLeft(2, '0')}';
+}
 
 /// A short form of an account id for reading, the full one stays selectable.
 String shortAccount(String id) => id.substring(0, 8);

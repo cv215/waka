@@ -47,8 +47,8 @@ class OuimoonPhoto extends StatelessWidget {
           ),
           if (caption != null) ...[
             const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
-              begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0.35, 1],
-              colors: [Color(0x00000000), Color(0xB3000000)],
+              begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [0.15, 0.75],
+              colors: [Color(0x00000000), Color(0xC7000000)],
             ))),
             Positioned(left: 16, right: 16, bottom: 14, child: Text(caption!,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w700, height: 1.2))),

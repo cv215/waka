@@ -41,7 +41,7 @@ class _Info {
 const _infos = {
   AdminSection.today: _Info('Accueil', 'Accueil', Icons.home_outlined, Icons.home),
   AdminSection.tasks: _Info('À traiter', 'À traiter', Icons.inbox_outlined, Icons.inbox),
-  AdminSection.controls: _Info('Commandes', 'Commandes', Icons.power_settings_new_outlined, Icons.power_settings_new),
+  AdminSection.controls: _Info('Interrupteurs', 'Interrupteurs', Icons.power_settings_new_outlined, Icons.power_settings_new),
   AdminSection.applications: _Info('Candidatures', 'Candidatures', Icons.badge_outlined, Icons.badge),
   AdminSection.assistance: _Info('Assistance', 'Assistance', Icons.support_agent_outlined, Icons.support_agent),
   AdminSection.people: _Info('Personnes', 'Personnes', Icons.people_outline, Icons.people),

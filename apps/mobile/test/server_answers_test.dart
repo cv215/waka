@@ -360,7 +360,7 @@ void main() {
     await expectLater(client.confirmDeletion(session, context, codeId, '135790', 0), refused);
     expect(seen, hasLength(3), reason: 'one request each, no retry behind the person');
     expect(blockerText('PAYMENT_DISPUTE_OPEN', check),
-        'Un client conteste le paiement d’un de tes trajets : attends la décision de l’assistance Ouimoon, puis reviens ici.');
+        'Un client conteste le paiement d’un de tes trajets\u00a0: attends la décision de l’assistance Ouimoon, puis reviens ici.');
   });
 
   test('suppression du compte : un empêchement inconnu est gardé (vérification et 409), une valeur mal formée est refusée',

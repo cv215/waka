@@ -242,7 +242,7 @@ void main() {
     final end = server.driverCalls.indexOf('action:finish:-');
     expect(end, greaterThan(0));
     expect(server.driverCalls[end - 1], startsWith('presence:true:'), reason: 'the server knows where he is, just before');
-    expect(find.text('Course terminée : ta part est dans tes gains.'), findsOneWidget);
+    expect(find.text('Course terminée\u00a0: ta part est dans tes gains.'), findsOneWidget);
   });
 
   testWidgets('chauffeur loin de l’arrivée : il sait que son client devra confirmer, et peut continuer', (tester) async {
@@ -260,7 +260,7 @@ void main() {
     await tester.tap(find.text('Terminer quand même'));
     await settle(tester);
     expect(server.driverCalls, contains('action:finish:-'));
-    expect(find.text('Course terminée : ta part est dans tes gains.'), findsNothing, reason: 'not yet true');
+    expect(find.text('Course terminée\u00a0: ta part est dans tes gains.'), findsNothing, reason: 'not yet true');
     expect(find.textContaining('attend la réponse de ton client'), findsOneWidget);
     expect(find.textContaining(disputeUntilText(until, DateTime.now())), findsOneWidget);
   });
@@ -272,8 +272,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Terminer quand même'));
     await settle(tester);
-    expect(find.text('Course terminée : ta part est dans tes gains.'), findsNothing, reason: 'the server could not say it');
-    expect(find.text('Course terminée. Regarde ta part dans « Mon argent ».'), findsOneWidget);
+    expect(find.text('Course terminée\u00a0: ta part est dans tes gains.'), findsNothing, reason: 'the server could not say it');
+    expect(find.text('Course terminée. Regarde ta part dans «\u00a0Mon argent\u00a0».'), findsOneWidget);
     server.unread = false;
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
@@ -281,11 +281,11 @@ void main() {
     server.rows = [_row(role: 'driver', state: 'disputed', driverXaf: 333)];
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('Course terminée : ta part attend la décision de l’assistance.'), findsOneWidget);
+    expect(find.text('Course terminée\u00a0: ta part attend la décision de l’assistance.'), findsOneWidget);
     server.rows = [];
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('Course terminée : ta part est dans tes gains.'), findsOneWidget);
+    expect(find.text('Course terminée\u00a0: ta part est dans tes gains.'), findsOneWidget);
   });
 
   testWidgets('la question fermée sans répondre se retrouve dans Activité', (tester) async {
