@@ -33,30 +33,24 @@ const maxDisputeLength = 900;
 const disputeWindow = Duration(hours: 48), reportWindow = Duration(days: 30);
 
 
-/// The wall clock of Douala (UTC+1 all year, no daylight saving), whatever the phone's own zone: the deadlines are the
-/// server's.
-DateTime _douala(DateTime at) => at.toUtc().add(const Duration(hours: 1));
+/// « 14:05 », on the clock of this phone: the hour the person compares it with, and the one of the ride above it. A phone
+/// left on another zone read a deadline one hour away from its own clock (review of 29 December 2026).
+String hourHere(DateTime at) => clockTime(at.toLocal());
 
-/// « 14 h 05 », « 9 h », in Douala time.
-String doualaHour(DateTime at) {
-  final d = _douala(at);
-  return d.minute == 0 ? '${d.hour}\u202fh' : '${d.hour}\u202fh\u202f${d.minute.toString().padLeft(2, '0')}';
+/// « 7 décembre à 14:05 », « 1er décembre à 00:30 », on the clock of this phone.
+String dayAndHourHere(DateTime at) {
+  final d = at.toLocal();
+  return tr('{day} {month} à {hour}', {'day': d.day == 1 ? tr('1er') : d.day, 'month': monthName(d.month), 'hour': hourHere(at)});
 }
 
-/// « 7 décembre à 14 h 05 », « 1er décembre à 0 h 30 », in Douala time.
-String doualaDayAndHour(DateTime at) {
-  final d = _douala(at);
-  return tr('{day} {month} à {hour}', {'day': d.day == 1 ? tr('1er') : d.day, 'month': monthName(d.month), 'hour': doualaHour(at)});
-}
-
-/// The last moment to contest a payment, as the person reads it at [now], in Douala time: « jusqu’à 14 h 05 » the same
-/// day, « jusqu’à demain 2 h 30 » the next one, otherwise « jusqu’au 8 décembre à 14 h ».
+/// The last moment to contest a payment, as the person reads it at [now]: « jusqu’à 14:05 » the same day, « jusqu’à demain
+/// 02:30 » the next one, otherwise « jusqu’au 8 décembre à 14:00 ».
 String disputeUntilText(DateTime until, DateTime now) {
-  final u = _douala(until), n = _douala(now);
+  final u = until.toLocal(), n = now.toLocal();
   final days = DateTime.utc(u.year, u.month, u.day).difference(DateTime.utc(n.year, n.month, n.day)).inDays;
-  if (days == 0) return tr('jusqu’à {v1}', {'v1': doualaHour(until)});
-  if (days == 1) return tr('jusqu’à demain {v1}', {'v1': doualaHour(until)});
-  return tr('jusqu’au {v1}', {'v1': doualaDayAndHour(until)});
+  if (days == 0) return tr('jusqu’à {v1}', {'v1': hourHere(until)});
+  if (days == 1) return tr('jusqu’à demain {v1}', {'v1': hourHere(until)});
+  return tr('jusqu’au {v1}', {'v1': dayAndHourHere(until)});
 }
 
 /// Second review of 6 December 2026 (L-5): the messages a person (client or driver) may post on one incident.
@@ -438,14 +432,14 @@ String incidentLine(IncidentMessage m, {String? category}) {
 }
 
 /// When the person will have an answer to a payment dispute still waiting for its first decision (founder, 6 December
-/// 2026: a decision within 24 hours, rides and voyages alike): the deadline the server set, in Douala time, or « Réponse
+/// 2026: a decision within 24 hours, rides and voyages alike): the deadline the server set, or « Réponse
 /// sous 24 h » from a server that does not send it yet. Null for any other incident, once decided or contested, and once
 /// the deadline has passed (never a promise already broken).
 String? disputeAnswerText(IncidentView incident, DateTime now) {
   if (incident.category != 'payment' || incident.state != 'open') return null;
   final due = incident.decisionDueAt;
   if (due == null) return tr('Réponse sous 24\u202fh.');
-  return now.isBefore(due) ? tr('Réponse au plus tard le {v1}.', {'v1': doualaDayAndHour(due)}) : null;
+  return now.isBefore(due) ? tr('Réponse au plus tard le {v1}.', {'v1': dayAndHourHere(due)}) : null;
 }
 
 /// One incident and its follow-up, with « Répondre » and, once decided, « Contester ». The same card in Voyages >

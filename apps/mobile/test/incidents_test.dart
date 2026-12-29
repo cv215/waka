@@ -843,16 +843,17 @@ void main() {
         reason: 'any other field is still refused');
   });
 
-  test('heures de Douala (UTC+1, sans heure d’été), quel que soit le fuseau du téléphone', () {
-    final now = DateTime.utc(2026, 12, 7, 9);
-    expect(disputeUntilText(DateTime.utc(2026, 12, 7, 13, 5), now), 'jusqu’à 14\u202fh\u202f05');
-    expect(disputeUntilText(DateTime.parse('2026-12-07T14:05:00+01:00'), now), 'jusqu’à 14\u202fh\u202f05', reason: 'an instant');
-    expect(disputeUntilText(DateTime.utc(2026, 12, 7, 15), now), 'jusqu’à 16\u202fh');
-    expect(disputeUntilText(DateTime.utc(2026, 12, 7, 23, 30), now), 'jusqu’à demain 0\u202fh\u202f30', reason: 'past Douala midnight');
-    expect(disputeUntilText(DateTime.utc(2026, 12, 9, 13), now), 'jusqu’au 9 décembre à 14\u202fh');
-    expect(disputeUntilText(DateTime.utc(2026, 11, 30, 23, 30), DateTime.utc(2026, 11, 28, 8)), 'jusqu’au 1er décembre à 0\u202fh\u202f30');
-    expect(doualaHour(DateTime.utc(2026, 12, 7, 8, 7)), '9\u202fh\u202f07');
-    expect(doualaDayAndHour(DateTime.utc(2026, 12, 31, 23, 5)), '1er janvier à 0\u202fh\u202f05');
+  test('l’heure limite se lit à l’horloge du téléphone, écrite comme les autres heures', () {
+    // A phone set to another zone read « jusqu’à 18 h 33 » under a clock at 17:23, beside a ride « à 17:20 »: one hour too many.
+    final now = DateTime(2026, 12, 7, 10);
+    expect(disputeUntilText(DateTime(2026, 12, 7, 14, 5).toUtc(), now), 'jusqu’à 14:05');
+    expect(disputeUntilText(DateTime(2026, 12, 7, 14, 5), now.toUtc()), 'jusqu’à 14:05', reason: 'an instant');
+    expect(disputeUntilText(DateTime(2026, 12, 7, 16).toUtc(), now), 'jusqu’à 16:00');
+    expect(disputeUntilText(DateTime(2026, 12, 8, 0, 30).toUtc(), now), 'jusqu’à demain 00:30', reason: 'past midnight');
+    expect(disputeUntilText(DateTime(2026, 12, 9, 14).toUtc(), now), 'jusqu’au 9 décembre à 14:00');
+    expect(disputeUntilText(DateTime(2026, 12, 1, 0, 30).toUtc(), DateTime(2026, 11, 28, 9)), 'jusqu’au 1er décembre à 00:30');
+    expect(hourHere(DateTime(2026, 12, 7, 9, 7).toUtc()), '09:07');
+    expect(dayAndHourHere(DateTime(2027, 1, 1, 0, 5).toUtc()), '1er janvier à 00:05');
   });
 
   testWidgets('Activité : « Contester le paiement » jusqu’à l’heure limite de la course, jamais après ; 48 h d’un serveur plus '
@@ -888,7 +889,7 @@ void main() {
       expect(find.text('Contester le paiement'), until == null ? findsNothing : findsOneWidget, reason: line);
       if (until != null) {
         expect(tester.widget<Text>(find.byKey(const Key('delai-contestation'))).data,
-            allOf(startsWith('Possible jusqu’'), contains(doualaHour(until))), reason: line);
+            allOf(startsWith('Possible jusqu’'), contains(hourHere(until))), reason: line);
       }
       await _back(tester);
     }
@@ -896,7 +897,7 @@ void main() {
     await _openLine(tester, '370\u00a0F · Terminée');
     await _tapText(tester, 'Contester le paiement');
     expect(find.textContaining('Ce paiement se conteste jusqu’'), findsOneWidget);
-    expect(find.textContaining(doualaHour(open)), findsOneWidget);
+    expect(find.textContaining(hourHere(open)), findsOneWidget);
     expect(find.textContaining('48\u202fh'), findsNothing);
     await _back(tester);
     await _back(tester);
@@ -927,7 +928,7 @@ void main() {
     await settle(tester);
     await _openLine(tester, '12 000\u00a0F · Terminée');
     expect(find.text('Contester le paiement'), findsOneWidget);
-    expect(tester.widget<Text>(find.byKey(const Key('delai-contestation'))).data, contains(doualaHour(until)));
+    expect(tester.widget<Text>(find.byKey(const Key('delai-contestation'))).data, contains(hourHere(until)));
     await _back(tester);
     server.deadline = now.subtract(const Duration(minutes: 1));
     await _openLine(tester, '12 000\u00a0F · Terminée');
@@ -998,12 +999,12 @@ void main() {
     expect(incidentRefusalText(const PhotoProblem(PhotoFailure.invalidResponse, 'DECISION_FINAL')), incidentFinalAnyText);
   });
 
-  test('après une contestation : « Réponse au plus tard le … » à l’heure de Douala, « Réponse sous 24 h » sans elle', () {
+  test('après une contestation : « Réponse au plus tard le … », « Réponse sous 24 h » sans elle', () {
     final now = DateTime.utc(2026, 12, 5, 9);
     IncidentView view(String category, {String state = 'open', String? due}) =>
         IncidentView.parse({..._incident(category), 'state': state, 'decisionDueAt': ?due});
-    expect(disputeAnswerText(view('payment', due: '2026-12-06T08:00:00Z'), now), 'Réponse au plus tard le 6 décembre à 9\u202fh.');
-    expect(disputeAnswerText(view('payment', due: '2026-12-05T13:05:00Z'), now), 'Réponse au plus tard le 5 décembre à 14\u202fh\u202f05.');
+    expect(disputeAnswerText(view('payment', due: '2026-12-06T08:00:00Z'), now), 'Réponse au plus tard le 6 décembre à ${hourHere(DateTime.utc(2026, 12, 6, 8))}.');
+    expect(disputeAnswerText(view('payment', due: '2026-12-05T13:05:00Z'), now), 'Réponse au plus tard le 5 décembre à ${hourHere(DateTime.utc(2026, 12, 5, 13, 5))}.');
     expect(disputeAnswerText(view('payment'), now), 'Réponse sous 24\u202fh.', reason: 'an older server');
     expect(disputeAnswerText(view('payment', due: '2026-12-06T08:00:00Z'), DateTime.utc(2026, 12, 6, 8)), isNull,
         reason: 'never a promise already broken');
@@ -1029,7 +1030,7 @@ void main() {
     await _back(tester);
     await _openLine(tester, '370\u00a0F · Terminée');
     expect(tester.widget<Text>(find.byKey(const Key('reponse-contestation'))).data,
-        'Réponse au plus tard le ${doualaDayAndHour(due)}.');
+        'Réponse au plus tard le ${dayAndHourHere(due)}.');
     expect(find.byKey(const Key('reponse-contestation')), findsOneWidget, reason: 'on the payment dispute only');
     await _close(tester, login);
   });

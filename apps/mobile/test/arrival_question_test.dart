@@ -123,6 +123,8 @@ Future<ArrivalFixture> _driver(WidgetTester tester, RidePoint? gps, {void Functi
 void main() {
   test('lecture stricte de la question', () {
     final view = ArrivalQuestionView.parse(_row(metres: null));
+    expect(ArrivalQuestionView.parseList([for (var i = 0; i < 50; i++) _row()]), hasLength(50), reason: 'as many as the server sends');
+    expect(() => ArrivalQuestionView.parseList([for (var i = 0; i < 51; i++) _row()]), throwsA(isA<PhotoProblem>()));
     expect(view.metres, isNull);
     expect(view.answerBefore, isNotNull);
     for (final wrong in <Map<String, Object?>>[
@@ -210,6 +212,22 @@ void main() {
       expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
     });
   }
+
+  testWidgets('chauffeur : sa part reprise par l’assistance ne se dit ni gagnée ni dans ses gains', (tester) async {
+    final server = await _driver(tester, _arrival, before: (s) => s.afterFinish = [_row(role: 'driver', state: 'disputed', driverXaf: 333)]);
+    await tester.tap(find.text('Terminer la course'));
+    await settle(tester);
+    expect(find.text('Course terminée\u00a0: ta part attend la décision de l’assistance.'), findsOneWidget);
+    server.rows = [];
+    server.share = 0;
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.text('Course terminée\u00a0: ta part a été reprise après la décision de l’assistance.'), findsOneWidget);
+    expect(_sign(tester, 'ta part a été reprise'), Outcome.bad);
+    expect(find.text('1 place · aucun gain'), findsOneWidget);
+    expect(find.textContaining('gagné'), findsNothing);
+    expect(find.textContaining('dans tes gains'), findsNothing);
+  });
 
   testWidgets('à la fin d’une course, rien n’est demandé sur une autre', (tester) async {
     final server = await _client(tester, pollEvery: const Duration(seconds: 2), before: (s) {

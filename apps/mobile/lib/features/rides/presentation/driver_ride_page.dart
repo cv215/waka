@@ -1164,11 +1164,26 @@ class _DriverRidePageState extends State<DriverRidePage> {
     final read = await readArrivals(widget.login);
     if (!mounted) return;
     if (read != null) {
+      ArrivalQuestionView? waiting(String id) => read.where((a) => a.viewerRole == 'driver' && a.reservationId == id).firstOrNull;
+      // It no longer waits: paid, or given back to the client by the assistance. Only the ride itself says what is left.
+      final settled = <String, CityRideView>{};
+      for (final id in rides) {
+        if (waiting(id) != null) continue;
+        try {
+          final (session, client) = _context();
+          settled[id] = await _gateway.cityRide(session, client, id);
+        } on PhotoProblem {
+          // Not known yet: it is read again, and nothing is said before.
+        }
+      }
+      if (!mounted) return;
       setState(() {
         for (final id in rides) {
-          final waiting = read.where((a) => a.viewerRole == 'driver' && a.reservationId == id).firstOrNull;
-          waiting == null ? _waitingShares.remove(id) : _waitingShares[id] = waiting;
+          final row = waiting(id);
+          if (row != null) _waitingShares[id] = row;
+          if (settled.containsKey(id)) _waitingShares.remove(id);
         }
+        _rides = [for (final r in _rides) r.state == 'finished' ? settled[r.reservationId] ?? r : r];
       });
     }
     _followShares();
@@ -1206,11 +1221,15 @@ class _DriverRidePageState extends State<DriverRidePage> {
   }
 
   /// Paid by the client and not in his earnings: under way, or ended and waiting for the client or the assistance.
-  bool _shareWaits(CityRideView ride) => ride.state == 'finished' ? _waitingShares.containsKey(ride.reservationId)
+  bool _shareWaits(CityRideView ride) => _shareGone(ride) ? false : ride.state == 'finished' ? _waitingShares.containsKey(ride.reservationId)
       : const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state);
+
+  /// Ended, paid, then given back to the client by the assistance: nothing is left to him.
+  bool _shareGone(CityRideView ride) => ride.state == 'finished' && ride.driverXaf == 0;
 
   /// What a ride that ended says: the share is in his earnings, waits for the client, or is not known yet.
   String _endText(CityRideView ride) {
+    if (_shareGone(ride)) return tr('Course terminée : ta part a été reprise après la décision de l’assistance.');
     if (ride.state != 'finished' || !_waitingShares.containsKey(ride.reservationId)) return driverStateLabel(ride.state);
     final waiting = _waitingShares[ride.reservationId];
     return waiting == null ? tr('Course terminée. Regarde ta part dans « Mon argent ».') : waitingRideText(waiting);
@@ -1331,7 +1350,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (count > 1) Text(tr('Course {v1} sur {count}', {'v1': index + 1, 'count': count}), style: theme.textTheme.bodySmall),
         if (ride.active) Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))
         // Over: whether it went well is seen before it is read.
-        else OutcomeLine(title, ride.state != 'finished' ? Outcome.bad : _shareWaits(ride) ? Outcome.waiting : Outcome.good,
+        else OutcomeLine(title, ride.state != 'finished' || _shareGone(ride) ? Outcome.bad : _shareWaits(ride) ? Outcome.waiting : Outcome.good,
             style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
         // Founder, 22 December 2026 (K84): what the client's identity video is for. Nothing is ever said without it.
         if (ride.clientFirstName != null && _verified.contains(ride.reservationId))
@@ -1345,7 +1364,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         // Founder, 29 December 2026: paid by the client, his share is seen from then on, and is his once both confirmed.
         if (_shareWaits(ride)) Padding(padding: const EdgeInsets.only(top: 6), child: ShareWaiting(driverXaf: ride.driverXaf, sign: ride.active,
             detail: ride.active ? tr('{mode} · versés dès que ton client confirme l’arrivée.', {'mode': mode}) : mode))
-        else if (ride.state == 'finished')
+        else if (ride.state == 'finished' && !_shareGone(ride))
           Padding(padding: const EdgeInsets.only(top: 6), child: Text(
               tr('Tu as gagné {driverXaf} F · {mode}', {'mode': mode, 'driverXaf': ride.driverXaf}),
               style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)))

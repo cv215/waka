@@ -342,8 +342,9 @@ class ArrivalQuestionView {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }
   }
+  /// At most 50, as the server sends them: a driver's shares add up while the assistance decides.
   static List<ArrivalQuestionView> parseList(Object? value) {
-    if (value is! List || value.length > 20) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    if (value is! List || value.length > 50) throw const PhotoProblem(PhotoFailure.invalidResponse);
     return [for (final item in value) parse(item)];
   }
 }

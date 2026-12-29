@@ -404,6 +404,18 @@ void main() {
       expect(find.text('Arrivée estimée vers ${arrival.toLocal().toString().substring(11, 16)}'), findsOneWidget);
     });
 
+    testWidgets('un arrêt en route : il est compris dans l’arrivée, jamais « pas de pause » sous un arrêt de 15 minutes', (tester) async {
+      Future<void> card(int to, DateTime? arrival) => tester.pumpWidget(MaterialApp(home: Scaffold(body: RoadCard(plan: VoyagePlan(stops, road()),
+          from: 0, to: to, arrival: arrival, mapBuilder: plainMap))));
+      final none = find.text('Le chauffeur n’a pas annoncé de pause.'), within = find.text('Les arrêts en route sont compris dans l’heure d’arrivée.');
+      await card(2, start.add(const Duration(hours: 4, minutes: 25)));
+      expect((none.evaluate().length, within.evaluate().length), (0, 1));
+      await card(1, start.add(const Duration(hours: 3)));
+      expect((none.evaluate().length, within.evaluate().length), (1, 0), reason: 'nothing between the two towns');
+      await card(2, null);
+      expect((none.evaluate().length, within.evaluate().length), (1, 0), reason: 'this arrival counts the road only');
+    });
+
     testWidgets('deux villes cherchées : leur route, demandée une seule fois', (tester) async {
       final (login, gateway) = await open(tester);
       final fields = find.byType(TextField);

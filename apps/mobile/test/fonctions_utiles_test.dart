@@ -378,6 +378,7 @@ void main() {
           drove('finished', share: 512, who: 'Awa', held: true, ago: const Duration(hours: 4)),
           drove('client_absent', who: null, ago: const Duration(hours: 6)),
           drove('cancelled_by_driver', who: 'Mina', paid: false, ago: const Duration(hours: 8)),
+          drove('finished', who: 'Rose', ago: const Duration(hours: 9)),
         ];
         // The rides he took himself as a client belong to the other application.
         s.past = [{'reservationId': randomLoginId(), 'mode': 'shared', 'seats': 1, 'priceXaf': 370, 'refundXaf': null, 'state': 'finished',
@@ -393,6 +394,7 @@ void main() {
       Outcome sign(String words) => tester.widget<OutcomeLine>(find.ancestor(of: find.textContaining(words), matching: find.byType(OutcomeLine))).outcome;
       expect([sign('ta part 279\u00a0F · Terminée'), sign('Terminée, part en attente'), sign('aucun gain · Client absent')],
           [Outcome.good, Outcome.waiting, Outcome.bad], reason: 'told before it is read');
+      expect(sign('aucun gain · Part reprise'), Outcome.bad, reason: 'the assistance gave the client his money back');
       expect(find.text('Course en ville'), findsOneWidget, reason: 'no name any more');
 
       await tester.tap(find.text('Course avec Marie'));

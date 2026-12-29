@@ -1351,11 +1351,22 @@ public final class PersistentRideService {
         @Override public String toString() { return "PastRide[REDACTED]"; }
     }
 
+    /**
+     * What came back to the client of a ride: what its end gave back, and what FINANCE approved since (founder, 29 December
+     * 2026: « si il y'a un problème son argent sera re crédité sur son compte »). Null when nothing did.
+     */
+    private static final String GIVEN_BACK = "COALESCE(r.refund_xaf+COALESCE((SELECT SUM(f.amount_xaf) FROM refund_request f WHERE f.gate_hash=r.gate_hash "
+            + "AND f.ride_reservation_id=r.id AND f.state='approved'),0),(SELECT SUM(f.amount_xaf) FROM refund_request f WHERE f.gate_hash=r.gate_hash "
+            + "AND f.ride_reservation_id=r.id AND f.state='approved'))";
+    /** What is left to its driver of the share of a finished ride, once what an approved refund took back is out of it. */
+    private static final String SHARE_LEFT = "GREATEST(0,r.driver_xaf-COALESCE((SELECT SUM(f.driver_taken_xaf) FROM refund_request f "
+            + "WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id AND f.state='approved'),0))";
+
     /** The account's 20 latest ended city rides as client, newest first (rides in progress are in active-ride). */
     public List<PastRide> pastRides(char[] token, String client) {
         return readRides(token, client, session -> {
             UUID actor = session.accountId();
-            var rows = jdbc.query("SELECT r.id,r.mode,r.seats,r.price_xaf-r.discount_xaf,r.refund_xaf,r.state,r.created_at,s.quote_id,r.ended_at,r.dispute_until FROM ride_reservation r "
+            var rows = jdbc.query("SELECT r.id,r.mode,r.seats,r.price_xaf-r.discount_xaf," + GIVEN_BACK + ",r.state,r.created_at,s.quote_id,r.ended_at,r.dispute_until FROM ride_reservation r "
                     + "JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id WHERE r.gate_hash=? AND r.client_account_id=? "
                     + "AND r.state NOT IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY r.created_at DESC LIMIT 20",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getInt(3), rs.getLong(4), rs.getObject(5, Long.class),
@@ -1403,8 +1414,7 @@ public final class PersistentRideService {
         return readRides(token, client, session -> {
             var rows = jdbc.query("SELECT r.id,r.mode,r.seats,r.state,r.created_at,r.ended_at,r.client_account_id,"
                     + "a.status IN ('ACTIVE','DISABLED'),r.state IN ('finished','client_absent') OR r.refund_xaf IS NOT NULL,"
-                    + "COALESCE(r.arrival_held,0)=1,CASE WHEN r.state='finished' THEN GREATEST(0,r.driver_xaf-COALESCE((SELECT SUM(f.driver_taken_xaf) "
-                    + "FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id AND f.state='approved'),0)) ELSE 0 END "
+                    + "COALESCE(r.arrival_held,0)=1,CASE WHEN r.state='finished' THEN " + SHARE_LEFT + " ELSE 0 END "
                     + "FROM ride_reservation r JOIN identity_account a ON a.gate_hash=r.gate_hash AND a.id=r.client_account_id "
                     + "WHERE r.gate_hash=? AND r.driver_account_id=? AND r.state IN ('finished','client_absent','cancelled_by_client','cancelled_by_driver') "
                     + "ORDER BY r.created_at DESC,r.id LIMIT " + DRIVEN_RIDES,
@@ -2168,7 +2178,7 @@ public final class PersistentRideService {
     }
     /** Only for its client and its driver: for anybody else, the ride does not exist. */
     private Optional<RideView> rideOf(String id, String viewer) {
-        return jdbc.query("SELECT r.*,s.quote_id," + com.waka.identity.files.RideChatService.FROM_OTHER + " AS from_other FROM ride_reservation r "
+        return jdbc.query("SELECT r.*,s.quote_id," + GIVEN_BACK + " AS given_back," + SHARE_LEFT + " AS share_left," + com.waka.identity.files.RideChatService.FROM_OTHER + " AS from_other FROM ride_reservation r "
                 + "JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id WHERE r.gate_hash=? AND r.id=? AND (r.client_account_id=? OR r.driver_account_id=?)", (rs, n) -> {
             String clientId = rs.getString("client_account_id");
             boolean isClient = viewer.equals(clientId);
@@ -2198,9 +2208,9 @@ public final class PersistentRideService {
             // Founder, 9 December 2026: « le chauffeur ne voit que sa part et le client que son net à payer ». The client
             // gets the price (with his launch offer below), never the driver's share; the driver his share, never the price.
             return new RideView(UUID.fromString(id), rs.getString("mode"), rs.getInt("seats"),
-                    isClient ? rs.getLong("price_xaf") : 0, isClient ? 0 : rs.getLong("driver_xaf"),
+                    isClient ? rs.getLong("price_xaf") : 0, isClient ? 0 : rs.getLong("finished".equals(state) ? "share_left" : "driver_xaf"),
                     state, instant(rs.getObject("hold_expires_at", LocalDateTime.class)), arrived == null ? null : instant(arrived),
-                    isClient ? "client" : "driver", code, (Long) rs.getObject("refund_xaf", Long.class), pickup, quote.destination(),
+                    isClient ? "client" : "driver", code, (Long) rs.getObject(isClient ? "given_back" : "refund_xaf", Long.class), pickup, quote.destination(),
                     driver == null ? null : driver.position(), driver == null ? null : driver.at(),
                     isClient || !driverRoadsApart.getAsBoolean() ? quotes.route(quote.quoteId()) : null, card, clientName,
                     // K43: only the client sees his launch offer; the driver sees his normal price and share.

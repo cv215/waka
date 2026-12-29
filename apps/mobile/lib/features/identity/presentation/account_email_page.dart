@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/presentation/language_choice.dart';
 import '../../drivers/presentation/authorization_withdrawn.dart' show supportAddress;
-import '../../incidents/presentation/incident_forms.dart' show doualaDayAndHour;
+import '../../incidents/presentation/incident_forms.dart' show dayAndHourHere;
 import '../application/account_email_flow.dart';
 import '../application/login_flow.dart';
 import '../data/account_email_models.dart';
@@ -209,8 +209,8 @@ class _AccountEmailPageState extends State<AccountEmailPage> {
 
 /// Why the withdrawal number waits after a change of address, and until when.
 String payoutWaitText(DateTime from) => tr(
-    'Ton adresse vient de changer. Pour protéger ton argent, ton numéro de retrait pourra être ajouté ou changé à partir du {when} (heure du Cameroun). Si tu en as déjà un, tes retraits vers lui continuent.',
-    {'when': doualaDayAndHour(from)});
+    'Ton adresse vient de changer. Pour protéger ton argent, ton numéro de retrait pourra être ajouté ou changé à partir du {when}. Si tu en as déjà un, tes retraits vers lui continuent.',
+    {'when': dayAndHourHere(from)});
 
 /// « Confirmée » or « Non confirmée », said by the words and the icon, not by the colour alone.
 class EmailState extends StatelessWidget {

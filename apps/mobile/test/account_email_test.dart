@@ -266,7 +266,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(_paul), findsOneWidget);
     expect(find.text('Ton adresse est changée et confirmée. Utilise-la maintenant pour te connecter.'), findsOneWidget);
-    expect(find.textContaining('à partir du 24 décembre à 10\u202fh (heure du Cameroun)'), findsOneWidget);
+    expect(find.textContaining('à partir du 24 décembre à 10:00.'), findsOneWidget);
   });
 
   testWidgets('sans mot de passe, le compte Google sert de preuve, une seule fois', (tester) async {

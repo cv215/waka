@@ -2966,6 +2966,7 @@ const english = <String, String>{
   '+ {time} de pauses prévues par le chauffeur ({breaks})': '+ {time} of breaks planned by the driver ({breaks})',
   '+ environ {time} de pauses prévues par le chauffeur': '+ about {time} of breaks planned by the driver',
   'Le chauffeur n’a pas annoncé de pause.': 'The driver has not announced any break.',
+  'Les arrêts en route sont compris dans l’heure d’arrivée.': 'The stops on the way are included in the arrival time.',
   'Arrivée estimée vers {hour}': 'Estimated arrival around {hour}',
   'De {from} à {to}, sans les pauses.': 'From {from} to {to}, not counting breaks.',
   'Voir la route sur la carte': 'See the road on the map',
@@ -3336,8 +3337,8 @@ const english = <String, String>{
   'Si l’e-mail reçu dit que l’adresse n’est pas disponible, choisis-en une autre.':
       'If the email you receive says that the address is not available, choose another one.',
   'Corriger l’adresse ou demander un autre code': 'Correct the address or ask for another code',
-  'Ton adresse vient de changer. Pour protéger ton argent, ton numéro de retrait pourra être ajouté ou changé à partir du {when} (heure du Cameroun). Si tu en as déjà un, tes retraits vers lui continuent.':
-      'Your address has just changed. To protect your money, your withdrawal number can be added or changed from {when} (Cameroon time). If you already have one, your withdrawals to it go on.',
+  'Ton adresse vient de changer. Pour protéger ton argent, ton numéro de retrait pourra être ajouté ou changé à partir du {when}. Si tu en as déjà un, tes retraits vers lui continuent.':
+      'Your address has just changed. To protect your money, your withdrawal number can be added or changed from {when}. If you already have one, your withdrawals to it go on.',
   // K82 (audit of 21 December 2026): « Urgence » tells the team.
   'L’équipe Ouimoon n’est pas encore prévenue : pas de réponse. On réessaie tout seul. N’attends pas : appelle un des numéros ci-dessus.':
       'The Ouimoon team has not been told yet: no answer. We keep trying by ourselves. Do not wait: call one of the numbers above.',
@@ -3516,6 +3517,9 @@ const english = <String, String>{
       'Your share is waiting for your client’s answer, or support’s. It then reaches “My money”.',
   'Ta part': 'Your share',
   'Terminée, part en attente': 'Finished, share on hold',
+  'Part reprise': 'Share taken back',
+  'Course terminée : ta part a été reprise après la décision de l’assistance.':
+      'Ride finished: your share was taken back after support’s decision.',
   'Annulée par le client': 'Cancelled by the client',
   'Client absent': 'Client did not show up',
   'Course avec {who}': 'Ride with {who}',

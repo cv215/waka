@@ -781,15 +781,29 @@ class _CityRidePageState extends State<CityRidePage> {
     final waiting = await readArrivals(widget.login);
     final row = waiting?.where((a) => a.viewerRole == 'client' && a.reservationId == rideId).firstOrNull;
     final kept = waiting == null || row != null ? null : await rideMoneyKept(widget.login, rideId);
+    // Decided by the assistance meanwhile: the ride itself says what came back, before « payés » is said.
+    CityRideView? decided;
+    var lost = row == null && kept == null;
+    if (kept == false && _arrival == 'disputed') {
+      try {
+        final (session, client) = _context();
+        decided = await _gateway.cityRide(session, client, rideId);
+      } on PhotoProblem {
+        lost = true;
+      }
+    }
     if (!mounted || _ride?.reservationId != rideId) return;
     _arrivalAgain?.cancel();
-    if (row == null && kept == null) {
+    if (lost) {
       final first = _arrival == null;
       _arrivalAgain = Timer(Duration(seconds: math.min(60, 3 << math.min(_arrivalTries++, 5))), () => first ? _askArrived(rideId) : _readArrived(rideId));
       return;
     }
     _arrivalTries = 0;
-    setState(() => _arrival = row?.state ?? (kept! ? 'leaving' : 'none'));
+    setState(() {
+      _arrival = row?.state ?? (kept! ? 'leaving' : 'none');
+      _ride = decided ?? _ride;
+    });
     final left = row?.answerBefore?.difference(DateTime.now());
     final again = switch (_arrival) {
       'asked' when left != null && left > const Duration(seconds: 13) => left + const Duration(seconds: 2),

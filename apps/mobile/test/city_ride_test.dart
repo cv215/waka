@@ -34,6 +34,8 @@ class RideFixture extends PayFixture implements RideGateway, DriverWayGateway {
   final rideCalls = <String>[];
   RidePoint? lastNear;
   String rideState = 'awaiting_payment';
+  /// What the assistance gave back since.
+  int? givenBack;
   String searchState = 'searching';
   bool outside = false, inProgress = false, offline = false;
   /// Founder, 11 December 2026: the server sends the validated condition of the car (null without one).
@@ -53,7 +55,7 @@ class RideFixture extends PayFixture implements RideGateway, DriverWayGateway {
   Map<String, Object?> rideJson() => {
     'reservationId': _ride, 'mode': 'shared', 'seats': 1, 'priceXaf': 370, 'driverXaf': 0, 'state': rideState,
     'holdExpiresAt': iso(departure), 'arrivedAt': null, 'viewerRole': 'client',
-    'boardingCode': rideState == 'awaiting_payment' ? null : '048213', 'refundXaf': rideState == 'cancelled_by_client' ? 370 : null,
+    'boardingCode': rideState == 'awaiting_payment' ? null : '048213', 'refundXaf': rideState == 'cancelled_by_client' ? 370 : givenBack,
     'pickup': {'latitude': 3.8667, 'longitude': 11.5167}, 'dropoff': {'latitude': 3.8935, 'longitude': 11.509},
     'driverPosition': freshPosition && {'confirmed', 'boarded'}.contains(rideState) ? {'latitude': 3.87, 'longitude': 11.52} : null,
     'driverPositionAt': freshPosition && {'confirmed', 'boarded'}.contains(rideState) ? iso(departure.add(fixOffset)) : null, 'route': _shape,

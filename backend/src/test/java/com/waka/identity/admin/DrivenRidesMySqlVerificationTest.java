@@ -257,8 +257,16 @@ class DrivenRidesMySqlVerificationTest {
         UUID incident = incidents.report(marie.token, marie.client, UUID.randomUUID(), "ride", ride, "behaviour", "Le chauffeur conduisait trop vite.", false).incidentId();
         refund(incident, ride, marie, paul, "rejected", null);
         assertEquals(279, rides.drivenRides(paul.token, paul.client).getFirst().driverXaf());
+        assertNull(rides.pastRides(marie.token, marie.client).getFirst().refundXaf(), "nothing came back");
+        assertNull(rides.ride(marie.token, marie.client, ride).refundXaf());
         refund(incident, ride, marie, paul, "approved", 100);
         assertEquals(179, rides.drivenRides(paul.token, paul.client).getFirst().driverXaf());
+        // Founder, 29 December 2026 (« si il y'a un problème son argent sera re crédité »): the client reads what came back, on
+        // the ride and in his history; the driver what is left to him, never what the client got.
+        assertEquals(150L, rides.pastRides(marie.token, marie.client).getFirst().refundXaf());
+        assertEquals(150L, rides.ride(marie.token, marie.client, ride).refundXaf());
+        assertEquals(179, rides.ride(paul.token, paul.client, ride).driverXaf());
+        assertNull(rides.ride(paul.token, paul.client, ride).refundXaf());
     }
 
     @Test void theHistoryStopsAtThirtyRides() {

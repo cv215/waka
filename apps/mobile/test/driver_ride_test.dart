@@ -41,6 +41,8 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   int offers = 1;
   /// What the next proposal pays him.
   int gain = 333;
+  /// His share of the rides he drives.
+  int share = 333;
   /// The team accepted the client's identity video (K84): only the list of his rides says it.
   bool clientVerified = false;
   final accepted = <String>[];
@@ -52,7 +54,7 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   String? rideRoute;
 
   Map<String, Object?> driverRide(String id) => {...rideJson(), 'reservationId': id, 'state': states[id] ?? rideState,
-    'priceXaf': 0, 'driverXaf': 333, 'route': rideRoute,
+    'priceXaf': 0, 'driverXaf': share, 'route': rideRoute,
     'viewerRole': 'driver', 'boardingCode': null, 'refundXaf': null, 'driverPosition': null, 'driverPositionAt': null,
     'driver': null, 'clientFirstName': {'confirmed', 'driver_arrived', 'boarded'}.contains(states[id] ?? rideState) ? 'Awa' : null, 'discountXaf': 0,
     'etaSeconds': null};

@@ -36,8 +36,11 @@ Outcome _sign(String state) => switch (state) {
   _ => Outcome.bad,
 };
 
+/// The assistance gave the client back all of it: nothing is left to the driver.
+bool _shareGone(DrivenRideView r) => r.state == 'finished' && !r.shareHeld && r.driverXaf == 0;
+
 String _drivenOutcome(DrivenRideView r) => switch (r.state) {
-  'finished' => r.shareHeld ? tr('Terminée, part en attente') : tr('Terminée'),
+  'finished' => r.shareHeld ? tr('Terminée, part en attente') : _shareGone(r) ? tr('Part reprise') : tr('Terminée'),
   'cancelled_by_client' => tr('Annulée par le client'),
   'client_absent' => tr('Client absent'),
   _ => tr('Annulée'),
@@ -144,8 +147,8 @@ class _ActivityTabState extends State<ActivityTab> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.local_taxi_outlined),
             title: Text(title),
-            subtitle: OutcomeLine(r.state == 'finished' ? tr('{day} · ta part {driverXaf} F · {outcome}', {'day': activityMoment(r.createdAt), 'driverXaf': r.driverXaf, 'outcome': outcome})
-                : tr('{day} · aucun gain · {outcome}', {'day': activityMoment(r.createdAt), 'outcome': outcome}), r.state == 'finished' && r.shareHeld ? Outcome.waiting : _sign(r.state)),
+            subtitle: OutcomeLine(r.state == 'finished' && !_shareGone(r) ? tr('{day} · ta part {driverXaf} F · {outcome}', {'day': activityMoment(r.createdAt), 'driverXaf': r.driverXaf, 'outcome': outcome})
+                : tr('{day} · aucun gain · {outcome}', {'day': activityMoment(r.createdAt), 'outcome': outcome}), r.state == 'finished' && r.shareHeld ? Outcome.waiting : _shareGone(r) ? Outcome.bad : _sign(r.state)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.driven(r, title, outcome)),
           );
