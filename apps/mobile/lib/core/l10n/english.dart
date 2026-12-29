@@ -1535,7 +1535,7 @@ const english = <String, String>{
   'Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.':
       'Notifications are blocked for this site. Allow them in the browser settings, then try again.',
   'Cet appareil ne peut pas recevoir de notifications. Garde Ouimoon ouvert tant que tu attends ou suis une course ou un voyage : tout s’affiche à l’écran.':
-      'This device cannot receive notifications. Keep Ouimoon open during a ride or a trip: everything shows on the screen.',
+      'This device cannot receive notifications. Keep Ouimoon open while you wait for or follow a ride or a trip: everything shows on the screen.',
   'Les alertes de tes courses et de tes voyages arrivent toujours, comme les e-mails importants (codes, sécurité du compte), quels que soient ces choix.':
       'The alerts about your rides and trips always arrive, like important e-mails (codes, account security), whatever these choices.',
   'Recevoir les bons plans de Ouimoon ?':
@@ -3475,7 +3475,7 @@ const english = <String, String>{
   'Ta connexion n’a pas pu être confirmée. Vérifie ton réseau, puis réessaie.':
       'Your sign-in could not be confirmed. Check your network, then try again.',
   'Demandée pour ton dossier chauffeur, avant ou après son envoi : l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.':
-      'Required for your driver file: the team checks that you are the person on your national ID card.',
+      'Asked for your driver file, before or after you send it: the team checks that you are the person on your national ID card.',
   'À venir': 'Coming up',
   '{when} · {totalXaf} F · {outcome}': '{when} · {totalXaf} F · {outcome}',
   '« Démarrer le trajet » te guide sur la carte Ouimoon. Tu vois le prénom du client, et « Identité vérifiée » si l’équipe l’a vérifiée.':

@@ -141,6 +141,7 @@ class _FinancePageState extends State<FinancePage> {
                 icon: const Icon(Icons.fact_check_outlined), label: const Text('Régler')),
           ]),
         ])),
+      const SizedBox(height: 10),
       const AdminHelp(title: 'Quelles opérations ?', child: Text(
           'Les montants incohérents et les opérations sans statut final après une heure.')),
       const Divider(height: 32),
