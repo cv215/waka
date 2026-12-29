@@ -2128,7 +2128,7 @@ Fondateur : « je n'ai pas boite d'assistance vérifie que j'ai tout les accès 
 - **Effet** : immédiat, pour tous. `POST /api/v1/withdrawals` sous le minimum répond 422 `WITHDRAWAL_TOO_SMALL` et rien ne quitte la poche. Une demande déjà acceptée, renvoyée avec sa clé, garde sa réponse même si le minimum a monté depuis.
 - **Suppression du compte** : `withdrawFirstXaf` vaut le réglage, et jamais moins de 2 000 F. En dessous, la personne peut renoncer au petit solde, même si le minimum a baissé : une application qui demande encore 2 000 F ne bloque personne. Un solde abandonné par écrit le reste si le minimum baisse avant l'effacement ; de l'argent arrivé depuis attend toujours.
 - **Marge** : pour toute somme possible à partir de 500 F, les frais couvrent le prix de SasPay et laissent au moins 1 % à Ouimoon (`WithdrawalFeeTest`). SasPay ne documente aucun minimum de versement pour le Cameroun : si un petit retrait est refusé, l'argent revient et le fondateur est prévenu.
-- **Anciennes applications** : elles gardent leur propre limite de 2 000 F et affichent un message général si le minimum monte. Les paquets Android version 5 sont dans ce cas.
+- **Anciennes applications** : elles gardent leur propre limite de 2 000 F et affichent un message général si le minimum monte. Les paquets Android version 5 sont dans ce cas ; à partir de la version 6, l'application lit le minimum réglé par le fondateur.
 
 **Dans la même version, sans changement de route : un coup d'œil doit suffire.** Fondateur, le même jour : « sur la carte […] met en signe distinct les différents type d'alerte avec des couleur distincte […] que ils sachent la nature du problème en un regard », puis « verifie tout les petits détails comme ca partout sur l'app ».
 
