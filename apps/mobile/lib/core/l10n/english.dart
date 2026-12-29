@@ -3403,6 +3403,7 @@ const english = <String, String>{
   'Versement en attente': 'Payment pending',
   'Payé par tes clients, pas encore dans tes gains.': 'Paid by your passengers, not in your earnings yet.',
   '{driverXaf} F en attente de versement': '{driverXaf} F pending',
+  'Payé : {driverXaf} F en attente de versement': 'Paid: {driverXaf} F pending',
   '{mode} · versés dès que ton client confirme l’arrivée.': '{mode} · paid as soon as your passenger confirms the arrival.',
   'Course en cours': 'Ride under way',
   '{count} courses en cours': '{count} rides under way',

@@ -271,6 +271,31 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  // Seen on the demo, 29 December 2026: the client pays and the driver, already in navigation, read it nowhere.
+  for (final size in const [Size(390, 844), Size(320, 568)]) {
+    testWidgets('le client a payé : la part en attente se lit en conduisant, ${size.width.toInt()}×${size.height.toInt()}', (tester) async {
+      final server = await _open(tester, size: size, state: 'awaiting_payment',
+          before: (s) => s.holdUntil = DateTime.now().toUtc().add(const Duration(minutes: 2, seconds: 30)));
+      expect(find.textContaining('en attente de versement'), findsNothing, reason: 'not paid yet');
+      server.states[rideId] = 'confirmed';
+      await tester.tap(_open1);
+      await settle(tester);
+      await tester.tap(find.byTooltip('Actualiser'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Réduire le panneau de conduite'));
+      await settle(tester);
+      expect(find.text('Payé\u00a0: 333\u00a0F en attente de versement'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(_button('Je suis arrivé au départ').hitTestable(), findsOneWidget);
+      final high = tester.getSize(find.byKey(const Key('barre-conduite'))).height;
+      await tester.pump(const Duration(seconds: 13));
+      await settle(tester);
+      expect(find.text('Payé\u00a0: 333\u00a0F en attente de versement'), findsNothing, reason: 'said, then the road again');
+      expect(tester.getSize(find.byKey(const Key('barre-conduite'))).height, lessThan(high));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   // Seen on the demo, 15 December 2026: « Tu es arrivé (…) Tu peux terminer la course. » lay on « Terminer la course » for
   // five seconds, and his touch was lost.
   for (final (size, text) in const [(Size(320, 568), 1.0), (Size(320, 568), 1.6), (Size(390, 844), 1.0), (Size(844, 390), 1.0),

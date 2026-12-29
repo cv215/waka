@@ -385,6 +385,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     unawaited(widget.stay.stop());
     _voiceLater?.cancel();
     _noticeGone?.cancel();
+    _justPaidGone?.cancel();
     _stopTimers();
     _reportNotice?.cancel();
     _typing?.cancel();
@@ -886,7 +887,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
           if (r.active || (again && _waitingShares.containsKey(r.reservationId))) unsure.add(r.reservationId);
         }
       }
-      if (mounted) setState(() => _rides = [...carried, ...ended]);
+      final paid = [for (final c in carried)
+        if (c.state == 'confirmed' && _rides.any((r) => r.reservationId == c.reservationId && r.state == 'awaiting_payment')) c.reservationId];
+      if (mounted) setState(() { _rides = [...carried, ...ended]; _justPaid.addAll(paid); });
+      if (paid.isNotEmpty && mounted) {
+        _justPaidGone?.cancel();
+        _justPaidGone = Timer(const Duration(seconds: 12), () { if (mounted) setState(_justPaid.clear); });
+      }
       // A ride the screen did not know (its acceptance answer was lost): what the acceptance would have done.
       final found = carried.where((r) => r.active && !known.contains(r.reservationId)).toList();
       if (found.isNotEmpty && mounted) {
@@ -1145,6 +1152,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Founder, 16 then 29 December 2026: a ride is paid once its client says they arrived. Ended more than 500 m from the
   /// arrival, the wait is hours instead of minutes, and the driver knows it before he ends it; the server decides from the
   /// position just sent.
+  /// Rides whose client has just paid: said on the driving bar for twelve seconds.
+  final Set<String> _justPaid = {};
+  Timer? _justPaidGone;
+
   /// The shares not in his earnings yet; null while it is not known.
   final Map<String, ArrivalQuestionView?> _waitingShares = {};
   DateTime _sharesRead = DateTime.fromMillisecondsSinceEpoch(0);
@@ -1810,6 +1821,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
           if (_chat != null && r.active && r.messagesFromOther > (_seenChat[r.reservationId] ?? 0))
             DrivingNotice(Icons.chat_bubble_outline, rideChatLabel(r.messagesFromOther - (_seenChat[r.reservationId] ?? 0)), () => _openChat(r)),
         ],
+        // Founder, 29 December 2026 (« le chauffeur vois la meme chose »): paid, and not his yet. After what asks for an answer, and
+        // for a moment only: the bar stays low while he drives.
+        for (final r in _rides)
+          if (r.state == 'confirmed' && _justPaid.contains(r.reservationId))
+            DrivingNotice(Icons.hourglass_top_rounded, tr('Payé : {driverXaf} F en attente de versement', {'driverXaf': r.driverXaf}),
+                () => _openPanel(true)),
       // A ride to answer comes first: two lines at most beside it.
       ].take(short ? 1 : 3).toList(),
       actions: short || ride == null ? const [] : switch (ride.state) {
