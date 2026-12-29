@@ -544,7 +544,7 @@ void main() {
     expect(find.text('048213'), findsNothing, reason: 'no code before payment');
     expect(find.text('LT 123 AB'), findsNothing, reason: 'no driver card before payment');
     // Founder, 16 December 2026 (his tester: « est-ce que le chauffeur peut ne plus venir ? »): said just above the button.
-    final promise = find.text('Ton argent reste visible dans «\u00a0Mon argent\u00a0». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.');
+    final promise = find.text('Ton argent est mis en sécurité chez Ouimoon. Ton chauffeur est payé seulement à la fin. Si la course ne se fait pas, tout revient dans ton crédit.');
     expect(promise, findsOneWidget);
     expect(tester.getBottomLeft(promise).dy, lessThanOrEqualTo(tester.getTopLeft(find.widgetWithText(FilledButton, 'Payer 370\u00a0F')).dy));
     await tester.tap(find.text('Payer 370\u00a0F'));
@@ -871,7 +871,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Annuler la course'));
     await settle(tester);
     expect(find.text('Course annulée.'), findsOneWidget);
-    expect(find.text('370\u00a0F · remboursé\u00a0: 370\u00a0F'), findsOneWidget);
+    expect(find.text('370\u00a0F'), findsOneWidget);
+    expect(find.text('370\u00a0F sont revenus dans ton crédit Ouimoon.'), findsOneWidget, reason: 'founder, 29 December 2026: where the money went');
     await tester.tap(find.text('Nouvelle course'));
     await settle(tester);
     expect(find.text('Où vas-tu\u00a0?'), findsOneWidget);
@@ -898,7 +899,7 @@ void main() {
       });
       await _open(tester, size: size, inShell: true, theme: buildWakaTheme(), before: (server) => server.inProgress = true);
       _fullyVisible(tester, 'Chauffeur trouvé\u00a0: paie pour confirmer');
-      _fullyVisible(tester, 'Ton argent reste visible dans «\u00a0Mon argent\u00a0». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.');
+      _fullyVisible(tester, 'Ton argent est mis en sécurité chez Ouimoon. Ton chauffeur est payé seulement à la fin. Si la course ne se fait pas, tout revient dans ton crédit.');
       final pay = tester.getRect(find.widgetWithText(FilledButton, 'Payer 370\u00a0F'));
       expect(pay.bottom, lessThanOrEqualTo(tester.getRect(find.byType(FloatingTabs)).top), reason: 'the whole button above the tabs');
       _fullyVisible(tester, 'Payer 370\u00a0F');
@@ -918,10 +919,10 @@ void main() {
       await _open(tester, size: size, inShell: true, theme: buildWakaTheme(),
           before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 170; server.way = RideFixture.roadOf(1100); });
       _fullyVisible(tester, 'Ton chauffeur arrive dans 3 min');
-      _fullyVisible(tester, '370\u00a0F gardés par Ouimoon');
+      _fullyVisible(tester, '370\u00a0F en sécurité chez Ouimoon');
       _fullyVisible(tester, 'Montrer mon QR code');
       _fullyVisible(tester, 'LT 123 AB');
-      expect(tester.getSize(find.ancestor(of: find.text('370\u00a0F gardés par Ouimoon'), matching: find.byType(InkWell)).first).height, greaterThanOrEqualTo(40));
+      expect(tester.getSize(find.ancestor(of: find.text('370\u00a0F en sécurité chez Ouimoon'), matching: find.byType(InkWell)).first).height, greaterThanOrEqualTo(40));
       expect(tester.takeException(), isNull);
     });
   }

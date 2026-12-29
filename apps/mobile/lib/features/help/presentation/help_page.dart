@@ -20,6 +20,8 @@ class HelpPage extends StatelessWidget {
   static List<(String, String)> get _passenger => [
     (tr('Comment payer ma course ?'),
         tr('Avec MTN Mobile Money, Orange Money ou ton solde Ouimoon, une fois la course acceptée par un chauffeur. Jamais en espèces : ce qui est payé hors de l’application ne peut pas être remboursé.')),
+    (tr('Où va mon argent quand je paie ?'),
+        tr('Il est mis en sécurité chez Ouimoon : tu le vois dans « Mon argent », à part de ton crédit. En ville, ton chauffeur le reçoit seulement à la fin, quand tu dis que tu es bien arrivé. Si tu ne réponds pas, il est payé 10 minutes après, ou plusieurs heures après si la course s’est terminée loin de ton arrivée. Pour un voyage, il reçoit une part quand tu montes et le reste quand tu es arrivé. Si la course ne se fait pas, tout revient dans ton crédit Ouimoon.')),
     (tr('Mon paiement n’est pas passé'),
         tr('Attends une minute : la confirmation peut être lente. Toujours rien ? Touche « Payer autrement » et choisis un autre moyen. Si l’argent est parti deux fois, le surplus revient dans « Mon argent ».')),
     (tr('Aucun chauffeur ne répond'),
@@ -39,7 +41,7 @@ class HelpPage extends StatelessWidget {
     (tr('Le client n’est pas là'),
         tr('Attends 5 minutes au point de départ, puis touche « Client absent ». La course est close et le client est remboursé.')),
     (tr('Quand suis-je payé ?'),
-        tr('En ville, ta part arrive dans « Mon argent » à la fin de la course ; terminée loin de l’arrivée prévue, elle attend que ton client dise qu’il est bien arrivé. Pour un voyage, tu reçois 30 % de ta part dès que le passager est à bord, son code validé, et le reste quand il confirme son arrivée, ou 4 h après s’il ne dit rien ni ne signale rien. Un paiement contesté attend la décision de l’assistance.')),
+        tr('En ville, tu vois ta part dans « Mon argent » dès que ton client a payé : « Versement en attente ». Elle est à toi dès qu’il confirme son arrivée, ou 10 minutes après la fin s’il ne répond pas. Terminée loin de l’arrivée prévue, elle attend plus longtemps, 4 h au plus. Pour un voyage, tu reçois 30 % de ta part dès que le passager est à bord, son code validé, et le reste quand il confirme son arrivée, ou 4 h après s’il ne dit rien ni ne signale rien. Un paiement contesté attend la décision de l’assistance.')),
     (tr('Retirer mes gains'),
         tr('Dans « Mon argent », touche « Retirer vers mon numéro ». Les frais sont affichés avant que tu confirmes.')),
     (tr('Mon dossier attend ou a été refusé'),

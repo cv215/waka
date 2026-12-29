@@ -40,12 +40,45 @@ String _where(HeldMoneyItem item) => switch ((item.kind, item.state)) {
   ('voyage', 'riding') => tr('Payé à ton chauffeur quand tu es arrivé.'),
   ('voyage', 'asked') => tr('Attend ta réponse, dans Voyages : es-tu bien arrivé ?'),
   ('voyage', 'leaving') => tr('Va être payé à ton chauffeur, sauf si tu signales un problème.'),
-  (_, 'riding') => tr('Payé à ton chauffeur à la fin de la course.'),
+  (_, 'riding') => tr('Payé à ton chauffeur dès que tu confirmes ton arrivée.'),
   (_, 'asked') => tr('Attend ta réponse : es-tu bien arrivé ?'),
   (_, 'disputed') => tr('Bloqué par un signalement. L’assistance étudie, puis décide : remboursé ou payé au chauffeur.'),
   (_, 'leaving') => tr('Va être payé à ton chauffeur.'),
-  _ => tr('Revient dans ton crédit si tu ne montes pas.'),
+  _ => tr('Payé à ton chauffeur seulement à la fin. Revient dans ton crédit si la course ne se fait pas.'),
 };
+
+String _safe(int xaf) => tr('{xaf} F en sécurité chez Ouimoon', {'xaf': xaf});
+
+/// Right after paying, in the payment window. Founder, 29 December 2026: « ca doit lui dire que son argent à été mis en
+/// sécurité et c'est uniquement à la fin de la course qu'il sera débiter définitivement ou si il y'a un problème son argent
+/// sera re crédité sur son compte ». Only what the server really does: refunds go to the Ouimoon credit, and after a
+/// problem the assistance decides.
+class MoneySafeNote extends StatelessWidget {
+  const MoneySafeNote({super.key, required this.xaf, required this.voyage});
+  final int xaf;
+  final bool voyage;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.lock_outline, size: 22, color: scheme.onSurface),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+          Text(_safe(xaf), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          Text(voyage
+              ? tr('Une part va à ton chauffeur quand tu montes, le reste quand tu es arrivé. S’il annule avant le départ, tout revient dans ton crédit Ouimoon.')
+              : tr('Ton chauffeur les reçoit seulement à la fin de la course. Si elle ne se fait pas, tout revient dans ton crédit Ouimoon.'),
+              style: theme.textTheme.bodyMedium),
+          Text(tr('Un problème ? Signale-le : l’assistance peut te rembourser.'), style: theme.textTheme.bodyMedium),
+        ])),
+      ]),
+    );
+  }
+}
 
 /// The space of « Mon argent » beside the credit: the sum, then what each part waits for. [onAnswer] opens the question
 /// of a ride that waits for the client.
@@ -53,6 +86,35 @@ class HeldMoneyCard extends StatelessWidget {
   const HeldMoneyCard({super.key, required this.held, required this.onAnswer});
   final HeldMoneyView held;
   final void Function(String rideId) onAnswer;
+
+  @override
+  Widget build(BuildContext context) => _WaitingMoney(icon: Icons.lock_outline, title: tr('Argent en sécurité'), totalXaf: held.totalXaf,
+      note: tr('Ni dans ton crédit, ni chez ton chauffeur.'), lines: [
+        for (final item in held.items) (
+          title: tr(item.kind == 'voyage' ? 'Voyage réservé le {moment}' : 'Course du {moment}', {'moment': activityMoment(item.createdAt)}),
+          detail: _where(item), xaf: item.amountXaf,
+          onAnswer: item.state == 'asked' && item.kind == 'ride' ? () => onAnswer(item.reservationId) : null),
+      ]);
+}
+
+/// The driver's side of the same money (founder, 29 December 2026: « le chauffeur vois la meme chose »): his share only, and
+/// another sign, as an account that rides and drives may show both.
+class PendingSharesCard extends StatelessWidget {
+  const PendingSharesCard({super.key, required this.shares});
+  final List<({String title, String detail, int xaf})> shares;
+
+  @override
+  Widget build(BuildContext context) => _WaitingMoney(icon: Icons.hourglass_empty, title: tr('Versement en attente'),
+      totalXaf: shares.fold(0, (sum, s) => sum + s.xaf), note: tr('Payé par tes clients, pas encore dans tes gains.'),
+      lines: [for (final s in shares) (title: s.title, detail: s.detail, xaf: s.xaf, onAnswer: null)]);
+}
+
+class _WaitingMoney extends StatelessWidget {
+  const _WaitingMoney({required this.icon, required this.title, required this.totalXaf, required this.note, required this.lines});
+  final IconData icon;
+  final String title, note;
+  final int totalXaf;
+  final List<({String title, String detail, int xaf, VoidCallback? onAnswer})> lines;
 
   @override
   Widget build(BuildContext context) {
@@ -64,27 +126,26 @@ class HeldMoneyCard extends StatelessWidget {
       decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Icon(Icons.lock_outline, size: 22, color: scheme.onSurface),
+          Icon(icon, size: 22, color: scheme.onSurface),
           const SizedBox(width: 10),
-          Expanded(child: Text(tr('Argent gardé'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-          Text(francs(held.totalXaf), style: sum?.copyWith(fontSize: 20)),
+          Expanded(child: Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+          Text(francs(totalXaf), style: sum?.copyWith(fontSize: 20)),
         ]),
         const SizedBox(height: 4),
-        Text(tr('Ni dans ton crédit, ni chez ton chauffeur.'), style: muted),
-        for (final item in held.items) ...[
+        Text(note, style: muted),
+        for (final line in lines) ...[
           const SizedBox(height: 12),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tr(item.kind == 'voyage' ? 'Voyage réservé le {moment}' : 'Course du {moment}', {'moment': activityMoment(item.createdAt)}),
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-              Text(_where(item), style: muted),
+              Text(line.title, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+              Text(line.detail, style: muted),
             ])),
             // Alone, its sum is the one above.
-            if (held.items.length > 1) ...[const SizedBox(width: 12), Text(francs(item.amountXaf), style: sum)],
+            if (lines.length > 1) ...[const SizedBox(width: 12), Text(francs(line.xaf), style: sum)],
           ]),
-          if (item.state == 'asked' && item.kind == 'ride')
+          if (line.onAnswer case final answer?)
             Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.only(top: 8),
-                child: FilledButton(onPressed: () => onAnswer(item.reservationId), child: Text(tr('Répondre'))))),
+                child: FilledButton(onPressed: answer, child: Text(tr('Répondre'))))),
         ],
       ]),
     );
@@ -106,7 +167,7 @@ class HeldForRide extends StatelessWidget {
       child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 40), child: Row(children: [
         Icon(Icons.lock_outline, size: 18, color: theme.colorScheme.onSurface),
         const SizedBox(width: 8),
-        Flexible(child: Text(tr('{xaf} F gardés par Ouimoon', {'xaf': xaf}), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
+        Flexible(child: Text(_safe(xaf), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
         Icon(Icons.chevron_right, size: 20, color: muted),
       ])),
     );

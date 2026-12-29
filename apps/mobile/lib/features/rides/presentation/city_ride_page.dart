@@ -452,6 +452,7 @@ class _CityRidePageState extends State<CityRidePage> {
   void initState() {
     super.initState();
     _maps.addListener(_mapChanged);
+    arrivalAnswers.addListener(_arrivalAnswered);
     unawaited(_rungRead);
     unawaited(ringtone.loadRingtoneChoice());
     loadRecentPlaces().then((list) { if (mounted) setState(() => _recents = list); });
@@ -504,6 +505,8 @@ class _CityRidePageState extends State<CityRidePage> {
     newVersion.busy(this, false);
     _typing?.cancel();
     _live?.stop();
+    _arrivalAgain?.cancel();
+    arrivalAnswers.removeListener(_arrivalAnswered);
     _qrWaiting.dispose();
     _originText.dispose();
     _destinationText.dispose();
@@ -750,12 +753,50 @@ class _CityRidePageState extends State<CityRidePage> {
     if (ride != null) {
       final fresh = await _gateway.cityRide(session, client, ride.reservationId);
       if (mounted) setState(() { _ride = fresh; _message = null; _failure = null; });
-      // Ended far from the arrival, its money waits for the client (founder, 16 December 2026).
-      if (mounted && ride.active && fresh.state == 'finished') unawaited(askArrival(context, widget.login, rideId: fresh.reservationId));
+      // Ended by its driver, its money waits for the client (founder, 16 and 29 December 2026).
+      if (mounted && ride.active && fresh.state == 'finished') unawaited(_askArrived(fresh.reservationId));
     } else if (_search != null) {
       final search = await _gateway.rideSearch(session, client, _search!.searchId);
       if (mounted) setState(() { _showSearch(search); _message = null; _failure = null; });
     }
+  }
+
+  /// The money of the ride that ended on the screen: « asked » (it waits for the answer of this client, said here too once
+  /// the question is closed without one: near the arrival, there are ten minutes), « disputed », « none » once nothing holds
+  /// it any more; null while it is not read, and nothing is said about it.
+  String? _arrival;
+  Timer? _arrivalAgain;
+  int _arrivalTries = 0;
+
+  Future<void> _askArrived(String rideId, {bool touched = false}) async {
+    await _readArrived(rideId);
+    if (!mounted || !touched && _arrival != 'asked') return;
+    await askArrival(context, widget.login, rideId: rideId, touched: touched);
+    await _readArrived(rideId);
+  }
+
+  /// Read again by itself when it was lost (then the question is still asked), and at the last second to answer.
+  Future<void> _readArrived(String rideId) async {
+    final waiting = await readArrivals(widget.login);
+    if (!mounted || _ride?.reservationId != rideId) return;
+    _arrivalAgain?.cancel();
+    if (waiting == null) {
+      final first = _arrival == null;
+      _arrivalAgain = Timer(Duration(seconds: math.min(60, 3 << math.min(_arrivalTries++, 5))), () => first ? _askArrived(rideId) : _readArrived(rideId));
+      return;
+    }
+    _arrivalTries = 0;
+    final row = waiting.where((a) => a.viewerRole == 'client' && a.reservationId == rideId).firstOrNull;
+    setState(() => _arrival = row?.state ?? 'none');
+    if (row?.answerBefore case final until? when _arrival == 'asked') {
+      final left = until.difference(DateTime.now()) + const Duration(seconds: 2);
+      _arrivalAgain = Timer(left < const Duration(seconds: 15) ? const Duration(seconds: 15) : left, () => _readArrived(rideId));
+    }
+  }
+
+  void _arrivalAnswered() {
+    final ride = _ride;
+    if (ride != null && ride.state == 'finished') unawaited(_readArrived(ride.reservationId));
   }
 
   /// A ride already taken is never lost at the first touch (the driver is on his way); a search is.
@@ -802,6 +843,8 @@ class _CityRidePageState extends State<CityRidePage> {
       _preview = null;
       _searchTabs = false;
       _ride = null;
+      _arrival = null;
+      _arrivalAgain?.cancel();
       _quotes = const {};
       _destination = null;
       _destinationText.clear();
@@ -1836,7 +1879,8 @@ class _CityRidePageState extends State<CityRidePage> {
     final theme = Theme.of(context);
     final card = ride.driver;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    final kept = ride.toPayXaf > 0 && const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state);
+    final ended = ride.state == 'finished', asked = ended && _arrival == 'asked';
+    final kept = ride.toPayXaf > 0 && (asked || ended && _arrival == 'disputed' || const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state));
     return [
       if (ride.state == 'boarded' && leg != null)
         Row(children: [
@@ -1929,19 +1973,22 @@ class _CityRidePageState extends State<CityRidePage> {
       if (!kept || ride.discountXaf > 0) Wrap(spacing: 14, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         Text(ride.discountXaf > 0
             ? tr('{priceXaf} F · offre Ouimoon −{discountXaf} F · tu paies {toPayXaf} F',
-                    {'priceXaf': ride.priceXaf, 'discountXaf': ride.discountXaf, 'toPayXaf': ride.toPayXaf}) +
-                (ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : '')
-            : '${ride.state == 'finished' ? tr('{priceXaf} F payés', {'priceXaf': ride.priceXaf}) : francs(ride.priceXaf)}${ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : ''}',
+                    {'priceXaf': ride.priceXaf, 'discountXaf': ride.discountXaf, 'toPayXaf': ride.toPayXaf})
+            : ended && _arrival == 'none' ? tr('{priceXaf} F payés', {'priceXaf': ride.priceXaf}) : francs(ride.priceXaf),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         // The seat is lost after that: beside the price, so that « Payer » stays in sight on a small phone.
         if (ride.state == 'awaiting_payment' && ride.holdExpiresAt != null)
           PayDeadline(until: ride.holdExpiresAt!, style: theme.textTheme.bodyMedium),
       ]),
+      // Given back: where it went, in words (founder, 29 December 2026).
+      if ((ride.refundXaf ?? 0) > 0) Padding(padding: const EdgeInsets.only(top: 6), child: OutcomeLine(
+          tr('{refundXaf} F sont revenus dans ton crédit Ouimoon.', {'refundXaf': ride.refundXaf}), Outcome.good,
+          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
       // Founder, 16 December 2026: why paying before the car is there is safe. The refunds exist since the first version.
       // Right under the price: both stay in sight on a small phone, the client has three minutes.
       if (ride.state == 'awaiting_payment') ...[
         const SizedBox(height: 8),
-        Text(tr('Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.'),
+        Text(tr('Ton argent est mis en sécurité chez Ouimoon. Ton chauffeur est payé seulement à la fin. Si la course ne se fait pas, tout revient dans ton crédit.'),
             style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
         const SizedBox(height: 10),
         FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text(tr('Payer {toPayXaf} F', {'toPayXaf': ride.toPayXaf}))),
@@ -1957,7 +2004,12 @@ class _CityRidePageState extends State<CityRidePage> {
       const SizedBox(height: 12),
       if (ride.active && ride.state != 'boarded')
         TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler la course'))),
-      if (!ride.active) FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
+      if (asked) ...[
+        FilledButton.icon(onPressed: _busy ? null : () => _askArrived(ride.reservationId, touched: true), icon: const Icon(Icons.where_to_vote_outlined),
+            label: Text(tr('Dire si je suis bien arrivé'))),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
+      ] else if (!ride.active) FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
       // During the ride and on its end screen; not before it is paid, nor when it expired unpaid.
       if (_incidents.available && reportableRide(ride))
         TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.report_outlined),

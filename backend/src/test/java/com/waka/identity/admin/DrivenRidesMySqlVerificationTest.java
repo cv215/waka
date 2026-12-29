@@ -490,6 +490,7 @@ class DrivenRidesMySqlVerificationTest {
         UUID id = boarded(rider, driver);
         rides.presence(driver.token, driver.client, true, THERE);
         assertEquals("finished", rides.driverAction(driver.token, driver.client, id, "finish", null).state());
+        rides.answerArrival(rider.token, rider.client, id, true);
         rides.presence(driver.token, driver.client, false, THERE);
         return id;
     }

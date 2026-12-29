@@ -632,7 +632,7 @@ List<GuideChapter> driverGuideFor(String category) {
         tr('Après 5 minutes d’attente au point de départ, tu peux déclarer « Client absent ». Le client est remboursé.'),
       ]),
       GuideStep(GuideStepId.finish, Icons.flag_outlined, tr('Termine la course'), [
-        tr('À l’arrivée, touche « Terminer la course » : ta part arrive dans « Mon argent ». Terminée loin de l’arrivée prévue, elle attend que ton client dise qu’il est bien arrivé.'),
+        tr('À l’arrivée, touche « Terminer la course » : ta part est versée dès que ton client confirme son arrivée, ou 10 minutes après s’il ne répond pas. Terminée loin de l’arrivée prévue, elle attend jusqu’à 4 h.'),
         tr('Un souci pendant la course : touche « Signaler un problème ».'),
       ]),
     ]),

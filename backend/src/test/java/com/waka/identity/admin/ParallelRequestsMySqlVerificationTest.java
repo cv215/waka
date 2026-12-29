@@ -1139,8 +1139,12 @@ class ParallelRequestsMySqlVerificationTest {
             asked.clear();
             String state = counting.driverAction(jean.token, jean.client, ride, step, "board".equals(step) ? code : null).state();
             assertEquals(switch (step) { case "arrive" -> "driver_arrived"; case "board" -> "boarded"; default -> "finished"; }, state);
-            assertHeld(held(asked).getFirst(), "finish".equals(step) ? 27 : 6, step);
+            assertHeld(held(asked).getFirst(), "finish".equals(step) ? 18 : 6, step);
         }
+        // Founder, 29 December 2026: the money moves with the client's answer, no longer with the end.
+        asked.clear();
+        counting.answerArrival(aminata.token, aminata.client, ride, true);
+        assertHeld(held(asked).getFirst(), 27, "the yes of the client");
         assertEquals(search, rides.pastRides(aminata.token, aminata.client).isEmpty() ? null : search);
     }
     private static void assertHeld(List<String> asked, int most, String what) {
@@ -1699,6 +1703,9 @@ class ParallelRequestsMySqlVerificationTest {
             assertEquals(Set.of(Part.RIDES), told(aminata), step);
             assertEquals(Set.of(Part.RIDES), told(jean), step);
         }
+        rides.answerArrival(aminata.token, aminata.client, ride, true);
+        assertEquals(Set.of(Part.RIDES), told(jean), "his share is paid: his screen says it without a touch");
+        assertEquals(Set.of(Part.RIDES), told(aminata), "and the money leaves hers");
         assertEquals(Set.of(), told(brice), "nobody else");
         // A step asked again changes nothing, a wrong code neither.
         rides.driverAction(jean.token, jean.client, ride, "finish", null);

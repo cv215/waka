@@ -336,12 +336,13 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Mes réservations'));
     await tester.pumpAndSettle();
+    expect(find.text('12 000\u00a0F en sécurité chez Ouimoon'), findsOneWidget, reason: 'paid, before the departure');
     await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Gratuit jusqu’à 12 h avant le départ'), findsOneWidget);
     await tester.tap(find.text('Annuler la réservation'));
     await settle(tester);
-    expect(find.text('Réservation annulée\u00a0: 10 200\u00a0F remboursés (frais 15 %).'), findsOneWidget);
+    expect(find.text('Réservation annulée\u00a0: 10 200\u00a0F sont revenus dans ton crédit Ouimoon (frais 15 %).'), findsOneWidget);
     expect(find.textContaining('482913'), findsNothing, reason: 'a cancelled reservation no longer shows its code');
     await tester.pumpWidget(const SizedBox());
     login.dispose();

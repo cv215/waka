@@ -98,6 +98,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Payer autrement'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Écrire à l’assistance'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Écrire à l’assistance'));
     await tester.pumpAndSettle();
     expect((opened.single.scheme, opened.single.path), ('mailto', 'assistance@ouimoon.com'));

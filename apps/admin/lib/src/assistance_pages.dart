@@ -227,7 +227,7 @@ class _EmailDeletionCardState extends State<EmailDeletionCard> {
 
   static String _blockerText(String blocker, int? left) => switch (blocker) {
     'STAFF' => 'Cette personne fait partie de l’équipe Ouimoon : le fondateur retire d’abord ses accès à l’administration.',
-    'RIDE_IN_PROGRESS' => 'Une course est en cours ou en recherche sur ce compte. Elle doit d’abord se terminer ou être annulée.',
+    'RIDE_IN_PROGRESS' => 'Une course est en cours, en recherche ou pas encore réglée sur ce compte. Elle doit d’abord se terminer et être réglée, ou être annulée.',
     'VOYAGE_AHEAD' => 'Un voyage est à venir sur ce compte, réservé ou publié, ou une place payée n’est pas encore réglée. Il doit '
         'd’abord être annulé, ou passé et réglé (voir « Voyages à régler »).',
     'PAYMENT_IN_PROGRESS' => 'Un paiement ou un retrait est en cours sur ce compte. Réessaie dans quelques minutes avec le même code.',

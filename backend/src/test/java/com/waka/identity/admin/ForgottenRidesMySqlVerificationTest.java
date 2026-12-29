@@ -207,7 +207,7 @@ class ForgottenRidesMySqlVerificationTest {
 
         assertEquals(closed(0, 0, 0), rides.closeForgotten(end.plus(Duration.ofMinutes(15)).minusSeconds(1)), "a second too early");
         assertEquals(closed(1, 0, 0), rides.closeForgotten(end.plus(Duration.ofMinutes(15))));
-        assertEquals(List.of("ride_reminder | Course terminée ? | Touche « Terminer la course » pour recevoir tes 279 F."), told(paul));
+        assertEquals(List.of("ride_reminder | Course terminée ? | Touche « Terminer la course » : tes 279 F sont versés dès que ton client confirme son arrivée."), told(paul));
         assertEquals(List.of(), told(aminata));
         assertEquals(closed(0, 0, 0), rides.closeForgotten(end.plus(Duration.ofMinutes(16))), "reminded once");
         assertEquals(closed(0, 0, 0), rides.closeForgotten(end.plus(Duration.ofHours(2)).minusSeconds(1)));
@@ -268,6 +268,7 @@ class ForgottenRidesMySqlVerificationTest {
         rides.driverAction(paul.token, paul.client, ride, "board", rides.ride(aminata.token, aminata.client, ride).boardingCode());
         rides.presence(paul.token, paul.client, true, THERE);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, ride, "finish", null).state());
+        rides.answerArrival(aminata.token, aminata.client, ride, true);
         assertEquals(279, earnings(paul));
     }
 
@@ -277,6 +278,7 @@ class ForgottenRidesMySqlVerificationTest {
         UUID ended = boarded(aminata, paul);
         rides.presence(paul.token, paul.client, true, THERE);
         rides.driverAction(paul.token, paul.client, ended, "finish", null);
+        rides.answerArrival(aminata.token, aminata.client, ended, true);
         UUID forgotten = boarded(aminata, paul);
         assertEquals(closed(0, 1, 0), rides.closeForgotten(boardedAt(forgotten).plusSeconds(TRIP_SECONDS).plus(Duration.ofHours(2))));
         assertEquals(release(ended), release(forgotten));
@@ -360,6 +362,8 @@ class ForgottenRidesMySqlVerificationTest {
                 var ended = round.get(30, TimeUnit.SECONDS);
                 assertEquals(0, ended.busy() + ended.refunded() + ended.blocked().size());
                 assertEquals(number("closed_by_system", ride), ended.finished());
+                // Ended by its driver first, it waits for the client's answer; ended by Ouimoon first, it is paid already.
+                if (ended.finished() == 0) rides.answerArrival(aminata.token, aminata.client, ride, true);
                 assertEquals(279L * i, earnings(paul));
                 assertEquals(10_000 - 320L * i, credit(aminata));
             }
@@ -529,6 +533,7 @@ class ForgottenRidesMySqlVerificationTest {
         UUID ended = boarded(aminata, paul, Mode.VIP);
         rides.presence(paul.token, paul.client, true, THERE);
         rides.driverAction(paul.token, paul.client, ended, "finish", null);
+        rides.answerArrival(aminata.token, aminata.client, ended, true);
         long share = earnings(paul);
         UUID forgotten = boarded(aminata, paul, Mode.VIP);
         assertEquals(closed(0, 1, 0), rides.closeForgotten(boardedAt(forgotten).plusSeconds(TRIP_SECONDS).plus(Duration.ofHours(2))));
@@ -559,7 +564,7 @@ class ForgottenRidesMySqlVerificationTest {
         pushes.clear();
         UUID key = UUID.randomUUID();
         for (int i = 0; i < 2; i++) assertTrue(pay.pay(aminata.token, aminata.client, key, "ride", ride, "credit", null, null).applied());
-        assertEquals(List.of("ride_paid | Ton client a payé | Va le chercher. Tu gagnes 279 F à la fin de la course."), told(paul));
+        assertEquals(List.of("ride_paid | Ton client a payé | Va le chercher. Tes 279 F te seront versés quand il confirme son arrivée."), told(paul));
         assertEquals(List.of(), told(aminata));
 
         // The driver cancels, twice: the client is told once, with what he gets back.
@@ -609,7 +614,7 @@ class ForgottenRidesMySqlVerificationTest {
                 (long) payment.chargedXaf(), "XAF"));
         for (int i = 0; i < 3; i++) pay.refreshPayment(payment.paymentId().toString());
         assertEquals("confirmed", state(ride));
-        assertEquals(List.of("ride_paid | Ton client a payé | Va le chercher. Tu gagnes 279 F à la fin de la course."), told(paul), "once, however often it is checked");
+        assertEquals(List.of("ride_paid | Ton client a payé | Va le chercher. Tes 279 F te seront versés quand il confirme son arrivée."), told(paul), "once, however often it is checked");
     }
 
     @Test void aVoyageTellsItsDriverOfEachPaidBookingAndItsPassengersOfItsCancellation() {

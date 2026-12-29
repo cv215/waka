@@ -13,6 +13,7 @@ import '../../identity/data/payment_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/outcome_line.dart';
+import 'held_money.dart';
 
 const operatorLabels = {'cm.mtn': 'MTN Mobile Money', 'cm.orange': 'Orange Money'};
 
@@ -301,6 +302,8 @@ class _PayDialogState extends State<PayDialog> {
           'failed' => Outcome.bad,
           _ => Outcome.waiting,
         })),
+        if (payment?.state == 'succeeded' && payment!.applied && const {'ride', 'voyage'}.contains(widget.purpose))
+          Padding(padding: const EdgeInsets.only(top: 12), child: MoneySafeNote(xaf: widget.amountXaf, voyage: widget.purpose == 'voyage')),
         if (payment != null && payment.pending) Padding(padding: const EdgeInsets.only(top: 8),
             child: Text(tr('Fermer cette fenêtre n’annule pas le paiement.'), style: Theme.of(context).textTheme.bodySmall)),
         if (payment != null && payment.pending && !_topup && _canGiveUp) ...[

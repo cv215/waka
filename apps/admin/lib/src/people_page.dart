@@ -520,7 +520,7 @@ class _PersonSheetViewState extends State<PersonSheetView> {
           (grouped(client.ridesCancelled), 'Courses annulées'),
           (grouped(client.voyageSeats), 'Places de voyage'),
           (francs(client.spentXaf), 'Dépensé'),
-          (francs(client.heldXaf), 'Argent gardé'),
+          (francs(client.heldXaf), 'Argent en sécurité'),
           (francs(client.creditXaf), 'Crédit'),
           if (driver == null && client.earningsXaf != 0) (francs(client.earningsXaf), 'Gains de parrainage'),
         ]),

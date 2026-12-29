@@ -18,6 +18,8 @@ import 'voyages_page_test.dart' show VoyageFixture, iso, departure, reservationJ
 class PayFixture extends VoyageFixture implements PaymentGateway {
   PayFixture(super.session);
   int credit = 2000, earnings = 1200;
+  /// The price the server charges for a ride or a trip: the phone never sends it.
+  int rideAmount = 12000;
   final calls = <String>[];
   final keys = <String>[];
   final payments = <String, Map<String, Object?>>{};
@@ -46,7 +48,7 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
     if (waitingLimit && replaces != null && !(method == 'credit' || method == 'earnings')) {
       return PaymentView.parse({...payments[replaces]!, 'idempotentReplay': true});
     }
-    final charged = amount ?? 12000;
+    final charged = amount ?? rideAmount;
     final internal = method == 'credit' || method == 'earnings';
     if (internal && (method == 'credit' ? credit : earnings) < charged) throw const PhotoProblem(PhotoFailure.insufficientCredit);
     final json = paymentJson(key, purpose, target, method, charged, internal ? 'succeeded' : nextState, internal);
@@ -145,8 +147,8 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
 }
 
 Future<(LoginFlow, PayFixture)> open(WidgetTester tester, Widget Function(LoginFlow) page,
-    {int? earnings, void Function(PayFixture)? before}) async {
-  tester.view.physicalSize = const Size(900, 2400);
+    {int? earnings, void Function(PayFixture)? before, Size size = const Size(900, 2400)}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   final (login, gateway) = (await tester.runAsync(() async {
@@ -937,8 +939,51 @@ void main() {
     await settle(tester);
     expect(gateway.calls.last, 'pay:voyage:earnings:-:-');
     expect(find.text('Paiement confirmé.'), findsOneWidget);
+    expect(find.text('12 000\u00a0F en sécurité chez Ouimoon'), findsOneWidget);
+    expect(find.textContaining('Une part va à ton chauffeur quand tu montes, le reste quand tu es arrivé.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
+  });
+
+  // Founder, 29 December 2026: « ca doit lui dire que son argent à été mis en sécurité et c'est uniquement à la fin de la
+  // course qu'il sera débiter définitivement ou si il y'a un problème son argent sera re crédité sur son compte ».
+  for (final size in const [Size(320, 568), Size(390, 844)]) {
+    testWidgets('course payée, sur $size : la fenêtre dit que l’argent est en sécurité, quand il part et quand il revient', (tester) async {
+      final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'ride', targetId: randomLoginId(),
+          amountXaf: 800, pollEvery: null)), size: size);
+      expect(find.textContaining('en sécurité'), findsNothing, reason: 'nothing is kept before the payment');
+      await tester.ensureVisible(find.textContaining('Mon crédit Ouimoon'));
+      await tester.tap(find.textContaining('Mon crédit Ouimoon'));
+      await tester.pump();
+      gateway.rideAmount = 800;
+      await tester.ensureVisible(find.text('Payer 800\u00a0F'));
+      await tester.tap(find.text('Payer 800\u00a0F'));
+      await settle(tester);
+      expect(find.text('C’est payé'), findsOneWidget);
+      expect(find.text('800\u00a0F en sécurité chez Ouimoon'), findsOneWidget);
+      expect(find.text('Ton chauffeur les reçoit seulement à la fin de la course. Si elle ne se fait pas, tout revient dans ton crédit Ouimoon.'), findsOneWidget);
+      expect(find.text('Un problème\u00a0? Signale-le\u00a0: l’assistance peut te rembourser.'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Fermer').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      login.dispose();
+    });
+  }
+
+  testWidgets('recharge et abonnement : rien n’est dit d’un argent en sécurité', (tester) async {
+    for (final purpose in ['topup', 'subscription']) {
+      final (login, _) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: purpose, targetId: purpose == 'topup' ? null : randomLoginId(),
+          amountXaf: 5000, pollEvery: null)));
+      await tester.enterText(find.widgetWithText(TextField, 'Numéro qui paie'), '677112233');
+      await tester.tap(find.text('Payer 5 000\u00a0F'));
+      await settle(tester);
+      await tester.tap(find.text('Vérifier'));
+      await settle(tester);
+      expect(find.text(purpose == 'topup' ? 'Recharge faite' : 'C’est payé'), findsOneWidget);
+      expect(find.textContaining('en sécurité'), findsNothing, reason: purpose);
+      await tester.pumpWidget(const SizedBox());
+      login.dispose();
+    }
   });
 
   testWidgets('fenêtre fermée puis rouverte : le même paiement est retrouvé, jamais un second débit', (tester) async {

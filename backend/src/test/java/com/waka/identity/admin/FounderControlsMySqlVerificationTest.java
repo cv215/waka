@@ -414,7 +414,8 @@ class FounderControlsMySqlVerificationTest {
         rides.presence(paul.token, paul.client, true, THERE);
         long before = earnings(paul);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, ride, "finish", null).state());
-        assertTrue(earnings(paul) > before, "arrived on the spot: his share does not wait");
+        rides.answerArrival(aminata.token, aminata.client, ride, true);
+        assertTrue(earnings(paul) > before, "arrived on the spot: his share waits for the answer of his client only");
         assertEquals(com.waka.mobility.ride.RideException.Code.DRIVER_NOT_ALLOWED, assertThrows(com.waka.mobility.ride.RideException.class,
                 () -> rides.presence(paul.token, paul.client, true, THERE)).code(), "the ride over, his subscription is asked for");
     }
@@ -451,6 +452,7 @@ class FounderControlsMySqlVerificationTest {
         rides.driverAction(paul.token, paul.client, ride, "board", rides.ride(aminata.token, aminata.client, ride).boardingCode());
         rides.presence(paul.token, paul.client, true, THERE);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, ride, "finish", null).state());
+        rides.answerArrival(aminata.token, aminata.client, ride, true);
         hold(AppService.RIDES, false);
         assertNotNull(rides.search(brice.token, brice.client, UUID.randomUUID(), kept.quoteId()));
     }
@@ -540,6 +542,7 @@ class FounderControlsMySqlVerificationTest {
         }
         rides.presence(paul.token, paul.client, true, THERE);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, before, "finish", null).state());
+        rides.answerArrival(aminata.token, aminata.client, before, true);
         assertEquals(493, earnings(paul), "the ride under way keeps its own shares: 85 % of 580 F");
         UUID after = finished(aminata, paul, Mode.SHARED, 1);
         assertEquals(List.of(640, changed.version()), jdbc.queryForObject("SELECT r.price_xaf,q.fare_version FROM ride_reservation r JOIN ride_search s "
@@ -863,6 +866,7 @@ class FounderControlsMySqlVerificationTest {
         UUID id = boarded(rider, driver, mode, seats);
         rides.presence(driver.token, driver.client, true, THERE);
         assertEquals("finished", rides.driverAction(driver.token, driver.client, id, "finish", null).state());
+        rides.answerArrival(rider.token, rider.client, id, true);
         return id;
     }
     private long earnings(Login who) { return Ledger.balance(jdbc, gate, Ledger.earnings(who.account.toString())); }

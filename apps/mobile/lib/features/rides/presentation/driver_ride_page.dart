@@ -81,9 +81,6 @@ String driverStateLabel(String state) => switch (state) {
   _ => state,
 };
 
-/// Beyond this from the arrival, the client is asked before the driver is paid (the server's own limit).
-const arrivalMetres = 500.0;
-
 /// « d’Aline », not « de Aline »: French shortens « de » before a vowel.
 String withElision(String sentence, String name) =>
     appLanguage.value == AppLanguage.en || !RegExp('^[aeiouàâäéèêëîïôöùûü]', caseSensitive: false).hasMatch(name)
@@ -883,7 +880,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (carried.any((c) => c.reservationId == r.reservationId)) continue;
         final last = r.active ? await _gateway.cityRide(session, client, r.reservationId) : r;
         ended.add(last);
-        // Ended far from the arrival, its share waits for the client (founder, 16 December 2026): nothing said before it is read.
+        // Its share waits for the client (founder, 29 December 2026): nothing said before it is read.
         if (last.state == 'finished' && widget.login.gateway is ArrivalGateway) {
           if (r.active) _waitingShares[r.reservationId] = null;
           if (r.active || (again && _waitingShares.containsKey(r.reservationId))) unsure.add(r.reservationId);
@@ -1145,8 +1142,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (action != 'arrive') await _refreshTour();
   });
 
-  /// Founder, 16 December 2026 (« Demander au client »): ended more than 500 m from the arrival, a ride is paid once the
-  /// client says they arrived. The driver knows it before he ends it; the server decides from the position just sent.
+  /// Founder, 16 then 29 December 2026: a ride is paid once its client says they arrived. Ended more than 500 m from the
+  /// arrival, the wait is hours instead of minutes, and the driver knows it before he ends it; the server decides from the
+  /// position just sent.
   /// The shares not in his earnings yet; null while it is not known.
   final Map<String, ArrivalQuestionView?> _waitingShares = {};
   DateTime _sharesRead = DateTime.fromMillisecondsSinceEpoch(0);
@@ -1179,6 +1177,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
     await _act(ride, 'finish');
     if (_still(ride, const {'finished'})) await _readShares([ride.reservationId]);
   }
+
+  /// Paid by the client and not in his earnings: under way, or ended and waiting for the client or the assistance.
+  bool _shareWaits(CityRideView ride) => ride.state == 'finished' ? _waitingShares.containsKey(ride.reservationId)
+      : const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state);
 
   /// What a ride that ended says: the share is in his earnings, waits for the client, or is not known yet.
   String _endText(CityRideView ride) {
@@ -1313,7 +1315,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
           ])),
         // Founder, 9 December 2026: the driver sees only what he earns, never the client's price.
         // Founder, 15 December 2026 (« Oui, corrige »): nothing promised on a ride cancelled, unpaid or without its client.
-        if (ride.state == 'finished')
+        // Founder, 29 December 2026: paid by the client, his share is seen from then on, and is his once both confirmed.
+        if (_shareWaits(ride)) Padding(padding: const EdgeInsets.only(top: 6), child: ShareWaiting(driverXaf: ride.driverXaf,
+            detail: ride.active ? tr('{mode} · versés dès que ton client confirme l’arrivée.', {'mode': mode}) : mode))
+        else if (ride.state == 'finished')
           Padding(padding: const EdgeInsets.only(top: 6), child: Text(
               tr('Tu as gagné {driverXaf} F · {mode}', {'mode': mode, 'driverXaf': ride.driverXaf}),
               style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)))

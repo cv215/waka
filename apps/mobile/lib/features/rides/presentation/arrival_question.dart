@@ -9,8 +9,12 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import 'driving_bar.dart' show shortDistance;
 
-/// Founder, 16 December 2026 (« Demander au client »): a ride its driver ended more than 500 m from the arrival is paid to
-/// him only once the client said they arrived, or did not answer in time. « Non »: the assistance decides.
+/// Founder, 16 December 2026 (« Demander au client »), then 29 December 2026 (« c'est uniquement à l'arrivé validé par les
+/// deux parties que l'argent arrive »): a ride its driver ended is paid to him only once the client said they arrived, or
+/// did not answer in time: ten minutes near the arrival, hours far from it. « Non »: the assistance decides.
+
+/// Up to this far from the arrival, the driver ended the ride where he should: its distance says nothing to the client.
+const arrivalMetres = 500.0;
 
 /// The rides of this account whose money waits: none from a server without the question, null when it could not be read.
 Future<List<ArrivalQuestionView>?> readArrivals(LoginFlow login) async {
@@ -22,6 +26,9 @@ Future<List<ArrivalQuestionView>?> readArrivals(LoginFlow login) async {
     return null;
   }
 }
+
+/// Counts the answers given on this phone: a screen opened before one, under the sheet or in another tab, reads again.
+final arrivalAnswers = ValueNotifier<int>(0);
 
 /// The question being read, or on the screen (until its sheet is gone, however it goes).
 bool _reading = false;
@@ -53,8 +60,10 @@ Future<void> askArrival(BuildContext context, LoginFlow login, {String? rideId, 
   if (_reading || _shown != null) return;
   _reading = true;
   ArrivalQuestionView? asked;
+  var read = false;
   try {
     final waiting = await readArrivals(login);
+    read = waiting != null;
     if (waiting == null && touched && context.mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(content: Text(tr('Le service est momentanément indisponible. Réessaie plus tard.'))));
@@ -65,7 +74,14 @@ Future<void> askArrival(BuildContext context, LoginFlow login, {String? rideId, 
     _reading = false;
   }
   final question = asked;
-  if (question == null || !context.mounted) return;
+  if (!context.mounted) return;
+  if (question == null) {
+    // Touched too late (or answered on another phone): never a button that does nothing.
+    if (touched && read) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('Cette course n’attend plus ta réponse.'))));
+    }
+    return;
+  }
   final paid = await showModalBottomSheet<bool>(context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true,
       builder: (_) => _ArrivalSheet(login: login, asked: question));
   if (paid == true && context.mounted) {
@@ -104,6 +120,7 @@ class _ArrivalSheetState extends State<_ArrivalSheet> {
     final session = widget.login.session, client = widget.login.clientInstance;
     if (!widget.login.confirmedNow || session == null || client == null) throw const PhotoProblem(PhotoFailure.denied);
     final done = await (widget.login.gateway as ArrivalGateway).answerArrival(session, client, widget.asked.reservationId, arrived);
+    arrivalAnswers.value++;
     if (!mounted) return;
     if (arrived) { Navigator.pop(context, true); } else { setState(() => _refused = done); }
   }, (problem) => switch (problem.code) {
@@ -159,7 +176,7 @@ class _ArrivalSheetState extends State<_ArrivalSheet> {
         Text(said
             ? tr('Ton argent reste bloqué. L’assistance te répond sous 24 h, dans Activité.')
             : [
-                metres == null ? tr('Ton chauffeur a terminé la course.')
+                metres == null || metres <= arrivalMetres ? tr('Ton chauffeur a terminé la course.')
                     : tr('Ton chauffeur a terminé la course à {distance} de ton arrivée.', {'distance': shortDistance(metres.toDouble())}),
                 tr('Si tu dis oui, il est payé. Si tu dis non, ton argent reste bloqué et l’assistance regarde.'),
               ].join(' ')),
@@ -187,17 +204,63 @@ class _ArrivalSheetState extends State<_ArrivalSheet> {
   }
 }
 
-/// What the driver reads about a share that is not in his earnings yet.
-List<String> waitingShareTexts(List<ArrivalQuestionView> waiting) => [
-  for (final state in const ['asked', 'disputed'])
-    if (waiting.where((w) => w.state == state).toList() case final shares when shares.isNotEmpty)
-      tr(state == 'disputed' ? '{driverXaf} F attendent la décision de l’assistance.'
-          : shares.length == 1 ? '{driverXaf} F attendent la réponse de ton client.' : '{driverXaf} F attendent la réponse de tes clients.',
-          {'driverXaf': shares.fold<int>(0, (sum, w) => sum + w.driverXaf)}),
-];
+/// On the driver's screen, the share of a ride its client has paid: seen, but not his yet (founder, 29 December 2026: « il
+/// vois un paiement en cours de versement en attente »).
+class ShareWaiting extends StatelessWidget {
+  const ShareWaiting({super.key, required this.driverXaf, required this.detail});
+  final int driverXaf;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(padding: const EdgeInsets.only(top: 1), child: Icon(Icons.hourglass_empty, size: 18, color: theme.colorScheme.onSurface)),
+      const SizedBox(width: 8),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(tr('{driverXaf} F en attente de versement', {'driverXaf': driverXaf}),
+            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+        Text(detail, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      ])),
+    ]);
+  }
+}
+
+/// The shares of a driver that are not in his earnings yet, one line per reason: [riding] is paid and under way,
+/// [waiting] ended ([ArrivalQuestionView]), [voyagesXaf] belongs to his voyages under way. A ride read in both lists, as it
+/// ended between the two readings, counts once.
+List<({String title, String detail, int xaf})> waitingShares(List<CityRideView> riding, List<ArrivalQuestionView> waiting, int voyagesXaf) {
+  final ended = {for (final w in waiting) w.reservationId};
+  final going = [for (final r in riding) if (r.active && r.state != 'awaiting_payment' && !ended.contains(r.reservationId)) r];
+  List<ArrivalQuestionView> of(String state) => [for (final w in waiting) if (w.state == state) w];
+  int sum(List<ArrivalQuestionView> shares) => shares.fold(0, (total, w) => total + w.driverXaf);
+  final asked = of('asked'), disputed = of('disputed');
+  // Nobody answered in time: the server pays within the minute.
+  final soon = asked.isNotEmpty && asked.every(_answerOver);
+  return [
+    if (going.isNotEmpty) (
+      title: going.length == 1 ? tr('Course en cours') : tr('{count} courses en cours', {'count': going.length}),
+      detail: going.length == 1 ? tr('Versé dès que ton client confirme l’arrivée.') : tr('Versé dès que chaque client confirme son arrivée.'),
+      xaf: going.fold(0, (total, r) => total + r.driverXaf)),
+    if (asked.isNotEmpty) (
+      title: asked.length == 1 ? tr('Course terminée') : tr('{count} courses terminées', {'count': asked.length}),
+      detail: soon ? tr('Versé dans un instant.') : asked.length == 1 && asked.first.answerBefore != null
+          ? tr('Attend la réponse de ton client, {until} au plus tard.', {'until': disputeUntilText(asked.first.answerBefore!, DateTime.now())})
+          : tr('Attendent la réponse de tes clients.'),
+      xaf: sum(asked)),
+    if (disputed.isNotEmpty) (
+      title: disputed.length == 1 ? tr('Course signalée') : tr('{count} courses signalées', {'count': disputed.length}),
+      detail: disputed.length == 1 ? tr('Attend la décision de l’assistance.') : tr('Attendent la décision de l’assistance.'),
+      xaf: sum(disputed)),
+    if (voyagesXaf > 0) (title: tr('Voyages en cours'), detail: tr('Versé à l’arrivée des passagers.'), xaf: voyagesXaf),
+  ];
+}
+
+bool _answerOver(ArrivalQuestionView waiting) => waiting.state == 'asked' && (waiting.answerBefore?.isBefore(DateTime.now()) ?? false);
 
 /// The end of his ride, while the client has not answered.
-String waitingRideText(ArrivalQuestionView waiting) => waiting.state == 'disputed' || waiting.answerBefore == null
+String waitingRideText(ArrivalQuestionView waiting) => _answerOver(waiting) ? tr('Course terminée : ta part est versée dans un instant.')
+    : waiting.state == 'disputed' || waiting.answerBefore == null
     ? tr('Course terminée : ta part attend la décision de l’assistance.')
     : tr('Course terminée : ta part attend la réponse de ton client, {until} au plus tard.',
         {'until': disputeUntilText(waiting.answerBefore!, DateTime.now())});

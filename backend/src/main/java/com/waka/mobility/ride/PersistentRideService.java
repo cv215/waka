@@ -1497,10 +1497,9 @@ public final class PersistentRideService {
                     if ("finished".equals(state)) break;
                     if (!"boarded".equals(state)) return new Out<String>(null, RideException.Code.NOT_BOARDED);
                     Integer metres = metresFromArrival(id, actor, now);
-                    if (metres != null && metres <= ARRIVAL_METRES) { finish(id, actor, now); break; }
                     if (finishAsking(id, actor, now, metres)) {
-                        int seconds = (int) Duration.between(now, instant(jdbc.queryForObject("SELECT dispute_until FROM ride_reservation WHERE gate_hash=? AND id=?",
-                                LocalDateTime.class, gate, id))).toSeconds();
+                        int seconds = (int) Duration.between(now, instant(jdbc.queryForObject("SELECT " + ANSWER_UNTIL
+                                + " FROM ride_reservation r WHERE r.gate_hash=? AND r.id=?", LocalDateTime.class, gate, id))).toSeconds();
                         news.add(a -> a.arrivalAsked(passenger, metres, seconds));
                     }
                 }
@@ -1555,9 +1554,19 @@ public final class PersistentRideService {
     // ---- What the server tells and ends by itself (founder, 15 December 2026) ----
 
     // ---- « Es-tu bien arrivé ? » (founder, 16 December 2026, « Demander au client ») ----
+    // Founder, 29 December 2026 (« c'est uniquement à l'arrivé validé par les deux parties que l'argent arrive instantanément
+    // sur le compte chauffeur »): every ride its driver ends asks its client, near the arrival or far from it.
 
-    /** Ended by its driver farther than this from the arrival, a ride is paid only once its client has answered. */
+    /** Ended by its driver this near the arrival, a ride waits for its client {@link #NEAR_ANSWER} only. */
     public static final int ARRIVAL_METRES = 500;
+    /** Founder, 29 December 2026 (« Payé après 10 min »). The time to dispute the payment is not shortened. */
+    public static final Duration NEAR_ANSWER = Duration.ofMinutes(10);
+    /**
+     * Until when the client answers, for a ride {@code r}: {@link #NEAR_ANSWER} after an end near the arrival, otherwise (far
+     * from it, or the driver's position unknown) as long as the payment may be disputed.
+     */
+    private static final String ANSWER_UNTIL = "(CASE WHEN r.arrival_distance_m<=" + ARRIVAL_METRES + " THEN LEAST(r.dispute_until,TIMESTAMPADD(MINUTE,"
+            + NEAR_ANSWER.toMinutes() + ",r.ended_at)) ELSE r.dispute_until END)";
 
     /**
      * Writes the client's « no » among the payment disputes, inside the caller's transaction; gives its incident, or null
@@ -1581,8 +1590,8 @@ public final class PersistentRideService {
     public record Arrived(int paid, int busy, List<Blocked> blocked) { }
 
     private record Waiting(String id, Instant createdAt, String client, String driver, String state, boolean held, Instant until, Integer metres, String answer, long driverXaf) { }
-    private static final String WAITING = "SELECT id,client_account_id,driver_account_id,state,arrival_held,dispute_until,arrival_distance_m,arrival_answer,"
-            + "driver_xaf,created_at FROM ride_reservation WHERE gate_hash=? AND ";
+    private static final String WAITING = "SELECT r.id,r.client_account_id,r.driver_account_id,r.state,r.arrival_held," + ANSWER_UNTIL
+            + ",r.arrival_distance_m,r.arrival_answer,r.driver_xaf,r.created_at FROM ride_reservation r WHERE r.gate_hash=? AND ";
     private static Waiting waiting(java.sql.ResultSet rs) throws java.sql.SQLException {
         LocalDateTime until = rs.getObject(6, LocalDateTime.class);
         return new Waiting(rs.getString(1), instant(rs.getObject(10, LocalDateTime.class)), rs.getString(2), rs.getString(3), rs.getString(4), rs.getInt(5) == 1, until == null ? null : instant(until),
@@ -1599,11 +1608,14 @@ public final class PersistentRideService {
             return new Out<>(views, null);
         }));
     }
-    /** Null in the minute between the last second to answer and the round that pays the driver. */
+    /**
+     * In the minute between the last second to answer and the round that pays the driver, nothing is asked any more of the
+     * client (null); the driver's share still waits, and he goes on reading it: never earned before it is his.
+     */
     private ArrivalView arrival(Waiting ride, String viewer, Instant now) {
         boolean isClient = viewer.equals(ride.client);
         UUID dispute = clientDispute(ride);
-        String state = dispute != null ? "disputed" : ride.answer == null && !now.isAfter(ride.until) ? "asked" : null;
+        String state = dispute != null ? "disputed" : !isClient || ride.answer == null && !now.isAfter(ride.until) ? "asked" : null;
         return state == null ? null : new ArrivalView(UUID.fromString(ride.id), ride.createdAt, isClient ? "client" : "driver", state,
                 "asked".equals(state) ? ride.until : null, ride.metres, isClient ? 0 : ride.driverXaf, dispute);
     }
@@ -1755,11 +1767,11 @@ public final class PersistentRideService {
             + "AND i.reporter_role='client' AND i.state<>'decided')";
     private static final String REFUND_ASKED = "EXISTS (SELECT 1 FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id AND f.state='pending')";
     /**
-     * The waiting rides nothing holds any more: the client said no and the assistance decided, or the time to dispute is over.
+     * The waiting rides nothing holds any more: the client said no and the assistance decided, or the time to answer is over.
      * Only the client's own payment dispute holds the money. A report about anything else does not: the driver would see his
      * share wait and guess a report he must never learn of (« Assistance seule », 12 December 2026).
      */
-    private static final String ARRIVAL_OVER = "r.arrival_held=1 AND r.state='finished' AND (r.arrival_answer='no' OR r.dispute_until<?) "
+    private static final String ARRIVAL_OVER = "r.arrival_held=1 AND r.state='finished' AND (r.arrival_answer='no' OR " + ANSWER_UNTIL + "<?) "
             + "AND NOT " + DISPUTED + " AND NOT " + REFUND_ASKED;
     /**
      * The rides of a client whose money waits: id, time of the order, what he had to pay, and what it waits for. A dispute
@@ -1767,7 +1779,7 @@ public final class PersistentRideService {
      */
     public static final String KEPT_FOR_CLIENT = "SELECT r.id,r.created_at,r.price_xaf-r.discount_xaf,CASE WHEN r.state='boarded' THEN 'riding' "
             + "WHEN r.state<>'finished' THEN 'paid' WHEN " + DISPUTED + " OR " + REFUND_ASKED + " THEN 'disputed' "
-            + "WHEN r.arrival_answer IS NULL AND r.dispute_until>=? AND NOT EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash "
+            + "WHEN r.arrival_answer IS NULL AND " + ANSWER_UNTIL + ">=? AND NOT EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash "
             + "AND i.ride_reservation_id=r.id AND i.category='payment' AND i.reporter_role='client') THEN 'asked' ELSE 'leaving' END "
             + "FROM ride_reservation r WHERE r.gate_hash=? AND r.client_account_id=? AND (r.state IN ('confirmed','driver_arrived','boarded') OR r.arrival_held=1)";
 

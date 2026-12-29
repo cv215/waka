@@ -1374,6 +1374,7 @@ class AdmissionReviewMySqlVerificationTest {
         rides.driverAction(driver.token, client, first.reservationId(), "board", rides.ride(rider.token, client, first.reservationId()).boardingCode());
         rides.presence(driver.token, client, true, there);
         rides.driverAction(driver.token, client, first.reservationId(), "finish", null);
+        rides.answerArrival(rider.token, client, first.reservationId(), true);
         int driverShare = (int) first.driverXaf();
         assertEquals(0, com.waka.finance.Ledger.balance(jdbc, gate, hold));
         assertEquals(driverShare, pay.wallet(driver.token, client).earningsXaf(), "R03 share in the driver's earnings");
@@ -1696,6 +1697,7 @@ class AdmissionReviewMySqlVerificationTest {
         rides.driverAction(driver.token, client, first.reservationId(), "board", mine.boardingCode());
         rides.presence(driver.token, client, true, there);
         rides.driverAction(driver.token, client, first.reservationId(), "finish", null);
+        rides.answerArrival(rider.token, client, first.reservationId(), true);
         assertEquals(driverShare, pay.wallet(driver.token, client).earningsXaf(), "the driver earns his normal share");
         assertEquals(price - driverShare, com.waka.finance.Ledger.balance(jdbc, gate, com.waka.finance.Ledger.REVENUE), "the commission is unchanged");
         assertEquals("used", jdbc.queryForObject("SELECT state FROM promotion_use WHERE gate_hash=? AND ride_id=?", String.class, gate, first.reservationId().toString()));

@@ -16,7 +16,7 @@ import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 
 import 'city_ride_test.dart' show fakeRideMap;
 import 'driver_document_test.dart' as fixture;
-import 'driver_ride_test.dart' show DriverFixture;
+import 'driver_ride_test.dart' show DriverFixture, openDrivingPanel;
 import 'voyages_page_test.dart' show settle;
 
 const _ride = '11111111-2222-4333-8444-555555555555';
@@ -43,6 +43,11 @@ class ArrivalFixture extends DriverFixture implements ArrivalGateway {
 
   @override
   Future<CityRideView?> activeRide(LoginSession s, String c) async => inProgress ? CityRideView.parse(rideJson()) : null;
+  /// The followed ride as its client reads it, with what he paid; its driver reads his share only.
+  bool asClient = false;
+  @override
+  Future<CityRideView> cityRide(LoginSession s, String c, String id) async =>
+      asClient ? CityRideView.parse(rideJson()) : await super.cityRide(s, c, id);
   @override
   Future<List<ArrivalQuestionView>> arrivals(LoginSession s, String c) async {
     if (unread) throw const PhotoProblem(PhotoFailure.unavailable);
@@ -52,7 +57,7 @@ class ArrivalFixture extends DriverFixture implements ArrivalGateway {
   Future<ArrivalQuestionView> answerArrival(LoginSession s, String c, String rideId, bool arrived) async {
     if (refusal case final problem?) throw problem;
     said.add(arrived);
-    rows = [];
+    rows = arrived ? [] : [_row(id: rideId, state: 'disputed')];
     return ArrivalQuestionView.parse(_row(state: arrived ? 'confirmed' : 'disputed'));
   }
   @override
@@ -234,11 +239,24 @@ void main() {
     });
   }
 
-  testWidgets('chauffeur près de l’arrivée : la course se termine sans question', (tester) async {
-    final server = await _driver(tester, _arrival);
+  // Founder, 29 December 2026: « le chauffeur vois la meme chose », « il vois un paiement en cours de versement en attente ».
+  testWidgets('chauffeur près de l’arrivée : rien à confirmer pour lui, et sa part attend la réponse de son client', (tester) async {
+    final until = DateTime.now().toUtc().add(const Duration(minutes: 10));
+    final server = await _driver(tester, _arrival, before: (s) => s.afterFinish = [_row(role: 'driver', driverXaf: 333, metres: 40, until: until)]);
+    await openDrivingPanel(tester);
+    expect(find.text('333\u00a0F en attente de versement'), findsOneWidget, reason: 'paid by the client, seen by the driver');
+    expect(find.textContaining('versés dès que ton client confirme l’arrivée'), findsOneWidget);
     await tester.tap(find.text('Terminer la course'));
     await settle(tester);
     expect(find.text('Terminer quand même'), findsNothing);
+    expect(find.textContaining('Tu as gagné'), findsNothing, reason: 'not his yet');
+    expect(find.text('333\u00a0F en attente de versement'), findsOneWidget);
+    expect(find.textContaining(disputeUntilText(until, DateTime.now())), findsOneWidget);
+    server.rows = [];
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.textContaining('en attente de versement'), findsNothing);
+    expect(find.textContaining('Tu as gagné 333\u00a0F'), findsOneWidget);
     final end = server.driverCalls.indexOf('action:finish:-');
     expect(end, greaterThan(0));
     expect(server.driverCalls[end - 1], startsWith('presence:true:'), reason: 'the server knows where he is, just before');
@@ -318,23 +336,181 @@ void main() {
     expect(find.text('Dire si je suis bien arrivé'), findsNothing, reason: 'answered');
   });
 
-  testWidgets('Mon argent : ce qui attend encore, réponse du client ou décision de l’assistance', (tester) async {
-    final (login, _) = await _login(tester, const Size(390, 844), (s) => s.rows = [
-      _row(role: 'driver', driverXaf: 279), {..._row(role: 'driver', state: 'disputed', driverXaf: 333), 'reservationId': _incident}, _row()]);
-    await tester.pumpWidget(MaterialApp(home: WalletPage(login: login)));
+  testWidgets('fin de course près de l’arrivée : la question ne parle pas de distance, et « Oui » libère l’argent', (tester) async {
+    final server = await _client(tester, before: (s) => s.rows = [_row(metres: 40, until: DateTime.now().toUtc().add(const Duration(minutes: 10)))]);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    expect(find.textContaining('40\u00a0m'), findsNothing);
+    expect(find.textContaining('Ton chauffeur a terminé la course.'), findsOneWidget);
+    await tester.tap(find.text('Oui, je suis arrivé'));
     await settle(tester);
-    expect(find.text('279\u00a0F attendent la réponse de ton client.'), findsOneWidget);
-    expect(find.text('333\u00a0F attendent la décision de l’assistance.'), findsOneWidget);
+    expect(server.said, [true]);
+    expect(find.text('Merci. Ton chauffeur est payé.'), findsOneWidget);
   });
 
-  testWidgets('Mon argent : plusieurs courses qui attendent font une ligne, pas une chacune', (tester) async {
-    final (login, _) = await _login(tester, const Size(390, 844), (s) => s.rows = [
-      _row(role: 'driver', driverXaf: 279), _row(id: _incident, role: 'driver', driverXaf: 195),
-      _row(role: 'driver', state: 'disputed', driverXaf: 333), _row(id: _incident, role: 'driver', state: 'disputed', driverXaf: 195)]);
+  testWidgets('question fermée sans répondre : l’écran de la course garde l’argent en vue et le bouton pour répondre', (tester) async {
+    final server = await _client(tester, before: (s) => s..rideState = 'boarded'..inProgress = true..asClient = true, pollEvery: const Duration(seconds: 3), after: _moments);
+    server..rideState = 'finished'..rows = [_row(metres: 40, until: DateTime.now().toUtc().add(const Duration(minutes: 10)))];
+    await tester.pump(const Duration(seconds: 4));
+    await _moments(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await _moments(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    expect(find.text('370\u00a0F en sécurité chez Ouimoon'), findsOneWidget);
+    expect(find.textContaining('payés'), findsNothing, reason: 'the driver has not been paid');
+    await tester.tap(find.text('Dire si je suis bien arrivé'));
+    await _moments(tester);
+    await tester.tap(find.text('Oui, je suis arrivé'));
+    await _moments(tester);
+    expect(server.said, [true]);
+    expect(find.text('Dire si je suis bien arrivé'), findsNothing);
+    expect(find.textContaining('en sécurité chez Ouimoon'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  /// The ride followed on the screen ends, near its arrival, with [rows] to read (none: the reading is lost).
+  Future<ArrivalFixture> ending(WidgetTester tester, {List<Map<String, Object?>>? rows, Size size = const Size(390, 844)}) async {
+    final server = await _client(tester, size: size, before: (s) => s..rideState = 'boarded'..inProgress = true..asClient = true,
+        pollEvery: const Duration(seconds: 3), after: _moments);
+    server..rideState = 'finished'..unread = rows == null..rows = rows ?? [_row(metres: 40, until: DateTime.now().toUtc().add(const Duration(minutes: 10)))];
+    await tester.pump(const Duration(seconds: 4));
+    await _moments(tester);
+    return server;
+  }
+
+  testWidgets('lecture perdue à la fin de la course : rien n’est dit payé, et la question vient dès le retour du réseau', (tester) async {
+    final server = await ending(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    expect(find.textContaining('payés'), findsNothing, reason: 'nobody knows yet');
+    server.unread = false;
+    for (var i = 0; i < 8 && find.text('Es-tu bien arrivé\u00a0?').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(seconds: 2));
+      await _moments(tester);
+    }
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('« Non » : l’écran de la course garde l’argent bloqué en vue, jamais « payés »', (tester) async {
+    final server = await ending(tester, rows: [_row(metres: 40)]);
+    await tester.tap(find.text('Non'));
+    await _moments(tester);
+    expect(server.said, [false]);
+    await tester.tapAt(const Offset(20, 20));
+    await _moments(tester);
+    expect(find.text('370\u00a0F en sécurité chez Ouimoon'), findsOneWidget);
+    expect(find.textContaining('payés'), findsNothing);
+    expect(find.text('Dire si je suis bien arrivé'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('délai passé sans réponse : l’écran de la course se relit seul, le bouton s’en va', (tester) async {
+    final server = await ending(tester, rows: [_row(metres: 40, until: DateTime.now().toUtc().add(const Duration(seconds: 20)))]);
+    await tester.tapAt(const Offset(20, 20));
+    await _moments(tester);
+    expect(find.text('Dire si je suis bien arrivé'), findsOneWidget);
+    server.rows = [];
+    await tester.pump(const Duration(seconds: 25));
+    await _moments(tester);
+    expect(find.text('Dire si je suis bien arrivé'), findsNothing);
+    expect(find.text('370\u00a0F payés'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('petit téléphone : l’argent en vue et le bouton pour répondre se touchent', (tester) async {
+    await ending(tester, rows: [_row(metres: 40)], size: const Size(320, 568));
+    await tester.tapAt(const Offset(20, 5));
+    await _moments(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.text('370\u00a0F en sécurité chez Ouimoon'), findsOneWidget);
+    await tester.ensureVisible(find.text('Dire si je suis bien arrivé'));
+    await _moments(tester);
+    await tester.tap(find.text('Dire si je suis bien arrivé'));
+    await _moments(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('délai passé, pas encore versé : le chauffeur lit que ça arrive, jamais que c’est gagné', (tester) async {
+    final over = _row(role: 'driver', driverXaf: 333, metres: 40, until: DateTime.now().toUtc().subtract(const Duration(seconds: 20)));
+    await _driver(tester, _arrival, before: (s) => s.afterFinish = [over]);
+    await openDrivingPanel(tester);
+    await tester.tap(find.text('Terminer la course'));
+    await settle(tester);
+    expect(find.textContaining('ta part est versée dans un instant.'), findsOneWidget);
+    expect(find.textContaining('Tu as gagné'), findsNothing);
+    final (login, _) = await _login(tester, const Size(390, 844), (s) => s.rows = [over]);
     await tester.pumpWidget(MaterialApp(home: WalletPage(login: login)));
     await settle(tester);
-    expect(find.text('474\u00a0F attendent la réponse de tes clients.'), findsOneWidget);
-    expect(find.text('528\u00a0F attendent la décision de l’assistance.'), findsOneWidget);
-    expect(find.textContaining('attendent'), findsNWidgets(2));
+    expect(find.text('Versement en attente'), findsOneWidget);
+    expect(find.text('Versé dans un instant.'), findsOneWidget);
+  });
+
+  testWidgets('trop tard pour répondre : le bouton le dit, sans rester muet', (tester) async {
+    final server = await _client(tester, before: (s) => s..rideState = 'boarded'..inProgress = true..asClient = true, pollEvery: const Duration(seconds: 3), after: _moments);
+    server..rideState = 'finished'..rows = [_row(metres: 40, until: DateTime.now().toUtc().add(const Duration(minutes: 10)))];
+    await tester.pump(const Duration(seconds: 4));
+    await _moments(tester);
+    await tester.tapAt(const Offset(20, 20));
+    await _moments(tester);
+    server.rows = [];
+    await tester.tap(find.text('Dire si je suis bien arrivé'));
+    await _moments(tester);
+    expect(find.text('Cette course n’attend plus ta réponse.'), findsOneWidget);
+    expect(find.text('Dire si je suis bien arrivé'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Mon argent, chauffeur : le versement en attente dit combien, pour quoi et jusqu’à quand', (tester) async {
+    final until = DateTime.now().toUtc().add(const Duration(minutes: 10));
+    final (login, server) = await _login(tester, const Size(390, 844), (s) {
+      s.rideState = 'boarded';
+      s.accepted.add(_ride);
+      s.rows = [_row(id: _incident, role: 'driver', driverXaf: 279, until: until)];
+    });
+    await tester.pumpWidget(MaterialApp(home: WalletPage(login: login)));
+    await settle(tester);
+    expect(find.text('Versement en attente'), findsOneWidget);
+    expect(find.text('612\u00a0F'), findsOneWidget, reason: '333 under way and 279 ended');
+    expect(find.text('Payé par tes clients, pas encore dans tes gains.'), findsOneWidget);
+    expect(find.text('Course en cours'), findsOneWidget);
+    expect(find.text('Versé dès que ton client confirme l’arrivée.'), findsOneWidget);
+    expect(find.text('Attend la réponse de ton client, ${disputeUntilText(until, DateTime.now())} au plus tard.'), findsOneWidget);
+    // Answered while the page is open: the money leaves this space by itself, without a touch.
+    server..rows = []..accepted.clear();
+    await tester.pump(const Duration(seconds: 16));
+    await settle(tester);
+    expect(find.text('Versement en attente'), findsNothing);
+  });
+
+  testWidgets('Mon argent, chauffeur : une course finie entre deux lectures ne compte qu’une fois', (tester) async {
+    final (login, _) = await _login(tester, const Size(390, 844), (s) {
+      s.rideState = 'boarded';
+      s.accepted.add(_ride);
+      s.rows = [_row(role: 'driver', driverXaf: 333)];
+    });
+    await tester.pumpWidget(MaterialApp(home: WalletPage(login: login)));
+    await settle(tester);
+    expect(find.text('333\u00a0F'), findsOneWidget);
+    expect(find.text('Course en cours'), findsNothing);
+  });
+
+  testWidgets('Mon argent, chauffeur : plusieurs courses qui attendent font une ligne, pas une chacune', (tester) async {
+    for (final size in const [Size(320, 568), Size(390, 844)]) {
+      final (login, _) = await _login(tester, size, (s) => s.rows = [
+        _row(role: 'driver', driverXaf: 279), _row(id: _incident, role: 'driver', driverXaf: 195),
+        _row(role: 'driver', state: 'disputed', driverXaf: 333), _row(id: _incident, role: 'driver', state: 'disputed', driverXaf: 195), _row()]);
+      await tester.pumpWidget(MaterialApp(home: WalletPage(login: login)));
+      await settle(tester);
+      expect(find.text('2 courses terminées'), findsOneWidget);
+      expect(find.text('Attendent la réponse de tes clients.'), findsOneWidget);
+      expect(find.text('474\u00a0F'), findsOneWidget);
+      expect(find.text('2 courses signalées'), findsOneWidget);
+      expect(find.text('Attendent la décision de l’assistance.'), findsOneWidget);
+      expect(find.text('528\u00a0F'), findsOneWidget);
+      expect(find.text('1\u202f002\u00a0F'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 }

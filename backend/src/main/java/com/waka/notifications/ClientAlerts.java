@@ -37,7 +37,7 @@ public interface ClientAlerts {
     /** Nobody ended the ride two hours after its expected end: it counts as carried out, the driver is paid. */
     default void rideClosed(UUID client, UUID driver, long driverXaf, int disputeHours) { }
     /**
-     * Founder, 16 December 2026: the driver ended the ride far from the arrival ({@code metres}, null when unknown). The
+     * Founder, 16 and 29 December 2026: the driver ended the ride, {@code metres} from the arrival (null when unknown). The
      * client may answer for {@code seconds}: a phone switched off meanwhile still receives the question until then.
      */
     default void arrivalAsked(UUID client, Integer metres, int seconds) { }

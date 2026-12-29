@@ -532,7 +532,8 @@ void main() {
       s.offers = 0;
     });
     await openDrivingPanel(tester);
-    expect(find.text('1 place · tu gagnes 333\u00a0F'), findsOneWidget, reason: 'a paid ride still going');
+    expect(find.text('333\u00a0F en attente de versement'), findsOneWidget, reason: 'a paid ride still going');
+    expect(find.text('1 place · versés dès que ton client confirme l’arrivée.'), findsOneWidget);
     for (final (state, earned) in const [('cancelled_by_client', false), ('cancelled_by_driver', false), ('client_absent', false),
         ('expired', false), ('finished', true)]) {
       server.states[_rideIds.first] = 'confirmed';

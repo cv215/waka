@@ -323,6 +323,7 @@ class MonthlyOffersMySqlVerificationTest {
         rides.driverAction(paul.token, paul.client, under, "board", rides.ride(aminata.token, aminata.client, under).boardingCode());
         rides.presence(paul.token, paul.client, true, THERE);
         rides.driverAction(paul.token, paul.client, under, "finish", null);
+        rides.answerArrival(aminata.token, aminata.client, under, true);
         assertEquals(100, discount(under));
         assertEquals(0, discount(finished(aminata, paul, Mode.SHARED, 1)));
 
@@ -608,6 +609,7 @@ class MonthlyOffersMySqlVerificationTest {
         UUID id = boarded(rider, driver, mode, seats);
         rides.presence(driver.token, driver.client, true, THERE);
         assertEquals("finished", rides.driverAction(driver.token, driver.client, id, "finish", null).state());
+        rides.answerArrival(rider.token, rider.client, id, true);
         return id;
     }
     /** Test data: the ride is moved back in time, as if it had been carried out then. */

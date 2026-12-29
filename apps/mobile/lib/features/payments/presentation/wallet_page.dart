@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../../core/app_variant.dart';
 import '../../../core/platform/device_lock.dart';
 import '../../../core/presentation/dialog_notice.dart';
 import '../../../core/presentation/waka_theme.dart';
@@ -77,6 +78,12 @@ class _WalletPageState extends State<WalletPage> {
   int _minimum = withdrawMin;
   /// The shares of his rides that wait for the client's answer (founder, 16 December 2026): not in his earnings yet.
   List<ArrivalQuestionView> _waiting = const [];
+  /// His rides paid by their clients and under way (founder, 29 December 2026: the driver sees the same money as the client).
+  List<CityRideView> _riding = const [];
+  List<({String title, String detail, int xaf})> get _shares => waitingShares(_riding, _waiting, _voyages?.totalXaf ?? 0);
+  /// While some money waits, the page follows it by itself: it leaves this space as soon as the arrival is confirmed.
+  Timer? _follow;
+  static const _followEvery = Duration(seconds: 15);
   /// What he paid as a client and nobody has received yet: shown apart, never in his credit. Null: not read.
   HeldMoneyView? _held = noHeldMoney;
   /// The last withdrawal was refused for want of a withdrawal number: the way to add it is shown.
@@ -88,6 +95,17 @@ class _WalletPageState extends State<WalletPage> {
   void initState() {
     super.initState();
     _run(_load, reads: true);
+    _follow = Timer.periodic(_followEvery, (_) {
+      final held = _held;
+      if (!mounted || _busy || _wallet == null || held != null && held.totalXaf <= 0 && _shares.isEmpty) return;
+      if (ModalRoute.of(context)?.isCurrent ?? true) unawaited(_load(quiet: true).catchError((Object _) {}));
+    });
+  }
+
+  @override
+  void dispose() {
+    _follow?.cancel();
+    super.dispose();
   }
 
   (LoginSession, String) _context() {
@@ -130,8 +148,13 @@ class _WalletPageState extends State<WalletPage> {
     } on PhotoProblem catch (_) {}
   }
 
-  Future<void> _load() async {
+  /// The last reading asked for: an older one that arrives late never puts an old balance back.
+  int _reading = 0;
+
+  /// [quiet]: the page reads again by itself. An answer lost then changes nothing on the screen.
+  Future<void> _load({bool quiet = false}) async {
     final (session, client) = _context();
+    final mine = ++_reading;
     unawaited(_readMinimum());
     // Beside the wallet, which never waits for it: without this answer, the page keeps what it knew.
     unawaited(_gateway.withdrawalsSoon(session, client).then((soon) {
@@ -140,6 +163,11 @@ class _WalletPageState extends State<WalletPage> {
     unawaited(readArrivals(widget.login).then((found) {
       if (mounted && found != null) setState(() => _waiting = [for (final a in found) if (a.viewerRole == 'driver' && a.driverXaf > 0) a]);
     }));
+    if (appVariant.drives && widget.login.gateway is DriverRideGateway) {
+      unawaited((widget.login.gateway as DriverRideGateway).driverRides(session, client).then((found) {
+        if (mounted) setState(() => _riding = found);
+      }, onError: (Object _) {}));
+    }
     // The driver's share of the voyages under way (22 December 2026), beside the wallet too.
     if (widget.login.gateway case final VoyageArrivalGateway voyages) {
       unawaited(voyages.voyageMoney(session, client).then((money) {
@@ -147,7 +175,7 @@ class _WalletPageState extends State<WalletPage> {
       }, onError: (Object _) {}));
     }
     await readWithHeldMoney(widget.login, () => _gateway.wallet(session, client), shown: (_held?.totalXaf ?? 0) > 0, show: (wallet, held) {
-      if (mounted) setState(() { _wallet = wallet; _held = held; });
+      if (mounted && mine == _reading && !(quiet && (held == null || _busy))) setState(() { _wallet = wallet; _held = held; });
     });
   }
 
@@ -311,15 +339,9 @@ class _WalletPageState extends State<WalletPage> {
           if (_held case final held? when held.totalXaf > 0)
             Padding(padding: const EdgeInsets.only(top: 12), child: HeldMoneyCard(held: held, onAnswer: _answer)),
           if (_held == null)
-            Padding(padding: const EdgeInsets.only(top: 12), child: Text(tr('Argent gardé : pas pu être lu. Touche la flèche en haut à droite.'))),
-          for (final text in [...waitingShareTexts(_waiting),
-            if (_voyages case final money? when money.totalXaf > 0)
-              tr('{xaf} F de tes voyages en cours : bloqués jusqu’à l’arrivée des passagers.', {'xaf': money.totalXaf})])
-            Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [
-              Icon(Icons.schedule, size: 18, color: scheme.onSurfaceVariant),
-              const SizedBox(width: 8),
-              Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
-            ])),
+            Padding(padding: const EdgeInsets.only(top: 12), child: Text(tr('Argent en sécurité : le montant n’a pas pu être lu. Touche la flèche en haut à droite.'))),
+          if (_shares case final shares when shares.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 12), child: PendingSharesCard(shares: shares)),
           const SizedBox(height: 12),
           Row(children: [
             Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(padding: narrow), onPressed: _busy ? null : _topup, icon: const Icon(Icons.add), label: _oneLine(tr('Recharger')))),

@@ -25,7 +25,9 @@ import '../../identity/data/voyage_search_models.dart';
 import '../../incidents/application/team_alert.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
+import '../../payments/presentation/held_money.dart';
 import '../../payments/presentation/pay_dialog.dart';
+import '../../payments/presentation/wallet_page.dart';
 import '../../home/data/connection_zone.dart' show connectionCity, townCode, townLabel;
 import '../../home/presentation/activity_detail_page.dart' show activityMoment, ActivityDetailPage, ActivityItem;
 import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
@@ -574,7 +576,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
     }
     _message = result.refundXaf == null
         ? tr('Réservation annulée.')
-        : tr('Réservation annulée : {refundXaf} F remboursés (frais {feePercent} %).', {'refundXaf': result.refundXaf, 'feePercent': result.feePercent});
+        : tr('Réservation annulée : {refundXaf} F sont revenus dans ton crédit Ouimoon (frais {feePercent} %).', {'refundXaf': result.refundXaf, 'feePercent': result.feePercent});
     await _load();
   });
 
@@ -816,6 +818,10 @@ class _VoyagesPageState extends State<VoyagesPage> {
     if (choice != null) await _reserve(voyage, choice.$1, choice.$2, choice.$3);
   }
 
+  /// Paid and not on board yet: the whole sum waits at Ouimoon, as for a ride in town (founder, 29 December 2026).
+  Widget _safe(ReservationView r) => HeldForRide(xaf: r.totalXaf,
+      onOpen: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => WalletPage(login: widget.login))));
+
   Widget _myReservations() {
     final reservations = _reservations;
     if (reservations == null) return _busy ? const WakaLoading() : _notLoaded();
@@ -833,16 +839,18 @@ class _VoyagesPageState extends State<VoyagesPage> {
           details: switch (r.state) {
             'awaiting_payment' => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (r.holdExpiresAt case final until?) PayDeadline(until: until),
+              Text(tr('Ton argent est mis en sécurité chez Ouimoon : une part va à ton chauffeur quand tu montes, le reste quand tu es arrivé.')),
               if (_finder != null) Text(tr('Une fois payé, tu vois ici la voiture, sa plaque et le rendez-vous.'), style: _soft),
             ]),
             'boarded' when _asked(r) => ArrivalQuestion(arrival: r.arrival!, busy: _busy, reported: _reported(r), onConfirm: () => _confirmArrival(r),
                 onReport: () => _report(r.reservationId)),
             // The meeting place is shown even when the car could not be read: he must know where to go.
             'confirmed' when _arrivals(widget.login) != null => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _safe(r),
               ?_carOf(r),
               SeatMeetingCard(key: ValueKey(r.reservationId), login: widget.login, reservationId: r.reservationId, reads: _reads),
             ]),
-            'confirmed' => _carOf(r),
+            'confirmed' => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_safe(r), ?_carOf(r)]),
             // Arrived: nothing left to find or to check.
             'boarded' when !_arrived(r) => _carOf(r),
             'no_show' when _contestable(r) => Text(tr('Le chauffeur ou l’assistance t’a déclaré absent. Tu étais au rendez-vous ? Tu peux contester {until}.',

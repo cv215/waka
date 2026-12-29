@@ -244,7 +244,7 @@ void main() {
         for (final words in unsaid) { expect(find.textContaining(words), findsNothing, reason: words); }
       }
       await step('Accepte une course', ['les places, ta part'], ['le prix, ta part']);
-      await step('Termine la course', ['elle attend que ton client dise qu’il est bien arrivé'], ['ta part arrive tout de suite']);
+      await step('Termine la course', ['ta part est versée dès que ton client confirme son arrivée'], ['ta part arrive tout de suite']);
       await step('Publie un voyage', ['Ouimoon calcule l’heure d’arrivée à chaque arrêt'], ['la date et l’heure de chaque arrêt']);
     });
 

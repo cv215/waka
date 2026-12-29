@@ -17,7 +17,7 @@ String _day(DateTime at) {
 /// What to finish first, in the person's words.
 String blockerText(String blocker, AccountDeletionCheck? check) => switch (blocker) {
   'STAFF' => tr('Tu fais partie de l’équipe Ouimoon. Demande au fondateur de retirer tes accès à l’administration, puis reviens ici.'),
-  'RIDE_IN_PROGRESS' => tr('Une course est en cours ou en recherche. Termine-la ou annule-la d’abord.'),
+  'RIDE_IN_PROGRESS' => tr('Une course est en cours, en recherche, ou pas encore réglée. Termine-la ou annule-la ; si elle est finie, réponds à « Es-tu bien arrivé ? » ou attends qu’elle soit réglée.'),
   'VOYAGE_AHEAD' => tr('Tu as un voyage à venir, réservé ou publié, ou une place payée pas encore réglée. Annule-le, ou attends qu’il soit passé et réglé.'),
   'PAYMENT_IN_PROGRESS' => tr('Un paiement ou un retrait est en cours. Attends qu’il soit terminé (quelques minutes), puis reviens ici.'),
   // A client's credit or a driver's earnings below zero: each way back to zero is named, so the words fit both.
