@@ -248,21 +248,21 @@ public final class DriverAlerts implements ClientAlerts {
                 "ride_reminder", 3600));
     }
     @Override public void rideClosed(UUID client, UUID driver, long driverXaf, int disputeHours) {
-        send(client, new PushSender.Alert("Ta course est terminée", "Ton chauffeur ne l’avait pas fermée. Un problème ? Tu as " + disputeHours
-                + " h pour contester le paiement, dans Activité.", "ride_closed", 86_400));
-        send(driver, new PushSender.Alert("Ta course est terminée", "Tu ne l’avais pas fermée, Ouimoon l’a fait. Tes gains : " + money(driverXaf)
-                + ".", "ride_closed", 86_400));
+        send(client, new PushSender.Alert("Es-tu bien arrivé ?", "Ton chauffeur n’avait pas fermé la course, Ouimoon l’a fait. Réponds oui ou non dans Ouimoon : sans réponse, il est payé dans "
+                + disputeHours + " h.", "ride_closed", disputeHours * 3600));
+        send(driver, new PushSender.Alert("Ta course est terminée", "Tu ne l’avais pas fermée, Ouimoon l’a fait. Tes " + money(driverXaf)
+                + " sont versés dès que ton client confirme son arrivée.", "ride_closed", 86_400));
     }
     @Override public void rideNeverStarted(UUID client, UUID driver, long refundXaf) {
         send(client, new PushSender.Alert("Course annulée", "Ta montée n’a pas été confirmée. " + returned(refundXaf), "ride_closed", 86_400));
         send(driver, new PushSender.Alert("Course annulée", "Le code du client n’a pas été entré : il récupère son argent.", "ride_closed", 86_400));
     }
-    @Override public void arrivalAsked(UUID client, Integer metres, int seconds) {
+    @Override public void arrivalAsked(UUID client, Integer metres, java.time.Instant now, java.time.Instant until) {
         // Near the arrival the distance says nothing, and the answer is awaited for minutes only.
         boolean near = metres != null && metres <= com.waka.mobility.ride.PersistentRideService.ARRIVAL_METRES;
         send(client, new PushSender.Alert("Es-tu bien arrivé ?", "Ton chauffeur a terminé la course" + (metres == null || near ? "" : " à " + far(metres)
-                + " de ton arrivée") + ". Réponds oui ou non dans Ouimoon" + (near ? " : sans réponse, il est payé dans " + seconds / 60 + " minutes." : "."),
-                "arrival_question", seconds));
+                + " de ton arrivée") + ". Réponds oui ou non dans Ouimoon" + (near ? " : sans réponse, il est payé à " + hour(until) + "." : "."),
+                "arrival_question", (int) java.time.Duration.between(now, until).toSeconds()));
     }
     @Override public void arrivalConfirmed(UUID driver, long driverXaf) {
         send(driver, new PushSender.Alert("Ton client est bien arrivé", "Tes " + money(driverXaf) + " sont dans tes gains.", "ride_settled", 86_400));

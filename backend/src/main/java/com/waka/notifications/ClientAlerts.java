@@ -34,13 +34,13 @@ public interface ClientAlerts {
     default void codeReminder(UUID driver, long driverXaf) { }
     /** The trip should be over and the ride is still open. */
     default void finishReminder(UUID driver, long driverXaf) { }
-    /** Nobody ended the ride two hours after its expected end: it counts as carried out, the driver is paid. */
+    /** Nobody ended the ride two hours after its expected end: it counts as carried out, and its client is asked. */
     default void rideClosed(UUID client, UUID driver, long driverXaf, int disputeHours) { }
     /**
      * Founder, 16 and 29 December 2026: the driver ended the ride, {@code metres} from the arrival (null when unknown). The
-     * client may answer for {@code seconds}: a phone switched off meanwhile still receives the question until then.
+     * client may answer {@code until} then: a phone switched off meanwhile still receives the question.
      */
-    default void arrivalAsked(UUID client, Integer metres, int seconds) { }
+    default void arrivalAsked(UUID client, Integer metres, java.time.Instant now, java.time.Instant until) { }
     /** The client said they arrived: the driver is paid. */
     default void arrivalConfirmed(UUID driver, long driverXaf) { }
     /** The client said they did not: the assistance decides, the share waits. */

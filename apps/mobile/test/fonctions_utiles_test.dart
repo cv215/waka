@@ -391,7 +391,8 @@ void main() {
       expect(find.textContaining('ta part 512\u00a0F · Terminée, part en attente'), findsOneWidget);
       expect(find.textContaining('aucun gain · Client absent'), findsOneWidget);
       Outcome sign(String words) => tester.widget<OutcomeLine>(find.ancestor(of: find.textContaining(words), matching: find.byType(OutcomeLine))).outcome;
-      expect([sign('ta part 279\u00a0F · Terminée'), sign('aucun gain · Client absent')], [Outcome.good, Outcome.bad], reason: 'told before it is read');
+      expect([sign('ta part 279\u00a0F · Terminée'), sign('Terminée, part en attente'), sign('aucun gain · Client absent')],
+          [Outcome.good, Outcome.waiting, Outcome.bad], reason: 'told before it is read');
       expect(find.text('Course en ville'), findsOneWidget, reason: 'no name any more');
 
       await tester.tap(find.text('Course avec Marie'));

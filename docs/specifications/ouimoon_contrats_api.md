@@ -1285,7 +1285,7 @@ Preuves : `StaffNoticesMySqlVerificationTest`, `StaffNoticesControllerTest`, `Ac
 
 | Route | Contenu |
 |---|---|
-| `GET /api/v1/me/arrivals` | Les courses terminées du compte dont l'argent attend, 20 au plus, la plus récente d'abord. Une ligne : `{reservationId, createdAt, viewerRole: client\|driver, state: asked\|disputed, answerBefore, metres, driverXaf, incidentId}` |
+| `GET /api/v1/me/arrivals` | Les courses terminées du compte dont l'argent attend, 50 au plus, la plus récente d'abord. Une ligne : `{reservationId, createdAt, viewerRole: client\|driver, state: asked\|disputed, answerBefore, metres, driverXaf, incidentId}` |
 | `POST /api/v1/rides/{rideId}/arrival-answer` | Corps exactement `{"arrived": true\|false}`. Répond la même ligne, avec `confirmed` après un oui et `disputed` après un non |
 
 - `createdAt` est l'heure de la commande, celle qu'« Activité » affiche. `answerBefore` est la fin du délai pour répondre (10 minutes près de l'arrivée, le délai de contestation plus loin) ; il est vide après une contestation. Payé sans réponse, le client garde son délai de contestation entier. Entre la fin du délai et le passage qui paie, une minute au plus, la ligne disparaît pour le client et reste `asked` pour le chauffeur : sa part n'est jamais dite gagnée avant d'être versée. `metres` est vide quand la position n'était pas connue. `driverXaf` vaut 0 pour le client : il ne voit jamais la part du chauffeur.
@@ -1295,7 +1295,7 @@ Preuves : `StaffNoticesMySqlVerificationTest`, `StaffNoticesControllerTest`, `Ac
 - **Non** : une contestation de paiement s'ouvre, avec la distance mesurée. Elle ne compte pas dans les trois contestations par mois. L'argent attend tant que cette contestation n'est pas décidée ou qu'un remboursement est demandé. Remboursement accordé : la course est partagée puis reprise dans la même opération. Décision sans remboursement, ou remboursement refusé : le chauffeur est payé au passage suivant.
 - Seule la contestation de paiement du client retient l'argent. Un signalement d'un autre type (danger, espèces demandées, objet perdu…) ne change rien à la règle et ne se devine pas dans ce que lit le chauffeur (« Assistance seule », 12 décembre 2026).
 - La notification envoyée au client reste en attente sur son téléphone éteint aussi longtemps qu'il peut répondre.
-- Une course sans argent au registre ne pose aucune question. La fin automatique après deux heures ne change pas.
+- Une course sans argent au registre ne pose aucune question. La fin automatique après deux heures (course jamais fermée par le chauffeur) pose la même question depuis le 29 décembre 2026 : la distance est inconnue, le client a donc son délai de contestation entier, et la notification `ride_closed` le lui demande.
 - Un compte dont une course attend encore ne peut pas être supprimé (`RIDE_IN_PROGRESS`).
 - Colonnes `arrival_asked_at`, `arrival_distance_m`, `arrival_answer`, `arrival_answered_at`, `arrival_held` de `ride_reservation` (migration V88). Aucune ligne existante n'est modifiée.
 

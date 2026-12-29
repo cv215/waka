@@ -385,6 +385,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     unawaited(widget.stay.stop());
     _voiceLater?.cancel();
     _noticeGone?.cancel();
+    _sharesAgain?.cancel();
     _justPaidGone?.cancel();
     _stopTimers();
     _reportNotice?.cancel();
@@ -1149,9 +1150,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (action != 'arrive') await _refreshTour();
   });
 
-  /// Founder, 16 then 29 December 2026: a ride is paid once its client says they arrived. Ended more than 500 m from the
-  /// arrival, the wait is hours instead of minutes, and the driver knows it before he ends it; the server decides from the
-  /// position just sent.
   /// Rides whose client has just paid: said on the driving bar for twelve seconds.
   final Set<String> _justPaid = {};
   Timer? _justPaidGone;
@@ -1159,19 +1157,37 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// The shares not in his earnings yet; null while it is not known.
   final Map<String, ArrivalQuestionView?> _waitingShares = {};
   DateTime _sharesRead = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _sharesAgain;
 
   Future<void> _readShares(List<String> rides) async {
     _sharesRead = DateTime.now();
     final read = await readArrivals(widget.login);
-    if (!mounted || read == null) return;
-    setState(() {
-      for (final id in rides) {
-        final waiting = read.where((a) => a.viewerRole == 'driver' && a.reservationId == id).firstOrNull;
-        waiting == null ? _waitingShares.remove(id) : _waitingShares[id] = waiting;
-      }
+    if (!mounted) return;
+    if (read != null) {
+      setState(() {
+        for (final id in rides) {
+          final waiting = read.where((a) => a.viewerRole == 'driver' && a.reservationId == id).firstOrNull;
+          waiting == null ? _waitingShares.remove(id) : _waitingShares[id] = waiting;
+        }
+      });
+    }
+    _followShares();
+  }
+
+  /// Offline, nothing else reads the server: a share still on the screen is read again until it is his.
+  void _followShares() {
+    _sharesAgain?.cancel();
+    if (widget.pollEvery == null) return;
+    _sharesAgain = Timer(const Duration(seconds: 30), () {
+      final waiting = [for (final r in _rides) if (r.state == 'finished' && _waitingShares.containsKey(r.reservationId)) r.reservationId];
+      if (!mounted || waiting.isEmpty) return;
+      _online || _carrying ? _followShares() : unawaited(_readShares(waiting));
     });
   }
 
+  /// Founder, 16 then 29 December 2026: a ride is paid once its client says they arrived. Ended more than 500 m from the
+  /// arrival, the wait is hours instead of minutes, and the driver knows it before he ends it; the server decides from the
+  /// position just sent.
   Future<void> _finish(CityRideView ride) async {
     if (widget.login.gateway is! ArrivalGateway) return _act(ride, 'finish');
     if (_online) await _run(() => _sendPresence(true), quiet: true);
@@ -1180,7 +1196,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (away == null || away > arrivalMetres) {
       final ok = await askBefore(context, title: tr('Terminer loin de l’arrivée ?'),
           text: '${away == null ? tr('Ta position n’est pas connue.') : tr('Tu es à {distance} de l’arrivée.', {'distance': shortDistance(away)})} '
-              '${tr('Ton client devra dire qu’il est bien arrivé avant que tes {driverXaf} F soient dans tes gains.', {'driverXaf': ride.driverXaf})}',
+              '${tr('Si ton client ne répond pas, tes {driverXaf} F attendront jusqu’à 4 heures, au lieu de 10 minutes.', {'driverXaf': ride.driverXaf})}',
           keep: tr('Continuer la course'), act: tr('Terminer quand même'));
       if (!ok || !_still(ride, const {'boarded'})) return;
     }
@@ -1315,7 +1331,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (count > 1) Text(tr('Course {v1} sur {count}', {'v1': index + 1, 'count': count}), style: theme.textTheme.bodySmall),
         if (ride.active) Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))
         // Over: whether it went well is seen before it is read.
-        else OutcomeLine(title, ride.state == 'finished' ? Outcome.good : Outcome.bad,
+        else OutcomeLine(title, ride.state != 'finished' ? Outcome.bad : _shareWaits(ride) ? Outcome.waiting : Outcome.good,
             style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
         // Founder, 22 December 2026 (K84): what the client's identity video is for. Nothing is ever said without it.
         if (ride.clientFirstName != null && _verified.contains(ride.reservationId))

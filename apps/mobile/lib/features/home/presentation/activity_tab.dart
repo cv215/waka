@@ -145,7 +145,7 @@ class _ActivityTabState extends State<ActivityTab> {
             leading: const Icon(Icons.local_taxi_outlined),
             title: Text(title),
             subtitle: OutcomeLine(r.state == 'finished' ? tr('{day} · ta part {driverXaf} F · {outcome}', {'day': activityMoment(r.createdAt), 'driverXaf': r.driverXaf, 'outcome': outcome})
-                : tr('{day} · aucun gain · {outcome}', {'day': activityMoment(r.createdAt), 'outcome': outcome}), _sign(r.state)),
+                : tr('{day} · aucun gain · {outcome}', {'day': activityMoment(r.createdAt), 'outcome': outcome}), r.state == 'finished' && r.shareHeld ? Outcome.waiting : _sign(r.state)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.driven(r, title, outcome)),
           );

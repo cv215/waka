@@ -762,8 +762,8 @@ class _CityRidePageState extends State<CityRidePage> {
   }
 
   /// The money of the ride that ended on the screen: « asked » (it waits for the answer of this client, said here too once
-  /// the question is closed without one: near the arrival, there are ten minutes), « disputed », « none » once nothing holds
-  /// it any more; null while it is not read, and nothing is said about it.
+  /// the question is closed without one: near the arrival, there are ten minutes), « disputed », « leaving » (nobody answered
+  /// in time: its driver is paid within the minute), « none » once nothing holds it any more; null while it is not read, and nothing is said about it.
   String? _arrival;
   Timer? _arrivalAgain;
   int _arrivalTries = 0;
@@ -775,23 +775,30 @@ class _CityRidePageState extends State<CityRidePage> {
     await _readArrived(rideId);
   }
 
-  /// Read again by itself when it was lost (then the question is still asked), and at the last second to answer.
+  /// Read again by itself when it was lost (then the question is still asked), at the last second to answer, and as long as
+  /// the money has not moved: « payés » is said once it has.
   Future<void> _readArrived(String rideId) async {
     final waiting = await readArrivals(widget.login);
+    final row = waiting?.where((a) => a.viewerRole == 'client' && a.reservationId == rideId).firstOrNull;
+    final kept = waiting == null || row != null ? null : await rideMoneyKept(widget.login, rideId);
     if (!mounted || _ride?.reservationId != rideId) return;
     _arrivalAgain?.cancel();
-    if (waiting == null) {
+    if (row == null && kept == null) {
       final first = _arrival == null;
       _arrivalAgain = Timer(Duration(seconds: math.min(60, 3 << math.min(_arrivalTries++, 5))), () => first ? _askArrived(rideId) : _readArrived(rideId));
       return;
     }
     _arrivalTries = 0;
-    final row = waiting.where((a) => a.viewerRole == 'client' && a.reservationId == rideId).firstOrNull;
-    setState(() => _arrival = row?.state ?? 'none');
-    if (row?.answerBefore case final until? when _arrival == 'asked') {
-      final left = until.difference(DateTime.now()) + const Duration(seconds: 2);
-      _arrivalAgain = Timer(left < const Duration(seconds: 15) ? const Duration(seconds: 15) : left, () => _readArrived(rideId));
-    }
+    setState(() => _arrival = row?.state ?? (kept! ? 'leaving' : 'none'));
+    final left = row?.answerBefore?.difference(DateTime.now());
+    final again = switch (_arrival) {
+      'asked' when left != null && left > const Duration(seconds: 13) => left + const Duration(seconds: 2),
+      'asked' => const Duration(seconds: 15),
+      'leaving' => const Duration(seconds: 20),
+      'disputed' => const Duration(minutes: 1),
+      _ => null,
+    };
+    if (again != null) _arrivalAgain = Timer(again, () => _readArrived(rideId));
   }
 
   void _arrivalAnswered() {
@@ -1880,7 +1887,7 @@ class _CityRidePageState extends State<CityRidePage> {
     final card = ride.driver;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final ended = ride.state == 'finished', asked = ended && _arrival == 'asked';
-    final kept = ride.toPayXaf > 0 && (asked || ended && _arrival == 'disputed' || const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state));
+    final kept = ride.toPayXaf > 0 && (asked || ended && const {'disputed', 'leaving'}.contains(_arrival) || const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state));
     return [
       if (ride.state == 'boarded' && leg != null)
         Row(children: [
@@ -1892,7 +1899,7 @@ class _CityRidePageState extends State<CityRidePage> {
       if (ride.active) Text(rideHeadline(ride, metresLeft: leg?.metres), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24,
           fontFeatures: const [ui.FontFeature.tabularFigures()]))
       // Over: whether it went well is seen before it is read.
-      else OutcomeLine(rideHeadline(ride), ride.state == 'finished' ? Outcome.good : Outcome.bad,
+      else OutcomeLine(rideHeadline(ride), !ended ? Outcome.bad : _arrival == 'disputed' ? Outcome.waiting : Outcome.good,
           style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24)),
       // On board, the time left comes first; the sentence that says so stays under it.
       if (ride.state == 'boarded' && ride.etaSeconds != null) Text(rideStateLabel(ride.state), style: muted),

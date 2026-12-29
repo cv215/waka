@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/language_choice.dart';
+import 'package:waka_mobile/core/presentation/outcome_line.dart';
 import 'package:waka_mobile/features/home/presentation/activity_detail_page.dart' show activityMoment;
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -101,7 +102,12 @@ Future<void> _moments(WidgetTester tester) async {
   }
 }
 
-Future<ArrivalFixture> _driver(WidgetTester tester, RidePoint? gps, {void Function(ArrivalFixture)? before}) async {
+/// The sign beside this sentence: its shape says it before the words.
+Outcome _sign(WidgetTester tester, String words) =>
+    tester.widget<OutcomeLine>(find.ancestor(of: find.textContaining(words), matching: find.byType(OutcomeLine)).first).outcome;
+
+Future<ArrivalFixture> _driver(WidgetTester tester, RidePoint? gps, {void Function(ArrivalFixture)? before, Duration? pollEvery,
+    Future<void> Function(WidgetTester) after = settle}) async {
   final (login, gateway) = await _login(tester, const Size(900, 2600), (server) {
     server.rideState = 'boarded';
     server.accepted.add(_ride);
@@ -109,8 +115,8 @@ Future<ArrivalFixture> _driver(WidgetTester tester, RidePoint? gps, {void Functi
     before?.call(server);
   });
   await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: fakeRideMap, readPosition: () async => gps,
-      pollEvery: null, presenceEvery: null)));
-  await settle(tester);
+      pollEvery: pollEvery, presenceEvery: null)));
+  await after(tester);
   return gateway;
 }
 
@@ -168,7 +174,7 @@ void main() {
     server.refusal = const PhotoProblem(PhotoFailure.notEditable, 'ANSWER_CLOSED');
     await tester.tap(find.text('Non'));
     await settle(tester);
-    expect(find.text('Cette course n’attend plus ta réponse.'), findsOneWidget);
+    expect(find.text('Cette course n’attend plus ta réponse. Un problème\u00a0? Signale-le dans Activité.'), findsOneWidget);
     expect(find.text('C’est noté'), findsNothing);
     expect(find.text('Fermer'), findsOneWidget);
   });
@@ -250,6 +256,7 @@ void main() {
     await settle(tester);
     expect(find.text('Terminer quand même'), findsNothing);
     expect(find.textContaining('Tu as gagné'), findsNothing, reason: 'not his yet');
+    expect(_sign(tester, 'attend la réponse de ton client'), Outcome.waiting, reason: 'never the green check of a paid ride');
     expect(find.text('333\u00a0F en attente de versement'), findsOneWidget);
     expect(find.textContaining(disputeUntilText(until, DateTime.now())), findsOneWidget);
     server.rows = [];
@@ -261,6 +268,30 @@ void main() {
     expect(end, greaterThan(0));
     expect(server.driverCalls[end - 1], startsWith('presence:true:'), reason: 'the server knows where he is, just before');
     expect(find.text('Course terminée\u00a0: ta part est dans tes gains.'), findsOneWidget);
+    expect(_sign(tester, 'ta part est dans tes gains'), Outcome.good);
+  });
+
+  // Independent review of 29 December 2026: gone offline, his screen said « en attente » for ever.
+  testWidgets('chauffeur passé hors ligne : sa part en attente se relit encore, et se lit gagnée dès que le client confirme', (tester) async {
+    final server = await _driver(tester, _arrival, pollEvery: const Duration(seconds: 3), after: _moments,
+        before: (s) => s.afterFinish = [_row(role: 'driver', driverXaf: 333, metres: 40)]);
+    await openDrivingPanel(tester);
+    await tester.tap(find.text('Terminer la course'));
+    await _moments(tester);
+    expect(find.text('333\u00a0F en attente de versement'), findsOneWidget);
+    await tester.tap(find.text('Passer hors ligne'));
+    await _moments(tester);
+    await tester.pump(const Duration(seconds: 31));
+    await _moments(tester);
+    expect(find.text('333\u00a0F en attente de versement'), findsOneWidget, reason: 'nobody answered yet');
+    server.unread = true;
+    await tester.pump(const Duration(seconds: 31));
+    await _moments(tester);
+    server..unread = false..rows = [];
+    await tester.pump(const Duration(seconds: 31));
+    await _moments(tester);
+    expect(find.textContaining('Tu as gagné 333\u00a0F'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('chauffeur loin de l’arrivée : il sait que son client devra confirmer, et peut continuer', (tester) async {
@@ -269,7 +300,7 @@ void main() {
     await tester.tap(find.text('Terminer la course'));
     await settle(tester);
     expect(find.text('Terminer loin de l’arrivée ?'), findsOneWidget);
-    expect(find.textContaining('tes 333\u00a0F'), findsOneWidget);
+    expect(find.textContaining('Si ton client ne répond pas, tes 333\u00a0F attendront jusqu’à 4 heures, au lieu de 10 minutes.'), findsOneWidget);
     await tester.tap(find.text('Continuer la course'));
     await settle(tester);
     expect(server.driverCalls, isNot(contains('action:finish:-')));
@@ -401,6 +432,13 @@ void main() {
     expect(find.text('370\u00a0F en sécurité chez Ouimoon'), findsOneWidget);
     expect(find.textContaining('payés'), findsNothing);
     expect(find.text('Dire si je suis bien arrivé'), findsNothing);
+    expect(_sign(tester, 'Course terminée'), Outcome.waiting);
+    // The assistance decided while the screen stayed open: it reads it by itself.
+    server.rows = [];
+    await tester.pump(const Duration(seconds: 61));
+    await _moments(tester);
+    expect(find.textContaining('en sécurité chez Ouimoon'), findsNothing);
+    expect(find.text('370\u00a0F payés'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -456,7 +494,7 @@ void main() {
     server.rows = [];
     await tester.tap(find.text('Dire si je suis bien arrivé'));
     await _moments(tester);
-    expect(find.text('Cette course n’attend plus ta réponse.'), findsOneWidget);
+    expect(find.text('Cette course n’attend plus ta réponse. Un problème\u00a0? Signale-le dans Activité.'), findsOneWidget);
     expect(find.text('Dire si je suis bien arrivé'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });

@@ -54,7 +54,7 @@ class HeldFixture extends ArrivalFixture implements HeldMoneyGateway {
 }
 
 Future<(LoginFlow, HeldFixture)> _open(WidgetTester tester, Widget Function(LoginFlow) page, {void Function(HeldFixture)? before,
-    Size size = const Size(390, 844)}) async {
+    Size size = const Size(390, 844), Future<void> Function(WidgetTester) after = settle}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -69,8 +69,16 @@ Future<(LoginFlow, HeldFixture)> _open(WidgetTester tester, Widget Function(Logi
     return (login, gateway);
   }))!;
   await tester.pumpWidget(MaterialApp(home: page(login)));
-  await settle(tester);
+  await after(tester);
   return (login, gateway);
+}
+
+/// A followed ride never stops moving: never « settled ».
+Future<void> _moments(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 void main() {
@@ -202,8 +210,14 @@ void main() {
     final (_, server) = await _open(tester, (login) => WalletPage(login: login), before: (s) { s.items = [_item()]; s.lost = true; });
     expect(find.text('120\u00a0F'), findsOneWidget);
     expect(find.text(unread), findsOneWidget);
+    // The page reads again by itself: still lost, the warning stays; read at last, the sum is there without a touch.
+    for (final again in [1, 2]) {
+      await tester.pump(const Duration(seconds: 16));
+      await settle(tester);
+      expect(find.text(unread), findsOneWidget, reason: 'reading $again was lost too');
+    }
     server.lost = false;
-    await tester.tap(find.byTooltip('Actualiser'));
+    await tester.pump(const Duration(seconds: 16));
     await settle(tester);
     expect(find.text(unread), findsNothing);
     expect(find.text('280\u00a0F'), findsOneWidget);
@@ -266,6 +280,28 @@ void main() {
     await settle(tester);
     expect(find.text('Argent en sécurité'), findsOneWidget);
     expect(server.said, isEmpty);
+  });
+
+  // Independent review of 29 December 2026: between the last second to answer and the round that pays, nothing has left yet.
+  testWidgets('délai passé, pas encore versé : l’écran de la course ne dit « payés » que quand l’argent est parti', (tester) async {
+    final (_, server) = await _open(tester, (login) => CityRidePage(login: login, mapBuilder: fakeRideMap, pollEvery: const Duration(seconds: 3),
+        readPosition: () async => null), before: (s) => s..rideState = 'boarded'..inProgress = true..asClient = true..items = [_item(xaf: 370, state: 'riding')],
+        after: _moments);
+    server..rideState = 'finished'..rows = []..items = [_item(xaf: 370, state: 'leaving')];
+    await tester.pump(const Duration(seconds: 4));
+    await _moments(tester);
+    expect(find.text('370\u00a0F en sécurité chez Ouimoon'), findsOneWidget);
+    expect(find.textContaining('payés'), findsNothing);
+    server.lost = true;
+    await tester.pump(const Duration(seconds: 21));
+    await _moments(tester);
+    expect(find.textContaining('payés'), findsNothing, reason: 'nobody knows');
+    server..lost = false..items = [];
+    await tester.pump(const Duration(seconds: 21));
+    await _moments(tester);
+    expect(find.text('370\u00a0F payés'), findsOneWidget);
+    expect(find.textContaining('en sécurité chez Ouimoon'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('voyage payé : quand l’argent part et quand il revient', (tester) async {

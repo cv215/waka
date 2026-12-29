@@ -37,6 +37,9 @@ _ArrivalSheetState? _shown;
 /// On the screen now: nothing else is asked over it.
 bool get arrivalQuestionOpen => _shown != null;
 
+/// Never a dead end: a problem can still be reported.
+String _tooLate() => tr('Cette course n’attend plus ta réponse. Un problème ? Signale-le dans Activité.');
+
 /// The client may still answer about this ride.
 bool arrivalAsked(ArrivalQuestionView ride) => ride.viewerRole == 'client' && ride.state == 'asked';
 
@@ -78,7 +81,7 @@ Future<void> askArrival(BuildContext context, LoginFlow login, {String? rideId, 
   if (question == null) {
     // Touched too late (or answered on another phone): never a button that does nothing.
     if (touched && read) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('Cette course n’attend plus ta réponse.'))));
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(_tooLate())));
     }
     return;
   }
@@ -124,7 +127,7 @@ class _ArrivalSheetState extends State<_ArrivalSheet> {
     if (!mounted) return;
     if (arrived) { Navigator.pop(context, true); } else { setState(() => _refused = done); }
   }, (problem) => switch (problem.code) {
-    'ANSWER_CLOSED' => tr('Cette course n’attend plus ta réponse.'),
+    'ANSWER_CLOSED' => _tooLate(),
     'ALREADY_ANSWERED' || 'ARRIVAL_NOT_ASKED' => tr('Cette question a déjà sa réponse.'),
     _ => switch (problem.failure) {
       PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),

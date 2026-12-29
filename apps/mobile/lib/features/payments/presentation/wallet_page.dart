@@ -174,7 +174,7 @@ class _WalletPageState extends State<WalletPage> {
         if (mounted) setState(() => _voyages = money);
       }, onError: (Object _) {}));
     }
-    await readWithHeldMoney(widget.login, () => _gateway.wallet(session, client), shown: (_held?.totalXaf ?? 0) > 0, show: (wallet, held) {
+    await readWithHeldMoney(widget.login, () => _gateway.wallet(session, client), shown: _held == null || _held!.totalXaf > 0, show: (wallet, held) {
       if (mounted && mine == _reading && !(quiet && (held == null || _busy))) setState(() { _wallet = wallet; _held = held; });
     });
   }

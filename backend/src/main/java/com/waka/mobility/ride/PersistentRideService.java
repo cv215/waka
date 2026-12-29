@@ -1498,9 +1498,9 @@ public final class PersistentRideService {
                     if (!"boarded".equals(state)) return new Out<String>(null, RideException.Code.NOT_BOARDED);
                     Integer metres = metresFromArrival(id, actor, now);
                     if (finishAsking(id, actor, now, metres)) {
-                        int seconds = (int) Duration.between(now, instant(jdbc.queryForObject("SELECT " + ANSWER_UNTIL
-                                + " FROM ride_reservation r WHERE r.gate_hash=? AND r.id=?", LocalDateTime.class, gate, id))).toSeconds();
-                        news.add(a -> a.arrivalAsked(passenger, metres, seconds));
+                        Instant until = instant(jdbc.queryForObject("SELECT " + ANSWER_UNTIL
+                                + " FROM ride_reservation r WHERE r.gate_hash=? AND r.id=?", LocalDateTime.class, gate, id));
+                        news.add(a -> a.arrivalAsked(passenger, metres, now, until));
                     }
                 }
                 case "client_absent" -> {
@@ -1603,7 +1603,7 @@ public final class PersistentRideService {
         return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             String actor = session.accountId().toString();
             Instant now = micros(session.serverTime());
-            var views = jdbc.query(WAITING + "arrival_held=1 AND (client_account_id=? OR driver_account_id=?) ORDER BY ended_at DESC,id LIMIT 20",
+            var views = jdbc.query(WAITING + "arrival_held=1 AND (client_account_id=? OR driver_account_id=?) ORDER BY ended_at DESC,id LIMIT 50",
                     (rs, n) -> waiting(rs), gate, actor, actor).stream().map(ride -> arrival(ride, actor, now)).filter(Objects::nonNull).toList();
             return new Out<>(views, null);
         }));
@@ -1785,7 +1785,7 @@ public final class PersistentRideService {
 
     /**
      * Founder, 15 December 2026: no ride keeps its money for ever. Run every minute. A boarded ride left open finishes
-     * exactly as when its driver touches « Terminer » (same split, same time to dispute, counted from now); a paid ride
+     * exactly as when its driver touches « Terminer » (its client asked, same time to dispute, counted from now); a paid ride
      * nobody boarded is cancelled as when its driver cancels, its client refunded in full. Each ride in its own turn of
      * the common queue, read again there: whoever of the driver, the client and this round comes first decides, once.
      */
@@ -1842,7 +1842,9 @@ public final class PersistentRideService {
         UUID driver = UUID.fromString(parties[0]), rider = UUID.fromString(parties[1]);
         java.util.function.Consumer<ClientAlerts> news;
         if (LEFT_OPEN.equals(condition)) {
-            finish(id, parties[0], now);
+            // Founder, 29 December 2026 (« c'est uniquement à l'arrivé validé par les deux parties »): ended by the server, its
+            // client is asked as well. The car's place then says nothing any more: hours to answer, not minutes.
+            finishAsking(id, parties[0], now, null);
             int hours = com.waka.mobility.incident.DisputeWindow.hours(jdbc, gate);
             news = a -> a.rideClosed(rider, driver, share, hours);
         } else {
@@ -1882,13 +1884,10 @@ public final class PersistentRideService {
 
     // ---- Helpers ----
 
-    /** A boarded ride ends carried out: behind the locks of the driver, of the client and of the ride's row. */
-    private void finish(String id, String driver, Instant now) {
-        settle(id, driver, now, finished(id, driver, now), now);
-    }
     /**
-     * The same end, but its money stays in the ride's hold until the client has answered. False, and nobody is asked, for a
-     * ride that holds no money (never paid through the ledger).
+     * A boarded ride ends carried out: behind the locks of the driver, of the client and of the ride's row. Its money stays in
+     * the ride's hold until the client has answered. False, and nobody is asked, for a ride that holds no money (never paid
+     * through the ledger).
      */
     private boolean finishAsking(String id, String driver, Instant now, Integer metres) {
         finished(id, driver, now);

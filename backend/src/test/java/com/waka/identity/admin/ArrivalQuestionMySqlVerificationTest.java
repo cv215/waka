@@ -228,7 +228,8 @@ class ArrivalQuestionMySqlVerificationTest {
             assertEquals(until, arrivals(paul).getFirst().answerBefore(), "the driver knows until when he waits");
             assertEquals(279, arrivals(paul).getFirst().driverXaf());
             assertEquals(one("ride", ride, 320, "asked"), kept(aminata));
-            assertEquals(List.of("arrival_question | Es-tu bien arrivé ? | Ton chauffeur a terminé la course. Réponds oui ou non dans Ouimoon : sans réponse, il est payé dans 10 minutes."),
+            assertEquals(List.of("arrival_question | Es-tu bien arrivé ? | Ton chauffeur a terminé la course. Réponds oui ou non dans Ouimoon : sans réponse, il est payé à "
+                    + until.atZone(java.time.ZoneId.of("Africa/Douala")).format(java.time.format.DateTimeFormatter.ofPattern("H' h 'mm")) + "."),
                     told(aminata));
             assertEquals(600, seconds.get("arrival_question"));
 
@@ -728,6 +729,36 @@ class ArrivalQuestionMySqlVerificationTest {
         } finally { pool.shutdownNow(); }
     }
 
+    /** « Oui » and « Non » on two phones, and the round, all at once, near the arrival: one answer counts, the money moves once or not at all. */
+    @Test void yesAndNoAtTheSameMomentNeverBothCount() throws Exception {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        fund(aminata, 10_000);
+        var pool = Executors.newFixedThreadPool(3);
+        try {
+            long paid = 0, kept = 0;
+            for (int i = 1; i <= 6; i++) {
+                UUID ride = boarded(aminata, paul);
+                end(paul, ride, THERE);
+                Instant after = clock.instant().plus(Duration.ofMinutes(10)).plusSeconds(1);
+                assertTrue(after.isBefore(instant("dispute_until", ride)), "the ten minutes");
+                boolean round = i % 2 == 0;
+                var ready = new CountDownLatch(1);
+                var yes = pool.submit(() -> { ready.await(); return answered(aminata, ride, true); });
+                var no = pool.submit(() -> { ready.await(); return answered(aminata, ride, false); });
+                var over = pool.submit(() -> { ready.await(); return round ? rides.settleArrivals(after) : null; });
+                ready.countDown();
+                String said = yes.get(30, TimeUnit.SECONDS), denied = no.get(30, TimeUnit.SECONDS);
+                if (round) assertEquals(List.of(), over.get(30, TimeUnit.SECONDS).blocked());
+                assertFalse("confirmed".equals(said) && "disputed".equals(denied), "never both");
+                if ("disputed".equals(denied)) { kept += 320; assertEquals(320, held(ride)); }
+                else { paid += 279; assertEquals(0, held(ride)); }
+                assertEquals(paid, earnings(paul));
+                assertEquals(10_000 - 320L * i, credit(aminata));
+            }
+            assertEquals(kept, 320 * (6 - paid / 279));
+        } finally { pool.shutdownNow(); }
+    }
+
     /** The referrers' bonuses follow the ride's own end, held with the money, and a full refund cancels them. */
     @Test void theReferrersBonusIsOwedOnlyOnceTheDriverIsPaid() {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20)), brice = login(phone(30));
@@ -777,16 +808,37 @@ class ArrivalQuestionMySqlVerificationTest {
     }
 
     /** The end the server decides two hours later stays as the founder chose it on 15 December: paid, with time to dispute. */
-    @Test void aRideTheServerEndsByItselfAsksNothing() {
+    /** Founder, 29 December 2026: « c'est uniquement à l'arrivé validé par les deux parties »: a forgotten ride asks as well. */
+    @Test void aRideTheServerEndsByItselfAsksItsClientToo() {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
         phones(paul, aminata);
         fund(aminata, 10_000);
         UUID forgotten = boarded(aminata, paul);
         pushes.clear();
-        assertEquals(1, rides.closeForgotten(instant("boarded_at", forgotten).plus(Duration.ofHours(3))).finished());
-        assertEquals(279, earnings(paul), "two hours after its end, as decided on 15 December");
-        assertEquals(List.of(), arrivals(aminata));
-        assertTrue(told(aminata).getFirst().startsWith("ride_closed"));
+        Instant at = instant("boarded_at", forgotten).plus(Duration.ofHours(3));
+        assertEquals(1, rides.closeForgotten(at).finished());
+        assertEquals(0, earnings(paul), "closed two hours after its end, and not paid without its client");
+        assertEquals(320, held(forgotten));
+        var asked = arrivals(aminata).getFirst();
+        assertEquals("asked", asked.state());
+        assertNull(asked.metres(), "where the car is now says nothing of the arrival");
+        assertEquals(instant("dispute_until", forgotten), asked.answerBefore(), "hours, not minutes");
+        assertEquals("asked", arrivals(paul).getFirst().state());
+        assertEquals(one("ride", forgotten, 320, "asked"), kept(aminata));
+        assertEquals(List.of("ride_closed | Es-tu bien arrivé ? | Ton chauffeur n’avait pas fermé la course, Ouimoon l’a fait. Réponds oui ou non dans Ouimoon : "
+                + "sans réponse, il est payé dans 4 h."), told(aminata));
+        assertEquals("confirmed", answer(aminata, forgotten, true).state());
+        assertEquals(279, earnings(paul));
+
+        // Nobody answers: paid at the end of the time to dispute, once.
+        UUID silent = boarded(aminata, paul);
+        Instant later = instant("boarded_at", silent).plus(Duration.ofHours(3));
+        assertEquals(1, rides.closeForgotten(later).finished());
+        assertEquals(0, rides.settleArrivals(instant("dispute_until", silent)).paid());
+        assertEquals(1, rides.settleArrivals(instant("dispute_until", silent).plusSeconds(1)).paid());
+        assertEquals(0, rides.settleArrivals(instant("dispute_until", silent).plusSeconds(61)).paid());
+        assertEquals(2 * 279, earnings(paul));
+        assertNoMoneyInHolds();
     }
 
     /** Neither the client nor the driver closes their account while this money waits. */
@@ -949,8 +1001,9 @@ class ArrivalQuestionMySqlVerificationTest {
     private PersistentRideService.ArrivalView answer(Login who, UUID ride, boolean arrived) {
         return rides.answerArrival(who.token, who.client, ride, arrived);
     }
-    private String answered(Login who, UUID ride) {
-        try { return answer(who, ride, true).state(); } catch (RideException refused) { return refused.code().name(); }
+    private String answered(Login who, UUID ride) { return answered(who, ride, true); }
+    private String answered(Login who, UUID ride, boolean arrived) {
+        try { return answer(who, ride, arrived).state(); } catch (RideException refused) { return refused.code().name(); }
     }
     private List<PersistentRideService.ArrivalView> arrivals(Login who) { return rides.arrivals(who.token, who.client); }
     private static RideException.Code refused(Runnable action) { return assertThrows(RideException.class, action::run).code(); }

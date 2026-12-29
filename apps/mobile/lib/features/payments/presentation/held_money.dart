@@ -16,7 +16,8 @@ const noHeldMoney = HeldMoneyView(0, []);
 
 /// [show] receives the balance and the money kept from one same reading: a sum given back is never in both. Nothing kept
 /// on the screen, the balance does not wait. Null when the money kept could not be read, two seconds after the balance at
-/// most; a balance that cannot be read changes nothing.
+/// most; a balance that cannot be read changes nothing. [shown] is also said when the last reading of the money was lost: the
+/// screen tells it, and goes on telling it until one comes.
 Future<void> readWithHeldMoney<T>(LoginFlow login, Future<T> Function() balance, {required bool shown,
     required void Function(T balance, HeldMoneyView? held) show}) async {
   final reading = _readHeldMoney(login);
@@ -33,6 +34,12 @@ Future<HeldMoneyView?> _readHeldMoney(LoginFlow login) async {
   } on PhotoProblem {
     return null;
   }
+}
+
+/// Whether the money of this ride is still kept: after the last second to answer, it leaves within the minute. Null: not read.
+Future<bool?> rideMoneyKept(LoginFlow login, String rideId) async {
+  final held = await _readHeldMoney(login);
+  return held?.items.any((i) => i.kind == 'ride' && i.reservationId == rideId);
 }
 
 String _where(HeldMoneyItem item) => switch ((item.kind, item.state)) {

@@ -197,7 +197,7 @@ class ForgottenRidesMySqlVerificationTest {
         }
     }
 
-    @Test void aRideItsDriverForgetsIsRemindedOnceThenFinishedAndPaidOnceAfterTwoHours() {
+    @Test void aRideItsDriverForgetsIsRemindedOnceThenFinishedAfterTwoHoursAndPaidOnceItsClientAnswers() {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
         phones(paul, aminata);
         fund(aminata, 10_000);
@@ -221,13 +221,17 @@ class ForgottenRidesMySqlVerificationTest {
         assertEquals(1, number("closed_by_system", ride));
         assertEquals(at, instant("ended_at", ride));
         assertEquals(at.plus(Duration.ofHours(4)), instant("dispute_until", ride), "the client's four hours start when it is closed, not before");
+        assertEquals(0, earnings(paul), "founder, 29 December 2026: never without the client");
+        assertEquals(List.of("ride_closed | Es-tu bien arrivé ? | Ton chauffeur n’avait pas fermé la course, Ouimoon l’a fait. Réponds oui ou non dans "
+                + "Ouimoon : sans réponse, il est payé dans 4 h."), told(aminata));
+        assertEquals(List.of("ride_closed | Ta course est terminée | Tu ne l’avais pas fermée, Ouimoon l’a fait. Tes 279 F sont versés dès que ton client "
+                + "confirme son arrivée."), told(paul));
+        pushes.clear();
+        rides.answerArrival(aminata.token, aminata.client, ride, true);
         assertEquals(279, earnings(paul));
         assertEquals(9_680, credit(aminata));
         assertEquals(41, Ledger.balance(jdbc, gate, Ledger.REVENUE));
         assertNoMoneyInHolds();
-        assertEquals(List.of("ride_closed | Ta course est terminée | Ton chauffeur ne l’avait pas fermée. Un problème ? Tu as 4 h pour contester le "
-                + "paiement, dans Activité."), told(aminata));
-        assertEquals(List.of("ride_closed | Ta course est terminée | Tu ne l’avais pas fermée, Ouimoon l’a fait. Tes gains : 279 F."), told(paul));
 
         // Neither the next round nor a late « Terminer » pays a second time.
         assertEquals(closed(0, 0, 0), rides.closeForgotten(at.plus(Duration.ofDays(3))));
@@ -281,6 +285,7 @@ class ForgottenRidesMySqlVerificationTest {
         rides.answerArrival(aminata.token, aminata.client, ended, true);
         UUID forgotten = boarded(aminata, paul);
         assertEquals(closed(0, 1, 0), rides.closeForgotten(boardedAt(forgotten).plusSeconds(TRIP_SECONDS).plus(Duration.ofHours(2))));
+        rides.answerArrival(aminata.token, aminata.client, forgotten, true);
         assertEquals(release(ended), release(forgotten));
         assertEquals(0, number("closed_by_system", ended));
         assertEquals(2 * 279, earnings(paul));
@@ -362,8 +367,9 @@ class ForgottenRidesMySqlVerificationTest {
                 var ended = round.get(30, TimeUnit.SECONDS);
                 assertEquals(0, ended.busy() + ended.refunded() + ended.blocked().size());
                 assertEquals(number("closed_by_system", ride), ended.finished());
-                // Ended by its driver first, it waits for the client's answer; ended by Ouimoon first, it is paid already.
-                if (ended.finished() == 0) rides.answerArrival(aminata.token, aminata.client, ride, true);
+                // Ended by its driver or by Ouimoon first, it waits for the client's answer.
+                assertEquals(279L * (i - 1), earnings(paul));
+                rides.answerArrival(aminata.token, aminata.client, ride, true);
                 assertEquals(279L * i, earnings(paul));
                 assertEquals(10_000 - 320L * i, credit(aminata));
             }
@@ -407,9 +413,11 @@ class ForgottenRidesMySqlVerificationTest {
         }
         assertEquals("boarded", state(held));
         assertEquals("finished", state(free));
-        assertEquals(0, earnings(paul));
-        assertEquals(279, earnings(samuel));
         assertEquals(closed(0, 1, 0), rides.closeForgotten(at.plusSeconds(60)), "ended at the next round");
+        rides.answerArrival(sandrine.token, sandrine.client, free, true);
+        assertEquals(279, earnings(samuel));
+        assertEquals(0, earnings(paul));
+        rides.answerArrival(aminata.token, aminata.client, held, true);
         assertEquals(279, earnings(paul));
         assertNoMoneyInHolds();
     }
@@ -430,9 +438,11 @@ class ForgottenRidesMySqlVerificationTest {
                 var two = pool.submit(() -> { ready.await(); return rides.closeForgotten(at); });
                 ready.countDown();
                 assertEquals(1, one.get(30, TimeUnit.SECONDS).finished() + two.get(30, TimeUnit.SECONDS).finished());
-                assertEquals(279L * i, earnings(paul));
+                assertEquals(320, Ledger.balance(jdbc, gate, Ledger.hold("ride", ride.toString())), "it waits for its client");
                 assertEquals(1, told(aminata).size(), "told once");
                 assertEquals(1, told(paul).stream().filter(p -> p.startsWith("ride_closed")).count());
+                rides.answerArrival(aminata.token, aminata.client, ride, true);
+                assertEquals(279L * i, earnings(paul));
             }
             assertNoMoneyInHolds();
         } finally { pool.shutdownNow(); }
@@ -445,18 +455,18 @@ class ForgottenRidesMySqlVerificationTest {
         phones(paul, aminata);
         fund(aminata, 10_000);
         fund(sandrine, 10_000);
-        UUID broken = boarded(aminata, paul);
+        UUID broken = paid(aminata, paul);
         rides.presence(paul.token, paul.client, false, CENTRE);
         UUID sound = boarded(sandrine, samuel);
-        // The recorded split no longer matches the price list: the settlement refuses it.
-        jdbc.update("UPDATE ride_reservation SET commission_xaf=commission_xaf+1,driver_xaf=driver_xaf-1 WHERE gate_hash=? AND id=?", gate, broken.toString());
+        // The recorded price is no longer what the client paid: the refund refuses it.
+        jdbc.update("UPDATE ride_reservation SET commission_xaf=commission_xaf+1,price_xaf=price_xaf+1 WHERE gate_hash=? AND id=?", gate, broken.toString());
         assertEquals(closed(2, 0, 0), rides.closeForgotten(boardedAt(sound).plusSeconds(TRIP_SECONDS).plus(Duration.ofMinutes(15))), "both reminded");
         pushes.clear();
         Instant at = boardedAt(sound).plusSeconds(TRIP_SECONDS).plus(Duration.ofHours(2));
-        var named = List.of(new PersistentRideService.Blocked(broken, "RIDE_SETTLEMENT_MISMATCH"));
+        var named = List.of(new PersistentRideService.Blocked(broken, "LEDGER_RELEASE_MISMATCH"));
 
         assertEquals(new PersistentRideService.Closed(0, 1, 0, 0, named), rides.closeForgotten(at));
-        assertEquals("boarded", state(broken), "nothing half done");
+        assertEquals("confirmed", state(broken), "nothing half done");
         assertEquals(0, number("closed_by_system", broken));
         assertEquals("finished", state(sound));
         assertEquals(0, earnings(paul));
@@ -465,9 +475,11 @@ class ForgottenRidesMySqlVerificationTest {
         assertEquals(closed(0, 0, 0), rides.closeForgotten(at.plus(Duration.ofMinutes(1))), "not said every minute");
         assertEquals(new PersistentRideService.Closed(0, 0, 0, 0, named), rides.closeForgotten(at.plus(Duration.ofHours(1))));
 
-        jdbc.update("UPDATE ride_reservation SET commission_xaf=commission_xaf-1,driver_xaf=driver_xaf+1 WHERE gate_hash=? AND id=?", gate, broken.toString());
-        assertEquals(closed(0, 1, 0), rides.closeForgotten(at.plus(Duration.ofHours(2))), "repaired: ended at its next turn");
-        assertEquals(279, earnings(paul));
+        jdbc.update("UPDATE ride_reservation SET commission_xaf=commission_xaf-1,price_xaf=price_xaf-1 WHERE gate_hash=? AND id=?", gate, broken.toString());
+        assertEquals(closed(0, 0, 1), rides.closeForgotten(at.plus(Duration.ofHours(2))), "repaired: ended at its next turn");
+        assertEquals(10_000, credit(aminata));
+        assertEquals(0, earnings(paul));
+        rides.answerArrival(sandrine.token, sandrine.client, sound, true);
         assertNoMoneyInHolds();
     }
 
@@ -496,15 +508,16 @@ class ForgottenRidesMySqlVerificationTest {
             incidents.decide(agent.token, agent.client, adminToken, UUID.randomUUID(), incident, version(incident), "driver_warning", "REVIEWED", null);
         }
         assertEquals(closed(0, 1, 1), rides.closeForgotten(at.plus(Duration.ofDays(1)).plusSeconds(60)));
-        assertEquals(279, earnings(paul));
+        assertEquals(0, earnings(paul), "ended, and its client is asked");
         assertEquals(10_000, credit(sandrine));
-        assertNoMoneyInHolds();
 
         // Whoever was carried may still dispute the payment, within the four hours that start at the closing.
         clock.set(instant("ended_at", carried).plus(Duration.ofHours(3)));
         Login again = login(phone(20));
         assertEquals("payment", incidents.report(again.token, again.client, UUID.randomUUID(), "ride", carried, "payment",
                 "Le chauffeur ne m'a pas conduite jusqu'à l'arrivée prévue.", true).category());
+        assertEquals(0, rides.settleArrivals(instant("dispute_until", carried).plusSeconds(1)).paid(), "disputed: the assistance decides");
+        assertEquals(320, Ledger.balance(jdbc, gate, Ledger.hold("ride", carried.toString())));
     }
 
     /** Second reading of 22 December 2026: « Urgence » touched again after each answer kept the ride, and its money, open for ever. */
@@ -522,6 +535,7 @@ class ForgottenRidesMySqlVerificationTest {
         incidents.decide(agent.token, agent.client, adminToken, UUID.randomUUID(), alert, version(alert), "no_action", "DRIVER_REACHED", null);
         emergency.alert(paul.token, paul.client, UUID.randomUUID(), "ride", carried, null, null);
         assertEquals(1, rides.closeForgotten(at.plusSeconds(60)).finished(), "answered once: it rings again, and holds nothing");
+        rides.answerArrival(aminata.token, aminata.client, carried, true);
         assertEquals(279, earnings(paul));
         assertNoMoneyInHolds();
     }
@@ -537,6 +551,7 @@ class ForgottenRidesMySqlVerificationTest {
         long share = earnings(paul);
         UUID forgotten = boarded(aminata, paul, Mode.VIP);
         assertEquals(closed(0, 1, 0), rides.closeForgotten(boardedAt(forgotten).plusSeconds(TRIP_SECONDS).plus(Duration.ofHours(2))));
+        rides.answerArrival(aminata.token, aminata.client, forgotten, true);
         assertEquals(release(ended), release(forgotten));
         assertEquals(2 * share, earnings(paul));
         assertEquals(10_000 - 2 * 800, credit(aminata));
@@ -547,6 +562,7 @@ class ForgottenRidesMySqlVerificationTest {
         UUID offered = boarded(sandrine, paul);
         assertEquals(160, number("discount_xaf", offered));
         assertEquals(closed(0, 1, 0), rides.closeForgotten(boardedAt(offered).plusSeconds(TRIP_SECONDS).plus(Duration.ofHours(2))));
+        rides.answerArrival(sandrine.token, sandrine.client, offered, true);
         assertEquals(2 * share + 279, earnings(paul), "the driver is paid on the full price");
         assertEquals(9_840, credit(sandrine));
         assertNoMoneyInHolds();
