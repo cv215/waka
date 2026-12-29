@@ -56,18 +56,21 @@ class _PassengersPageState extends State<PassengersPage> {
     if (arrival == null) return tr('Embarqué · {driverXaf} F pour toi', {'driverXaf': p.driverXaf});
     final advance = arrival.advanceXaf ?? 0, rest = p.driverXaf! - advance;
     return switch (arrival.state) {
-      // The assistance gave the passenger his money back, out of this share.
-      'paid' when p.driverXaf == 0 => tr('Arrivé · ta part a été reprise après la décision de l’assistance'),
+      'paid' when _shareGone(p) => tr('Arrivé · ta part a été reprise après la décision de l’assistance'),
       'paid' => tr('Arrivé · {driverXaf} F reçus', {'driverXaf': p.driverXaf}),
       'asked' when due != null => tr('Arrivé · {rest} F bloqués jusqu’à sa réponse, {time} au plus tard sauf problème', {'rest': rest, 'time': voyageHour(due)}),
       _ => tr('À bord · {advance} F reçus, {rest} F à l’arrivée', {'advance': advance, 'rest': rest}),
     };
   }
 
+  /// The assistance gave the passenger his money back, all of this share with it.
+  bool _shareGone(PassengerView p) => p.driverXaf == 0 && (p.state == 'no_show' || p.arrival?.state == 'paid');
+
   /// Who is on board and who is missing, before a word is read.
-  Widget _stateIcon(String state) {
+  Widget _stateIcon(PassengerView p) {
     final scheme = Theme.of(context).colorScheme;
-    return switch (state) {
+    if (_shareGone(p)) return Icon(Icons.cancel, color: scheme.error);
+    return switch (p.state) {
       'awaiting_payment' => Icon(Icons.hourglass_top_rounded, color: scheme.onSurfaceVariant),
       'confirmed' => Icon(Icons.person_pin_circle_outlined, color: scheme.onSurface),
       'no_show' => Icon(Icons.person_off_outlined, color: scheme.error),
@@ -208,11 +211,12 @@ class _PassengersPageState extends State<PassengersPage> {
         for (final p in passengers ?? const <PassengerView>[])
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: _stateIcon(p.state),
+            leading: _stateIcon(p),
             title: Text('${_section(p)} · ${seatsText(p.seats)}'),
             subtitle: Text(switch (p.state) {
               'awaiting_payment' => tr('En attente de paiement'),
               'confirmed' => tr('Payé, à embarquer'),
+              'no_show' when _shareGone(p) => tr('Absent · ta part a été reprise après la décision de l’assistance'),
               'no_show' => tr('Absent · {driverXaf} F pour toi', {'driverXaf': p.driverXaf}),
               _ => _boarded(p),
             }),

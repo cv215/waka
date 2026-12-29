@@ -3425,6 +3425,7 @@ const english = <String, String>{
   'Versé à l’arrivée des passagers.': 'Paid when the passengers arrive.',
   'Arrivé · {driverXaf} F reçus': 'Arrived · {driverXaf} F received',
   'Arrivé · ta part a été reprise après la décision de l’assistance': 'Arrived · your share was taken back after support’s decision',
+  'Absent · ta part a été reprise après la décision de l’assistance': 'Absent · your share was taken back after support’s decision',
   'Arrivé · {rest} F bloqués jusqu’à sa réponse, {time} au plus tard sauf problème': 'Arrived · {rest} F held until they answer, {time} at the latest unless there is a problem',
   'À bord · {advance} F reçus, {rest} F à l’arrivée': 'On board · {advance} F received, {rest} F on arrival',
   'Es-tu bien arrivé ? Ton chauffeur attend ta réponse.': 'Have you arrived? Your driver is waiting for your answer.',

@@ -41,6 +41,7 @@ class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
 
   /// What the driver earns on this seat.
   int share = 10800;
+  bool absent = false;
 
   Map<String, Object?> pickup(String state, String? place, {String? at}) =>
       {'reservationId': seatId, 'state': state, 'place': place, 'askedAt': '2026-12-22T08:00:00Z', 'pickupAt': at};
@@ -86,8 +87,8 @@ class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
   @override
   Future<List<PassengerView>> voyagePassengers(LoginSession s, String c, String voyage) async => [
     PassengerView.parse({'reservationId': seatId, 'fromIndex': 0, 'toIndex': 2, 'seats': 2,
-      'state': boardings.isEmpty && passengerArrival == null ? 'confirmed' : 'boarded', 'boardingAt': iso(DateTime.utc(2026, 11, 15, 6)),
-      'driverXaf': boardings.isEmpty && passengerArrival == null ? null : share,
+      'state': absent ? 'no_show' : boardings.isEmpty && passengerArrival == null ? 'confirmed' : 'boarded', 'boardingAt': iso(DateTime.utc(2026, 11, 15, 6)),
+      'driverXaf': !absent && boardings.isEmpty && passengerArrival == null ? null : share,
       if (boardings.isNotEmpty || passengerArrival != null) 'arrival': passengerArrival ?? arrivalJson('riding', advance: 3240)}),
   ];
   @override
@@ -316,6 +317,15 @@ void main() {
     await passengers(tester, (g) => g..passengerArrival = arrivalJson('paid', advance: 0)..share = 0);
     expect(find.text('Arrivé · ta part a été reprise après la décision de l’assistance'), findsOneWidget);
     expect(find.textContaining('reçus'), findsNothing);
+    // Never the green sign of a passenger who paid him (founder, 28 December 2026: its nature is seen before a word is read).
+    expect(find.byIcon(Icons.check_circle), findsNothing);
+    expect(find.byIcon(Icons.cancel), findsOneWidget);
+  });
+
+  testWidgets('chauffeur : la part d’un absent remboursé se lit reprise, jamais « 0 F pour toi »', (tester) async {
+    await passengers(tester, (g) => g..absent = true..share = 0);
+    expect(find.text('Absent · ta part a été reprise après la décision de l’assistance'), findsOneWidget);
+    expect(find.byIcon(Icons.cancel), findsOneWidget);
   });
 
   testWidgets('rendez-vous non lu : c’est dit, « Réessayer » le lit, et le retour dans l’application aussi', (tester) async {
