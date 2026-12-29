@@ -252,7 +252,7 @@ void main() {
   testWidgets('l’attente du paiement et une course annulée se voient sans ouvrir le panneau', (tester) async {
     final server = await _open(tester, state: 'awaiting_payment',
         before: (s) => s.holdUntil = DateTime.now().toUtc().add(const Duration(minutes: 2, seconds: 30)));
-    expect(find.text('En attente du paiement du client'), findsOneWidget);
+    expect(find.text('Attends que ton client ait payé'), findsOneWidget);
     expect(find.textContaining(RegExp(r'^2:\d\d$')), findsOneWidget, reason: 'the time left stands apart from the words');
     expect(find.text('Je suis arrivé au départ'), findsNothing, reason: 'not before payment');
     server.accepted.add(_second);

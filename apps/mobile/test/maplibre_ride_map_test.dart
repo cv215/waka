@@ -99,6 +99,16 @@ void main() {
   // raised buildings show; Google's map is not touched.
   test('our map leans on one place, on the city and on a trip, north at the top; Google’s stays flat', () {
     const place = RidePoint(3.8667, 11.5167);
+    // The driver waiting for a ride: his arrow in the middle of what his panel leaves, never under it.
+    const phone = Size(320, 568);
+    for (final panel in [210.0, 330.0]) {
+      final free = Rect.fromLTRB(0, 24, phone.width, phone.height - panel);
+      final own = mapLibreOwnCamera(place, free: free, size: phone);
+      final spot = spotOnLeaningMap(place, own, phone.center(Offset.zero), height: phone.height);
+      expect((spot - free.center).distance, lessThan(2), reason: 'panel $panel');
+      expect(own.zoom, mapLibrePlaceCamera(place).zoom);
+      expect(own.tilt, mapLibrePlaceCamera(place).tilt);
+    }
     final close = mapLibrePlaceCamera(place);
     expect(close.tilt, mapLibreTilt);
     expect(close.bearing, 0, reason: 'north at the top, as before');

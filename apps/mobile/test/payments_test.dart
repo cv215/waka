@@ -895,8 +895,10 @@ void main() {
     tester.view.physicalSize = const Size(320, 568);
     await tester.pumpAndSettle();
     showDialog<void>(context: tester.element(find.byType(WalletPage)),
-        builder: (context) => PayDialog(login: login, purpose: 'ride', targetId: randomLoginId(), amountXaf: 800, pollEvery: null));
+        builder: (context) => PayDialog(login: login, purpose: 'ride', targetId: randomLoginId(), amountXaf: 800, pollEvery: null,
+            until: DateTime.now().add(const Duration(minutes: 2, seconds: 40))));
     await tester.pumpAndSettle();
+    expect(find.textContaining(RegExp(r'Encore 2:\d\d pour payer')), findsOneWidget, reason: 'the window hides the countdown of the page');
     final number = find.widgetWithText(TextField, 'Numéro qui paie');
     expect(number.hitTestable(), findsOneWidget);
     expect(tester.getRect(number).bottom, lessThanOrEqualTo(tester.getRect(find.text('Payer 800\u00a0F')).top), reason: 'whole, without a scroll');

@@ -1797,7 +1797,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (ended != null) DrivingNotice(Icons.info_outline, _endText(ended), () => _openPanel(true)),
         for (final r in _rides) ...[
           if (r.state == 'awaiting_payment')
-            DrivingNotice(Icons.hourglass_top_rounded, tr('En attente du paiement du client'), () => _openPanel(true), until: r.holdExpiresAt),
+            // With somebody else to take or to set down, he drives on meanwhile.
+            DrivingNotice(Icons.hourglass_top_rounded, _rides.any((other) => other.active && other.state != 'awaiting_payment')
+                ? tr('En attente du paiement du client') : tr('Attends que ton client ait payé'), () => _openPanel(true), until: r.holdExpiresAt),
           if (_meeting != null && r.active && r.meetingProposal?.by == 'client')
             DrivingNotice(Icons.edit_location_alt_outlined, tr('Ton client propose un autre point de rendez-vous'), () => _openPanel(true)),
           if (_chat != null && r.active && r.messagesFromOther > (_seenChat[r.reservationId] ?? 0))
@@ -1858,7 +1860,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
             // Audit of 21 December 2026 (F1): the website cannot send his position from behind another app.
             if (_online && !widget.stay.reachableHidden)
               Padding(key: const Key('site-devant'), padding: const EdgeInsets.only(top: 4), child: Text(
-                  tr('Sur le site, garde Ouimoon devant toi, écran allumé : caché plus d’une minute (écran éteint, WhatsApp…), aucune course ne t’arrive.'),
+                  tr('Garde cette page devant toi, écran allumé : sinon, aucune course ne t’arrive.'),
                   style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
           ])),
           if (_online || _carrying)

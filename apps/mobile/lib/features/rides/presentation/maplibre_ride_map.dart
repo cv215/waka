@@ -108,6 +108,10 @@ CameraPosition mapLibrePlaceCamera(RidePoint place) {
   return CameraPosition(target: flat.target, zoom: flat.zoom, tilt: mapLibreTilt, bearing: flat.bearing);
 }
 
+/// The same view with [place] in the middle of the [free] part of a map of this [size], above the page's panel.
+CameraPosition mapLibreOwnCamera(RidePoint place, {required Rect free, required Size size}) => cameraOnLeaning([place],
+    free: free, centre: size.center(Offset.zero), height: size.height, tilt: mapLibreTilt, closest: placeCamera(place).zoom);
+
 /// The camera on the city before any place is known, leaning.
 CameraPosition get mapLibreCityCamera {
   final flat = cityCamera;
@@ -1020,9 +1024,25 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
       _show(all, now: now, figures: widget.clients.isNotEmpty || widget.prospects.isNotEmpty);
     } else if (o != null && d != null) {
       _show([o, d], now: now);
+    } else if (o != null && _alone) {
+      final free = _free;
+      _goTo(free == null ? mapLibrePlaceCamera(o) : mapLibreOwnCamera(o, free: free, size: context.size!), now: now);
     } else if (o != null || d != null) {
       _goTo(mapLibrePlaceCamera((o ?? d)!), now: now);
     }
+  }
+
+  /// The driver waiting for a ride: his own arrow and nothing to go to.
+  bool get _alone => RoadMarks.maybeOf(context) != null && widget.driver == null && widget.origin != null && widget.destination == null
+      && widget.paths.isEmpty && widget.clients.isEmpty && widget.prospects.isEmpty;
+
+  /// The panel grew over the driver's arrow (independent review of 29 December 2026): the map goes up with it. An arrow
+  /// he had moved out of sight himself stays where he left it.
+  void _keepOwnInView(Rect? before) {
+    final free = _free, size = context.size;
+    if (!_alone || free == null || before == null || size == null) return;
+    final spot = spotOnLeaningMap(widget.origin!, _camera, size.center(Offset.zero), height: size.height);
+    if (before.contains(spot) && nearEdge(free, spot, margin: 0.08)) _open(now: false);
   }
 
   /// The car and where it goes stay in view; the map moves only when one of them nears an edge or could be seen closer.
@@ -1166,6 +1186,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     final trip = car == null && (o != old.origin || d != old.destination || _signature(widget) != _signature(old));
     final covered = _covered;
     _afterLayout(() {
+      final before = _free;
       _panelMoved();
       // The width only: the keyboard also changes the height.
       final width = context.size?.width, turned = _width != null && _width != width;
@@ -1181,7 +1202,11 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
         });
       } else if (car != null) {
         if (look || _covered != covered) _keepInView();
-      } else if (trip) { _open(now: false); }
+      } else if (trip) {
+        _open(now: false);
+      } else if (_covered != covered) {
+        _keepOwnInView(before);
+      }
     });
   }
 

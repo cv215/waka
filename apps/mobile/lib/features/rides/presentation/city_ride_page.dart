@@ -779,11 +779,16 @@ class _CityRidePageState extends State<CityRidePage> {
     }
   });
 
+  /// Founder, 9 December 2026: no cash, ever; a ride paid outside Ouimoon is neither refunded nor helped.
+  Widget _noCash(ThemeData theme) => Padding(padding: const EdgeInsets.only(top: 6), child: Text(
+      tr('Paie toujours dans Ouimoon, jamais en espèces : sinon, ni remboursement ni assistance. Un chauffeur te demande des espèces ? Signale-le.'),
+      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)));
+
   Future<void> _pay(CityRideView ride) async {
     widget.prepareRingtone();
     if (widget.login.gateway is! PaymentGateway) return;
     final payment = await showDialog<PaymentView>(context: context, barrierDismissible: false, builder: (_) => PayDialog(
-        login: widget.login, purpose: 'ride', targetId: ride.reservationId, amountXaf: ride.toPayXaf, title: tr('Payer la course'),
+        login: widget.login, purpose: 'ride', targetId: ride.reservationId, amountXaf: ride.toPayXaf, title: tr('Payer la course'), until: ride.holdExpiresAt,
         pollEvery: widget.pollEvery));
     if (payment != null && payment.state == 'succeeded' && payment.applied && mounted) setState(() => _message = null);
     await _run(_refreshNow);
@@ -1942,15 +1947,13 @@ class _CityRidePageState extends State<CityRidePage> {
         FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text(tr('Payer {toPayXaf} F', {'toPayXaf': ride.toPayXaf}))),
         const SizedBox(height: 4),
       ],
-      // Founder, 9 December 2026: no cash, ever; a ride paid outside Ouimoon is neither refunded nor helped.
-      if ({'awaiting_payment', 'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state))
-        Padding(padding: const EdgeInsets.only(top: 6), child: Text(
-            tr('Paie toujours dans Ouimoon, jamais en espèces : sinon, ni remboursement ni assistance. Un chauffeur te demande des espèces ? Signale-le.'),
-            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
+      if (ride.state == 'awaiting_payment') _noCash(theme),
       if (_meeting != null)
         ...meetingPointSection(context, ride, busy: _busy, onPropose: () => _proposeMeeting(ride),
             onAnswer: (accept) => _answerMeeting(ride, accept), onView: () => _viewMeeting(ride)),
       if (_chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
+      // Paid: reaching the driver comes first, the reminder after it.
+      if ({'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state)) _noCash(theme),
       const SizedBox(height: 12),
       if (ride.active && ride.state != 'boarded')
         TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler la course'))),

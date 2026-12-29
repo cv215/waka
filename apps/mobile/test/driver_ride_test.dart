@@ -354,10 +354,10 @@ void main() {
     await tester.tap(find.text('Accepter'));
     await settle(tester);
     expect(server.accepted, hasLength(1), reason: 'the server took it');
-    expect(find.textContaining('En attente du paiement du client'), findsNothing, reason: 'the reply never came');
+    expect(find.textContaining('Attends que ton client ait payé'), findsNothing, reason: 'the reply never came');
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.textContaining('En attente du paiement du client'), findsOneWidget, reason: 'found again, in navigation');
+    expect(find.textContaining('Attends que ton client ait payé'), findsOneWidget, reason: 'found again, in navigation');
     expect(find.text('Tu gagnes\n333\u00a0F'), findsNothing, reason: 'the proposal is gone');
     expect(server.driverCalls.where((c) => c == 'answer:true'), hasLength(1), reason: 'never accepted twice');
   });
@@ -375,7 +375,7 @@ void main() {
     expect(find.textContaining('370'), findsNothing, reason: 'the client price never shows on the driver side');
     await tester.tap(find.text('Accepter'));
     await settle(tester);
-    expect(find.textContaining('En attente du paiement du client'), findsOneWidget, reason: 'said on the low bar of navigation');
+    expect(find.textContaining('Attends que ton client ait payé'), findsOneWidget, reason: 'said on the low bar of navigation');
     await openDrivingPanel(tester);
     expect(find.textContaining('Course acceptée\u00a0: le client a 3 minutes pour payer.'), findsOneWidget);
     expect(find.text('Je suis arrivé au départ'), findsNothing, reason: 'not before payment');
@@ -867,7 +867,7 @@ void main() {
     await tester.tap(find.byKey(const Key('en-ligne')));
     await settle(tester);
     expect(find.byKey(const Key('site-devant')), findsOneWidget);
-    expect(find.textContaining('garde Ouimoon devant toi, écran allumé'), findsOneWidget);
+    expect(find.textContaining('Garde cette page devant toi, écran allumé'), findsOneWidget);
     // Hidden 40 s: still offered rides, nothing to say.
     void hideFor(Duration gap) {
       for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden]) { tester.binding.handleAppLifecycleStateChanged(state); }

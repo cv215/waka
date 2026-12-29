@@ -462,7 +462,7 @@ class _ControlsPageState extends State<ControlsPage> {
     final text = Theme.of(context).textTheme;
     return AdminPanel(children: [
       const AdminHeading('Derniers changements', icon: Icons.history),
-      Text('Encore ${view.changesLeftToday} sur $controlChangesPerDay aujourd’hui.', style: text.bodySmall),
+      Text('Encore ${view.changesLeftToday} changement${view.changesLeftToday > 1 ? 's' : ''} possible${view.changesLeftToday > 1 ? 's' : ''} aujourd’hui.', style: text.bodySmall),
       if (view.changes.isEmpty) Text('Aucun changement pour l’instant.', style: text.bodyMedium),
       for (final line in view.changes) ...[
         const Divider(),

@@ -77,7 +77,7 @@ class DrivingGuidance extends StatelessWidget {
             ),
           ]),
           const SizedBox(height: 9),
-          Text(instruction, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis,
+          Text(instruction, maxLines: compact && MediaQuery.orientationOf(context) == Orientation.landscape ? 1 : 2, overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleMedium?.copyWith(fontSize: compact ? 16 : 18, fontWeight: FontWeight.w700, height: 1.25)),
         ])),
       ),

@@ -88,7 +88,8 @@ String changeWords(ControlLine line) {
             : 'Abonnement éteint (${francs(price)}, ${daysLabel(trial)} d’essai gardés pour plus tard)';
       }
     case 'android' when parts.length == 3:
-      return '${appName(parts[0])} sur Android : version ${parts[2]}, au moins la ${parts[1]}';
+      return parts[1] == '0' && parts[2] == '0' ? '${appName(parts[0])} sur Android : réglage effacé'
+          : '${appName(parts[0])} sur Android : version ${parts[2]} publiée, version ${parts[1]} au minimum';
     case 'announcement':
       return parts[0] == 'withdrawn' ? 'Message retiré' : 'Message envoyé : ${audienceWords(parts[0]).toLowerCase()}';
     case 'prices':

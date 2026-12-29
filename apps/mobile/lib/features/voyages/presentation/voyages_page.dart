@@ -544,12 +544,12 @@ class _VoyagesPageState extends State<VoyagesPage> {
     _outcome = Outcome.waiting;
     _message = tr('Réservation enregistrée : {totalXaf} F. Tes places sont gardées 3 minutes : paie maintenant.', {'totalXaf': reservation.totalXaf});
     await _load();
-    if (mounted && widget.login.gateway is PaymentGateway) await _pay(reservation.reservationId, reservation.totalXaf, reload: false);
+    if (mounted && widget.login.gateway is PaymentGateway) await _pay(reservation.reservationId, reservation.totalXaf, until: reservation.holdExpiresAt, reload: false);
   });
 
-  Future<void> _pay(String reservationId, int amount, {bool reload = true}) async {
+  Future<void> _pay(String reservationId, int amount, {DateTime? until, bool reload = true}) async {
     final payment = await showDialog<PaymentView>(context: context, barrierDismissible: false, builder: (_) => PayDialog(
-        login: widget.login, purpose: 'voyage', targetId: reservationId, amountXaf: amount, title: tr('Payer mes places'),
+        login: widget.login, purpose: 'voyage', targetId: reservationId, amountXaf: amount, title: tr('Payer mes places'), until: until,
         pollEvery: widget.pollEvery));
     if (payment != null && payment.state == 'succeeded' && payment.applied) {
       _message = tr('Places payées : ton code d’embarquement est actif.');
@@ -858,7 +858,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
               IconButton(tooltip: tr('Montrer mon QR code'), icon: const Icon(Icons.qr_code_2),
                   onPressed: () => _showQr(r)),
             if (r.state == 'awaiting_payment' && widget.login.gateway is PaymentGateway)
-              FilledButton(onPressed: _busy ? null : () => _pay(r.reservationId, r.totalXaf), child: Text(tr('Payer'))),
+              FilledButton(onPressed: _busy ? null : () => _pay(r.reservationId, r.totalXaf, until: r.holdExpiresAt), child: Text(tr('Payer'))),
             if (_contestable(r))
               FilledButton(onPressed: _busy ? null : () => _contest(r), child: Text(tr('Contester'))),
             if (r.paid) TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: Text(tr('Signaler'))),

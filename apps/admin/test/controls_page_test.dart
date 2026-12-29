@@ -120,7 +120,8 @@ void main() {
     expect(words('service', 'rides:open'), 'Courses en ville : ouvert à nouveau');
     expect(words('subscription', 'on:4000F:10d:2026-12-31T23:00:00Z'), contains('10 jours d’essai'));
     expect(words('subscription', 'off:3000F:7d'), startsWith('Abonnement éteint'));
-    expect(words('android', 'driver:1:3'), 'Ouimoon Chauffeur sur Android : version 3, au moins la 1');
+    expect(words('android', 'driver:1:3'), 'Ouimoon Chauffeur sur Android : version 3 publiée, version 1 au minimum');
+    expect(words('android', 'client:0:0'), endsWith('sur Android : réglage effacé'));
     expect(words('announcement', 'drivers:info:shown:push:2d'), 'Message envoyé : chauffeurs');
     expect(words('announcement', 'withdrawn:$_messageId'), 'Message retiré');
     expect(words('prices', 'seats:10:vip:-5:prix-1'), 'Prix : places +10 %, VIP -5 %');

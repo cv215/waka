@@ -3014,6 +3014,7 @@ const english = <String, String>{
   'Arrivée de {who}': '{who}’s drop-off',
   'Ta direction': 'Your direction',
   'Code': 'Code',
+  'Attends que ton client ait payé': 'Wait until your client has paid',
   'En attente du paiement du client': 'Waiting for the client’s payment',
   'Lieux : © contributeurs OpenStreetMap, Overture Maps, Wikidata, GeoNames, OMS':
       'Places: © OpenStreetMap contributors, Overture Maps, Wikidata, GeoNames, WHO',
@@ -3126,8 +3127,8 @@ const english = <String, String>{
       'Notifications blocked: if Ouimoon goes behind another app, a ride may come without ringing.',
   'Ouimoon est resté caché plus d’une minute : aucune course ne pouvait t’arriver pendant ce temps. Te revoilà visible.':
       'Ouimoon stayed hidden for more than a minute: no ride could reach you meanwhile. You are visible again.',
-  'Sur le site, garde Ouimoon devant toi, écran allumé : caché plus d’une minute (écran éteint, WhatsApp…), aucune course ne t’arrive.':
-      'On the website, keep Ouimoon in front of you with the screen on: hidden for more than a minute (screen off, WhatsApp…), no ride reaches you.',
+  'Garde cette page devant toi, écran allumé : sinon, aucune course ne t’arrive.':
+      'Keep this page in front of you, screen on: otherwise no ride reaches you.',
   'Les autoriser': 'Allow them',
   'Voir ce qui bloque': 'See what is blocking',
   'Voir comment les autoriser': 'See how to allow them',

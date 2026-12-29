@@ -54,12 +54,14 @@ final _serviceKeys = <String, String>{};
 /// except for a top-up.
 class PayDialog extends StatefulWidget {
   const PayDialog({super.key, required this.login, required this.purpose, required this.amountXaf, this.targetId,
-      this.title, this.pollEvery = const Duration(seconds: 4), this.openPage, this.browser = kIsWeb});
+      this.title, this.until, this.pollEvery = const Duration(seconds: 4), this.openPage, this.browser = kIsWeb});
   final LoginFlow login;
   final String purpose;
   final String? targetId;
   final int amountXaf;
   final String? title;
+  /// After that the seat is lost: said here too, this window hides the page's own countdown.
+  final DateTime? until;
   /// Null in tests: the payer then checks by hand.
   final Duration? pollEvery;
   /// Opens the provider's payment page; the phone's browser by default.
@@ -260,7 +262,11 @@ class _PayDialogState extends State<PayDialog> {
       title: Text(payment?.state == 'succeeded' && (payment!.applied || _topup)
           ? _topup ? tr('Recharge faite') : tr('C’est payé') : widget.title ?? tr('Payer')),
       content: DialogBody(notice: _message, asked: _asked, children: [
-        Text(tr('Montant : {amountXaf} F', {'amountXaf': widget.amountXaf}), style: Theme.of(context).textTheme.titleMedium),
+        Wrap(spacing: 14, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text(tr('Montant : {amountXaf} F', {'amountXaf': widget.amountXaf}), style: Theme.of(context).textTheme.titleMedium),
+          if (widget.until != null && (payment == null || payment.pending))
+            PayDeadline(until: widget.until!, style: Theme.of(context).textTheme.bodyMedium),
+        ]),
         if (_topup) Text(tr('Aucun frais à la recharge.')),
         const SizedBox(height: 8),
         if (payment == null) ...[
