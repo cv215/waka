@@ -784,7 +784,7 @@ class _CityRidePageState extends State<CityRidePage> {
     // Decided by the assistance meanwhile: the ride itself says what came back, before « payés » is said.
     CityRideView? decided;
     var lost = row == null && kept == null;
-    if (kept == false && _arrival == 'disputed') {
+    if (kept == false && _arrival != 'none') {
       try {
         final (session, client) = _context();
         decided = await _gateway.cityRide(session, client, rideId);
@@ -806,6 +806,8 @@ class _CityRidePageState extends State<CityRidePage> {
     });
     final left = row?.answerBefore?.difference(DateTime.now());
     final again = switch (_arrival) {
+      // Answered on another phone, or contested in Activité: read before the last second too, five minutes at most.
+      'asked' when left != null && left > const Duration(minutes: 5) => const Duration(minutes: 5),
       'asked' when left != null && left > const Duration(seconds: 13) => left + const Duration(seconds: 2),
       'asked' => const Duration(seconds: 15),
       'leaving' => const Duration(seconds: 20),

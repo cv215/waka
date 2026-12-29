@@ -44,6 +44,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -173,7 +174,7 @@ class VoyageArrivalMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 // The declarations first: they reference the accounts.
-                for (String table : List.of("driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "incident_message", "incident", "ledger_entry", "payment", "driver_trial", "voyage_late_notice", "voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
+                for (String table : List.of("driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "refund_request", "incident_message", "incident", "ledger_entry", "payment", "driver_trial", "voyage_late_notice", "voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
                         "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
                         "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp",
                         "admin_grant", "identity_session", "identity_video", "filing_city", "connection_city", "connection_city_day", "identity_account",
@@ -386,6 +387,55 @@ class VoyageArrivalMySqlVerificationTest {
         assertEquals(new PersistentVoyageService.Waiting(0, 0), voyages.waiting(paul.token, client));
         assertEquals(Map.of(), kept(stranger));
         org.mockito.Mockito.verify(alerts).voyageSeatPaid(paul.account, 3780);
+    }
+
+    /**
+     * Founder, 29 December 2026 (« si il y'a un problème son argent sera re crédité sur son compte »): the passenger reads on
+     * his seat what the assistance gave back, and the driver what is left of his share; a refund refused changes nothing.
+     */
+    @Test void aRefundAfterTheArrivalIsReadByBoth() {
+        var incidents = new com.waka.mobility.incident.PersistentIncidentService(sessions, admin, jdbc,
+                new ProfileCrypto(keys[9], keys[10], "test-key", new SecureRandom()), clock);
+        UUID voyage = trip(0, 0).voyageId(), seat = onBoard(stranger, voyage, 0, 2);
+        until(start);
+        live.depart(paul.token, client, voyage);
+        until(start.plus(Duration.ofHours(4)).plusSeconds(600));
+        live.arrive(paul.token, client, voyage);
+        voyages.confirmArrival(stranger.token, client, seat);
+        assertEquals(0, back(seat));
+        assertEquals(5400, passenger(voyage, seat).driverXaf());
+        UUID incident = incidents.report(stranger.token, client, UUID.randomUUID(), seat, "other", "Il a roulé trop vite tout le long.").incidentId();
+        refund(incident, seat, "rejected", 900, null);
+        assertEquals(0, back(seat), "a refund refused gives nothing");
+        assertEquals(5400, passenger(voyage, seat).driverXaf());
+        refund(incident, seat, "approved", 900, 600);
+        refund(incident, seat, "approved", 100, 0);
+        assertEquals(1000, back(seat), "both came back");
+        assertEquals(1000, voyages.confirmArrival(stranger.token, client, seat).refundXaf(), "the same words everywhere");
+        var left = passenger(voyage, seat);
+        assertEquals(4800, left.driverXaf(), "only what was taken from him");
+        assertEquals(1620, left.arrival().advanceXaf());
+        refund(incident, seat, "approved", 4800, 4800);
+        var nothing = passenger(voyage, seat);
+        assertEquals(0, nothing.driverXaf());
+        assertEquals(0, nothing.arrival().advanceXaf(), "never an advance above what is left");
+        assertEquals(5800, back(seat));
+    }
+    private int back(UUID seat) {
+        return voyages.myReservations(stranger.token, client).stream().filter(r -> r.reservationId().equals(seat)).findFirst().orElseThrow().refundXaf();
+    }
+    /** A refund decided on this seat, as FINANCE leaves it: approved (with the driver's part) or rejected. */
+    private void refund(UUID incident, UUID seat, String state, int amount, Integer taken) {
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        String message = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO incident_message (gate_hash,id,incident_id,author_account_id,author_role,kind,decision,reason_code,key_id,text_cipher,request_mac,payload_mac,created_at) "
+                + "SELECT gate_hash,?,incident_id,author_account_id,'assistance','decision','refund_review','SPEEDING_REPORTED',key_id,text_cipher,?,payload_mac,? FROM incident_message "
+                + "WHERE gate_hash=? AND incident_id=? AND kind='report'", message, message.replace("-", "").repeat(2), now, gate, incident.toString());
+        jdbc.update("INSERT INTO refund_request (gate_hash,id,incident_id,reservation_kind,voyage_reservation_id,client_account_id,driver_account_id,amount_xaf,fault,state,"
+                + "version,decision_message_id,decided_by,decided_reason_code,decided_at,settled_by,settled_reason_code,settled_at,driver_taken_xaf,revenue_taken_xaf) "
+                + "VALUES (?,?,?,'voyage',?,?,?,?,'driver',?,1,?,?,'SPEEDING_REPORTED',?,?,?,?,?,?)", gate, UUID.randomUUID().toString(), incident.toString(), seat.toString(),
+                stranger.account.toString(), paul.account.toString(), amount, state, message, agent.account.toString(), now, agent.account.toString(),
+                taken == null ? "NOT_JUSTIFIED" : null, now, taken, taken == null ? null : amount - taken);
     }
 
     /** « Après 4 heures »: never sooner than four hours after the planned arrival when the car was not seen there. */

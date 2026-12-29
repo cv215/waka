@@ -320,6 +320,22 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('contesté ailleurs puis remboursé : l’écran resté sur la question le lit en cinq minutes, sans attendre quatre heures', (tester) async {
+    final (_, server) = await _open(tester, (login) => CityRidePage(login: login, mapBuilder: fakeRideMap, pollEvery: const Duration(seconds: 3),
+        readPosition: () async => null), before: (s) => s..rideState = 'boarded'..inProgress = true..asClient = true..items = [_item(xaf: 370, state: 'riding')],
+        after: _moments);
+    server..rideState = 'finished'..rows = [_asked()]..items = [_item(xaf: 370, state: 'asked')];
+    await tester.pump(const Duration(seconds: 4));
+    await _moments(tester);
+    await tester.tapAt(const Offset(20, 20));
+    await _moments(tester);
+    server..rows = []..items = []..givenBack = 370;
+    await tester.pump(const Duration(minutes: 5));
+    await _moments(tester);
+    expect(find.text('370\u00a0F sont revenus dans ton crédit Ouimoon.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('voyage payé : quand l’argent part et quand il revient', (tester) async {
     await _open(tester, (login) => Scaffold(body: MoneySafeNote(xaf: 6000, voyage: true)));
     expect(find.textContaining('S’il annule avant le départ, tout revient dans ton crédit Ouimoon.'), findsOneWidget);

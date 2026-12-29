@@ -642,7 +642,7 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 | Route | Rôle |
 |---|---|
 | `POST /api/v1/voyages/{id}/reservations` | Exige `Idempotency-Key`. Corps exact `{fromIndex, toIndex, seats}`. **Le prix vient de la liste du chauffeur, jamais du client.** 201 à la création, 200 si la même demande est renvoyée avec la même clé. |
-| `GET /api/v1/me/voyage-reservations` | Les réservations de la personne connectée, les plus récentes d'abord. |
+| `GET /api/v1/me/voyage-reservations` | Les réservations de la personne connectée, les plus récentes d'abord. Depuis le 29 décembre 2026, `refundXaf` compte aussi les remboursements accordés ensuite par l'assistance (à bord : 0 tant que rien n'est revenu). |
 | `POST /api/v1/voyage-reservations/{id}/cancellations` | Corps vide. Annulation par le client ; la répéter ne change rien. Depuis le 15 décembre 2026, une heure après l'heure prévue à son arrêt, si le chauffeur n'a jamais démarré le voyage, tout lui est rendu. |
 
 Règles :
@@ -665,7 +665,7 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 
 | Route | Rôle |
 |---|---|
-| `GET /api/v1/voyages/{id}/passengers` | Pour le chauffeur de ce voyage seulement : réservations actives et embarquées, avec tronçon, places et état. **Ni l'identité du client ni son code ne sont montrés.** Un autre compte reçoit 404. |
+| `GET /api/v1/voyages/{id}/passengers` | Pour le chauffeur de ce voyage seulement : réservations actives et embarquées, avec tronçon, places et état. `driverXaf` est ce qui reste au chauffeur, une fois retiré ce qu'un remboursement accordé lui a repris (29 décembre 2026). **Ni l'identité du client ni son code ne sont montrés.** Un autre compte reçoit 404. |
 | `POST /api/v1/voyages/{id}/boardings` | Corps `{boardingCode}` (6 chiffres), saisi par le chauffeur. Une réservation payée passe à `boarded`. Depuis K87, 30 % de la part du chauffeur (90 % du prix) lui est versée, le reste à l'arrivée. Le même code renvoyé retrouve le même embarquement. |
 
 Règles :

@@ -39,6 +39,9 @@ class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
   PhotoProblem? problem;
   bool unread = false;
 
+  /// What the driver earns on this seat.
+  int share = 10800;
+
   Map<String, Object?> pickup(String state, String? place, {String? at}) =>
       {'reservationId': seatId, 'state': state, 'place': place, 'askedAt': '2026-12-22T08:00:00Z', 'pickupAt': at};
 
@@ -84,7 +87,7 @@ class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
   Future<List<PassengerView>> voyagePassengers(LoginSession s, String c, String voyage) async => [
     PassengerView.parse({'reservationId': seatId, 'fromIndex': 0, 'toIndex': 2, 'seats': 2,
       'state': boardings.isEmpty && passengerArrival == null ? 'confirmed' : 'boarded', 'boardingAt': iso(DateTime.utc(2026, 11, 15, 6)),
-      'driverXaf': boardings.isEmpty && passengerArrival == null ? null : 10800,
+      'driverXaf': boardings.isEmpty && passengerArrival == null ? null : share,
       if (boardings.isNotEmpty || passengerArrival != null) 'arrival': passengerArrival ?? arrivalJson('riding', advance: 3240)}),
   ];
   @override
@@ -210,6 +213,29 @@ void main() {
     expect(find.textContaining('Vérifie la plaque'), findsNothing);
   });
 
+  // Founder, 29 December 2026: « si il y'a un problème son argent sera re crédité sur son compte ».
+  testWidgets('voyage remboursé par l’assistance : lu dans « Mes réservations » et dans Activité', (tester) async {
+    Map<String, Object?> back(ArrivalFixture g) => {...reservationJson(g.voyageId, state: 'boarded', refund: 5000, fee: 0),
+      'arrival': arrivalJson('paid', confirmable: false)};
+    await open(tester, (g) => g.reservations.add(back(g)));
+    await bookings(tester);
+    expect(find.textContaining('· remboursé 5\u202f000\u00a0F'), findsOneWidget);
+    expect(find.textContaining('frais'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, (g) => g.reservations.add(back(g)), page: (login) => ActivityTab(login: login, openRide: () {}));
+    expect(find.textContaining('Terminée · remboursé 5\u202f000\u00a0F'), findsOneWidget);
+  });
+
+  testWidgets('absent puis remboursé en plus : les frais retenus au départ ne se lisent plus à côté', (tester) async {
+    await open(tester, (g) => g.reservations.addAll([
+      {...reservationJson(g.voyageId, state: 'no_show', refund: 8400, fee: 30)},
+      {...reservationJson(g.voyageId, state: 'no_show', refund: 12000, fee: 30)}]));
+    await bookings(tester);
+    expect(find.textContaining('· remboursé 8\u202f400\u00a0F (frais 30 %)'), findsOneWidget);
+    expect(find.textContaining('· remboursé 12\u202f000\u00a0F'), findsOneWidget);
+    expect(find.textContaining('12\u202f000\u00a0F (frais'), findsNothing);
+  });
+
   testWidgets('en route, rien n’est demandé au passager', (tester) async {
     await open(tester, (g) => g.reservations.add({...reservationJson(g.voyageId, state: 'boarded'), 'arrival': arrivalJson('riding', confirmable: false)}));
     await bookings(tester);
@@ -284,6 +310,12 @@ void main() {
     expect(find.text('Passager embarqué\u00a0: 2 places. 3 240\u00a0F pour ton carburant tout de suite, 7 560\u00a0F à l’arrivée.'), findsOneWidget);
     expect(find.text('À bord · 3 240\u00a0F reçus, 7 560\u00a0F à l’arrivée'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('chauffeur : sa part d’un passager remboursé se lit reprise, jamais « 0 F reçus »', (tester) async {
+    await passengers(tester, (g) => g..passengerArrival = arrivalJson('paid', advance: 0)..share = 0);
+    expect(find.text('Arrivé · ta part a été reprise après la décision de l’assistance'), findsOneWidget);
+    expect(find.textContaining('reçus'), findsNothing);
   });
 
   testWidgets('rendez-vous non lu : c’est dit, « Réessayer » le lit, et le retour dans l’application aussi', (tester) async {

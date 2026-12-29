@@ -56,6 +56,8 @@ class _PassengersPageState extends State<PassengersPage> {
     if (arrival == null) return tr('Embarqué · {driverXaf} F pour toi', {'driverXaf': p.driverXaf});
     final advance = arrival.advanceXaf ?? 0, rest = p.driverXaf! - advance;
     return switch (arrival.state) {
+      // The assistance gave the passenger his money back, out of this share.
+      'paid' when p.driverXaf == 0 => tr('Arrivé · ta part a été reprise après la décision de l’assistance'),
       'paid' => tr('Arrivé · {driverXaf} F reçus', {'driverXaf': p.driverXaf}),
       'asked' when due != null => tr('Arrivé · {rest} F bloqués jusqu’à sa réponse, {time} au plus tard sauf problème', {'rest': rest, 'time': voyageHour(due)}),
       _ => tr('À bord · {advance} F reçus, {rest} F à l’arrivée', {'advance': advance, 'rest': rest}),

@@ -822,6 +822,16 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Widget _safe(ReservationView r) => HeldForRide(xaf: r.totalXaf,
       onOpen: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => WalletPage(login: widget.login))));
 
+  /// What came back to him: at a cancellation, with its fee, or later by the assistance, on board or not; the fee is no
+  /// longer said once more than it left came back.
+  String _cameBack(ReservationView r) {
+    final back = r.refundXaf, fee = r.feePercent ?? 0;
+    if (back == null || back == 0 && r.state == 'boarded') return '';
+    return r.state == 'boarded' || (r.totalXaf - back) * 100 < r.totalXaf * fee - 100
+        ? tr(' · remboursé {refund} F', {'refund': back})
+        : tr(' · remboursé {refundXaf} F (frais {feePercent} %)', {'refundXaf': back, 'feePercent': fee});
+  }
+
   Widget _myReservations() {
     final reservations = _reservations;
     if (reservations == null) return _busy ? const WakaLoading() : _notLoaded();
@@ -832,8 +842,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
         _TripCard(
           title: Text(tr('{places} · {totalXaf} F · {v1}', {'places': seatsText(r.seats), 'totalXaf': r.totalXaf, 'v1': _arrived(r) ? tr('arrivé') : _stateLabel(r.state)})),
           subtitle: Text(tr('Embarquement prévu {when}', {'when': _when(r.boardingAt)}) +
-              (r.refundXaf == null || r.state == 'boarded' ? ''
-                  : tr(' · remboursé {refundXaf} F (frais {feePercent} %)', {'refundXaf': r.refundXaf, 'feePercent': r.feePercent})) +
+              _cameBack(r) +
               (r.boardingCode == null ? ''
                   : '\n${tr('Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.', {'code': r.boardingCode})}')),
           details: switch (r.state) {

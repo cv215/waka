@@ -111,9 +111,10 @@ public final class PersistentVoyageService {
             return arrival == null ? this : new PassengerView(reservationId, fromIndex, toIndex, seats, state, boardingAt, driverXaf);
         }
         private static PassengerView from(Reservation r) {
-            return new PassengerView(UUID.fromString(r.id), r.from, r.to, r.seats, r.state, r.boardingAt, r.driver,
+            Integer left = r.shareLeft();
+            return new PassengerView(UUID.fromString(r.id), r.from, r.to, r.seats, r.state, r.boardingAt, left,
                     "boarded".equals(r.state) ? new Arrival(r.waits() ? r.declaredAt == null ? "riding" : "asked" : "paid", r.declaredAt,
-                            r.dueAt, null, r.advance == null ? r.driver : r.advance) : null);
+                            r.dueAt, null, r.advance == null || left != null && r.advance > left ? left : r.advance) : null);
         }
     }
     /** Wrong codes accepted per voyage before boarding is locked (guessing protection). */
@@ -1052,7 +1053,15 @@ public final class PersistentVoyageService {
 
     private record Reservation(String id, String voyage, String client, int from, int to, int seats, int seatPrice, int total,
             String state, Instant holdExpiresAt, Instant boardingAt, Integer refund, Integer driver, Integer waka, Integer fee,
-            String codeMac, byte[] codeCipher, String keyId, Integer advance, Instant declaredAt, Instant dueAt, Instant endedAt) {
+            String codeMac, byte[] codeCipher, String keyId, Integer advance, Instant declaredAt, Instant dueAt, Instant endedAt,
+            int givenBack, int takenBack) {
+        /**
+         * Founder, 29 December 2026 (« si il y'a un problème son argent sera re crédité sur son compte »): what came back to the
+         * passenger, at a cancellation and by an approved refund since. For the words only: money always uses the amounts above.
+         */
+        Integer back() { return refund == null ? null : Integer.valueOf(refund + givenBack); }
+        /** What is left to the driver once what an approved refund took back is out of his share. */
+        Integer shareLeft() { return driver == null ? null : Integer.valueOf(Math.max(0, driver - takenBack)); }
         /** On board, and the money still waits for the arrival. */
         boolean waits() { return "boarded".equals(state) && endedAt == null; }
         /** Holds seats: paid, or still within its payment window. */
@@ -1078,7 +1087,7 @@ public final class PersistentVoyageService {
         Object[] arguments = new Object[values.length + 1];
         arguments[0] = gate;
         System.arraycopy(values, 0, arguments, 1, values.length);
-        return jdbc.query("SELECT r.*,s.planned_at FROM voyage_reservation r JOIN voyage_stop s ON s.gate_hash=r.gate_hash AND s.voyage_id=r.voyage_id "
+        return jdbc.query("SELECT r.*,s.planned_at," + refunds("amount_xaf") + " AS given_back," + refunds("driver_taken_xaf") + " AS taken_back FROM voyage_reservation r JOIN voyage_stop s ON s.gate_hash=r.gate_hash AND s.voyage_id=r.voyage_id "
                 + "AND s.stop_index=r.from_index WHERE r.gate_hash=? AND " + condition,
                 (rs, n) -> new Reservation(rs.getString("id"), rs.getString("voyage_id"), rs.getString("client_account_id"),
                         rs.getInt("from_index"), rs.getInt("to_index"), rs.getInt("seats"), rs.getInt("seat_price_xaf"), rs.getInt("total_xaf"),
@@ -1087,8 +1096,13 @@ public final class PersistentVoyageService {
                         (Integer) rs.getObject("driver_xaf"), (Integer) rs.getObject("waka_xaf"), (Integer) rs.getObject("fee_percent"),
                         rs.getString("boarding_code_mac"), rs.getBytes("boarding_code_cipher"), rs.getString("key_id"),
                         (Integer) rs.getObject("advance_xaf"), maybe(rs.getObject("arrival_declared_at", LocalDateTime.class)),
-                        maybe(rs.getObject("arrival_due_at", LocalDateTime.class)), maybe(rs.getObject("ended_at", LocalDateTime.class))),
+                        maybe(rs.getObject("arrival_due_at", LocalDateTime.class)), maybe(rs.getObject("ended_at", LocalDateTime.class)),
+                        rs.getInt("given_back"), rs.getInt("taken_back")),
                 arguments);
+    }
+    private static String refunds(String amount) {
+        return "COALESCE((SELECT SUM(f." + amount + ") FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.voyage_reservation_id=r.id "
+                + "AND f.state='approved'),0)";
     }
     private void end(String id, String state, Instant now, VoyageRules.Settlement settlement) {
         jdbc.update("UPDATE voyage_reservation SET state=?,ended_at=?,refund_xaf=?,driver_xaf=?,waka_xaf=?,fee_percent=? WHERE gate_hash=? AND id=?",
@@ -1135,7 +1149,7 @@ public final class PersistentVoyageService {
         return new ReservationView(UUID.fromString(r.id), UUID.fromString(r.voyage), r.from, r.to, r.seats, r.seatPrice, r.total,
                 // Founder, 9 December 2026: the client sees only what he pays and gets back, never the driver's or
                 // Ouimoon's part of a settlement (driverXaf and wakaXaf stay null for him).
-                state, r.holdExpiresAt, r.boardingAt, r.refund, null, null, r.fee, code, replay, null, null, arrival(r, now));
+                state, r.holdExpiresAt, r.boardingAt, r.back(), null, null, r.fee, code, replay, null, null, arrival(r, now));
     }
     private Arrival arrival(Reservation r, Instant now) {
         if (!"boarded".equals(r.state)) return null;
