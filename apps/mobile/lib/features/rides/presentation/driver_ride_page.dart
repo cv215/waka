@@ -1343,7 +1343,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         // Founder, 9 December 2026: the driver sees only what he earns, never the client's price.
         // Founder, 15 December 2026 (« Oui, corrige »): nothing promised on a ride cancelled, unpaid or without its client.
         // Founder, 29 December 2026: paid by the client, his share is seen from then on, and is his once both confirmed.
-        if (_shareWaits(ride)) Padding(padding: const EdgeInsets.only(top: 6), child: ShareWaiting(driverXaf: ride.driverXaf,
+        if (_shareWaits(ride)) Padding(padding: const EdgeInsets.only(top: 6), child: ShareWaiting(driverXaf: ride.driverXaf, sign: ride.active,
             detail: ride.active ? tr('{mode} · versés dès que ton client confirme l’arrivée.', {'mode': mode}) : mode))
         else if (ride.state == 'finished')
           Padding(padding: const EdgeInsets.only(top: 6), child: Text(

@@ -257,6 +257,7 @@ void main() {
     expect(find.text('Terminer quand même'), findsNothing);
     expect(find.textContaining('Tu as gagné'), findsNothing, reason: 'not his yet');
     expect(_sign(tester, 'attend la réponse de ton client'), Outcome.waiting, reason: 'never the green check of a paid ride');
+    expect(find.byIcon(Icons.hourglass_empty), findsNothing, reason: 'one hourglass says it');
     expect(find.text('333\u00a0F en attente de versement'), findsOneWidget);
     expect(find.textContaining(disputeUntilText(until, DateTime.now())), findsOneWidget);
     server.rows = [];
@@ -432,7 +433,8 @@ void main() {
     expect(find.text('370\u00a0F en sécurité chez Ouimoon'), findsOneWidget);
     expect(find.textContaining('payés'), findsNothing);
     expect(find.text('Dire si je suis bien arrivé'), findsNothing);
-    expect(_sign(tester, 'Course terminée'), Outcome.waiting);
+    expect(_sign(tester, 'Course terminée. L’assistance regarde ton signalement.'), Outcome.waiting);
+    expect(find.textContaining('Merci d’avoir voyagé'), findsNothing, reason: 'they said they had not arrived');
     // The assistance decided while the screen stayed open: it reads it by itself.
     server.rows = [];
     await tester.pump(const Duration(seconds: 61));

@@ -210,16 +210,18 @@ class _ArrivalSheetState extends State<_ArrivalSheet> {
 /// On the driver's screen, the share of a ride its client has paid: seen, but not his yet (founder, 29 December 2026: « il
 /// vois un paiement en cours de versement en attente »).
 class ShareWaiting extends StatelessWidget {
-  const ShareWaiting({super.key, required this.driverXaf, required this.detail});
+  const ShareWaiting({super.key, required this.driverXaf, required this.detail, this.sign = true});
   final int driverXaf;
   final String detail;
+  /// Its hourglass: not under a title that already shows one.
+  final bool sign;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(padding: const EdgeInsets.only(top: 1), child: Icon(Icons.hourglass_empty, size: 18, color: theme.colorScheme.onSurface)),
-      const SizedBox(width: 8),
+      if (sign) Padding(padding: const EdgeInsets.only(top: 1, right: 8),
+          child: Icon(Icons.hourglass_empty, size: 18, color: theme.colorScheme.onSurface)),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(tr('{driverXaf} F en attente de versement', {'driverXaf': driverXaf}),
             style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),

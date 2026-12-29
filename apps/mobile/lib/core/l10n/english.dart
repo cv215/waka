@@ -3143,6 +3143,7 @@ const english = <String, String>{
   'Voir ce qui bloque': 'See what is blocking',
   'Voir comment les autoriser': 'See how to allow them',
   'Merci. Ton chauffeur est payé.': 'Thank you. Your driver is paid.',
+  'Course terminée. L’assistance regarde ton signalement.': 'Ride over. Support is looking at your report.',
   'Cette course n’attend plus ta réponse. Un problème ? Signale-le dans Activité.': 'This ride no longer needs your answer. A problem? Report it in Activity.',
   'Course du {moment}': 'Ride of {moment}',
   'Dire si je suis bien arrivé': 'Say whether I arrived',

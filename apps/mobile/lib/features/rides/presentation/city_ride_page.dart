@@ -1899,7 +1899,7 @@ class _CityRidePageState extends State<CityRidePage> {
       if (ride.active) Text(rideHeadline(ride, metresLeft: leg?.metres), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24,
           fontFeatures: const [ui.FontFeature.tabularFigures()]))
       // Over: whether it went well is seen before it is read.
-      else OutcomeLine(rideHeadline(ride), !ended ? Outcome.bad : _arrival == 'disputed' ? Outcome.waiting : Outcome.good,
+      else OutcomeLine(ended && _arrival == 'disputed' ? tr('Course terminée. L’assistance regarde ton signalement.') : rideHeadline(ride), !ended ? Outcome.bad : _arrival == 'disputed' ? Outcome.waiting : Outcome.good,
           style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24)),
       // On board, the time left comes first; the sentence that says so stays under it.
       if (ride.state == 'boarded' && ride.etaSeconds != null) Text(rideStateLabel(ride.state), style: muted),
