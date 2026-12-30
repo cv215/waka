@@ -12,12 +12,12 @@ const pockets = {'credit', 'earnings'};
 const walletKinds = {'deposit', 'service_payment', 'settlement', 'withdrawal', 'withdrawal_reversed', 'referral_bonus',
   'referral_bonus_reversal', 'other'};
 /// R14 withdrawal fees, the server's rule shown before confirming (the server's amount always wins).
-/// Founder, 3 December 2026, in thousandths and francs, rounded up once to the franc. Earnings: the operator's
-/// payout price plus 1 % (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F). Credit: MTN 6.5 % + 105 F, Orange 8 % + 55 F,
-/// so a deposit taken back without riding still pays the collection fee and leaves Ouimoon 1 %.
+/// Founder, 3 December 2026, in thousandths and francs, rounded up once to the franc; SasPay's prices of 30 December,
+/// the same by MTN and by Orange. Earnings: the payout price plus 1 % (3.7 % + 100 F). Credit: 7 % + 210 F, so a deposit
+/// taken back without riding still pays the collection fee and leaves Ouimoon 1 %.
 const withdrawalPrice = {
-  'earnings': {'cm.mtn': (perMille: 25, fixed: 100), 'cm.orange': (perMille: 42, fixed: 50)},
-  'credit': {'cm.mtn': (perMille: 65, fixed: 105), 'cm.orange': (perMille: 80, fixed: 55)},
+  'earnings': {'cm.mtn': (perMille: 37, fixed: 100), 'cm.orange': (perMille: 37, fixed: 100)},
+  'credit': {'cm.mtn': (perMille: 70, fixed: 210), 'cm.orange': (perMille: 70, fixed: 210)},
 };
 const topupMin = 500, topupMax = 200000, withdrawMax = 200000;
 /// The smallest withdrawal until the server says the founder's own ([withdrawalMinimumXaf]).

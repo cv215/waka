@@ -1,5 +1,6 @@
 package com.waka.identity.admin;
 
+import com.waka.finance.PaymentService;
 import com.waka.controls.AppControls;
 import com.waka.pricing.domain.FareBand;
 import com.waka.pricing.domain.FareCalculation;
@@ -24,7 +25,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * shares keep their own. Above the price the commission was made for, half of a rise goes to the driver, half to Ouimoon, as
  * for his +20 % and +10 %; below it, each keeps his usual part of the price. In every case Ouimoon never keeps more than the
  * ceiling of the first grid (15 %: « 85 % partout », 25 December 2026). The shares depend on the price alone, never on
- * the way it was reached, and the first prices (launch-v10 since 26 December 2026) come back in one touch. Every price stays
+ * the way it was reached, and the first prices (launch-v11 since 30 December 2026) come back in one touch. Every price stays
  * between half and twice the first one, and no seat goes under the cheapest of them (300 F; first 250 F: « le prix minimal devra monter à
  * 250 meme pour une courte distance »): a slip of the finger never sells a ride for nothing. HABILITATIONS only, with
  * the limits, the history and the audit of {@link FounderControls}.
@@ -32,8 +33,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class FounderPrices {
     /** The trips shown, in kilometres. */
     static final List<String> TRIPS = List.of("1.5", "4.5", "8", "15", "30", "60");
-    /** What SasPay keeps of a payment by Mobile Money (3.5 %, read on 3 December 2026), taken from Ouimoon's part. */
-    static final int PAYMENT_COST_PER_THOUSAND = 35;
 
     /** One trip: the prices, each party's part, and what is left to Ouimoon once the payment is paid for (may be negative). */
     public record TripPrice(String kilometres, long seatXaf, long seatDriverXaf, long seatOuimoonXaf, long seatLeftXaf, long vipXaf, long vipDriverXaf,
@@ -103,7 +102,7 @@ public final class FounderPrices {
         return view(token, client, adminToken);
     }
 
-    /** The first prices ({@link AppControls#DEFAULT_FARES}, 26 December 2026), on sale again however many changes came after. */
+    /** The first prices ({@link AppControls#DEFAULT_FARES}, 30 December 2026), on sale again however many changes came after. */
     public PricesView first(char[] token, String client, char[] adminToken, UUID key, String from) {
         controls.change(token, client, adminToken, key, "prices", "first|" + from, (now, actor) -> {
             Sold sold = sold(true);
@@ -146,8 +145,9 @@ public final class FounderPrices {
                     vip.commissionXaf(), left(vip), Math.round(vip.priceXaf() * 10.0 / seat.priceXaf()) / 10.0);
         }).toList();
     }
+    /** What SasPay keeps of the payment is taken from Ouimoon's part. */
     private static long left(FareCalculation fare) {
-        return fare.commissionXaf() - (fare.priceXaf() * PAYMENT_COST_PER_THOUSAND + 999) / 1000;
+        return fare.commissionXaf() - PaymentService.collectCost(fare.priceXaf());
     }
 
     private record Sold(String version, String previous, Instant changedAt) { }

@@ -254,7 +254,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
     expect(phone.asked, hasLength(1));
-    expect((await tester.runAsync(() => (login.gateway as PaymentGateway).wallet(login.session!, 'c')))!.earningsXaf, 4879);
+    expect((await tester.runAsync(() => (login.gateway as PaymentGateway).wallet(login.session!, 'c')))!.earningsXaf, 4080);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

@@ -11,10 +11,10 @@ const controlChangesPerDay = 40, controlPushesPerDay = 3;
 const subscriptionMinPrice = 500, subscriptionMaxPrice = 20000, subscriptionMaxTrial = 90;
 const messageMin = 3, messageMax = 240, messageMaxDays = 30, buildMax = 100000;
 const priceMinPercent = -30, priceMaxPercent = 50;
-/// The prices of 26 December 2026, on sale until the founder changes them; no seat ever goes under [seatFloor],
+/// The prices of 30 December 2026, on sale until the founder changes them; no seat ever goes under [seatFloor],
 /// nor a VIP under [vipFloor].
-const firstPricesVersion = 'launch-v10';
-const seatFloor = 300, vipFloor = 1000;
+const firstPricesVersion = 'launch-v11';
+const seatFloor = 300, vipFloor = 700;
 
 int _count(Object? value, [int max = 1000000000]) {
   if (value is! int || value < 0 || value > max) throw const ResponseShapeError();

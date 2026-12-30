@@ -135,9 +135,11 @@ Le devis utilise la distance routière de référence du passager, arrondie au m
 - 3,8 places reste le plafond (il est atteint seulement sous 1 000 m, où le VIP vaut 550 F). Le VIP vaut 2,7 à 3,7 places ;
 - c'est un calcul d'après des tarifs lus le 15 décembre 2026, pas un relevé dans l'application Yango. Ne plus annoncer un VIP moins cher que Yango.
 
-À partir de **trois** places, la voiture entière coûte moins que les places du groupe : dès 1 900 m de route avec launch-v9 comme avec launch-v4 (quatre places en dessous), à toute distance avec launch-v8. Avec launch-v10, c'est vrai jusqu'à 12 km environ pour trois places et 19 km environ pour quatre ; plus loin, les places du groupe coûtent moins. L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
+**Prix VIP de launch-v11, en vigueur pour les nouveaux devis.** 30 décembre 2026 (migration V123, K107) : la même référence Yango, relue ce jour, plus 50 F, et 700 F au moins. Exemples : 700 F jusqu'à 3,6 km, 900 F à 4,5 km, 1 250 F à 7 km, 1 700 F à 10 km, 4 400 F à 30 km. Le chauffeur reçoit 85 %. Les places de launch-v10 ne changent pas. Un VIP ne descend jamais sous 700 F depuis l'administration.
 
-**Places de launch-v10, en vigueur pour les nouveaux devis.** 26 décembre 2026 (migration V115, K98) : sous 7 km, celles de launch-v9 ; au-delà, le tableau du fondateur (« on refais le calcul sur cette base pour le partagé ») : 800 F de 7 à 9 km, 900 F de 10 à 14 km, 998 F de 15 à 20 km, 1 100 F de 21 à 24 km, 1 180 F de 25 à 29 km, 1 250 F de 30 à 35 km, puis 70 F de plus tous les 5 km jusqu'à 1 600 F. Le VIP garde les prix et les parts de launch-v9 à chaque distance ; le chauffeur reçoit 85 %.
+La voiture entière coûte moins que les places du groupe dès **deux** places entre 2,7 et 12 km environ, et pour **trois** places jusqu'à 22 km environ. L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
+
+**Places de launch-v10 et launch-v11, en vigueur pour les nouveaux devis.** 26 décembre 2026 (migration V115, K98) : sous 7 km, celles de launch-v9 ; au-delà, le tableau du fondateur (« on refais le calcul sur cette base pour le partagé ») : 800 F de 7 à 9 km, 900 F de 10 à 14 km, 998 F de 15 à 20 km, 1 100 F de 21 à 24 km, 1 180 F de 25 à 29 km, 1 250 F de 30 à 35 km, puis 70 F de plus tous les 5 km jusqu'à 1 600 F. Le VIP garde les prix et les parts de launch-v9 à chaque distance ; le chauffeur reçoit 85 %.
 
 **Places et VIP de launch-v9.** 26 décembre 2026 (migration V113) : les tranches de launch-v8, chaque place à 1,2 fois son prix arrondi à 10 F près (350 F devient 420 F à 3 km), chaque VIP à 1,2 fois son prix arrondi à 10 F près, jamais sous 1 000 F ni sous le prix de deux places (cette dernière limite joue pour les tranches B44 et B47, de 10 F). Exemples de places : 300 F jusqu'à 1 900 m, 350 F à 2,5 km, 420 F à 3 km, 580 F à 4,5 km, 910 F à 8 km, 2 950 F à 30 km, 5 740 F à 60 km. Exemples de VIP : 1 000 F jusqu'à 3 600 m, 1 060 F à 4 km, 1 260 F à 4,5 km, 1 980 F à 8 km, 5 940 F à 30 km. Quand le fondateur baisse les prix depuis l'administration, une place ne descend jamais sous 300 F, ni un VIP sous 1 000 F. Le VIP est au-dessus de Yango à toute distance : ne pas le présenter comme proche de Yango.
 
@@ -457,7 +459,7 @@ Le reste est décidé par l'équipe, en retenant le choix le plus prudent.
 **Payer une prestation.**
 - **Moyens** : une course, des places de voyage ou une période d'abonnement se paient par MTN, Orange, le crédit ou les gains.
 - **Montant** : c'est toujours celui du serveur.
-- **Frais** : le client ne paie **aucun frais**, ni au paiement ni au dépôt. Ouimoon supporte les frais d'encaissement du prestataire (3,5 % chez SasPay au 3 décembre 2026, 3 % chez Fapshi à l'origine), et le crédit du client reçoit exactement ce qu'il a payé.
+- **Frais** : le client ne paie **aucun frais**, ni au paiement ni au dépôt. Ouimoon supporte les frais d'encaissement du prestataire (chez SasPay au 30 décembre 2026 : 3 % jusqu'à 2 000 F, 3 % + 100 F au-dessus), et le crédit du client reçoit exactement ce qu'il a payé.
 - **Garde** : l'argent d'une prestation payée attend dans sa garde jusqu'au règlement :
   - **course** : à la fin, la part du chauffeur (dans ses gains) et la commission (R03) ;
   - **voyage** : 90 % au chauffeur et 10 % à Ouimoon (R11). Depuis le 22 décembre 2026 (K87), 30 % de la part du chauffeur à l'embarquement, le reste quand le passager confirme son arrivée, ou 4 h après s'il ne dit rien et n'a rien signalé ;
@@ -472,9 +474,9 @@ Le reste est décidé par l'équipe, en retenant le choix le plus prudent.
 - **Dépôt** : de 500 à 200 000 F, sans frais. Le crédit ne peut pas dépasser 300 000 F, dépôts en attente compris.
 - **Minimum de retrait** : 2 000 F au départ (fondateur, 3 décembre 2026). Depuis le 28 décembre 2026, le super administrateur le règle dans « Réglages », de 500 à 10 000 F par centaines (K104).
 - **Retrait** : du minimum à 200 000 F, et **seulement vers le numéro vérifié du compte**. Les frais sont prélevés en plus sur la même poche :
-  - **gains** (chauffeurs, parrains) : le prix réel de versement de l'opérateur plus 1 %, soit **MTN 2,5 % + 100 F** et **Orange 4,2 % + 50 F** ;
-  - **crédit** (client qui regrette un dépôt ou veut sortir un remboursement) : **MTN 6,5 % + 105 F** et **Orange 8 % + 55 F**. Ces frais remboursent aussi les 3,5 % payés à l'encaissement, et laissent au moins 1 % à Ouimoon ;
-  - ce sont les décisions du fondateur du 3 décembre 2026, qui remplacent les anciens 2 % sur les gains et 3 % sur le crédit. Un retrait ne coûte ainsi jamais d'argent à Ouimoon. L'application affiche les frais avant la confirmation. Elle montre aussi, avec les frais réels de la poche et du réseau choisis, qu'un gros retrait coûte moins cher en proportion (par exemple, pour les gains par MTN : 2 000 F coûtent 150 F, soit 7,5 % ; 10 000 F coûtent 350 F, soit 3,5 %).
+  - **gains** (chauffeurs, parrains) : le prix réel de versement de l'opérateur plus 1 %, soit **3,7 % + 100 F**, par MTN comme par Orange ;
+  - **crédit** (client qui regrette un dépôt ou veut sortir un remboursement) : **7 % + 210 F**, par MTN comme par Orange. Ces frais remboursent aussi ce que SasPay a pris à l'encaissement, et laissent au moins 1 % à Ouimoon ;
+  - c'est la règle du fondateur du 3 décembre 2026 (prix de l'opérateur plus 1 %), aux tarifs relus le 30 décembre. Un retrait ne coûte ainsi jamais d'argent à Ouimoon. L'application affiche les frais avant la confirmation. Elle montre aussi, avec les frais réels de la poche et du réseau choisis, qu'un gros retrait coûte moins cher en proportion (par exemple, pour les gains : 2 000 F coûtent 174 F, soit 8,7 % ; 10 000 F coûtent 454 F, soit 4,5 %).
 - Les frais sont calculés exactement, puis arrondis une seule fois au franc supérieur.
 - **Échec d'un retrait** : tout revient dans la poche, frais compris.
 - **Issue inconnue** : Fapshi ne protège pas contre une demande envoyée deux fois. Si l'issue d'une demande est inconnue, elle n'est **jamais renvoyée** : on la retrouve par l'identifiant Ouimoon, et rien n'est rendu avant le statut final.

@@ -280,7 +280,11 @@ class _CityRidePageState extends State<CityRidePage> {
   String? _saving;
   String _placeSession = randomLoginId();
   Timer? _typing;
-  String _mode = 'shared';
+  String _choice = 'shared';
+
+  /// What is ordered: the choice, or the whole car for a group too large for the shared seats (founder, 30 December 2026). The
+  /// choice comes back with a smaller group.
+  String get _mode => _people > citySharedMax ? 'vip' : _choice;
   int _people = 1;
   /// The VIP alone put on hold by the founder: said on its row, the shared seats stay for sale.
   bool _vipPaused = false;
@@ -660,14 +664,16 @@ class _CityRidePageState extends State<CityRidePage> {
     final drawnFor = mapsSetting.shown;
     final (session, client) = _context();
     final found = <String, RideQuoteView>{};
-    for (final mode in const ['shared', 'vip']) {
+    final group = _people > citySharedMax;
+    for (final mode in [if (!group) 'shared', 'vip']) {
       final request = 'quote:$mode:$_people:${_origin!.toJson()}:${_destination!.toJson()}';
       try {
         found[mode] = await _gateway.quoteRide(session, client, _key(request), mode, _people, _origin!, _destination!);
       } on PhotoProblem catch (problem) {
         // The VIP alone is on hold: the shared seats keep their price and their button.
         if (mode != 'vip' || problem.failure != PhotoFailure.servicePaused) rethrow;
-        if (mounted) setState(() { _vipPaused = true; _mode = 'shared'; });
+        if (mounted) setState(() { _vipPaused = true; _choice = 'shared'; });
+        if (group) rethrow;
         continue;
       }
       if (mode == 'vip') _vipPaused = false;
@@ -1238,6 +1244,7 @@ class _CityRidePageState extends State<CityRidePage> {
           ListTile(
             leading: Icon(n == 1 ? Icons.person_outline : Icons.group_outlined),
             title: Text(n == 1 ? tr('Une personne') : tr('{n} personnes', {'n': n})),
+            subtitle: n > citySharedMax ? Text(tr('En VIP seulement')) : null,
             trailing: n == _people ? const Icon(Icons.check) : null,
             onTap: () => Navigator.of(sheet).pop(n),
           ),
@@ -1377,9 +1384,9 @@ class _CityRidePageState extends State<CityRidePage> {
         Text(tr('Pour toi'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: scheme.onSurface)),
         const SizedBox(height: 14),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: _tile(tr('Partagé'), _car(vip: false), () { setState(() => _mode = 'shared'); _startPlan(_Field.destination); })),
+          Expanded(child: _tile(tr('Partagé'), _car(vip: false), () { setState(() => _choice = 'shared'); _startPlan(_Field.destination); })),
           const SizedBox(width: 10),
-          Expanded(child: _tile('VIP', _car(vip: true), () { setState(() => _mode = 'vip'); _startPlan(_Field.destination); })),
+          Expanded(child: _tile('VIP', _car(vip: true), () { setState(() => _choice = 'vip'); _startPlan(_Field.destination); })),
           if (widget.onOpenOffers case final open?) ...[
             const SizedBox(width: 10),
             Expanded(child: _tile(tr('Offres'), Icon(Icons.local_offer_outlined, size: 28, color: scheme.onSurface), open)),
@@ -1690,7 +1697,8 @@ class _CityRidePageState extends State<CityRidePage> {
             route: VoyageRoute.between(_origin!, _destination!), onOpen: (route) => widget.onOpenVoyages!(route))),
       const SizedBox(height: 4),
       _option('shared', tr('Partagé'), shared == null ? null : francs(shared.totalXaf),
-          _people == 1 ? tr('une place') : tr('{n} places', {'n': _people}), vip: false),
+          _people > citySharedMax ? tr('{n} places au plus', {'n': citySharedMax}) : _people == 1 ? tr('une place') : tr('{n} places', {'n': _people}),
+          vip: false, closed: _people > citySharedMax),
       const SizedBox(height: 6),
       // People: [cityPeopleMax] besides the driver, within the legal capacity.
       Row(children: [
@@ -1730,6 +1738,8 @@ class _CityRidePageState extends State<CityRidePage> {
       ]),
       const SizedBox(height: 6),
       _option('vip', 'VIP', vip == null ? null : francs(vip.totalXaf), _vipPaused ? tr('en pause pour le moment') : tr('voiture entière'), vip: true,
+          // Founder, 30 December 2026: « il faut mettre en petit qu'il peuvent etre un groupe de 4 ».
+          note: _vipPaused ? null : tr('groupe de {n} au plus', {'n': cityPeopleMax}),
           // Founder, 15 December 2026: a group is told when the whole car costs less than its shared places.
           hint: shared != null && vip != null && vip.totalXaf < shared.totalXaf ? tr('Moins cher pour ton groupe') : null),
       const SizedBox(height: 12),
@@ -1743,16 +1753,17 @@ class _CityRidePageState extends State<CityRidePage> {
   }
 
   /// One choice as a row, like Uber: the car in profile, the name and what it means, the price on the right; the
-  /// chosen one has a firm frame of the action colour.
-  Widget _option(String mode, String title, String? price, String detail, {required bool vip, String? hint}) {
+  /// chosen one has a firm frame of the action colour. [closed]: not sold for this group, told in grey and never chosen.
+  Widget _option(String mode, String title, String? price, String detail, {required bool vip, String? note, String? hint, bool closed = false}) {
     final theme = Theme.of(context);
     final on = _mode == mode;
     return Semantics(
       selected: on,
       button: true,
+      enabled: !closed,
       child: InkWell(
         borderRadius: BorderRadius.circular(OuimoonRadius.medium),
-        onTap: () => setState(() => _mode = mode),
+        onTap: closed ? null : () => setState(() => _choice = mode),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.fromLTRB(8, 7, 12, 7),
@@ -1764,17 +1775,19 @@ class _CityRidePageState extends State<CityRidePage> {
           child: Row(children: [
             // The same two category illustrations as the approved quote.
             // The actual vehicle and plate are only shown after payment.
-            ExcludeSemantics(child: SizedBox(width: MediaQuery.sizeOf(context).width < 355 ? 56 : 74,
+            ExcludeSemantics(child: Opacity(opacity: closed ? 0.4 : 1, child: SizedBox(width: MediaQuery.sizeOf(context).width < 355 ? 56 : 74,
                 height: 47, child: CarPicture(
                     vehicle: vip ? 'Toyota Corolla' : 'Toyota Yaris', colour: vip ? 'noir' : 'argent',
-                    taxi: false, fallback: Center(child: _car(vip: vip))))),
+                    taxi: false, fallback: Center(child: _car(vip: vip)))))),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: theme.textTheme.titleMedium?.copyWith(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -0.35)),
+              Text(title, style: theme.textTheme.titleMedium?.copyWith(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -0.35,
+                  color: closed ? theme.colorScheme.onSurfaceVariant : null)),
               Text(detail, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              if (note != null) Text(note, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               if (hint != null) Text(hint, style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
             ])),
-            Text(price ?? '…', style: theme.textTheme.titleMedium?.copyWith(fontSize: 18, fontWeight: FontWeight.w700,
+            if (!closed) Text(price ?? '…', style: theme.textTheme.titleMedium?.copyWith(fontSize: 18, fontWeight: FontWeight.w700,
                 fontFeatures: const [ui.FontFeature.tabularFigures()])),
           ]),
         ),

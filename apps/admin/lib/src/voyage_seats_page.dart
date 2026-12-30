@@ -11,7 +11,7 @@ import 'tasks.dart';
 /// « Places des voyages » (founder, 11 December 2026: « permet aux services d'ajouter le nombre de place d'un véhicule
 /// mais c'est éligible que pour les transport transville »). Examiners (ADMISSION) set the passenger seats a minibus or a
 /// coach offers in voyages, after its registration certificate: from 6 to its capacity minus the driver, 30 at most.
-/// City rides never change (four passengers at most), and a client books five seats at most at once.
+/// City rides never change (three shared seats, a VIP group of four), and a client books five seats at most at once.
 class VoyageSeatsPage extends StatefulWidget {
   const VoyageSeatsPage({super.key, required this.session});
   final AgentSession session;
@@ -56,7 +56,7 @@ class _VoyageSeatsPageState extends State<VoyageSeatsPage> {
       body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
         AdminHeading(_items != null && items.isEmpty ? 'Aucun minibus ni car approuvé pour l’instant.' : 'Minibus et cars',
             icon: Icons.airport_shuttle_outlined, count: items.isEmpty ? null : '${items.length}',
-            subtitle: 'Les courses en ville restent à 4 passagers au plus.'),
+            subtitle: 'En ville, rien ne change : 3 places en partagé, un groupe de 4 en VIP.'),
         const AdminHelp(title: 'Quelles limites en voyage ?', child: Text(
             'Véhicules approuvés à partir de 7 occupants, chauffeur compris. Maximum 5 places par réservation.')),
         if (_error != null) Semantics(liveRegion: true, child: AdminNotice(_error!, urgent: true)),
@@ -132,7 +132,8 @@ class _VoyageSeatsEditPageState extends State<VoyageSeatsEditPage> {
               if (item.firstName == null && item.car.isEmpty) 'Voiture du dossier'].join(' · '),
               icon: Icons.airport_shuttle_outlined),
           Text('Carte grise : ${item.authorizedTotalCapacity} occupants, chauffeur compris.'),
-          Text('Courses en ville : ${item.cityPassengers == null ? '?' : math.min(4, item.cityPassengers!)} passagers (inchangé).'),
+          Text(item.cityPassengers == null ? 'En ville : nombre de places inconnu.'
+              : 'En ville : ${math.min(3, item.cityPassengers!)} passagers en partagé, ${math.min(4, item.cityPassengers!)} en VIP (inchangé).'),
         ]),
         const SizedBox(height: 16),
         DropdownButtonFormField<int>(

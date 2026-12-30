@@ -64,10 +64,10 @@ void main() {
     await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: VoyageSeatsPage(session: s)));
     await settle(tester);
     expect(find.text('À fixer'), findsOneWidget);
-    expect(find.textContaining('restent à 4 passagers au plus'), findsOneWidget, reason: 'founder, 25 December 2026');
+    expect(find.text('En ville, rien ne change : 3 places en partagé, un groupe de 4 en VIP.'), findsOneWidget, reason: 'founder, 30 December 2026');
     await tester.tap(find.textContaining('Paul · Toyota'));
     await settle(tester);
-    expect(find.textContaining('Courses en ville : 4 passagers'), findsOneWidget, reason: 'five seats on the file, four in town');
+    expect(find.textContaining('En ville : 3 passagers en partagé, 4 en VIP'), findsOneWidget, reason: 'five seats on the file, four in town');
     await tester.tap(find.byType(DropdownButtonFormField<int>));
     await settle(tester);
     await tester.tap(find.text('15 places').last);

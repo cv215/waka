@@ -195,11 +195,12 @@ void main() {
       expect(() => withdrawalMinimumXaf(bad), throwsA(isA<PhotoProblem>()), reason: '$bad');
     }
     // The same sums as the server (WithdrawalFeeTest): the fee is part of what leaves the pocket.
-    expect(withdrawalReceived('credit', 'cm.orange', 2000), 1800);
-    expect(withdrawalReceived('credit', 'cm.mtn', 2000), 1779);
-    expect(withdrawalReceived('earnings', 'cm.orange', 2000), 1871);
-    expect(withdrawalReceived('earnings', 'cm.mtn', 2000), 1853);
-    expect(withdrawalReceived('credit', 'cm.orange', 10000), 9208);
+    for (final method in operatorLabels.keys) {
+      expect(withdrawalReceived('credit', method, 2000), 1672);
+      expect(withdrawalReceived('earnings', method, 2000), 1832);
+      expect(withdrawalReceived('earnings', method, 10000), 9546);
+      expect(withdrawalReceived('credit', method, 10000), 9149);
+    }
   });
 
   test('bonus de parrainage : une ligne de gains acceptée, montant et date seulement', () {
@@ -717,24 +718,25 @@ void main() {
 
     await tester.enterText(amount, '2000');
     await tester.pump();
-    expect(find.text('Tu reçois 1 853\u00a0F · frais compris\u00a0: 147\u00a0F'), findsOneWidget);
-    expect(find.textContaining('2 000\u00a0F coûtent 147\u00a0F de frais'), findsOneWidget);
+    expect(find.text('Tu reçois 1 832\u00a0F · frais compris\u00a0: 168\u00a0F'), findsOneWidget);
+    expect(find.textContaining('2 000\u00a0F coûtent 168\u00a0F de frais'), findsOneWidget);
     expect(find.textContaining('Un seul gros retrait coûte moins cher que plusieurs petits'), findsOneWidget);
     await tester.tap(find.text(operatorLabels['cm.orange']!));
     await tester.pump();
-    expect(find.text('Tu reçois 1 871\u00a0F · frais compris\u00a0: 129\u00a0F'), findsOneWidget);
+    expect(find.text('Tu reçois 1 832\u00a0F · frais compris\u00a0: 168\u00a0F'), findsOneWidget, reason: 'the same price by Orange since 30 December 2026');
+    expect(find.text('Frais des gains, sur la somme reçue\u00a0: 3,7 % + 100\u00a0F, par MTN comme par Orange.'), findsOneWidget);
     await tester.tap(find.text(operatorLabels['cm.mtn']!));
     await tester.pump();
     await tester.tap(find.textContaining('Mon crédit (2 000\u00a0F)'));
     await tester.pump();
-    expect(find.text('Tu reçois 1 779\u00a0F · frais compris\u00a0: 221\u00a0F'), findsOneWidget, reason: 'the credit also pays back the deposit fee');
+    expect(find.text('Tu reçois 1 672\u00a0F · frais compris\u00a0: 328\u00a0F'), findsOneWidget, reason: 'the credit also pays back the deposit fee');
     expect(find.textContaining('Le crédit sert à payer tes courses sans aucun frais'), findsOneWidget);
     expect(gateway.calls.where((call) => call.startsWith('withdraw')), isEmpty);
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
     expect(gateway.calls.last, 'withdraw:credit:2000:cm.mtn:+237600000000', reason: 'a pocket of 2 000\u00a0F can be emptied');
     expect(gateway.credit, 0);
-    expect(find.textContaining('Retrait de 2 000\u00a0F en cours\u00a0: tu reçois 1 779\u00a0F (221\u00a0F de frais)'), findsOneWidget);
+    expect(find.textContaining('Retrait de 2 000\u00a0F en cours\u00a0: tu reçois 1 672\u00a0F (328\u00a0F de frais)'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -752,12 +754,12 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await tester.pumpAndSettle();
     expect(find.text('Le minimum est de 600\u00a0F\u00a0: écris une somme plus grande.'), findsOneWidget);
-    expect(find.textContaining('600\u00a0F coûtent 113\u00a0F de frais'), findsOneWidget);
+    expect(find.textContaining('600\u00a0F coûtent 118\u00a0F de frais'), findsOneWidget);
     // He raises it while this window is open: refused with the reason, nothing leaves, and the next window shows his.
     gateway.raisedTo = 1000;
     await tester.enterText(amount, '600');
     await tester.pump();
-    expect(find.text('Tu reçois 487\u00a0F · frais compris\u00a0: 113\u00a0F'), findsOneWidget);
+    expect(find.text('Tu reçois 482\u00a0F · frais compris\u00a0: 118\u00a0F'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
     expect(find.text('Cette somme est sous le minimum de retrait. Rien n’est parti\u00a0: ton argent est toujours là.'), findsOneWidget);

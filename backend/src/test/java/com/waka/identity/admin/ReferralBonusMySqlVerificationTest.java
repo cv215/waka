@@ -398,12 +398,13 @@ class ReferralBonusMySqlVerificationTest {
     }
 
     /**
-     * Founder, 25 December 2026: « +25 % », « Moitié-moitié » as before, « 3 places derriere et une devant » (V111). Four seats
-     * on launch-v8, from the order to the driver's money: 1 920 F, the driver 1 435 F, Ouimoon 485 F, bonuses of 5 F and 2 F a
+     * Founder, 25 December 2026: « +25 % », « Moitié-moitié » as before, (V111). Three seats
+     * on launch-v8, from the order to the driver's money: 1 440 F, the driver 1 076 F, Ouimoon 364 F, bonuses of 5 F and 2 F a
      * seat; a ride of five people ordered before the change still ends at its price. The same evening (« 85 % partout », V113),
-     * the grid on sale gives him 1 632 F of the same 1 920 F, and a ride ordered on launch-v8 keeps its parts.
+     * the grid on sale gives him 85 %, and a ride ordered on launch-v8 keeps its parts. Founder, 30 December 2026: three shared
+     * seats at most, the VIP at 900 F.
      */
-    @Test void fourSeatsPlusTwentyFivePercentSettleHalfTheRiseToEachWhileARideOfFiveStillEnds() {
+    @Test void threeSeatsPlusTwentyFivePercentSettleHalfTheRiseToEachWhileARideOfFiveStillEnds() {
         Login paul = driver(phone(10), "CE 101-AB", 7, 5), aminata = login(phone(20)), brice = login(phone(30)), chantal = login(phone(31));
         attach(aminata, brice);
         attach(paul, chantal);
@@ -418,7 +419,7 @@ class ReferralBonusMySqlVerificationTest {
             rides.presence(paul.token, paul.client, true, CENTRE, THERE);
             // The quote the version of 24 December gave to five people (today's refuses it), as it wrote it: searched, accepted,
             // paid, boarded and ended by the new version.
-            var quote = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 4, CENTRE, THERE);
+            var quote = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 3, CENTRE, THERE);
             var five = new com.waka.pricing.domain.PricingEngine().shared(new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc)
                     .findByVersion("launch-v7"), new BigDecimal("4500"), 5, false, false);
             assertEquals(1, jdbc.update("UPDATE quote SET passenger_count=5,total_xaf=? WHERE gate_hash=? AND id=?", five.priceXaf(), gate, quote.quoteId().toString()));
@@ -434,14 +435,14 @@ class ReferralBonusMySqlVerificationTest {
             long first = earnings(paul), kept = revenue();
             assertEquals(List.of(five.driverXaf(), five.commissionXaf()), List.of(first, kept));
 
-            UUID four = finished(aminata, paul, Mode.SHARED, 4);
-            assertEquals(1_920, price(four));
-            assertArrayEquals(new int[] { 20, 8 }, bonuses(four));
-            assertEquals("20:HELD", bonus(four, brice));
-            assertEquals("8:HELD", bonus(four, chantal));
-            assertEquals(first + 1_435, earnings(paul), "half of the rise to the driver");
-            assertEquals(kept + 485, revenue(), "the other half to Ouimoon");
-            assertEquals(1_920, released(four));
+            UUID three = finished(aminata, paul, Mode.SHARED, 3);
+            assertEquals(1_440, price(three));
+            assertArrayEquals(new int[] { 15, 6 }, bonuses(three));
+            assertEquals("15:HELD", bonus(three, brice));
+            assertEquals("6:HELD", bonus(three, chantal));
+            assertEquals(first + 1_076, earnings(paul), "half of the rise to the driver");
+            assertEquals(kept + 364, revenue(), "the other half to Ouimoon");
+            assertEquals(1_440, released(three));
 
             // A price given on launch-v8 just before the installation, accepted, paid and ended just after.
             var given = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE);
@@ -457,11 +458,11 @@ class ReferralBonusMySqlVerificationTest {
             assertEquals("finished", rides.driverAction(paul.token, paul.client, last, "finish", null).state());
             rides.answerArrival(aminata.token, aminata.client, last, true);
             assertEquals(List.of(first + 359, kept + 121), List.of(earnings(paul), revenue()), "ordered on launch-v8, settled on its parts");
-            UUID today = finished(aminata, paul, Mode.SHARED, 4), car = finished(aminata, paul, Mode.VIP, 4);
-            assertEquals(List.of(2_320L, 1_260L), List.of(price(today), price(car)), "four seats at 580 F, the whole car");
-            assertEquals(first + 359 + 1_972 + 1_071, earnings(paul), "85 % to the driver, by the seat and VIP");
-            assertEquals(kept + 121 + 348 + 189, revenue(), "15 % to Ouimoon");
-            assertArrayEquals(new int[] { 20, 8 }, bonuses(today));
+            UUID today = finished(aminata, paul, Mode.SHARED, 3), car = finished(aminata, paul, Mode.VIP, 4);
+            assertEquals(List.of(1_740L, 900L), List.of(price(today), price(car)), "three seats at 580 F, the whole car");
+            assertEquals(first + 359 + 1_479 + 765, earnings(paul), "85 % to the driver, by the seat and VIP");
+            assertEquals(kept + 121 + 261 + 135, revenue(), "15 % to Ouimoon");
+            assertArrayEquals(new int[] { 15, 6 }, bonuses(today));
             assertArrayEquals(new int[] { 20, 10 }, bonuses(car));
             assertNoMoneyInHolds();
         } finally { quotes = before; }

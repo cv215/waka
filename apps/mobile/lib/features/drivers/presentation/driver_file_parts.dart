@@ -320,9 +320,9 @@ class SeatsChoice extends StatelessWidget {
           )),
         ],
       ]),
-      // K93: a ride in town never takes five.
+      // K93, K107: a ride in town never takes five.
       if (error == null && controller.text == '5') Padding(padding: const EdgeInsets.only(top: 6, left: 2), child: Text(
-          tr('En ville, une course prend 4 passagers au plus. La cinquième place sert aux voyages.'), style: theme.textTheme.bodySmall)),
+          tr('En ville, le partagé prend 3 passagers au plus, et un VIP un groupe de 4. La cinquième place sert aux voyages.'), style: theme.textTheme.bodySmall)),
       if (error != null) FieldError(error!),
     ]);
   }

@@ -708,18 +708,14 @@ const english = <String, String>{
       '+ {xaf} F kept safe',
   'Espèces demandées':
       'Cash requested',
-  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 580 F, ta part est de 493 F ; pour un VIP à 1 260 F, elle est de 1 071 F.':
-      'Your share is shown before you accept. For example: for a 580 F seat, your share is 493 F; for a 1,260 F VIP ride, it is 1,071 F.',
+  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 580 F, ta part est de 493 F ; pour un VIP à 900 F, elle est de 765 F.':
+      'Your share is shown before you accept. For example: for a 580 F seat, your share is 493 F; for a 900 F VIP ride, it is 765 F.',
   'Taxi et particulier ont les mêmes prix et la même commission.':
       'Taxi and private drivers have the same prices and the same commission.',
   'Retire ton argent':
       'Withdraw your money',
   'Ce numéro s’ajoute dans Compte, puis « Moyens de connexion ».':
       'This number is added in Account, then “Sign-in methods”.',
-  'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F. Ils s’affichent avant que tu confirmes.':
-      'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F. They are shown before you confirm.',
-  'Un gros retrait coûte moins cher en proportion : retirer 10 000 F par MTN coûte 342 F.':
-      'A large withdrawal costs proportionally less: withdrawing 10,000 F by MTN costs 342 F.',
   'Ton accès de particulier':
       'Your access as a private driver',
   'Après l’approbation, un accès provisoire te permet de faire ta première course.':
@@ -1768,10 +1764,10 @@ const english = <String, String>{
       'Sum to withdraw ({withdrawMin} to {withdrawMax} F)',
   'Tu reçois {received} F · frais compris : {fee} F':
       'You receive {received} F · fee included: {fee} F',
-  'Frais des gains, sur la somme reçue : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.':
-      'Fees on earnings, on the sum received: MTN 2.5% + 100 F · Orange 4.2% + 50 F.',
-  'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : MTN 6,5 % + 105 F · Orange 8 % + 55 F.':
-      'Credit pays your rides with no fee at all. Withdrawing it costs, on the sum received: MTN 6.5% + 105 F · Orange 8% + 55 F.',
+  'Frais des gains, sur la somme reçue : 3,7 % + 100 F, par MTN comme par Orange.':
+      'Fees on earnings, on the sum received: 3.7% + 100 F, by MTN or Orange alike.',
+  'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : 7 % + 210 F, par MTN comme par Orange.':
+      'Credit pays your rides with no fee at all. Withdrawing it costs, on the sum received: 7% + 210 F, by MTN or Orange alike.',
   'Mon numéro de retrait':
       'My withdrawal number',
   'Celui enregistré dans Compte > Moyens de connexion.':
@@ -2235,10 +2231,20 @@ const english = <String, String>{
       'You share the car on the journey.',
   'Moins cher pour ton groupe':
       'Cheaper for your group',
-  'La voiture rien que pour toi. Moins cher pour ton groupe.':
-      'The car just for you. Cheaper for your group.',
-  'La voiture rien que pour toi.':
-      'The car just for you.',
+  'groupe de {n} au plus':
+      'group of {n} at most',
+  '{n} places au plus':
+      '{n} seats at most',
+  'En VIP seulement':
+      'VIP only',
+  'Le partagé prend {n} personnes au plus.':
+      'A shared ride takes {n} people at most.',
+  'Moins cher pour ton groupe, {n} personnes au plus.':
+      'Cheaper for your group, {n} people at most.',
+  'Rien que pour toi, ou un groupe de {n} au plus.':
+      'Just for you, or a group of {n} at most.',
+  'Rien que pour ton groupe, {n} personnes au plus.':
+      'Just for your group, {n} people at most.',
   'Même prix avec un taxi ou un particulier. Il est confirmé au moment de commander.':
       'Same price with a taxi or a private driver. It is confirmed when you order.',
   'Commander : créer mon compte':
@@ -2718,10 +2724,10 @@ const english = <String, String>{
       'Taxi: no subscription, neither for rides nor for trips.',
   'Ouvre ton dossier particulier':
       'Open your private driver file',
-  'En ville, une course prend 4 passagers au plus. La cinquième place sert aux voyages.':
-      'In town, a ride takes 4 passengers at most. The fifth seat is for trips between towns.',
-  'En ville, une course prend 4 passagers au plus : 3 derrière, 1 devant. Une cinquième place, si ta voiture en a une, sert aux voyages.':
-      'In town, a ride takes 4 passengers at most: 3 in the back, 1 in the front. A fifth seat, if your car has one, is for trips between towns.',
+  'En ville, le partagé prend 3 passagers au plus, et un VIP un groupe de 4. La cinquième place sert aux voyages.':
+      'In town, a shared ride takes 3 passengers at most, and a VIP a group of 4. The fifth seat is for trips between towns.',
+  'En ville, le partagé prend 3 passagers au plus. Un VIP prend un groupe de 4 au plus : 3 derrière, 1 devant. Une cinquième place, si ta voiture en a une, sert aux voyages.':
+      'In town, a shared ride takes 3 passengers at most. A VIP takes a group of 4 at most: 3 in the back, 1 in the front. A fifth seat, if your car has one, is for trips between towns.',
   'Entre 4 et 20 secondes : ton visage dans le cadre du haut, le recto de ta carte d’identité dans le cadre du bas, dans un endroit bien éclairé.':
       'Between 4 and 20 seconds: your face in the top frame, the front of your identity card in the bottom frame, in a well-lit place.',
   'Le son n’est pas enregistré. La vidéo est gardée chiffrée et effacée 30 jours après la décision.':
@@ -2758,8 +2764,8 @@ const english = <String, String>{
       'Your money',
   'Dans « Mon argent », touche « Retirer vers mon numéro » : jusqu’à 200 000 F par retrait, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »). Le minimum y est affiché.':
       'In “My money”, tap “Withdraw to my number”: up to 200,000 F per withdrawal, fee included, to your withdrawal number (Account, “Sign-in methods”). The minimum is shown there.',
-  'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 342 F.':
-      'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F, shown before you confirm. Example: withdrawing 10,000 F by MTN costs 342 F.',
+  'Frais sur les gains : 3,7 % + 100 F, par MTN comme par Orange, affichés avant que tu confirmes. Exemple : retirer 10 000 F coûte 454 F.':
+      'Fees on earnings: 3.7% + 100 F, by MTN or Orange alike, shown before you confirm. Example: withdrawing 10,000 F costs 454 F.',
   'Changer le point de rendez-vous':
       'Change the meeting point',
   'Tu as proposé un autre point de rendez-vous ({metres} m) : ton chauffeur doit répondre.':

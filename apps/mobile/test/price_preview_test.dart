@@ -42,7 +42,7 @@ class GroupFixture extends PreviewFixture {
   @override
   Future<PricePreview> previewPrices(int passengerCount, RidePoint origin, RidePoint destination) async {
     asked.add(passengerCount);
-    return PricePreview.parse({'distanceMetres': 4500, 'passengerCount': passengerCount, 'sharedXaf': 320 * passengerCount,
+    return PricePreview.parse({'distanceMetres': 4500, 'passengerCount': passengerCount, 'sharedXaf': passengerCount > 3 ? null : 320 * passengerCount,
       'vipXaf': 950, 'currency': 'XAF', 'fareVersion': 'launch-v4'}, passengerCount);
   }
 }
@@ -73,14 +73,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  /// Founder, 25 December 2026: « 4 places de ce fait 3 places derriere et une devant ».
-  testWidgets('quatre personnes au plus : le bouton « plus » s’arrête là', (tester) async {
+  /// Founder, 25 December 2026: four people at most. 30 December: three shared seats, a group of four in the VIP only.
+  testWidgets('quatre personnes au plus : le bouton « plus » s’arrête là, et le partagé à trois', (tester) async {
     tester.view.physicalSize = const Size(390, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final gateway = GroupFixture();
     await tester.pumpWidget(MaterialApp(home: PricePreviewPage(gateway: gateway,
         readPosition: () async => const RidePoint(3.8667, 11.5167), typingDelay: Duration.zero, onAccount: ({required bool signUp}) {})));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Utiliser ma position'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Destination'), 'Bast');
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
     IconButton plus() => tester.widget<IconButton>(find.ancestor(of: find.byIcon(Icons.add), matching: find.byType(IconButton)).first);
     for (var n = 2; n <= 4; n++) {
@@ -90,6 +96,10 @@ void main() {
     }
     expect(find.text('4 personnes'), findsOneWidget);
     expect(plus().onPressed, isNull);
+    expect(find.text('950\u00a0F'), findsOneWidget);
+    expect(find.textContaining('Partagé ·'), findsNothing, reason: 'four shared seats are not sold');
+    expect(find.text('Le partagé prend 3 personnes au plus.'), findsOneWidget);
+    expect(find.text('Rien que pour ton groupe, 4 personnes au plus.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -100,6 +110,9 @@ void main() {
     expect(() => PricePreview.parse(body(count: 2), 1), throwsA(isA<PhotoProblem>()), reason: 'another number of people');
     expect(() => PricePreview.parse(body(vip: 600), 1), throwsA(isA<PhotoProblem>()), reason: 'the whole car never costs less than one seat');
     expect(PricePreview.parse(body(count: 3, shared: 960, vip: 800), 3).vipXaf, 800, reason: 'cheaper than three seats, founder 15/12');
+    expect(PricePreview.parse({...body(count: 4), 'sharedXaf': null}, 4).sharedXaf, isNull, reason: 'a group of four: the VIP only');
+    expect(PricePreview.parse(body(count: 4, shared: 2600), 4).sharedXaf, isNull, reason: 'a server of before: never shown');
+    expect(() => PricePreview.parse({...body(count: 3), 'sharedXaf': null}, 3), throwsA(isA<PhotoProblem>()));
     expect(() => PricePreview.parse(body(currency: 'EUR'), 1), throwsA(isA<PhotoProblem>()));
     expect(() => PricePreview.parse({...body(), 'quoteId': 'x'}, 1), throwsA(isA<PhotoProblem>()), reason: 'nothing to order with');
   });

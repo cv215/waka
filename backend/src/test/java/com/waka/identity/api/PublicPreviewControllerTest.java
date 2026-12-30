@@ -44,7 +44,7 @@ class PublicPreviewControllerTest {
 
     @Test void bothPricesComeFromTheServerAndNothingCanBeOrderedWithThem() throws Exception {
         var quotes = mock(PersistentQuoteService.class);
-        when(quotes.preview(eq(2), eq(ORIGIN), any())).thenReturn(new PersistentQuoteService.Preview(3120, 2, 1300, 4300, "XAF", "launch-v1"));
+        when(quotes.preview(eq(2), eq(ORIGIN), any())).thenReturn(new PersistentQuoteService.Preview(3120, 2, 1300L, 4300, "XAF", "launch-v1"));
         MockMvc mvc = mvc(null, quotes, wide(), wide(), new PublicPreviewController.Ceiling(10, 10, Clock.systemUTC()));
         mvc.perform(trip(TRIP, "198.51.100.7")).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.sharedXaf").value(1300)).andExpect(jsonPath("$.vipXaf").value(4300))
@@ -88,7 +88,7 @@ class PublicPreviewControllerTest {
 
     @Test void oneAddressCannotSpendTheMapsBudgetAndTheServiceHasItsOwnCeiling() throws Exception {
         var quotes = mock(PersistentQuoteService.class);
-        when(quotes.preview(anyInt(), any(), any())).thenReturn(new PersistentQuoteService.Preview(3120, 2, 1300, 4300, "XAF", "launch-v1"));
+        when(quotes.preview(anyInt(), any(), any())).thenReturn(new PersistentQuoteService.Preview(3120, 2, 1300L, 4300, "XAF", "launch-v1"));
         var perAddress = new AddressLimiter(2, Duration.ofMinutes(15), 3, Duration.ofDays(1), Clock.systemUTC());
         MockMvc mvc = mvc(null, quotes, wide(), perAddress, new PublicPreviewController.Ceiling(3, 3, Clock.systemUTC()));
         mvc.perform(trip(TRIP, "198.51.100.7")).andExpect(status().isOk());
@@ -287,7 +287,7 @@ class PublicPreviewControllerTest {
             var places = mock(PlacesProvider.class);
             when(places.suggestions(any(), any(), any())).thenReturn(List.of());
             when(places.location(any(), any())).thenReturn(ORIGIN);
-            when(quotes.preview(anyInt(), any(), any())).thenReturn(new PersistentQuoteService.Preview(3120, 2, 1300, 4300, "XAF", "launch-v1"));
+            when(quotes.preview(anyInt(), any(), any())).thenReturn(new PersistentQuoteService.Preview(3120, 2, 1300L, 4300, "XAF", "launch-v1"));
             var beans = new DefaultListableBeanFactory();
             beans.registerSingleton("places", places);
             beans.registerSingleton("quotes", quotes);

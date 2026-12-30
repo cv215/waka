@@ -53,8 +53,8 @@ class FoundersSharedTableTest {
                 var fare = engine.shared(grid, BigDecimal.valueOf(metres), seats, true, true);
                 String where = metres + " m, " + seats;
                 assertEquals(BigDecimal.valueOf(fare.priceXaf()).multiply(new BigDecimal("0.15")).setScale(0, RoundingMode.HALF_UP).longValueExact(), fare.commissionXaf(), where);
-                // SasPay takes 3.5 % of what the client pays, rounded up.
-                assertTrue(fare.wakaBeforeCostsXaf() - (fare.priceXaf() * 35 + 999) / 1000 > 0, where + ": what is left to Ouimoon");
+                // SasPay takes 3 % of what the client pays, rounded up, and 100 F more above 2 000 F (30 December 2026).
+                assertTrue(fare.wakaBeforeCostsXaf() - com.waka.finance.PaymentService.collectCost(fare.priceXaf()) > 0, where + ": what is left to Ouimoon");
                 PricingEngineTest.assertConservation(fare);
             }
         }
@@ -67,7 +67,7 @@ class FoundersSharedTableTest {
             for (var band : other.bands()) {
                 var fare = engine.shared(other, BigDecimal.valueOf(band.lowerMetres()), 1, true, true);
                 assertTrue(fare.commissionXaf() * 100 <= fare.priceXaf() * 15 + 50, one + " % at " + band.id());
-                assertTrue(fare.wakaBeforeCostsXaf() - (fare.priceXaf() * 35 + 999) / 1000 > 0, one + " % at " + band.id());
+                assertTrue(fare.wakaBeforeCostsXaf() - com.waka.finance.PaymentService.collectCost(fare.priceXaf()) > 0, one + " % at " + band.id());
                 assertEquals(engine.vip(grid, BigDecimal.valueOf(band.lowerMetres()), false, false).driverXaf(),
                         engine.vip(other, BigDecimal.valueOf(band.lowerMetres()), false, false).driverXaf(), "moving the seats leaves the VIP: " + band.id());
             }

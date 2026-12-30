@@ -8,11 +8,11 @@ Le client réserve **le véhicule entier pour un parcours exclusif**, de son dé
 
 Le VIP et le partagé existent dès le lancement. VIP ne désigne pas une gamme de confort ; aucune catégorie ou majoration de confort n’est créée. Taxi et particulier approuvés gardent le même prix et la même commission. L’abonnement particulier reste distinct du montant de la réservation et du net chauffeur.
 
-Le maximum est **quatre passagers hors chauffeur** en ville depuis le 25 décembre 2026 (cinq avant), limité par la capacité passagers autorisée du véhicule. Le nombre de passagers annoncé sert à vérifier cette capacité ; il ne multiplie ni ne divise le prix VIP. Une réservation couvre de une à quatre personnes dans cette limite réelle.
+Le maximum est un **groupe de quatre passagers hors chauffeur** en ville depuis le 25 décembre 2026 (cinq avant) ; l'application l'écrit en petit sous le VIP, limité par la capacité passagers autorisée du véhicule. Le nombre de passagers annoncé sert à vérifier cette capacité ; il ne multiplie ni ne divise le prix VIP. Une réservation couvre de une à quatre personnes dans cette limite réelle.
 
 ## T02 - Prix et parts : cas à p = 600 F
 
-> **Aujourd'hui (grille launch-v10, VIP de launch-v9, 26 décembre 2026, R03) :** 1 000 F au minimum ; à 4,5 km, le client paie 1 260 F : 1 071 F au chauffeur, 189 F de commission, dont 20 F et 10 F pour les parrains éligibles ; le chauffeur reçoit toujours au moins 85 % du prix, au franc près.
+> **Aujourd'hui (grille launch-v11, 30 décembre 2026, R03, K107) :** le prix de Yango plus 50 F, 700 F au minimum ; à 4,5 km, le client paie 900 F : 765 F au chauffeur, 135 F de commission, dont 20 F et 10 F pour les parrains éligibles ; le chauffeur reçoit toujours au moins 85 % du prix, au franc près.
 >
 > **Règle du 16 décembre 2026 (grille launch-v4, R03 et R04).** Le prix VIP suit celui de Yango (100 à 300 F de plus au maximum, jamais plus de 3,8 places) et il est écrit dans chaque tranche de distance ; les bonus VIP valent 20 F et 10 F. À 4,5 km, le client paie 950 F : 827 F au chauffeur, 123 F de commission, dont 20 F et 10 F pour les parrains éligibles. Les montants de ce document (7 500 F, 2 563 F, bonus 100/50 F) sont ceux des grilles précédentes. Ils restent justes pour un devis fait avec elles et montrent la méthode, qui ne change pas : le nombre d’occupants ne change pas le prix, la commission comprend les bonus, et les remboursements partent des montants initiaux.
 

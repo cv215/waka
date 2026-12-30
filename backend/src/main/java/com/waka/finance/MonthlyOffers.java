@@ -150,7 +150,7 @@ public class MonthlyOffers {
 
     /** What a ride earned Ouimoon: the commission received, less the bonuses, the discount it paid and SasPay's fee on the price. */
     static long earned(long commissionXaf, long bonusesXaf, long discountXaf, long priceXaf) {
-        return commissionXaf - bonusesXaf - discountXaf - PaymentService.perMilleUp(priceXaf, PaymentService.PROVIDER_COLLECT_PER_MILLE);
+        return commissionXaf - bonusesXaf - discountXaf - PaymentService.collectCost(priceXaf);
     }
 
     /**

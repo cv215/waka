@@ -46,10 +46,10 @@ void main() {
       }
       // Figures of the rules in force (R01, R03, R04, R06, R11, R13 to R15) and of the screens.
       for (final fact in [
-        '5 au maximum', 'En ville, une course prend 4 passagers au plus\u00a0: 3 derrière, 1 devant', 'Tu as 30 secondes', '3 minutes pour payer', '5 minutes d’attente', 'de 1 à 10 000\u00a0F',
+        '5 au maximum', 'En ville, le partagé prend 3 passagers au plus. Un VIP prend un groupe de 4 au plus\u00a0: 3 derrière, 1 devant', 'Tu as 30 secondes', '3 minutes pour payer', '5 minutes d’attente', 'de 1 à 10 000\u00a0F',
         'Ouimoon garde 10 % du prix', '15 % sont retenus (30 % à moins de 3 h)', 'jusqu’à 200 000\u00a0F par retrait, frais compris',
-        'MTN 2,5 % + 100\u00a0F, Orange 4,2 % + 50\u00a0F', 'retirer 10 000\u00a0F par MTN coûte ${10000 - withdrawalReceived('earnings', 'cm.mtn', 10000)}\u00a0F',
-        'une place à 580\u00a0F, ta part est de 493\u00a0F', 'un VIP à 1 260\u00a0F, elle est de 1 071\u00a0F',
+        '3,7 % + 100\u00a0F, par MTN comme par Orange', 'retirer 10 000\u00a0F coûte ${10000 - withdrawalReceived('earnings', 'cm.mtn', 10000)}\u00a0F',
+        'une place à 580\u00a0F, ta part est de 493\u00a0F', 'un VIP à 900\u00a0F, elle est de 765\u00a0F',
         'ton compte s’ouvre tout de suite, sans code', 'Quatre onglets\u00a0: Conduire', 'Autorise ta position', '«\u00a0Passer en ligne\u00a0»',
         'Activer la localisation', 'Signaler un problème', 'Client absent',
       ]) {

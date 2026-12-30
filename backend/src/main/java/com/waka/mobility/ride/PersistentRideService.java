@@ -2113,9 +2113,9 @@ public final class PersistentRideService {
     }
     /**
      * R13/R15: a driver without direction takes one reservation at a time (shared group or VIP); a driver with a
-     * direction takes only shared ones, several while seats last. Founder, 25 December 2026 (« 3 places derriere et une
-     * devant »): the groups of a car make four people at most together, even when its file offers five seats. A group alone is
-     * held by its quote, so a search of five ordered before still finds its car.
+     * direction takes only shared ones, several while seats last. Founder, 30 December 2026 (« baisser le nombre de place de
+     * partagé à 3 places »): the groups of a car make three people at most together, even when its file offers five seats. A group
+     * alone is held by its quote, so a search of four or five ordered before still finds its car.
      */
     private boolean fits(Candidate car, String mode, int seats, int offeredSeats, Instant now) {
         return seats <= offeredSeats && fits(car, load(car.driver(), now), mode, seats, offeredSeats);
@@ -2124,7 +2124,7 @@ public final class PersistentRideService {
         if (seats > offeredSeats) return false;
         if (car.destination() == null) return load.active() == 0;
         if (!"shared".equals(mode) || load.vip()) return false;
-        return load.active() == 0 || load.seats() + seats <= Math.min(PersistentQuoteService.MAX_PASSENGERS, offeredSeats);
+        return load.active() == 0 || load.seats() + seats <= Math.min(PersistentQuoteService.MAX_SHARED_SEATS, offeredSeats);
     }
     private record Seen(GeoPoint position, Instant at) { }
     /** The driver's own fresh position (online, less than a minute old) with its server time, or null. */

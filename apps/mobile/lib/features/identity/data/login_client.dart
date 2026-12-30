@@ -361,7 +361,8 @@ class LoginClient
   @override
   Future<RideQuoteView> quoteRide(LoginSession session, String client, String key, String mode, int passengerCount,
       RidePoint origin, RidePoint destination) async {
-    if (!isLoginUuid(key) || !{'shared', 'vip'}.contains(mode) || passengerCount < 1 || passengerCount > cityPeopleMax) {
+    if (!isLoginUuid(key) || !{'shared', 'vip'}.contains(mode) || passengerCount < 1
+        || passengerCount > (mode == 'shared' ? citySharedMax : cityPeopleMax)) {
       throw const PhotoProblem(PhotoFailure.invalid);
     }
     return RideQuoteView.parse(await _photoSend(session, client, 'POST', '/api/v1/quotes', 201, alsoExpected: 200, key: key,

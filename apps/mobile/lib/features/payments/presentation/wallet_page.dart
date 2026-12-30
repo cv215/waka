@@ -523,8 +523,8 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
               tr('Tu reçois {received} F · frais compris : {fee} F', {'received': received, 'fee': total - received}),
               style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(_pocket == 'earnings'
-            ? tr('Frais des gains, sur la somme reçue : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.')
-            : tr('Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : MTN 6,5 % + 105 F · Orange 8 % + 55 F.'))),
+            ? tr('Frais des gains, sur la somme reçue : 3,7 % + 100 F, par MTN comme par Orange.')
+            : tr('Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : 7 % + 210 F, par MTN comme par Orange.'))),
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(_biggerIsCheaper())),
         const SizedBox(height: 8),
         RadioGroup<String>(groupValue: _method, onChanged: (v) => setState(() => _method = v!), child: Column(children: [

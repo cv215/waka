@@ -13,6 +13,9 @@ const activeRideStates = {'awaiting_payment', 'confirmed', 'driver_arrived', 'bo
 /// of five ordered before is still read.
 const cityPeopleMax = 4;
 
+/// Founder, 30 December 2026: « baisser le nombre de place de partagé à 3 places ». A group of four goes in the VIP.
+const citySharedMax = 3;
+
 Map<String, dynamic> _exact(Object? value, Set<String> fields) {
   if (value is! Map<String, dynamic> || value.length != fields.length || !value.keys.every(fields.contains)) {
     throw const FormatException();
@@ -88,16 +91,19 @@ class PlaceSuggestion {
 /// same grid as a real quote; nothing here can be ordered: ordering asks for an account and a real price.
 class PricePreview {
   const PricePreview(this.distanceMetres, this.passengerCount, this.sharedXaf, this.vipXaf);
-  final int distanceMetres, passengerCount, sharedXaf, vipXaf;
+  final int distanceMetres, passengerCount, vipXaf;
+
+  /// Null beyond [citySharedMax] people: those seats are not sold.
+  final int? sharedXaf;
 
   static PricePreview parse(Object? value, int passengers) {
     try {
       final m = _exact(value, {'distanceMetres', 'passengerCount', 'sharedXaf', 'vipXaf', 'currency', 'fareVersion'});
       final distance = _amount(m['distanceMetres'], min: 1, max: 100000), count = _amount(m['passengerCount'], min: 1, max: 5);
-      final shared = _amount(m['sharedXaf'], min: 1), vip = _amount(m['vipXaf'], min: 1);
+      final shared = count > citySharedMax ? null : _amount(m['sharedXaf'], min: 1), vip = _amount(m['vipXaf'], min: 1);
       final version = m['fareVersion'];
       // Founder, 15 December 2026: the whole car can cost less than three shared seats or more; it never costs less than one.
-      if (m['currency'] != 'XAF' || count != passengers || vip * count < shared || version is! String || version.isEmpty ||
+      if (m['currency'] != 'XAF' || count != passengers || (shared != null && vip * count < shared) || version is! String || version.isEmpty ||
           version.length > 64) {
         throw const FormatException();
       }

@@ -258,14 +258,18 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
           Semantics(liveRegion: true, child: Text(tr('{km} km de route', {'km': decimalText(prices.distanceMetres / 1000, 1)}),
               style: muted)),
           const SizedBox(height: 10),
-          _price(theme, vip: false, prices.sharedXaf,
-              prices.passengerCount == 1 ? tr('Partagé · une place')
-                  : tr('Partagé · {count} places', {'count': prices.passengerCount}),
-              tr('Tu partages la voiture sur le trajet.')),
+          if (prices.sharedXaf case final shared?)
+            _price(theme, vip: false, shared,
+                prices.passengerCount == 1 ? tr('Partagé · une place')
+                    : tr('Partagé · {count} places', {'count': prices.passengerCount}),
+                tr('Tu partages la voiture sur le trajet.'))
+          else Text(tr('Le partagé prend {n} personnes au plus.', {'n': citySharedMax}), style: muted),
           const SizedBox(height: 10),
           _price(theme, vip: true, prices.vipXaf, tr('VIP · voiture entière'),
-              prices.vipXaf < prices.sharedXaf ? tr('La voiture rien que pour toi. Moins cher pour ton groupe.')
-                  : tr('La voiture rien que pour toi.')),
+              // Founder, 30 December 2026: « il faut mettre en petit qu'il peuvent etre un groupe de 4 ».
+              prices.passengerCount == 1 ? tr('Rien que pour toi, ou un groupe de {n} au plus.', {'n': cityPeopleMax})
+                  : prices.vipXaf < (prices.sharedXaf ?? 0) ? tr('Moins cher pour ton groupe, {n} personnes au plus.', {'n': cityPeopleMax})
+                      : tr('Rien que pour ton groupe, {n} personnes au plus.', {'n': cityPeopleMax})),
           const SizedBox(height: 12),
           Text(tr('Même prix avec un taxi ou un particulier. Il est confirmé au moment de commander.'), style: muted),
         ],

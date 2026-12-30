@@ -577,7 +577,7 @@ List<GuideChapter> driverGuideFor(String category) {
       GuideStep(GuideStepId.vehicle, Icons.directions_car_outlined, tr('Décris ton véhicule'), [
         tr('Marque, modèle, couleur et plaque.'),
         tr('Le nombre de places pour les clients, sans compter la tienne : 5 au maximum.'),
-        tr('En ville, une course prend 4 passagers au plus : 3 derrière, 1 devant. Une cinquième place, si ta voiture en a une, sert aux voyages.'),
+        tr('En ville, le partagé prend 3 passagers au plus. Un VIP prend un groupe de 4 au plus : 3 derrière, 1 devant. Une cinquième place, si ta voiture en a une, sert aux voyages.'),
       ]),
       GuideStep(GuideStepId.photos, Icons.photo_camera_outlined, tr('Photographie ta voiture'), [
         tr('Une seule photo pour envoyer ton dossier : l’avant, en entier, avec la plaque lisible, de préférence en plein jour.'),
@@ -652,12 +652,12 @@ List<GuideChapter> driverGuideFor(String category) {
       GuideStep(GuideStepId.earnings, Icons.payments_outlined, tr('Ce que tu gagnes'), [
         tr('Le client paie par MTN Mobile Money, Orange Money ou son crédit Ouimoon. Jamais d’espèces.'),
         tr('Demander des espèces à un client est interdit : un signalement vaut un avertissement, puis la suspension de ton compte.'),
-        tr('Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 580 F, ta part est de 493 F ; pour un VIP à 1 260 F, elle est de 1 071 F.'),
+        tr('Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 580 F, ta part est de 493 F ; pour un VIP à 900 F, elle est de 765 F.'),
         tr('Taxi et particulier ont les mêmes prix et la même commission.'),
       ]),
       GuideStep(GuideStepId.withdraw, Icons.account_balance_wallet_outlined, tr('Retire ton argent'), [
         tr('Dans « Mon argent », touche « Retirer vers mon numéro » : jusqu’à 200 000 F par retrait, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »). Le minimum y est affiché.'),
-        tr('Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 342 F.'),
+        tr('Frais sur les gains : 3,7 % + 100 F, par MTN comme par Orange, affichés avant que tu confirmes. Exemple : retirer 10 000 F coûte 454 F.'),
       ]),
       if (!taxi)
         GuideStep(GuideStepId.privateAccess, Icons.event_available_outlined, tr('Ton accès de particulier'), [

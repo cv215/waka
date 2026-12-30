@@ -17,8 +17,8 @@ import java.util.Objects;
 public record VehicleFields(String brand, String model, Integer year, String color, String registration,
         Integer authorizedTotalCapacity, Integer offeredPassengerSeats, String usageRight) {
     /**
-     * At most five seats offered on the file, besides the driver (voyages between towns use them); a city ride takes
-     * {@link com.waka.mobility.quote.PersistentQuoteService#MAX_PASSENGERS} people at most since 25 December 2026.
+     * At most five seats offered on the file, besides the driver (voyages between towns use them); a city ride takes three
+     * shared seats, or a VIP group of four, at most since 30 December 2026 ({@link com.waka.mobility.quote.PersistentQuoteService}).
      */
     public static final int MAX_PASSENGERS = 5;
     public static final List<String> NAMES = List.of("brand", "model", "year", "color", "registration",

@@ -248,7 +248,7 @@ void main() {
     await _fill(tester, 'Modèle', 'Corolla');
     await _press(tester, 'Blanc');
     await _fill(tester, 'Immatriculation', 'ce 123 ab');
-    final five = find.text('En ville, une course prend 4 passagers au plus. La cinquième place sert aux voyages.');
+    final five = find.text('En ville, le partagé prend 3 passagers au plus, et un VIP un groupe de 4. La cinquième place sert aux voyages.');
     await _tap(tester, find.byKey(const Key('places-5')));
     expect(five, findsOneWidget);
     await _tap(tester, find.byKey(const Key('places-4')));

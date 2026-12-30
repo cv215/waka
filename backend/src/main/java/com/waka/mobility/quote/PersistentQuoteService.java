@@ -42,10 +42,11 @@ public final class PersistentQuoteService {
     private record Lookup(QuoteView view, QuoteException.Code refusal) { }
 
     /**
-     * Founder, 25 December 2026: « restreindre le nombre de place à 4 places de ce fait 3 places derriere et une devant », city
-     * rides, by the seat and VIP. A ride of five ordered before still ends; the seats of a voyage between towns have their own rule.
+     * City rides. Founder, 30 December 2026: « baisser le nombre de place de partagé à 3 places », the shared seats of one booking as
+     * those of a whole car, and the VIP for « un groupe de 4 » (three behind, one in front). A ride of four or five shared seats
+     * ordered before still ends; the seats of a voyage between towns have their own rule.
      */
-    public static final int MAX_PASSENGERS = 4;
+    public static final int MAX_SHARED_SEATS = 3, MAX_VIP_GROUP = 4;
 
     private final PersistentSessionService sessions;
     private final JdbcTemplate jdbc;
@@ -152,15 +153,15 @@ public final class PersistentQuoteService {
     }
 
     /**
-     * Shared: {@code passengerCount} paid seats (1 to {@link #MAX_PASSENGERS}). VIP: occupants (as many) that never change the
-     * price of the whole car. The same key with the same request returns the same quote, even expired; with
+     * Shared: {@code passengerCount} paid seats (1 to {@link #MAX_SHARED_SEATS}). VIP: occupants (1 to {@link #MAX_VIP_GROUP}) that
+     * never change the price of the whole car. The same key with the same request returns the same quote, even expired; with
      * another request it is refused. The provider is called outside the session transaction, after an
      * authenticated replay check, so a lost answer never costs a second provider call.
      */
     public QuoteView create(char[] token, String client, UUID key, Mode mode, int passengerCount,
             GeoPoint origin, GeoPoint destination) {
-        if (key == null || mode == null || origin == null || destination == null || passengerCount < 1 || passengerCount > MAX_PASSENGERS
-                || origin.equals(destination)) {
+        if (key == null || mode == null || origin == null || destination == null || passengerCount < 1
+                || passengerCount > (mode == Mode.SHARED ? MAX_SHARED_SEATS : MAX_VIP_GROUP) || origin.equals(destination)) {
             throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
         }
         String payloadFields = mode.name() + "|" + passengerCount + "|" + origin.canonical() + "|" + destination.canonical();
@@ -222,8 +223,9 @@ public final class PersistentQuoteService {
      * K44, « Voir, puis compte rapide » (founder, 4 December 2026): the two prices of a trip for someone without an account
      * yet. Same road, same fare schedule and same rounding as {@link #create}; nothing is stored and nothing can be ordered
      * with it: ordering asks for an account and a real quote. The caller limits how often it is asked (maps cost).
+     * {@code sharedXaf} is null beyond {@link #MAX_SHARED_SEATS} people: a group of four goes in the VIP.
      */
-    public record Preview(int distanceMetres, int passengerCount, long sharedXaf, long vipXaf, String currency, String fareVersion) { }
+    public record Preview(int distanceMetres, int passengerCount, Long sharedXaf, long vipXaf, String currency, String fareVersion) { }
 
     /** The map whose service would measure a new road now, as {@link #road} picks it; null for one that is not switched (local trials). */
     public com.waka.geo.MapProvider measuredBy() {
@@ -231,14 +233,14 @@ public final class PersistentQuoteService {
     }
 
     public Preview preview(int passengerCount, GeoPoint origin, GeoPoint destination) {
-        if (origin == null || destination == null || passengerCount < 1 || passengerCount > MAX_PASSENGERS || origin.equals(destination)) {
+        if (origin == null || destination == null || passengerCount < 1 || passengerCount > MAX_VIP_GROUP || origin.equals(destination)) {
             throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
         }
         RouteDistanceProvider.RoadRoute road = road(origin, destination, null).road();
         String version = fareVersion.get();
-        FareCalculation shared = fare(version, Mode.SHARED, passengerCount, road.metres()), vip = fare(version, Mode.VIP, passengerCount, road.metres());
-        return new Preview(shared.distanceMetres(), passengerCount, shared.priceXaf(), vip.priceXaf(), shared.currency(),
-                shared.fareVersion());
+        FareCalculation vip = fare(version, Mode.VIP, passengerCount, road.metres());
+        Long shared = passengerCount > MAX_SHARED_SEATS ? null : fare(version, Mode.SHARED, passengerCount, road.metres()).priceXaf();
+        return new Preview(vip.distanceMetres(), passengerCount, shared, vip.priceXaf(), vip.currency(), vip.fareVersion());
     }
 
     /**

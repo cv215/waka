@@ -340,7 +340,7 @@ class ExaminerClient extends LoginClient {
   int _credit = 0;
   late int _earnings = _lines.fold(0, (sum, line) => sum + line.amountXaf);
   late final List<WalletLine> _lines = [
-    for (final (hours, amount) in const [(20, 1071), (23, 986), (44, 850), (47, 1972)])
+    for (final (hours, amount) in const [(20, 765), (23, 986), (44, 850), (47, 1479)])
       WalletLine(_now.subtract(Duration(hours: hours)), 'earnings', amount, 'settlement'),
   ];
 

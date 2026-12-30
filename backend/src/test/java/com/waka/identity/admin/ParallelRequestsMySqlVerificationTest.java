@@ -1599,7 +1599,7 @@ class ParallelRequestsMySqlVerificationTest {
         assertEquals(3, count("SELECT COUNT(DISTINCT client_account_id) FROM ride_reservation WHERE gate_hash=? AND active_marker=1"), "one car per client");
     }
 
-    /** Six clients on his way, four seats, every answer sent at the same moment: four are taken, never five. */
+    /** Six clients on his way, three shared seats (30 December 2026), every answer sent at the same moment: three are taken, never four. */
     @Test void aSharedCarIsFilledToItsLastSeatAndNoFurther() throws Exception {
         Login jean = driver(phone(10), "CE 655-AB");
         rides.presence(jean.token, jean.client, true, CENTRE, THERE);
@@ -1621,7 +1621,7 @@ class ParallelRequestsMySqlVerificationTest {
                 go.await();
                 for (int i = 0; i < 20; i++) {
                     int seats = rides.driverRides(jean.token, jean.client).stream().mapToInt(r -> r.seats()).sum();
-                    assertTrue(seats <= 4, "a screen never shows five");
+                    assertTrue(seats <= 3, "a screen never shows four");
                     rides.presence(jean.token, jean.client, true, CENTRE, THERE);
                 }
                 return null;
@@ -1630,10 +1630,10 @@ class ParallelRequestsMySqlVerificationTest {
             List<String> said = new ArrayList<>();
             for (Future<String> one : answers) said.add(one.get(20, TimeUnit.SECONDS));
             reading.get(20, TimeUnit.SECONDS);
-            assertEquals(4, said.stream().filter("taken"::equals).count(), said.toString());
-            assertEquals(2, said.stream().filter("CAR_BUSY"::equals).count(), said.toString());
+            assertEquals(3, said.stream().filter("taken"::equals).count(), said.toString());
+            assertEquals(3, said.stream().filter("CAR_BUSY"::equals).count(), said.toString());
         } finally { phones.shutdownNow(); }
-        assertEquals(4, count("SELECT SUM(seats) FROM ride_reservation WHERE gate_hash=? AND active_marker=1"));
+        assertEquals(3, count("SELECT SUM(seats) FROM ride_reservation WHERE gate_hash=? AND active_marker=1"));
     }
 
     // ---- What changed is told to the phones (founder, 15 December 2026: « Oui, après l'installation ») ----

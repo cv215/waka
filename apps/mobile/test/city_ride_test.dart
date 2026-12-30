@@ -947,9 +947,24 @@ void main() {
       expect(find.text('840\u00a0F'), findsOneWidget);
       expect(find.text('Moins cher pour ton groupe'), findsOneWidget);
       expect(find.text('Commander · 840\u00a0F'), findsOneWidget, reason: 'advice only: the client keeps his choice');
-      // Founder, 25 December 2026: four people at most, three behind and one in front.
-      expect(find.byKey(const ValueKey('personnes-4')), findsOneWidget);
+      // Founder, 30 December 2026: three shared seats at most; the VIP says in small that it takes a group of four.
+      expect(find.text('groupe de 4 au plus'), findsOneWidget);
       expect(find.byKey(const ValueKey('personnes-5')), findsNothing);
+      final asked = server.quotes;
+      await tester.ensureVisible(find.byKey(const ValueKey('personnes-4')));
+      await tester.tap(find.byKey(const ValueKey('personnes-4')));
+      await settle(tester);
+      expect(server.quotes, asked + 1, reason: 'no price is asked for four shared seats');
+      expect(find.text('3 places au plus'), findsOneWidget);
+      expect(find.text('Commander · 650\u00a0F'), findsOneWidget, reason: 'the whole car is what a group of four orders');
+      await tester.tap(find.text('3 places au plus'));
+      await settle(tester);
+      expect(find.text('Commander · 650\u00a0F'), findsOneWidget, reason: 'four shared seats cannot be chosen');
+      await tester.ensureVisible(find.byKey(const ValueKey('personnes-3')));
+      await tester.tap(find.byKey(const ValueKey('personnes-3')));
+      await settle(tester);
+      expect(find.text('Commander · 840\u00a0F'), findsOneWidget, reason: 'back to three: the client finds his choice again');
+      expect(find.text('3 places'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

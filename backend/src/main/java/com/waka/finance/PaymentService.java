@@ -44,24 +44,24 @@ public final class PaymentService {
      * Founder's rule (30 October 2026): WAKA bears the provider's collection fee, so a client never sees it in
      * their credit; the fee is charged at withdrawal. Founder, 3 December 2026: from the earnings, the operator's
      * real payout price plus 1 %, so a withdrawal never costs WAKA money (see {@link #withdrawalFee}). From the
-     * credit, the same evening: a deposit taken back without riding must still leave WAKA 1 %, after the 3.5 %
-     * collection already paid on it; hence the higher credit prices below.
+     * credit, the same evening: a deposit taken back without riding must still leave WAKA 1 %, after the collection
+     * already paid on it; hence the higher credit price below. Rule kept on 30 December 2026 (« SasPay + 1 % »).
      */
     public static final int WITHDRAW_MARGIN_PER_MILLE = 10;
     /**
-     * Credit withdrawal prices: MTN 6.5 % + 105 F, Orange 8 % + 55 F. With F the fee and X the amount sent, the
-     * money that came in was X + F, so WAKA keeps F - payout(X) - 3.5 % of (X + F), at least 1 % of X rounded up
-     * for every amount allowed ({@code WithdrawalFeeTest} checks each one).
+     * Credit withdrawal price: 7 % + 210 F. With F the fee and X the amount sent, the money that came in was X + F, so
+     * WAKA keeps F - payout(X) - collection(X + F), at least 1 % of X rounded up for every amount allowed when it came in
+     * one deposit ({@code WithdrawalFeeTest} checks each one).
      */
-    static final int MTN_CREDIT_WITHDRAW_PER_MILLE = 65, MTN_CREDIT_WITHDRAW_FIXED_XAF = 105,
-            ORANGE_CREDIT_WITHDRAW_PER_MILLE = 80, ORANGE_CREDIT_WITHDRAW_FIXED_XAF = 55;
+    static final int CREDIT_WITHDRAW_PER_MILLE = 70, CREDIT_WITHDRAW_FIXED_XAF = 210;
     /**
-     * SasPay prices of WAKA's account, read with GET /pricing/my-rates/ on 3 December 2026 (global rate, not
-     * negotiated): collection 3.5 % on MTN and Orange; payout MTN 1.5 % + 100 F, Orange 3.2 % + 50 F. To be read
-     * again and changed here if SasPay changes them. Kept with each payment and withdrawal for reconciliation.
+     * SasPay prices of WAKA's account, read in its dashboard and with its fee calculator on 30 December 2026, the same by
+     * MTN and by Orange: collection 3 %, plus 100 F above 2 000 F; payout 2.7 % + 100 F, added to the sum sent. (On
+     * 3 December: 3.5 %; MTN 1.5 % + 100 F, Orange 3.2 % + 50 F.) SasPay changes them without a word: to be read again
+     * and changed here. Kept with each payment and withdrawal for reconciliation.
      */
-    public static final int PROVIDER_COLLECT_PER_MILLE = 35;
-    static final int MTN_PAYOUT_PER_MILLE = 15, MTN_PAYOUT_FIXED_XAF = 100, ORANGE_PAYOUT_PER_MILLE = 32, ORANGE_PAYOUT_FIXED_XAF = 50;
+    static final int COLLECT_PER_MILLE = 30, COLLECT_FIXED_XAF = 100, COLLECT_FIXED_ABOVE_XAF = 2_000;
+    static final int PAYOUT_PER_MILLE = 27, PAYOUT_FIXED_XAF = 100;
     /**
      * Simulation of 5 December 2026 (B1): a service is paid by one payment at a time. While a payment of the same
      * service still waits for the provider, a new request gets that payment back instead of a second debit, whatever
@@ -282,7 +282,7 @@ public final class PaymentService {
             long wait = prompts.waitSeconds(actor, number, topup, now);
             if (wait == 0) wait = networkWait.getAsLong();
             if (wait > 0) return new Object[] { new TooMany(wait), null };
-            insert(id, actor, purpose, target, method, charged, credited, fee, perMilleUp(charged, PROVIDER_COLLECT_PER_MILLE), "pending", number, request, now);
+            insert(id, actor, purpose, target, method, charged, credited, fee, collectCost(charged), "pending", number, request, now);
             prompts.asked(id, actor, number, now);
             return new Object[] { id, null };
         });
@@ -959,19 +959,21 @@ public final class PaymentService {
     /** Ceiling of thousandths of amount, in whole francs. */
     static int perMilleUp(long amount, int perMille) { return (int) ((amount * perMille + 999) / 1000); }
 
+    /** What the provider keeps of a payment of this amount by Mobile Money, rounded up. */
+    public static int collectCost(long amount) {
+        return perMilleUp(amount, COLLECT_PER_MILLE) + (amount > COLLECT_FIXED_ABOVE_XAF ? COLLECT_FIXED_XAF : 0);
+    }
+
     /** What the provider charges WAKA to send this amount (rounded up: WAKA's estimate never falls short). */
     static int payoutCost(String method, long amount) {
-        return switch (method) {
-            case "cm.mtn" -> perMilleUp(amount, MTN_PAYOUT_PER_MILLE) + MTN_PAYOUT_FIXED_XAF;
-            case "cm.orange" -> perMilleUp(amount, ORANGE_PAYOUT_PER_MILLE) + ORANGE_PAYOUT_FIXED_XAF;
-            default -> throw new IllegalArgumentException("METHOD");
-        };
+        known(method);
+        return perMilleUp(amount, PAYOUT_PER_MILLE) + PAYOUT_FIXED_XAF;
     }
 
     /**
-     * The fee on the amount sent, computed exactly and rounded up once. Earnings: the operator's payout price plus 1 %
-     * (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F). Credit: MTN 6.5 % + 105 F, Orange 8 % + 55 F, which also pays back the
-     * collection fee of the money deposited.
+     * The fee on the amount sent, computed exactly and rounded up once, the same by MTN and by Orange. Earnings: the
+     * payout price plus 1 % (3.7 % + 100 F). Credit: 7 % + 210 F, which also pays back the collection fee of the money
+     * deposited.
      */
     static int withdrawalFee(String pocket, String method, long amount) {
         Price price = price(pocket, method);
@@ -989,19 +991,15 @@ public final class PaymentService {
 
     private record Price(int perMille, int fixedXaf) { }
     private static Price price(String pocket, String method) {
-        if ("credit".equals(pocket)) {
-            return switch (method) {
-                case "cm.mtn" -> new Price(MTN_CREDIT_WITHDRAW_PER_MILLE, MTN_CREDIT_WITHDRAW_FIXED_XAF);
-                case "cm.orange" -> new Price(ORANGE_CREDIT_WITHDRAW_PER_MILLE, ORANGE_CREDIT_WITHDRAW_FIXED_XAF);
-                default -> throw new IllegalArgumentException("METHOD");
-            };
-        }
-        if (!"earnings".equals(pocket)) throw new IllegalArgumentException("POCKET");
-        return switch (method) {
-            case "cm.mtn" -> new Price(MTN_PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE, MTN_PAYOUT_FIXED_XAF);
-            case "cm.orange" -> new Price(ORANGE_PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE, ORANGE_PAYOUT_FIXED_XAF);
-            default -> throw new IllegalArgumentException("METHOD");
+        known(method);
+        return switch (pocket) {
+            case "credit" -> new Price(CREDIT_WITHDRAW_PER_MILLE, CREDIT_WITHDRAW_FIXED_XAF);
+            case "earnings" -> new Price(PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE, PAYOUT_FIXED_XAF);
+            default -> throw new IllegalArgumentException("POCKET");
         };
+    }
+    private static void known(String method) {
+        if (!"cm.mtn".equals(method) && !"cm.orange".equals(method)) throw new IllegalArgumentException("METHOD");
     }
     private static <T> T first(List<T> rows) { return rows.isEmpty() ? null : rows.getFirst(); }
     private Instant now() { return micros(clock.instant()); }

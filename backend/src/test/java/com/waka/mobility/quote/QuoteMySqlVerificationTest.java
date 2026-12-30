@@ -536,10 +536,10 @@ class QuoteMySqlVerificationTest {
     /**
      * Founder, 25 December 2026: « augmenter les prix du transport en commun et aussi restreindre le nombre de place à 4 places
      * […] 3 places derriere et une devant », « le prix minimal devra monter à 250 », then « +25 % » (V111), and « 420 francs même »
-     * at 3 km, « le VIP à 1000 francs » (V113): 4.5 km, 580 F a seat, the VIP 1 260 F, 300 F and 1 000 F for a few hundred metres, four people at most in both modes; a price given
-     * before keeps its grid.
+     * at 3 km (V113): 4.5 km, 580 F a seat, 300 F for a few hundred metres. Founder, 30 December 2026: « baisser le nombre de place de
+     * partagé à 3 places », the VIP for « un groupe de 4 » at « yango + 50f », 700 F at least (V123): 900 F. A price given before keeps its grid.
      */
-    @Test void sharedSeatsRiseTwentyFivePercentAndACarTakesFourPeople() {
+    @Test void aSharedRideSellsThreeSeatsAndAVipCarriesAGroupOfFour() {
         java.util.function.Function<String, PersistentQuoteService> selling = version ->
                 new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
                         new JdbcFareScheduleRepository(jdbc), version, (from, to) -> distance.get(), com.waka.geo.ServedAreas.LAUNCH, clock);
@@ -552,21 +552,26 @@ class QuoteMySqlVerificationTest {
         var again = now.create(login.token, client, key, PersistentQuoteService.Mode.SHARED, 2, akwa, bonapriso);
         assertTrue(again.idempotentReplay());
         assertEquals(List.of(760L, "launch-v7"), List.of(again.totalXaf(), again.fareVersion()), "the same order keeps its price");
-        var seats = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 4, akwa, bonapriso);
-        assertEquals(List.of(2320L, 580L, "launch-v10", "B06"), List.of(seats.totalXaf(), seats.placePriceXaf(), seats.fareVersion(), seats.bandCode()));
+        var seats = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 3, akwa, bonapriso);
+        assertEquals(List.of(1740L, 580L, "launch-v11", "B06"), List.of(seats.totalXaf(), seats.placePriceXaf(), seats.fareVersion(), seats.bandCode()));
         var car = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 4, akwa, bonapriso);
-        assertEquals(List.of(1260L, "launch-v10"), List.of(car.totalXaf(), car.fareVersion()), "the VIP rises too");
-        for (var mode : PersistentQuoteService.Mode.values()) {
-            for (int people : new int[] { 0, 5, 6 }) {
-                assertFailure(QuoteException.Code.INVALID_REQUEST,
-                        () -> now.create(login.token, client, UUID.randomUUID(), mode, people, akwa, bonapriso));
-            }
+        assertEquals(List.of(900L, "launch-v11"), List.of(car.totalXaf(), car.fareVersion()), "a group of four in the whole car");
+        for (int people : new int[] { 0, 4, 5, 6 }) {
+            assertFailure(QuoteException.Code.INVALID_REQUEST,
+                    () -> now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, people, akwa, bonapriso));
+        }
+        for (int people : new int[] { 0, 5, 6 }) {
+            assertFailure(QuoteException.Code.INVALID_REQUEST,
+                    () -> now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, people, akwa, bonapriso));
         }
         assertFailure(QuoteException.Code.INVALID_REQUEST, () -> now.preview(5, akwa, bonapriso));
-        assertEquals(List.of(1160L, 1260L), List.of(now.preview(2, akwa, bonapriso).sharedXaf(), now.preview(2, akwa, bonapriso).vipXaf()));
+        assertEquals(List.of(1740L, 900L), List.of(now.preview(3, akwa, bonapriso).sharedXaf(), now.preview(3, akwa, bonapriso).vipXaf()));
+        var four = now.preview(4, akwa, bonapriso);
+        assertNull(four.sharedXaf(), "four seats are not for sale");
+        assertEquals(900, four.vipXaf());
         distance.set(new BigDecimal("400"));
         var near = now.preview(1, point("4.0600", "9.7100"), point("4.0630", "9.7120"));
-        assertEquals(List.of(300L, 1000L), List.of(near.sharedXaf(), near.vipXaf()), "the least a seat and the whole car cost");
+        assertEquals(List.of(300L, 700L), List.of(near.sharedXaf(), near.vipXaf()), "the least a seat and the whole car cost");
     }
 
     /** Founder, 16 December 2026: the whole car close to Yango, 950 F for 4.5 km; a price given before stays as it was. */

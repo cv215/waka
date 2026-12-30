@@ -109,6 +109,14 @@ final class PricingOracle {
         return new FareSchedule("launch-v10", "XAF", bands, 2, 5, 2, 15);
     }
 
+    /** launch-v11 (V123): launch-v10 with every VIP at Yango's price plus 50 F, 700 F at least (founder, 30 December 2026). */
+    static FareSchedule vipNearYango() {
+        var bands = rows("17_grille_vip_proche_de_yango.csv").stream().map(row -> new FareBand(
+                row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]), Boolean.parseBoolean(row[3]),
+                Integer.parseInt(row[4]), Integer.valueOf(row[5]), Integer.valueOf(row[6]), null, Integer.valueOf(row[8]))).toList();
+        return new FareSchedule("launch-v11", "XAF", bands, 2, 5, 2, 15);
+    }
+
     private static FareSchedule writtenVip(String version, String file, int payer, int driver) {
         var bands = rows(file).stream().map(row -> new FareBand(
                 row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),
