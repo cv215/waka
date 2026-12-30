@@ -391,6 +391,12 @@ void main() {
     final later = ProviderRates.parse({..._today3012, 'code': '3000+100>2300 3000+100>2300 2700+100 2700+100',
       'mtnIn': _in(3000, 100, 2300), 'orangeIn': _in(3000, 100, 2300)});
     expect(rateEffects('SasPay', view.inForce, later).single, startsWith('Paiement de 2\u202f300\u00a0F : SasPay prend 69\u00a0F au lieu de 169\u00a0F'));
+    // Small payments win, large ones lose: the two are said, the loss first.
+    final mixed = ProviderRates.parse({..._today3012, 'code': '3500+50>2000 3500+50>2000 2700+100 2700+100',
+      'mtnIn': _in(3500, 50, 2000), 'orangeIn': _in(3500, 50, 2000)});
+    expect(rateEffects('SasPay', view.inForce, mixed), [
+      'Paiement de 1\u202f000\u00a0F : SasPay prend 35\u00a0F au lieu de 30\u00a0F, soit 5\u00a0F de plus.',
+      'Paiement de 3\u202f000\u00a0F : SasPay prend 155\u00a0F au lieu de 190\u00a0F, soit 35\u00a0F de moins.']);
     expect(RatesView.parse(_rates(version: 'first.$_noticeId')).version, 'first.$_noticeId');
     for (final (reason, bad) in <(String, Map<String, Object?>)>[
       ('un champ inconnu', {..._rates(), 'key': 'x'}),
@@ -495,6 +501,13 @@ void main() {
     await settle(tester);
     expect([for (final r in _sent(server)) jsonDecode(r.body)], [{'rates': asked}, {'from': 'first', 'rates': asked}]);
     expect(find.byType(RatesForm), findsNothing);
+  });
+
+  testWidgets('une alerte ouverte ne cache pas que la liste ne se lit plus', (tester) async {
+    final (_, s) = await _ready(tester, rates: _rates(notice: _notice(payment: true), readAt: '2026-12-19T11:30:00Z', mute: '2026-12-19T12:30:00Z'));
+    await _open(tester, s);
+    expect(find.textContaining('SasPay ne donne plus ses frais depuis le'), findsOneWidget);
+    expect(find.text('SasPay a pris un montant inattendu'), findsOneWidget);
   });
 
   testWidgets('écrire les mêmes frais qu’aujourd’hui, c’est les garder, et la page le dit', (tester) async {

@@ -199,18 +199,24 @@ String tooHighWords(String provider, ProviderRates rates) => rates.least == null
 /// part that starts earlier): only what moves, with the franc lost or won.
 List<String> rateEffects(String provider, ProviderRates now, ProviderRates next) {
   const payments = [3000, 1000, 1500, 2000, 500, 10000, 50000, 200000], withdrawals = [10000, 50000, 2000, 5000, 1000, 500, 200000];
-  String? effect(String what, int before, int after) => before == after ? null
-      : '$what : $provider prend ${francs(after)} au lieu de ${francs(before)}, soit ${francs((after - before).abs())} de '
-        '${after > before ? 'plus' : 'moins'}.';
-  List<String?> both(String what, int xaf, int Function(String) before, int Function(String) after) {
+  (String, bool)? effect(String what, int before, int after) => before == after ? null
+      : ('$what : $provider prend ${francs(after)} au lieu de ${francs(before)}, soit ${francs((after - before).abs())} de '
+        '${after > before ? 'plus' : 'moins'}.', after > before);
+  List<(String, bool)?> both(String what, int xaf, int Function(String) before, int Function(String) after) {
     final same = before('cm.mtn') == before('cm.orange') && after('cm.mtn') == after('cm.orange');
     return same ? [effect('$what de ${francs(xaf)}', before('cm.mtn'), after('cm.mtn'))]
         : [for (final MapEntry(key: code, value: name) in _networks.entries) effect('$what de ${francs(xaf)} par $name', before(code), after(code))];
   }
   RateIn inOf(ProviderRates r, String code) => code == 'cm.mtn' ? r.mtnIn : r.orangeIn;
   RateOut outOf(ProviderRates r, String code) => code == 'cm.mtn' ? r.mtnOut : r.orangeOut;
-  List<String> first(List<int> sums, List<String?> Function(int) of) =>
-      sums.map((xaf) => of(xaf).nonNulls.toList()).firstWhere((lines) => lines.isNotEmpty, orElse: () => const []);
+  List<String> first(List<int> sums, List<(String, bool)?> Function(int) of) {
+    final moves = [for (final xaf in sums) of(xaf).nonNulls.toList()].where((lines) => lines.isNotEmpty).toList();
+    if (moves.isEmpty) return const [];
+    final shown = moves.first, dearer = shown.first.$2;
+    // Small sums may win while large ones lose: one of the two alone would mislead him. The loss first.
+    final other = shown.every((line) => line.$2 == dearer) ? moves.expand((lines) => lines).where((line) => line.$2 != dearer).firstOrNull : null;
+    return [for (final line in [if (other != null && other.$2) other, ...shown, if (other != null && !other.$2) other]) line.$1];
+  }
   return [
     // Up to the last of these sums, one of the two has no fixed part yet.
     ...first([...payments, max(now.mtnIn.above, next.mtnIn.above), max(now.orangeIn.above, next.orangeIn.above)],

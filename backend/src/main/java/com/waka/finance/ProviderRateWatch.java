@@ -35,16 +35,17 @@ public final class ProviderRateWatch {
         public String known() { return times < 2 ? null : rates; }
     }
     private record Read(String rates, int times, Instant since, Instant last) { }
-    /** A difference on one operation that somebody already accepted. */
+    /** A difference on one operation that somebody already accepted: on a larger sum it may be larger, up to twice as much. */
     private record Kept(boolean incoming, String method, long amount, long gap) {
         boolean covers(boolean incoming, String method, long amount, long gap) {
             return this.incoming == incoming && this.method.equals(method) && Long.signum(gap) == Long.signum(this.gap)
-                    && Math.abs(gap) <= Math.max(Math.abs(this.gap), Math.ceilDiv(Math.abs(this.gap) * amount, this.amount)) + ROUNDING_XAF;
+                    && Math.abs(gap) <= (amount <= this.amount ? Math.abs(this.gap)
+                            : Math.min(2 * Math.abs(this.gap), Math.ceilDiv(Math.abs(this.gap) * amount, this.amount))) + ROUNDING_XAF;
         }
-        /** The same thing, and more of it. */
-        boolean outdone(boolean incoming, String method, long amount, long gap) {
-            return this.incoming == incoming && this.method.equals(method) && Long.signum(gap) == Long.signum(this.gap) && !covers(incoming, method, amount, gap);
-        }
+    }
+    /** One operation whose fee is not the one counted here; {@code gap}: what it costs him more, or less. */
+    private record Found(boolean incoming, String method, long amount, long expected, long taken) {
+        long gap() { return taken - expected; }
     }
 
     static final Duration EVERY = Duration.ofHours(1), AGAIN = Duration.ofMinutes(15), RECENT = Duration.ofHours(2);
@@ -54,6 +55,8 @@ public final class ProviderRateWatch {
     static final Duration SILENT = Duration.ofHours(24), SILENT_AGAIN = Duration.ofDays(7);
     /** One operation without its fee is an oddity; still nothing this long after, it is a silence. */
     static final Duration UNSAID = Duration.ofHours(3);
+    /** No other operation without its fee for this long: whatever it was is over. */
+    static final Duration FORGOTTEN = Duration.ofDays(7);
     /** Two francs: each side may round a fraction its own way. */
     static final int ROUNDING_XAF = 2;
     private static final int MAX_PAGES = 10;
@@ -64,6 +67,9 @@ public final class ProviderRateWatch {
     private final FounderNotices notices;
     private final Clock clock;
     private volatile Instant due = Instant.EPOCH;
+    /** « true cm.mtn »: the operations whose fee it stopped saying. In memory: the database only says since when. */
+    private final java.util.Set<String> unsaidOn = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile boolean resumed;
 
     public ProviderRateWatch(JdbcTemplate jdbc, String gate, PaymentProvider provider, FounderNotices notices, Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc);
@@ -181,11 +187,10 @@ public final class ProviderRateWatch {
 
     // ---- What it really takes ----
 
-    /** {operations compared, differences opened}. The list explains them while it waits for an answer; an operation gives way to a dearer one only. */
+    /** {operations compared, differences opened}. The list explains them while it waits for an answer; the difference that costs him most is told, and the one that waits gives way to a loss more than twice as large, whatever it is on. */
     private int[] compare(Instant now) throws ProviderUnavailable {
         if (open("list") != null) return new int[2];
         Notice open = open("payment");
-        Kept waits = open == null ? null : new Kept(open.incoming, open.method, open.amountXaf, open.takenXaf - open.expectedXaf);
         var applied = RatesInForce.last(jdbc, gate, provider.name());
         // « Garder »: the same difference is not asked again; a larger one, or on something else, is.
         var kept = jdbc.query("SELECT incoming,method,amount_xaf,taken_xaf-expected_xaf FROM provider_rates_notice WHERE gate_hash=? AND provider=? AND source='payment' AND state='kept' "
@@ -194,13 +199,16 @@ public final class ProviderRateWatch {
         Read read = read();
         ProviderRates announced = read == null ? null : ProviderRates.parse(read.rates);
         // Several tiers are written as the dearest one (ProviderRates#in): a cheaper sum then costs nothing more than expected.
-        boolean dearest = announced != null && announced.equals(applied.rates()) && !provider.ratesExact();
+        boolean byHand = applied.at() != null && !applied.rates().code().equals(applied.listed()) && (read == null || !applied.rates().code().equals(read.rates)), dearest = announced != null && !byHand && !provider.ratesExact();
         // Already known when somebody wrote these rates instead: it explains nothing any more.
         if (read != null && read.rates.equals(applied.listed())) announced = null;
         Instant from = now.minus(RECENT);
         if (applied.at() != null && applied.at().isAfter(from)) from = applied.at();
         String next = null;
-        int compared = 0, unsaid = 0;
+        int compared = 0;
+        var said = new java.util.HashSet<String>();
+        var unsaid = new java.util.HashSet<String>();
+        Found worst = null;
         for (int page = 0; page < MAX_PAGES; page++) {
             var answer = provider.operations(from, now, next);
             if (answer == null) return new int[2];
@@ -211,28 +219,43 @@ public final class ProviderRateWatch {
                         : "SELECT method,amount_xaf FROM withdrawal WHERE gate_hash=? AND provider=? AND provider_reference=?",
                         (rs, n) -> new Ours(rs.getString(1), rs.getLong(2)), gate, provider.name(), one.reference());
                 if (ours.size() != 1 || !ours.getFirst().method.matches("cm\\.(mtn|orange)")) continue;
-                if (one.feeXaf() == null) { unsaid++; continue; }
-                compared++;
                 String method = ours.getFirst().method;
+                if (one.feeXaf() == null) { unsaid.add(one.incoming() + " " + method); continue; }
+                said.add(one.incoming() + " " + method);
+                compared++;
                 long amount = ours.getFirst().amount, expected = cost(applied.rates(), one.incoming(), method, amount), taken = one.feeXaf();
                 if (Math.abs(taken - expected) <= ROUNDING_XAF || dearest && taken < expected) continue;
                 // The list already explains it: either he was told and said no, or it is about to be read a second time.
                 if (announced != null && Math.abs(taken - cost(announced, one.incoming(), method, amount)) <= ROUNDING_XAF) continue;
-                if (waits != null && !waits.outdone(one.incoming(), method, amount, taken - expected)) continue;
+                if (open != null && taken - expected <= 2 * Math.max(0, open.takenXaf - open.expectedXaf) + ROUNDING_XAF) continue;
                 if (kept.stream().anyMatch(before -> before.covers(one.incoming(), method, amount, taken - expected))) continue;
-                String summary = nameOf(provider.name()) + " a pris " + ProviderRates.francs(taken) + " sur un " + (one.incoming() ? "paiement" : "retrait") + " de "
-                        + ProviderRates.francs(amount) + " par " + ("cm.mtn".equals(method) ? "MTN" : "Orange") + ", au lieu de " + ProviderRates.francs(expected) + ".";
-                gone(open, now);
-                return new int[] { compared, write("payment", null, one.incoming(), method, amount, expected, taken, summary, now) };
+                Found found = new Found(one.incoming(), method, amount, expected, taken);
+                // A loss before a gain, then the largest: once he has answered it, the smaller ones are not asked one after the other.
+                if (worst == null || (found.gap() > 0 || worst.gap() > 0 ? found.gap() > worst.gap() : found.gap() < worst.gap())) worst = found;
             }
             next = answer.next();
             if (next == null) break;
         }
-        // It lists our operations and no longer says what it took on them.
-        if (compared > 0) jdbc.update("UPDATE provider_rates_read SET fees_silent_since=NULL,fees_unsaid_at=NULL WHERE gate_hash=? AND provider=? AND fees_silent_since IS NOT NULL", gate, provider.name());
-        else if (unsaid > 0) jdbc.update("INSERT INTO provider_rates_read (gate_hash,provider,times,fees_silent_since,fees_unsaid_at) VALUES (?,?,0,?,?) "
+        // It lists our operations and no longer says what it took on some of them: withdrawals may be mute while payments are not.
+        unsaid.removeAll(said);
+        if (!resumed) {
+            // Started again during a silence: on which operations is no longer known, each has to say its fee again.
+            if (!jdbc.queryForList("SELECT 1 FROM provider_rates_read WHERE gate_hash=? AND provider=? AND fees_silent_since IS NOT NULL", Integer.class, gate, provider.name()).isEmpty())
+                unsaidOn.addAll(List.of("true cm.mtn", "true cm.orange", "false cm.mtn", "false cm.orange"));
+            resumed = true;
+        }
+        unsaidOn.removeAll(said);
+        unsaidOn.addAll(unsaid);
+        if (unsaid.isEmpty() && compared > 0) {
+            if (jdbc.update("UPDATE provider_rates_read SET fees_silent_since=NULL,fees_unsaid_at=NULL WHERE gate_hash=? AND provider=? AND fees_silent_since IS NOT NULL AND (? OR fees_unsaid_at<=?)",
+                    gate, provider.name(), unsaidOn.isEmpty(), sql(now.minus(FORGOTTEN))) == 1) unsaidOn.clear();
+        } else if (!unsaid.isEmpty()) jdbc.update("INSERT INTO provider_rates_read (gate_hash,provider,times,fees_silent_since,fees_unsaid_at) VALUES (?,?,0,?,?) "
                 + "ON DUPLICATE KEY UPDATE fees_silent_since=COALESCE(fees_silent_since,?),fees_unsaid_at=?", gate, provider.name(), sql(now), sql(now), sql(now), sql(now));
-        return new int[] { compared, 0 };
+        if (worst == null) return new int[] { compared, 0 };
+        String summary = nameOf(provider.name()) + " a pris " + ProviderRates.francs(worst.taken) + " sur un " + (worst.incoming ? "paiement" : "retrait") + " de "
+                + ProviderRates.francs(worst.amount) + " par " + ("cm.mtn".equals(worst.method) ? "MTN" : "Orange") + ", au lieu de " + ProviderRates.francs(worst.expected) + ".";
+        gone(open, now);
+        return new int[] { compared, write("payment", null, worst.incoming, worst.method, worst.amount, worst.expected, worst.taken, summary, now) };
     }
     private static long cost(ProviderRates rates, boolean incoming, String method, long amount) {
         return incoming ? rates.collectCost(method, amount) : rates.payoutCost(method, amount);
@@ -241,10 +264,11 @@ public final class ProviderRateWatch {
     // ---- The differences ----
 
     private int write(String source, String rates, Boolean incoming, String method, Long amount, Long expected, Long taken, String summary, Instant now) {
-        // Another server that found it at the same moment: its line exists, this one adds nothing.
-        return jdbc.update("INSERT IGNORE INTO provider_rates_notice (gate_hash,id,provider,source,rates,incoming,method,amount_xaf,expected_xaf,taken_xaf,summary,state,open_marker,found_at) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,'open',1,?)", gate, UUID.randomUUID().toString(), provider.name(), source, rates, incoming, method, amount, expected, taken,
-                summary.length() > 400 ? summary.substring(0, 399) + "…" : summary, sql(now));
+        try {
+            return jdbc.update("INSERT INTO provider_rates_notice (gate_hash,id,provider,source,rates,incoming,method,amount_xaf,expected_xaf,taken_xaf,summary,state,open_marker,found_at) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,'open',1,?)", gate, UUID.randomUUID().toString(), provider.name(), source, rates, incoming, method, amount, expected, taken,
+                    summary.length() > 400 ? summary.substring(0, 399) + "…" : summary, sql(now));
+        } catch (org.springframework.dao.DuplicateKeyException sameMoment) { return 0; } // another server found it too: its line exists
     }
     private void gone(Notice open, Instant now) {
         if (open != null) jdbc.update("UPDATE provider_rates_notice SET state='gone',open_marker=NULL,closed_at=? WHERE gate_hash=? AND id=? AND state='open'", sql(now), gate, open.id);
@@ -308,7 +332,10 @@ public final class ProviderRateWatch {
     private boolean tellSilence(Instant now) {
         Heard heard = heard(jdbc, gate, provider.name());
         boolean list = heard.listSilentSince != null && !heard.listSilentSince.isAfter(now.minus(SILENT));
-        boolean fees = heard.feesSilentSince != null && !heard.feesSilentSince.isAfter(now.minus(SILENT));
+        // Seen without their fees a day apart: two of them the same afternoon, then nothing, is not a day of silence.
+        boolean fees = heard.feesSilentSince != null && !heard.feesSilentSince.isAfter(now.minus(SILENT))
+                && !jdbc.queryForList("SELECT 1 FROM provider_rates_read WHERE gate_hash=? AND provider=? AND (operations_silent_since<=? OR TIMESTAMPDIFF(SECOND,fees_silent_since,fees_unsaid_at)>=?)",
+                        Integer.class, gate, provider.name(), sql(now.minus(SILENT)), SILENT.toSeconds()).isEmpty();
         if (!list && !fees) {
             // Heard again: a next silence is told at once, not at the end of the week.
             if (heard.listSilentSince == null && heard.feesSilentSince == null && notices.lastTold(FounderNotices.Kind.PROVIDER_RATES_SILENT).isAfter(now.minus(SILENT_AGAIN)))
@@ -326,28 +353,36 @@ public final class ProviderRateWatch {
     /** The usual sums first, then those where a change may hide: a fixed part that starts earlier, a least fee. */
     private static final long[] PAYMENTS = { 3_000, 1_000, 1_500, 2_000, 500, 10_000, 50_000, 200_000 }, WITHDRAWALS = { 10_000, 50_000, 2_000, 5_000, 1_000, 500, 200_000 };
 
-    /** What it means in francs, on {@code most} payments and as many withdrawals, by the network whose price moved most. */
+    /** What it means in francs, on {@code most} payments and as many withdrawals, by the network whose price moved most; a loss and a gain when both exist. What he loses comes first. */
     private List<String> effects(ProviderRates before, ProviderRates after, int most) {
-        String name = nameOf(provider.name());
-        var lines = new ArrayList<String>();
+        var losses = new ArrayList<String>();
+        var gains = new ArrayList<String>();
         for (boolean incoming : new boolean[] { true, false }) {
-            int said = 0;
+            String loss = null, gain = null;
+            var moved = new ArrayList<String>();
             var amounts = new java.util.LinkedHashSet<Long>();
             for (long usual : incoming ? PAYMENTS : WITHDRAWALS) amounts.add(usual);
             // Up to this sum, one of the two has no fixed part yet.
             if (incoming) for (int above : new int[] { Math.max(before.mtnIn().aboveXaf(), after.mtnIn().aboveXaf()), Math.max(before.orangeIn().aboveXaf(), after.orangeIn().aboveXaf()) })
                 if (above > 0) amounts.add((long) above);
             for (long amount : amounts) {
-                String method = Math.abs(cost(after, incoming, "cm.orange", amount) - cost(before, incoming, "cm.orange", amount))
-                        > Math.abs(cost(after, incoming, "cm.mtn", amount) - cost(before, incoming, "cm.mtn", amount)) ? "cm.orange" : "cm.mtn";
-                long was = cost(before, incoming, method, amount), is = cost(after, incoming, method, amount);
-                if (was == is) continue;
-                if (said++ == most) break;
-                lines.add("Sur un " + (incoming ? "paiement" : "retrait") + " de " + ProviderRates.francs(amount) + " par " + ("cm.mtn".equals(method) ? "MTN" : "Orange") + ", " + name + " prend "
-                        + ProviderRates.francs(is) + " au lieu de " + ProviderRates.francs(was) + " : " + ProviderRates.francs(Math.abs(is - was)) + (is > was ? " de perdus pour toi." : " de gagnés pour toi."));
+                long mtn = cost(after, incoming, "cm.mtn", amount) - cost(before, incoming, "cm.mtn", amount), orange = cost(after, incoming, "cm.orange", amount) - cost(before, incoming, "cm.orange", amount);
+                if (mtn == 0 && orange == 0) continue;
+                moved.add(effect(before, after, incoming, Math.abs(orange) > Math.abs(mtn) ? "cm.orange" : "cm.mtn", amount));
+                if (loss == null && Math.max(mtn, orange) > 0) loss = effect(before, after, incoming, orange > mtn ? "cm.orange" : "cm.mtn", amount);
+                if (gain == null && Math.min(mtn, orange) < 0) gain = effect(before, after, incoming, orange < mtn ? "cm.orange" : "cm.mtn", amount);
             }
+            // Small sums, or one network, may win while the others lose: saying only one of the two would mislead him.
+            if (loss != null && gain != null) { losses.add(loss); gains.add(gain); }
+            else (loss != null ? losses : gains).addAll(moved.subList(0, Math.min(most, moved.size())));
         }
-        return lines;
+        losses.addAll(gains);
+        return losses;
+    }
+    private String effect(ProviderRates before, ProviderRates after, boolean incoming, String method, long amount) {
+        long was = cost(before, incoming, method, amount), is = cost(after, incoming, method, amount);
+        return "Sur un " + (incoming ? "paiement" : "retrait") + " de " + ProviderRates.francs(amount) + " par " + ("cm.mtn".equals(method) ? "MTN" : "Orange") + ", " + nameOf(provider.name()) + " prend "
+                + ProviderRates.francs(is) + " au lieu de " + ProviderRates.francs(was) + " : " + ProviderRates.francs(Math.abs(is - was)) + (is > was ? " de perdus pour toi." : " de gagnés pour toi.");
     }
 
     private static LocalDateTime sql(Instant value) { return LocalDateTime.ofInstant(value, ZoneOffset.UTC); }

@@ -128,7 +128,7 @@ public record ProviderRates(In mtnIn, In orangeIn, Out mtnOut, Out orangeOut) {
         List<Tier> ours = ours(tiers);
         if (ours == null) return null;
         // Where the fixed part begins, even when a tier without any goes on beside it; « up to 2 000 » then « from 2 000 »: above 2 000.
-        long above = part(ours.getFirst()) > 0 ? 0 : ours.stream().filter(tier -> part(tier) > 0).mapToLong(tier -> tier.minXaf - 1).min().orElse(0);
+        long above = part(ours.getFirst()) > 0 ? 0 : ours.stream().filter(tier -> part(tier) > 0).mapToLong(tier -> Math.max(0, tier.minXaf - 1)).min().orElse(0);
         long next = above + 1;
         if (above > 0 && ours.stream().anyMatch(tier -> part(tier) == 0 && tier.maxXaf == next)) above = next;
         int fixed = ours.stream().mapToInt(ProviderRates::part).max().orElse(0);
