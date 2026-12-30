@@ -133,4 +133,47 @@ void main() {
     expect(find.text('Explication lue par la personne qui a signalé (facultative)'), findsOneWidget);
     expect(find.textContaining('lue par les deux parties'), findsNothing);
   });
+
+  testWidgets('les « Non » du client : comptés pour l’assistance, jamais devant une urgence ni un voyage', (tester) async {
+    phone(tester, const Size(320, 640));
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;
+    final often = g.id(), never = g.id(), hidden = g.id(), broken = g.id(), urgent = g.id(), voyage = g.id();
+    Map<String, Object?> answers(String id, Object? denied, Object? dismissed) => {'incidentId': id, 'days': 30, 'denied': denied, 'dismissed': dismissed};
+    for (final id in [often, never, hidden, broken]) {
+      server.on('GET /api/v1/admin/incidents/$id/context', (_) => g.json(200, contextJson(id)));
+    }
+    server.on('GET /api/v1/admin/incidents/$urgent/context', (_) => g.json(200, contextJson(urgent, alert: alertJson())));
+    server.on('GET /api/v1/admin/incidents/$voyage/context', (_) => g.json(200, {...contextJson(voyage), 'reservationKind': 'voyage'}));
+    server.on('GET /api/v1/admin/incidents/$often/arrival-answers', (_) => g.json(200, answers(often, 3, 2)));
+    server.on('GET /api/v1/admin/incidents/$never/arrival-answers', (_) => g.json(200, answers(never, 0, 0)));
+    server.on('GET /api/v1/admin/incidents/$hidden/arrival-answers', (_) => g.json(200, answers(hidden, null, null)));
+    server.on('GET /api/v1/admin/incidents/$broken/arrival-answers', (_) => g.problem(404, 'RESOURCE_NOT_FOUND'));
+    Future<void> show(String id) async {
+      await tester.pumpWidget(MaterialApp(home: IncidentContextPage(key: UniqueKey(), session: s, incidentId: id)));
+      await settle(tester);
+      await settle(tester);
+    }
+    final panel = find.byKey(const ValueKey('compte-des-non'), skipOffstage: false);
+    await show(often);
+    await tester.scrollUntilVisible(panel, 200);
+    expect(find.text('3 fois « Non » en 30 jours, dont 2 sans suite.', skipOffstage: false), findsOneWidget);
+    expect(find.textContaining('il ne prouve rien', skipOffstage: false), findsOneWidget);
+    await show(never);
+    await tester.scrollUntilVisible(panel, 200);
+    expect(find.text('Aucun « Non » en 30 jours.', skipOffstage: false), findsOneWidget);
+    expect(find.textContaining('il ne prouve rien', skipOffstage: false), findsNothing);
+    await show(broken);
+    await tester.scrollUntilVisible(panel, 200);
+    expect(find.textContaining('Nombre non lu', skipOffstage: false), findsOneWidget, reason: 'the report itself stays readable');
+    for (final id in [hidden, urgent, voyage]) {
+      await show(id);
+      expect(panel, findsNothing);
+      expect(find.textContaining('Trajet'), findsWidgets);
+    }
+    expect(server.requests.where((r) => r.url.path.endsWith('/arrival-answers')).map((r) => r.url.path.split('/')[5]), [often, never, broken, hidden]);
+    expect(tester.takeException(), isNull);
+    for (final wrong in [answers(often, 1, 2), answers(often, -1, 0), answers(often, null, 0), {...answers(often, 1, 0), 'name': 'Marie Ngo'}]) {
+      expect(() => ArrivalAnswers.parse(wrong), throwsA(isA<ResponseShapeError>()), reason: '$wrong');
+    }
+  });
 }

@@ -22,6 +22,8 @@ class IncidentContextPage extends StatefulWidget {
 
 class _IncidentContextPageState extends State<IncidentContextPage> {
   IncidentContext? _context;
+  ArrivalAnswers? _answers;
+  bool _answersUnread = false;
   String? _problem, _copyMessage;
   bool _loading = false;
   AgentSession get s => widget.session;
@@ -38,6 +40,8 @@ class _IncidentContextPageState extends State<IncidentContextPage> {
     try {
       final read = await s.api.incidentContext(s.client!, s.clientRef, s.admin!, widget.incidentId);
       if (mounted) setState(() => _context = read);
+      // The question exists for a city ride only; an « Urgence » is read without it.
+      if (mounted && read.reservationKind == 'ride' && read.alert == null) await _loadAnswers();
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
       if (mounted) {
@@ -47,6 +51,17 @@ class _IncidentContextPageState extends State<IncidentContextPage> {
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Beside the report, never in its way: a failure is said on its own line.
+  Future<void> _loadAnswers() async {
+    try {
+      final read = await s.api.arrivalAnswers(s.client!, s.clientRef, s.admin!, widget.incidentId);
+      if (mounted) setState(() { _answers = read; _answersUnread = false; });
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _answersUnread = true);
     }
   }
 
@@ -119,6 +134,15 @@ class _IncidentContextPageState extends State<IncidentContextPage> {
         _party('Client', 'client', read.client, read.reportedBy == 'client', theme),
         _party('Chauffeur', 'chauffeur', read.driver, read.reportedBy == 'driver', theme),
       ]),
+      if (_answers?.words != null || _answersUnread) ...[
+        const SizedBox(height: 12),
+        AdminPanel(key: const ValueKey('compte-des-non'), children: [
+          Text('Réponses du client à « Es-tu bien arrivé ? »', style: theme.textTheme.labelLarge),
+          Text(_answersUnread ? 'Nombre non lu. Touche « Actualiser » pour réessayer.' : _answers!.words!, style: theme.textTheme.titleMedium),
+          if (!_answersUnread && _answers!.denied! > 0)
+            Text('Ce nombre aide à décider, il ne prouve rien : lis d’abord les messages.', style: theme.textTheme.bodySmall),
+        ]),
+      ],
       if (read.others.isNotEmpty) ...[
         const SizedBox(height: 18),
         Text('Autres passagers', style: theme.textTheme.titleMedium),

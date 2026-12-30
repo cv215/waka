@@ -113,6 +113,17 @@ class DriverAlertsTest {
     }
 
     /** Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course ». */
+    /** Founder, 30 December 2026: something left in the car. Never a name nor a word somebody typed: these reach a locked screen. */
+    @Test void aCallAfterTheRideSaysFixedWordsOnly() {
+        var ring = DriverAlerts.clientRingAlert();
+        assertEquals("Ton client a oublié quelque chose", ring.title());
+        assertEquals("client_ring", ring.kind());
+        assertEquals("Message de ton client", DriverAlerts.afterRideMessageAlert(true).title());
+        assertEquals("Message de ton chauffeur", DriverAlerts.afterRideMessageAlert(false).title());
+        assertEquals("ride_message", DriverAlerts.afterRideMessageAlert(false).kind());
+        assertEquals("ouimoon_activite", PushSender.channelOf("ride_message"));
+    }
+
     @Test void onlyTheRidesRingOnThePhoneAndTheWebsiteAgrees() throws Exception {
         for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found", "client_ring" }) {
             assertEquals("ouimoon_course", PushSender.channelOf(kind), kind);

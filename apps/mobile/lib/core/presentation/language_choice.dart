@@ -110,3 +110,8 @@ String momentText(DateTime at) {
 
 /// « 14:32 », the same in both languages and on every screen.
 String clockTime(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+
+/// « d’Aline », not « de Aline »: French shortens « de » before a vowel.
+String withElision(String sentence, String name) =>
+    appLanguage.value == AppLanguage.en || !RegExp('^[aeiouàâäéèêëîïôöùûü]', caseSensitive: false).hasMatch(name)
+        ? sentence : sentence.replaceFirst(' de $name', ' d’$name');

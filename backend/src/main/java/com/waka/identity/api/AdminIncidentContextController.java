@@ -48,6 +48,18 @@ public final class AdminIncidentContextController {
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
+    /** 200 the « Non » of the report's client in 30 days; 404 as the context. A route of its own: an open page keeps the context it knows. */
+    @GetMapping(path = "/api/v1/admin/incidents/{incidentId}/arrival-answers", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<IncidentContexts.ArrivalAnswers> arrivalAnswers(@PathVariable String incidentId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(incidentId);
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ok(AdminAccessController.invoke(() -> service().arrivalAnswers(token, client, adminToken, id)));
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
     private IncidentContexts service() {
         var service = services.getIfAvailable();
         if (service == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);

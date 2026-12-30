@@ -189,7 +189,7 @@ test('only the rides make a sound; everything else arrives in silence', async ()
     assert.equal(w.shown[0].silent, true, kind);
     assert.equal(w.shown[0].vibrate, undefined, kind);
   }
-  for (const kind of ['ride_proposal', 'nearby_client', 'driver_near', 'driver_arrived']) {
+  for (const kind of ['ride_proposal', 'nearby_client', 'driver_near', 'driver_arrived', 'driver_found', 'client_ring']) {
     const w = worker();
     await w.fire('push', pushOf({ ...RIDE, kind }));
     assert.ok(!w.shown[0].silent && w.shown[0].vibrate.length > 0 && w.shown[0].renotify, kind);
@@ -205,6 +205,15 @@ test('a ride rings again every four seconds, about twenty seconds in all, with a
   const offline = worker();
   await offline.fire('push', pushOf({ ...RIDE, kind: 'nearby_client' }));
   assert.equal(sounds(offline), 1, 'a driver who is offline hears it once');
+});
+
+test('a client who left something rings the same way, and a message after the ride makes no sound', async () => {
+  const ring = worker();
+  await ring.fire('push', pushOf({ title: 'Ton client a oublié quelque chose', body: 'x', kind: 'client_ring' }));
+  assert.equal(sounds(ring), 6);
+  const message = worker();
+  await message.fire('push', pushOf({ title: 'Message de ton client', body: 'x', kind: 'ride_message' }));
+  assert.equal(sounds(message), 0);
 });
 
 test('« Arrêter la sonnerie » on the locked phone: the sound stops at once, the text stays, Ouimoon does not open', async () => {

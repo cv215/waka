@@ -55,6 +55,20 @@ class AdminIncidentContextControllerTest {
         assertFalse(context.toString().contains("Marie") || context.alert().toString().contains("3.89"), "nothing personal in a log");
     }
 
+    /** « Montrer le compte »: two numbers and nothing else, with both proofs. */
+    @Test void theAnswersOfTheClientAreTwoNumbers() throws Exception {
+        String route = "/api/v1/admin/incidents/" + incident + "/arrival-answers";
+        when(service.arrivalAnswers(any(), eq(client), any(), eq(incident))).thenReturn(new IncidentContexts.ArrivalAnswers(incident, 30, 3, 2));
+        mvc.perform(proofs(get(route))).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().json("{\"incidentId\":\"" + incident + "\",\"days\":30,\"denied\":3,\"dismissed\":2}", true));
+        mvc.perform(get(route).header("Authorization", bearer).header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
+        mvc.perform(proofs(get("/api/v1/admin/incidents/{id}/arrival-answers", "pas-un-signalement"))).andExpect(status().isBadRequest());
+        mvc.perform(proofs(get(route + "?days=365"))).andExpect(status().isBadRequest());
+        verify(service, times(1)).arrivalAnswers(any(), any(), any(), any());
+        when(service.arrivalAnswers(any(), any(), any(), any())).thenThrow(new AdminException(AdminException.Code.NOT_FOUND));
+        mvc.perform(proofs(get(route))).andExpect(status().isNotFound());
+    }
+
     @Test void aWrongAddressIsRefusedBeforeTheServiceAndARefusalRepeatsNothing() throws Exception {
         for (String id : List.of("pas-un-signalement", incident.toString().toUpperCase(), incident + "'")) {
             mvc.perform(proofs(get("/api/v1/admin/incidents/{id}/context", id))).andExpect(status().isBadRequest());

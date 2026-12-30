@@ -229,12 +229,17 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     // Founder, 30 December 2026: something was left in the car. Never the words of a message: a lock screen shows Ouimoon's only.
     /** The client makes the driver's phone ring, without a call; worth hearing for ten minutes. */
     @Override public void clientRings(UUID driver) {
-        send(driver, new PushSender.Alert("Ton client a oublié quelque chose", "Regarde dans ta voiture, puis réponds-lui dans Ouimoon.", "client_ring", 600));
+        send(driver, clientRingAlert());
+    }
+    static PushSender.Alert clientRingAlert() {
+        return new PushSender.Alert("Ton client a oublié quelque chose", "Regarde dans ta voiture, puis réponds dans Ouimoon.", "client_ring", 600);
     }
     /** A message written once the ride is over, when the other party has often closed Ouimoon; without a sound. */
     @Override public void messageAfterRide(UUID to, boolean toDriver) {
-        send(to, new PushSender.Alert(toDriver ? "Message de ton client" : "Message de ton chauffeur", "Ouvre Ouimoon pour le lire et lui répondre.",
-                "ride_message", 1800));
+        send(to, afterRideMessageAlert(toDriver));
+    }
+    static PushSender.Alert afterRideMessageAlert(boolean toDriver) {
+        return new PushSender.Alert(toDriver ? "Message de ton client" : "Message de ton chauffeur", "Ouvre Ouimoon pour lire et répondre.", "ride_message", 1800);
     }
 
     @Override public void driverCancelled(UUID client, long refundXaf) {

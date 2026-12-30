@@ -30,6 +30,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class IncidentContexts {
     public static final String READ = "INCIDENT_CONTEXT_READ";
     private static final int OTHERS = 30;
+    /** The window of {@link #arrivalAnswers}. */
+    public static final int ANSWER_DAYS = 30;
     private static final Set<String> UNDER_WAY = Set.of("confirmed", "driver_arrived", "boarded");
 
     /** {@code state}: active, suspended, or restricted, and then neither {@code accountId} nor {@code name}. */
@@ -53,6 +55,13 @@ public final class IncidentContexts {
     }
     /** One line per alert of the queue, without anything personal: the page marks these reports. */
     public record AlertLine(UUID incidentId, Instant firstAt, Instant lastAt, int presses) { }
+    /**
+     * How often the client of a report answered « Non » to « Es-tu bien arrivé ? » in the last {@link #ANSWER_DAYS} days, and
+     * how many of these the assistance closed without action. Both null when this account is out of the agent's reach.
+     */
+    public record ArrivalAnswers(UUID incidentId, int days, Integer denied, Integer dismissed) {
+        @Override public String toString() { return "ArrivalAnswers[REDACTED]"; }
+    }
     private record Report(String kind, String reservation, String client, String driver, String reporter) { }
     private record Seen(Trip trip, String voyage) { }
     private record Other(UUID account, String state, int seats) { }
@@ -113,6 +122,31 @@ public final class IncidentContexts {
                             alert.position() == null ? null : alert.position().longitude(), alert.position() == null ? null : alert.positionAt(),
                             alert.position() == null && alert.positionErasedAt() != null)), null);
         }, code -> new Outcome<Context>(null, code)));
+    }
+
+    /**
+     * Founder, 29 and 30 December 2026 (« Montrer le compte »): the driver is paid only when both say so, so a client who
+     * always answers « Non » must be seen. A number for the agent who reads the report; nothing is blocked by itself.
+     */
+    public ArrivalAnswers arrivalAnswers(char[] token, String client, char[] adminToken, UUID incidentId) {
+        if (incidentId == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
+            String agent = context.accountId().toString();
+            Instant now = session.serverTime();
+            var found = jdbc.queryForList("SELECT client_account_id FROM incident WHERE gate_hash=? AND id=? AND decision_final=0 AND client_account_id<>? "
+                    + "AND driver_account_id<>?", String.class, gate, incidentId.toString(), agent, agent);
+            audit(now, context, incidentId, "ARRIVAL_ANSWERS", found.isEmpty() ? "DENIED" : "READ");
+            if (found.isEmpty()) return new Outcome<ArrivalAnswers>(null, AdminException.Code.NOT_FOUND);
+            String passenger = found.getFirst();
+            if (suspensions.openable(context, UUID.fromString(passenger)) == null) return new Outcome<>(new ArrivalAnswers(incidentId, ANSWER_DAYS, null, null), null);
+            // Without action: the last decision of the report this « Non » opened. One still open is counted, not judged.
+            return new Outcome<>(jdbc.queryForObject("SELECT COUNT(*),COUNT(CASE WHEN (SELECT m.decision FROM incident i JOIN incident_message m "
+                    + "ON m.gate_hash=i.gate_hash AND m.incident_id=i.id AND m.kind='decision' WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id "
+                    + "AND i.category='payment' AND i.reporter_account_id=r.client_account_id AND i.state='decided' ORDER BY m.position DESC LIMIT 1)='no_action' THEN 1 END) "
+                    + "FROM ride_reservation r WHERE r.gate_hash=? AND r.client_account_id=? AND r.arrival_answer='no' AND r.arrival_answered_at>?",
+                    (rs, n) -> new ArrivalAnswers(incidentId, ANSWER_DAYS, rs.getInt(1), rs.getInt(2)), gate, passenger,
+                    sql(now.minus(java.time.Duration.ofDays(ANSWER_DAYS)))), null);
+        }, code -> new Outcome<ArrivalAnswers>(null, code)));
     }
 
     private Party party(PersistentAdminService.AdminContext context, UUID account, Map<UUID, String> names) {

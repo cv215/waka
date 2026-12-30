@@ -283,22 +283,23 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
               ? tr('Seule l’assistance Ouimoon lit ce signalement : l’autre personne ne le verra pas.')
               : tr('L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.'), style: muted),
           const SizedBox(height: 12),
-          if (_category == 'lost_item')
-            Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(key: const Key('regle-objet'), widget.driver
-                ? tr('Dis ce que tu as trouvé et garde-le à l’abri : l’assistance prévient ton client. Le transport du retour est à sa charge.')
-                : tr('La recherche est gratuite, sans garantie de retrouver l’objet. Le transport du retour est à ta charge.'),
-                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
           if (!widget.lost) Wrap(spacing: 8, runSpacing: 4, children: [
             for (final c in widget.categories)
               ChoiceChip(label: Text(incidentCategories[c]!), selected: _category == c,
                   onSelected: _busy ? null : (_) => setState(() { _category = c; _problem = null; })),
           ]),
+          if (_category == 'lost_item')
+            Padding(padding: EdgeInsets.only(top: widget.lost ? 0 : 12), child: Text(key: const Key('regle-objet'), widget.driver
+                ? tr('Dis ce que tu as trouvé et garde-le à l’abri : l’assistance prévient ton client. Le transport du retour est à sa charge.')
+                : tr('La recherche est gratuite, sans garantie de retrouver l’objet. Le transport du retour est à ta charge.'),
+                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
           if (_category == 'safety')
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(
                 tr('En danger maintenant ? Appelle la police ({policeNumber}), la gendarmerie ({gendarmerieNumber}) ou les pompiers ({fireBrigadeNumber}).', {'policeNumber': policeNumber, 'gendarmerieNumber': gendarmerieNumber, 'fireBrigadeNumber': fireBrigadeNumber}),
                 style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error, fontWeight: FontWeight.w600))),
           const SizedBox(height: 8),
-          TextField(controller: _text, focusNode: _writing, maxLength: maxReportLength, minLines: 3, maxLines: 6, enabled: !_busy,
+          // Its key: a sentence that comes above while another leaves below never takes the keyboard away.
+          TextField(key: const Key('texte-du-signalement'), controller: _text, focusNode: _writing, maxLength: maxReportLength, minLines: 3, maxLines: 6, enabled: !_busy,
               textCapitalization: TextCapitalization.sentences, onChanged: (_) { if (_problem != null) setState(() => _problem = null); },
               decoration: InputDecoration(labelText: !widget.lost ? tr('Ce qui s’est passé')
                   : widget.driver ? tr('L’objet trouvé') : tr('Quel objet, et où ?'))),

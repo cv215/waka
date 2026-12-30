@@ -24,7 +24,7 @@ String voyageTitle(ReservationView t) =>
 /// One past ride or trip of Activité, as its detail shows it.
 class ActivityItem {
   const ActivityItem({required this.kind, required this.reservationId, required this.title, required this.at,
-      required this.priceXaf, required this.outcome, this.disputeUntil, this.reportFrom, this.driven = false, this.note});
+      required this.priceXaf, required this.outcome, this.disputeUntil, this.reportFrom, this.driven = false, this.travelled = true, this.note});
 
   /// A city ride of the client. Its payment is contested until the deadline the server froze at its end (founder,
   /// 6 December 2026: 1 to 4 hours). A server that does not send that deadline yet keeps the old rule, 48 hours after the
@@ -34,12 +34,13 @@ class ActivityItem {
     final end = r.endedAt ?? r.createdAt;
     final until = r.state != 'finished' ? null : r.disputeUntilSent ? r.disputeUntil : end.add(disputeWindow);
     return ActivityItem(kind: 'ride', reservationId: r.reservationId, title: title, at: r.createdAt, priceXaf: r.priceXaf,
-        outcome: outcome, disputeUntil: until, reportFrom: r.paid ? end : null);
+        outcome: outcome, disputeUntil: until, reportFrom: r.paid ? end : null, travelled: const {'boarded', 'finished'}.contains(r.state));
   }
 
   /// A city ride of the driver (contract K84): his share, never the client's price, and no payment to contest.
   factory ActivityItem.driven(DrivenRideView r, String title, String outcome) => ActivityItem(kind: 'ride', reservationId: r.reservationId,
       title: title, at: r.createdAt, priceXaf: r.driverXaf, outcome: outcome, reportFrom: r.paid ? r.endedAt ?? r.createdAt : null, driven: true,
+      travelled: const {'boarded', 'finished'}.contains(r.state),
       note: r.shareHeld ? tr('Ta part attend la réponse de ton client, ou celle de l’assistance. Elle arrive ensuite dans « Mon argent ».') : null);
 
   /// A voyage seat: its payment is contested once boarded, within 48 hours of the boarding time; and once its passenger was
@@ -47,7 +48,7 @@ class ActivityItem {
   factory ActivityItem.voyage(ReservationView t, String outcome) => ActivityItem(kind: 'voyage', reservationId: t.reservationId,
       title: voyageTitle(t), at: t.boardingAt, priceXaf: t.totalXaf, outcome: outcome,
       disputeUntil: {'boarded', 'no_show'}.contains(t.state) ? t.boardingAt.add(disputeWindow) : null,
-      reportFrom: t.paid ? t.boardingAt : null);
+      reportFrom: t.paid ? t.boardingAt : null, travelled: t.state != 'no_show' && !t.state.startsWith('cancelled'));
 
   /// 'ride' or 'voyage'.
   final String kind, reservationId, title, outcome;
@@ -55,6 +56,8 @@ class ActivityItem {
   /// What the client pays, or the driver's share when [driven].
   final int priceXaf;
   final bool driven;
+  /// Nobody on board: nothing can have been left in the car.
+  final bool travelled;
   /// One more sentence under the amounts, or null.
   final String? note;
   /// The last moment to contest the payment; null when it cannot be contested (not finished, not boarded).
@@ -257,7 +260,7 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
           const SizedBox(height: 10),
         ],
         // Asked once already: its follow-up is just below.
-        if (_after.ride(item.reservationId) != null || _incidents.available && item.canReport(now) && !followUp.any((i) => i.category == 'lost_item')) ...[
+        if (_after.ride(item.reservationId) != null || _incidents.available && item.travelled && item.canReport(now) && !followUp.any((i) => i.category == 'lost_item')) ...[
           OutlinedButton.icon(onPressed: _busy ? null : _lost, icon: const Icon(lostItemIcon),
               label: Text(item.driven ? tr('Objet trouvé ?') : tr('Objet oublié ?'))),
           const SizedBox(height: 10),

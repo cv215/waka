@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/app_variant.dart';
@@ -27,6 +29,9 @@ const _ride = '11111111-2222-4333-8444-555555555555';
 mixin AfterServer implements AfterRideGateway {
   final afterCalls = <String>[];
   bool closed = false, phoneReady = true, lost = false;
+  /// The readings that fail before the server answers again; an answer that waits for this.
+  int failing = 0;
+  Completer<void>? holding;
   String role = 'client';
   int waiting = 0, left = 3;
   DateTime? next, rang;
@@ -41,7 +46,10 @@ mixin AfterServer implements AfterRideGateway {
   @override
   Future<List<AfterRideView>> afterRides(LoginSession s, String c) async {
     afterCalls.add('read');
-    return AfterRideView.parseList(closed ? [] : [afterJson()]);
+    if (failing > 0) { failing--; throw const PhotoProblem(PhotoFailure.uncertain); }
+    final seen = closed ? <Object?>[] : [afterJson()];
+    await holding?.future;
+    return AfterRideView.parseList(seen);
   }
 
   @override
@@ -116,7 +124,7 @@ void main() {
     await tester.tap(find.text('Faire sonner son téléphone'));
     await settle(tester);
     expect(server.afterCalls.where((c) => c.startsWith('ring:$_ride:')), hasLength(1));
-    expect(find.textContaining('Ça sonne. Sans réponse, tu pourras refaire sonner à'), findsOneWidget);
+    expect(find.textContaining('Sonnerie envoyée. Sans réponse, tu pourras refaire sonner à'), findsOneWidget);
     server.refusal = const PhotoProblem(PhotoFailure.tooManyAttempts, 'TOO_MANY_ATTEMPTS');
     await tester.tap(find.text('Faire sonner son téléphone'));
     await settle(tester);
@@ -144,7 +152,7 @@ void main() {
     await _after(tester, login, server);
     await tester.tap(find.text('Faire sonner son téléphone'));
     await settle(tester);
-    expect(find.textContaining('Ce téléphone n’accepte pas les sonneries'), findsOneWidget);
+    expect(find.textContaining('Le téléphone de ton chauffeur n’accepte pas les sonneries'), findsOneWidget);
     expect(find.text('Faire sonner son téléphone'), findsNothing);
     expect(find.text('Demander à l’assistance'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -154,7 +162,7 @@ void main() {
     final (login, server) = await _login(tester, AfterClient.new);
     server.closed = true;
     await _after(tester, login, server);
-    expect(find.text('Les 30 minutes après la course sont passées\u00a0: vous ne pouvez plus vous écrire.'), findsOneWidget);
+    expect(find.textContaining('Vous ne pouvez plus vous écrire'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('Faire sonner son téléphone'), findsNothing);
     await tester.tap(find.text('Demander à l’assistance'));
@@ -212,7 +220,7 @@ void main() {
     server.waiting = 2;
     await AfterRides.of(login).read();
     await settle(tester);
-    expect(find.text('1 message de Awa'), findsOneWidget, reason: 'only what is new');
+    expect(find.text('1 message d’Awa'), findsOneWidget, reason: 'only what is new');
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -245,7 +253,7 @@ void main() {
     await AfterRides.of(login).read();
     await settle(tester);
     expect(heard, 1);
-    expect(stay.rings, ['Awa a oublié quelque chose dans ta voiture']);
+    expect(stay.rings, ['Ton client a oublié quelque chose dans ta voiture'], reason: 'no name on a locked screen: its owner typed it');
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpWidget(const SizedBox());
   });
@@ -269,6 +277,147 @@ void main() {
     await tester.tap(find.text('Objet oublié\u00a0?'));
     await settle(tester);
     expect(find.textContaining('La recherche est gratuite'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  Future<(LoginFlow, _Driver, _Stay, List<String>)> driving(WidgetTester tester, {int offers = 0, bool closed = false}) async {
+    final (login, server) = await _login(tester, _Driver.new, size: const Size(900, 2600));
+    server..offers = offers..closed = closed;
+    final stay = _Stay(), said = <String>[];
+    await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map, pollEvery: null, presenceEvery: null, followEvery: null,
+        readPosition: () async => const RidePoint(3.8601, 11.5202), stay: stay, voice: (s) { said.add(s); return true; }, newRideAlert: () => true)));
+    await settle(tester);
+    return (login, server, stay, said);
+  }
+
+  /// The review of 30 December 2026: the answer that tells of the ride's end was lost, the client rang, and nothing was heard.
+  testWidgets('la première lecture échoue après la course : elle repart seule, et la sonnerie arrivée entre-temps s’entend', (tester) async {
+    final (login, server, stay, said) = await driving(tester, closed: true);
+    final after = AfterRides.of(login);
+    await after.read();
+    server..closed = false..rang = DateTime.now()..failing = 2;
+    await after.expect();
+    expect(stay.rings, isEmpty);
+    await tester.pump(const Duration(seconds: 16));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 31));
+    await settle(tester);
+    expect(stay.rings, ['Ton client a oublié quelque chose dans ta voiture']);
+    await tester.pump(const Duration(seconds: 2));
+    expect(said, ['Ton client a oublié quelque chose dans ta voiture.'], reason: 'no name aloud either');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('rouvrir l’application après la notification ne fait pas sonner une seconde fois', (tester) async {
+    final (login, server, stay, _) = await driving(tester);
+    await AfterRides.of(login).read();
+    server.rang = DateTime.now();
+    await AfterRides.of(login).back();
+    await settle(tester);
+    expect(stay.rings, isEmpty);
+    expect(AfterRides.of(login).waiting, isNotNull, reason: 'it is written all the same');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('application derrière : la notification du téléphone sonne, pas une seconde par-dessus', (tester) async {
+    final (login, server, stay, _) = await driving(tester);
+    await AfterRides.of(login).read();
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    server.rang = DateTime.now();
+    await AfterRides.of(login).read();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    expect(stay.rings, isEmpty);
+    for (final state in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await settle(tester);
+    expect(stay.rings, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('une course proposée passe d’abord : l’appel sonne juste après', (tester) async {
+    final (login, server, stay, _) = await driving(tester, offers: 1);
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Actualiser').first);
+    await settle(tester);
+    expect(find.text('Accepter'), findsWidgets);
+    await AfterRides.of(login).read();
+    stay.rings.clear();
+    server.rang = DateTime.now();
+    await AfterRides.of(login).read();
+    await settle(tester);
+    expect(stay.rings, isEmpty, reason: 'its thirty seconds are his to answer');
+    server.offers = 0;
+    await tester.tap(find.byTooltip('Actualiser').first);
+    await settle(tester);
+    expect(stay.rings, ['Ton client a oublié quelque chose dans ta voiture']);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('la réponse d’un compte n’arrive jamais chez le suivant', (tester) async {
+    final (login, server) = await _login(tester, AfterClient.new);
+    final after = AfterRides.of(login);
+    void heard() {}
+    after.addListener(heard);
+    server.holding = Completer<void>();
+    final reading = after.read();
+    await tester.runAsync(login.revoke);
+    expect(login.session, isNull);
+    server.holding!.complete();
+    await reading;
+    expect(after.open, isEmpty);
+    after.removeListener(heard);
+  });
+
+  testWidgets('messages ouverts pendant la course : ils deviennent ceux d’après, puis se ferment avec l’assistance', (tester) async {
+    final (login, server) = await _login(tester, AfterClient.new);
+    server.closed = true;
+    await tester.pumpWidget(MaterialApp(home: RideChatPage(login: login, ride: CityRideView.parse({...server.rideJson(), 'reservationId': _ride}), pollEvery: null)));
+    await settle(tester);
+    expect(find.text('J’arrive'), findsOneWidget);
+    server.closed = false;
+    await AfterRides.of(login).expect();
+    await settle(tester);
+    expect(find.text('Faire sonner son téléphone'), findsOneWidget);
+    expect(find.text('J’ai oublié quelque chose'), findsOneWidget);
+    server.closed = true;
+    await AfterRides.of(login).read();
+    await settle(tester);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.textContaining('Vous ne pouvez plus vous écrire'), findsOneWidget);
+    expect(find.text('Demander à l’assistance'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('« Sonnerie envoyée » s’efface quand le chauffeur répond', (tester) async {
+    final (login, server) = await _login(tester, AfterClient.new);
+    await _after(tester, login, server);
+    await tester.tap(find.text('Faire sonner son téléphone'));
+    await settle(tester);
+    expect(find.textContaining('Sonnerie envoyée'), findsOneWidget);
+    server.messages.add({...server.messages.first, 'messageId': '41111111-2222-4333-8444-555555555559', 'text': 'Je l’ai trouvé'});
+    await tester.tap(find.text('J’ai oublié quelque chose'));
+    await settle(tester);
+    expect(find.textContaining('Sonnerie envoyée'), findsNothing);
+    await tester.pump(const Duration(minutes: 3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('personne n’est monté : le détail ne parle pas d’objet oublié', (tester) async {
+    final (login, server) = await _login(tester, AfterClient.new, size: const Size(420, 1400));
+    server.closed = true;
+    for (final travelled in [false, true]) {
+      final item = ActivityItem(kind: 'ride', reservationId: _ride, title: 'Mvan', at: server.ended, priceXaf: 420, outcome: 'Client absent',
+          reportFrom: server.ended, travelled: travelled);
+      await tester.pumpWidget(MaterialApp(home: ActivityDetailPage(key: UniqueKey(), login: login, item: item)));
+      await settle(tester);
+      expect(find.text('Objet oublié\u00a0?'), travelled ? findsOneWidget : findsNothing);
+      expect(find.text('Signaler un problème'), findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox());
   });
 }

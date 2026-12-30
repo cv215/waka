@@ -90,6 +90,30 @@ class EmergencyDetail {
   }
 }
 
+/// « Montrer le compte » (founder, 30 December 2026): how often the client of a report answered « Non » to « Es-tu bien
+/// arrivé ? », and how many of these ended without action. Both null when the account is out of the agent's reach.
+class ArrivalAnswers {
+  const ArrivalAnswers(this.incidentId, this.days, this.denied, this.dismissed);
+  final String incidentId;
+  final int days;
+  final int? denied, dismissed;
+  factory ArrivalAnswers.parse(Object? value) {
+    final m = exact(value, {'incidentId', 'days', 'denied', 'dismissed'});
+    final denied = m['denied'], dismissed = m['dismissed'], id = uuid(m['incidentId']), days = _atLeastOne(m['days']);
+    if (denied == null && dismissed == null) return ArrivalAnswers(id, days, null, null);
+    if (denied is! int || dismissed is! int || dismissed < 0 || dismissed > denied) throw const ResponseShapeError();
+    return ArrivalAnswers(id, days, denied, dismissed);
+  }
+
+  /// In words; null when there is nothing to say.
+  String? get words {
+    final said = denied, closed = dismissed;
+    if (said == null || closed == null) return null;
+    if (said == 0) return 'Aucun « Non » en $days jours.';
+    return '$said fois « Non » en $days jours${closed == 0 ? '' : ', dont $closed sans suite'}.';
+  }
+}
+
 const emergencyServices = {'117': 'police', '113': 'gendarmerie', '118': 'pompiers'};
 
 class IncidentContext {

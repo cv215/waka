@@ -2841,8 +2841,8 @@ const english = <String, String>{
       'Your rider left something in your car',
   '{who} a oublié quelque chose dans ta voiture':
       '{who} left something in your car',
-  'Ouvre Ouimoon pour lui répondre.':
-      'Open Ouimoon to reply.',
+  'Ouvre Ouimoon pour répondre.':
+      'Open Ouimoon to answer.',
   'Objet oublié ?':
       'Left something behind?',
   'Objet trouvé ?':
@@ -2865,12 +2865,12 @@ const english = <String, String>{
       'I do not see anything',
   'Tu as oublié quelque chose':
       'You left something behind',
-  'Ce téléphone n’accepte pas les sonneries : ton chauffeur verra ton appel en ouvrant Ouimoon. Écris aussi un message.':
-      'This phone does not accept rings: your driver will see your call when opening Ouimoon. Write a message too.',
-  'Ça sonne. C’était la dernière fois : écris aussi un message.':
-      'It is ringing. That was the last time: write a message too.',
-  'Ça sonne. Sans réponse, tu pourras refaire sonner à {time}.':
-      'It is ringing. Without an answer, you can ring again at {time}.',
+  'Le téléphone de ton chauffeur n’accepte pas les sonneries. Ton appel s’affichera à la prochaine ouverture de Ouimoon : écris aussi un message.':
+      'Your driver’s phone does not accept rings. Your call will show the next time Ouimoon is opened there: write a message too.',
+  'Sonnerie envoyée. C’était la dernière fois : écris aussi un message.':
+      'Ring sent. That was the last time: write a message too.',
+  'Sonnerie envoyée. Sans réponse, tu pourras refaire sonner à {time}.':
+      'Ring sent. Without an answer, you can ring again at {time}.',
   'Tu pourras refaire sonner à {time}.':
       'You can ring again at {time}.',
   'La réponse n’est pas arrivée. Touche encore : ça ne sonnera qu’une fois.':
@@ -2881,8 +2881,8 @@ const english = <String, String>{
       'You rang 3 times. Without an answer, support can help you.',
   'Il est trop tard pour faire sonner : écris un message.':
       'It is too late to ring: write a message.',
-  'S’il ne voit pas ton message, fais sonner : 3\u00a0fois au plus.':
-      'If your message goes unseen, ring: 3 times at most.',
+  'Sans réponse à ton message, fais sonner : 3\u00a0fois au plus.':
+      'No answer to your message? Ring the phone: 3\u00a0times at most.',
   'Vous pouvez encore vous joindre jusqu’à {time}.':
       'You can still reach each other until {time}.',
   'Ouvert jusqu’à {time}':
@@ -2899,8 +2899,8 @@ const english = <String, String>{
       'Tell your driver what you left behind, and where.',
   'Écris à ton client ce que tu as trouvé dans ta voiture.':
       'Write to your rider about what you found in your car.',
-  'Les 30 minutes après la course sont passées : vous ne pouvez plus vous écrire.':
-      'The 30 minutes after the ride are over: you can no longer write to each other.',
+  'Vous ne pouvez plus vous écrire : le contact direct dure 30 minutes au plus après la course.':
+      'You can no longer write to each other: direct contact lasts 30 minutes at most after the ride.',
   'Décris l’objet pour pouvoir envoyer.':
       'Describe the item to be able to send.',
   'Dis ce que tu as trouvé et garde-le à l’abri : l’assistance prévient ton client. Le transport du retour est à sa charge.':

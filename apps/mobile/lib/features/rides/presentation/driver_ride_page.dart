@@ -83,11 +83,6 @@ String driverStateLabel(String state) => switch (state) {
   _ => state,
 };
 
-/// « d’Aline », not « de Aline »: French shortens « de » before a vowel.
-String withElision(String sentence, String name) =>
-    appLanguage.value == AppLanguage.en || !RegExp('^[aeiouàâäéèêëîïôöùûü]', caseSensitive: false).hasMatch(name)
-        ? sentence : sentence.replaceFirst(' de $name', ' d’$name');
-
 /// The phone's own voice, in the app's language (free, nothing sent anywhere).
 bool phoneVoice(String sentence) => speak(sentence, english: appLanguage.value == AppLanguage.en);
 
@@ -886,6 +881,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (carried.any((c) => c.reservationId == r.reservationId)) continue;
         final last = r.active ? await _gateway.cityRide(session, client, r.reservationId) : r;
         ended.add(last);
+        // However it ended (his button with its answer lost, the server's own clock): a client may call from now on.
+        if (r.active && last.state == 'finished') unawaited(_after.expect());
         // Its share waits for the client (founder, 29 December 2026): nothing said before it is read.
         if (last.state == 'finished' && widget.login.gateway is ArrivalGateway) {
           if (r.active) _waitingShares[r.reservationId] = null;
@@ -923,6 +920,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       _alertNew(list);
       if (list.isEmpty && _ringing) widget.stay.rideGone();
       _ringing = list.isNotEmpty;
+      _hearRing();
       _leaveInTime(list);
     }
   }
@@ -1221,25 +1219,38 @@ class _DriverRidePageState extends State<DriverRidePage> {
     }
     _waitingShares[ride.reservationId] = null;
     await _act(ride, 'finish');
-    unawaited(_after.read());
+    unawaited(_after.expect());
     if (_still(ride, const {'finished'})) await _readShares([ride.reservationId]);
   }
 
-  /// Founder, 30 December 2026: a client left something in the car, up to 30 minutes after the ride. His ring is heard here
-  /// when the app is in front; otherwise the phone's notification rings.
+  /// Founder, 30 December 2026: a client left something in the car, up to 30 minutes after the ride.
   late final _after = AfterRides.of(widget.login);
+  AfterRideView? _calling;
 
   void _afterChanged() {
     if (!mounted) return;
-    final rang = _after.takeRing();
-    if (rang != null) {
-      try { widget.newRideAlert(); } on Object { /* written on the screen too */ }
-      final text = afterRideCall(_after, rang) ?? tr('Ton client a oublié quelque chose dans ta voiture');
-      widget.stay.newRide(text, tr('Ouvre Ouimoon pour lui répondre.'), const Duration(seconds: 30));
-      _voiceLater?.cancel();
-      _voiceLater = Timer(const Duration(milliseconds: 1400), () { if (mounted) _say('$text.'); });
-    }
+    _calling = _after.takeRing() ?? _calling;
+    _hearRing();
     setState(() {});
+  }
+
+  /// Heard here while the app is in front; behind, the phone's own notification has rung. A ride offered comes first: it
+  /// lasts thirty seconds, and the call is heard right after. No name aloud nor outside the app: its owner typed it.
+  void _hearRing() {
+    final rang = _calling;
+    if (rang == null || _ringing) return;
+    _calling = null;
+    final now = _after.ride(rang.reservationId), life = WidgetsBinding.instance.lifecycleState;
+    if (now == null || !_after.newRing(now) || life != null && life != AppLifecycleState.resumed) return;
+    try { widget.newRideAlert(); } on Object { /* written on the screen too */ }
+    final text = tr('Ton client a oublié quelque chose dans ta voiture');
+    widget.stay.newRide(text, tr('Ouvre Ouimoon pour répondre.'), const Duration(seconds: 30));
+    _voiceLater?.cancel();
+    _voiceLater = Timer(const Duration(milliseconds: 1400), () {
+      if (!mounted || _following && _tripMuted) return;
+      _lastSpeech = widget.now();
+      try { widget.voice('$text.'); } on Object { /* the bar says it */ }
+    });
   }
 
   /// Paid by the client and not in his earnings: under way, or ended and waiting for the client or the assistance.

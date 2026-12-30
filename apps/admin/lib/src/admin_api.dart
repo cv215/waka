@@ -593,6 +593,14 @@ class AdminApi {
     return context;
   }
 
+  /// The « Non » of the report's client in thirty days.
+  Future<ArrivalAnswers> arrivalAnswers(ClientSession session, String clientRef, AdminSession admin, String incidentId) async {
+    final answers = ArrivalAnswers.parse(await _json('GET', '/api/v1/admin/incidents/${uuid(incidentId)}/arrival-answers', 200,
+        session: session, clientRef: clientRef, admin: admin));
+    if (answers.incidentId != incidentId) throw const ResponseShapeError();
+    return answers;
+  }
+
   /// One photo of those messages, audited like the list; only a JPEG is accepted.
   Future<Uint8List> rideMessagePhoto(ClientSession session, String clientRef, AdminSession admin, String incidentId,
       String messageId) async {

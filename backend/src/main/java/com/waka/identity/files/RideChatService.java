@@ -26,7 +26,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * <p>Founder, 30 December 2026 (« si un client se rend compte qu'il a oublié un truc, il peut contacter le chauffeur depuis le
  * chat ou bien faire sonner le téléphone du chauffeur »): once a ride has taken place, both still write to each other for
  * {@link #AFTER_RIDE}, and its client may make the driver's phone ring, {@link #MAX_RINGS} times, {@link #RING_EVERY} apart.
- * Then nobody reaches the other any more: the assistance takes over.
+ * Then nobody reaches the other any more: the assistance takes over. It takes over at once when a danger was reported on that
+ * ride: whoever is reported writes no more to the person who asked for help.
  */
 public final class RideChatService {
     public static final Set<String> OPEN_STATES = Set.of("awaiting_payment", "confirmed", "driver_arrived", "boarded");
@@ -69,12 +70,15 @@ public final class RideChatService {
         String ofDriver(UUID driver);
         String ofClient(UUID client);
     }
-    private record Ride(String client, String driver, String state, Instant endedAt) {
+    private record Ride(String client, String driver, String state, Instant endedAt, boolean danger) {
         String role(String actor) { return actor.equals(client) ? "client" : "driver"; }
         /** Over, with somebody on board: something may have been left in the car. */
-        boolean after(Instant now) { return "finished".equals(state) && endedAt != null && now.isBefore(endedAt.plus(AFTER_RIDE)); }
+        boolean after(Instant now) { return "finished".equals(state) && !danger && endedAt != null && now.isBefore(endedAt.plus(AFTER_RIDE)); }
         boolean open(Instant now) { return OPEN_STATES.contains(state) || after(now); }
     }
+    /** A danger reported on the ride {@code r}, by the button « Urgence » or in words. */
+    private static final String DANGER = "EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id "
+            + "AND (i.emergency=1 OR i.category='safety'))";
     private record Rings(int count, Instant last) {
         int left() { return Math.max(0, MAX_RINGS - count); }
         /** From when the phone may ring again while the contact is open, or null. */
@@ -260,10 +264,10 @@ public final class RideChatService {
             var open = jdbc.query("SELECT r.id,r.client_account_id,r.driver_account_id,r.ended_at,(SELECT COUNT(*) FROM ride_message m WHERE m.gate_hash=r.gate_hash "
                     + "AND m.reservation_id=r.id AND m.created_at>=r.ended_at AND m.sender_role<>IF(r.client_account_id=?,'client','driver') "
                     + "AND m.created_at>COALESCE(" + mine + ",'2000-01-01'))," + mine + " "
-                    + "FROM ride_reservation r WHERE r.gate_hash=? AND (r.client_account_id=? OR r.driver_account_id=?) AND r.state='finished' AND r.ended_at>? "
+                    + "FROM ride_reservation r WHERE r.gate_hash=? AND (r.client_account_id=? OR r.driver_account_id=?) AND r.state='finished' AND r.ended_at>? AND NOT " + DANGER + " "
                     + "ORDER BY r.ended_at DESC,r.id LIMIT 10",
                     (rs, n) -> new Object[] { rs.getString(1), new Ride(rs.getString(2), rs.getString(3), "finished",
-                            rs.getObject(4, LocalDateTime.class).toInstant(ZoneOffset.UTC)), rs.getInt(5),
+                            rs.getObject(4, LocalDateTime.class).toInstant(ZoneOffset.UTC), false), rs.getInt(5),
                             rs.getObject(6) == null ? null : rs.getObject(6, LocalDateTime.class).toInstant(ZoneOffset.UTC) },
                     actor, actor, actor, gate, actor, actor, sql(now.minus(AFTER_RIDE)));
             List<AfterRide> all = new ArrayList<>();
@@ -296,11 +300,16 @@ public final class RideChatService {
         var told = alerts;
         if (told == null || !ride.after(now)) return null;
         String role = ride.role(actor);
-        Integer recent = jdbc.queryForObject("SELECT COUNT(*) FROM ride_message WHERE gate_hash=? AND reservation_id=? AND sender_role=? AND created_at>? AND created_at>=?",
-                Integer.class, gate, id, role, sql(now.minus(ALERT_EVERY)), sql(ride.endedAt));
+        // The ones that made a notification: the first since the end, then each at least a minute after the one before.
+        Instant last = null;
+        for (LocalDateTime at : jdbc.queryForList("SELECT created_at FROM ride_message WHERE gate_hash=? AND reservation_id=? AND sender_role=? AND created_at>=? ORDER BY created_at",
+                LocalDateTime.class, gate, id, role, sql(ride.endedAt))) {
+            Instant sent = at.toInstant(ZoneOffset.UTC);
+            if (last == null || !sent.isBefore(last.plus(ALERT_EVERY))) last = sent;
+        }
         boolean toDriver = "client".equals(role);
         UUID to = UUID.fromString(toDriver ? ride.driver : ride.client);
-        return recent != null && recent > 0 ? null : () -> told.messageAfterRide(to, toDriver);
+        return last != null && now.isBefore(last.plus(ALERT_EVERY)) ? null : () -> told.messageAfterRide(to, toDriver);
     }
     /** The message or the ring is kept: a notification that fails changes nothing. */
     private static void tell(Runnable alert) {
@@ -371,10 +380,10 @@ public final class RideChatService {
     // ---- Internals ----
 
     private Ride ride(String id, String actor, boolean lock) {
-        var rows = jdbc.query("SELECT client_account_id,driver_account_id,state,ended_at FROM ride_reservation WHERE gate_hash=? AND id=? "
-                + "AND (client_account_id=? OR driver_account_id=?)" + (lock ? " FOR UPDATE" : ""),
+        var rows = jdbc.query("SELECT r.client_account_id,r.driver_account_id,r.state,r.ended_at," + DANGER + " FROM ride_reservation r WHERE r.gate_hash=? AND r.id=? "
+                + "AND (r.client_account_id=? OR r.driver_account_id=?)" + (lock ? " FOR UPDATE OF r" : ""),
                 (rs, n) -> new Ride(rs.getString(1), rs.getString(2), rs.getString(3), rs.getObject(4) == null ? null
-                        : rs.getObject(4, LocalDateTime.class).toInstant(ZoneOffset.UTC)), gate, id, actor, actor);
+                        : rs.getObject(4, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getBoolean(5)), gate, id, actor, actor);
         return rows.isEmpty() ? null : rows.getFirst();
     }
 

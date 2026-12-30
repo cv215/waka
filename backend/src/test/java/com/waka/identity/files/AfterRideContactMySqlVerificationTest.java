@@ -93,7 +93,7 @@ class AfterRideContactMySqlVerificationTest {
     @AfterEach void clean() {
         try {
             if (jdbc != null && gate != null) {
-                for (String table : List.of("ride_ring", "ride_message", "push_device", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence",
+                for (String table : List.of("incident", "ride_ring", "ride_message", "push_device", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence",
                         "admin_session", "admin_totp", "admin_grant", "identity_session", "identity_video", "filing_city", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -258,6 +258,35 @@ class AfterRideContactMySqlVerificationTest {
         assertEquals(3, told.size());
     }
 
+    /** Somebody who writes without stopping is still heard once a minute, not once for all. */
+    @Test void aMessageEveryFiftySecondsStillReachesThePhone() {
+        UUID ride = ride("finished");
+        for (int i = 0; i < 5; i++) {
+            send(aminata, ride, "Tu as trouvé mon sac ?");
+            clock.advance(Duration.ofSeconds(50));
+        }
+        assertEquals(Collections.nCopies(3, "message:" + paul.account + ":driver"), told, "at 0, 100 and 200 seconds");
+    }
+
+    /** A danger was reported on this ride: nobody writes to the other nor rings, the assistance alone answers. */
+    @Test void aDangerReportedClosesTheContactAtOnce() {
+        for (String[] kind : new String[][] {{"safety", "0"}, {"safety", "1"}}) {
+            UUID ride = ride("finished");
+            report(ride, "behaviour", 0);
+            assertEquals("client", send(aminata, ride, "J'ai oublié mon sac").by(), "an ordinary report changes nothing");
+            report(ride, kind[0], Integer.parseInt(kind[1]));
+            for (Login one : List.of(aminata, paul)) {
+                refused(FileException.Code.NOT_EDITABLE, () -> send(one, ride, "Réponds-moi"));
+                assertEquals(List.of(), chat.afterRides(one.token, one.client));
+            }
+            refused(FileException.Code.NOT_EDITABLE, () -> ring(aminata, ride));
+            assertEquals(1, chat.messages(paul.token, paul.client, ride).size());
+        }
+        UUID going = ride("boarded");
+        report(going, "safety", 0);
+        assertEquals("driver", send(paul, going, "Je suis là").by(), "during the ride both still find each other");
+    }
+
     /** A phone that refuses a notification never undoes a message or a ring. */
     @Test void aNotificationThatFailsUndoesNothing() {
         UUID ride = ride("finished");
@@ -299,6 +328,12 @@ class AfterRideContactMySqlVerificationTest {
                 gate, id.toString(), search.toString(), aminata.account.toString(), paul.account.toString(), state, active ? 1 : null,
                 sql(clock.instant()), "a".repeat(64), new byte[40], sql(clock.instant()), active ? null : sql(clock.instant()));
         return id;
+    }
+    private void report(UUID ride, String category, int emergency) {
+        jdbc.update("DELETE FROM incident WHERE gate_hash=? AND ride_reservation_id=?", gate, ride.toString());
+        jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,ride_reservation_id,reporter_account_id,reporter_role,client_account_id,driver_account_id,category,emergency,"
+                + "state,version,created_at,updated_at) VALUES (?,?,'ride',?,?,'client',?,?,?,?,'open',1,?,?)", gate, UUID.randomUUID().toString(), ride.toString(), aminata.account.toString(),
+                aminata.account.toString(), paul.account.toString(), category, emergency, sql(clock.instant()), sql(clock.instant()));
     }
     private void end(UUID ride) {
         jdbc.update("UPDATE ride_reservation SET state='finished',active_marker=NULL,ended_at=? WHERE gate_hash=? AND id=?", sql(clock.instant()), gate, ride.toString());

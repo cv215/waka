@@ -766,7 +766,7 @@ class _CityRidePageState extends State<CityRidePage> {
       // Ended by its driver, its money waits for the client (founder, 16 and 29 December 2026).
       if (mounted && ride.active && fresh.state == 'finished') {
         unawaited(_askArrived(fresh.reservationId));
-        unawaited(_after.read());
+        unawaited(_after.expect());
       }
     } else if (_search != null) {
       final search = await _gateway.rideSearch(session, client, _search!.searchId);

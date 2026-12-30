@@ -21,7 +21,8 @@ String? afterRideCall(AfterRides rides, AfterRideView r) {
   }
   final count = rides.newMessages(r);
   if (count == 0) return null;
-  return count == 1 ? tr('1 message de {who}', {'who': afterRideWho(r)}) : tr('{count} messages de {who}', {'count': count, 'who': afterRideWho(r)});
+  final who = afterRideWho(r);
+  return withElision(count == 1 ? tr('1 message de {who}', {'who': who}) : tr('{count} messages de {who}', {'count': count, 'who': who}), who);
 }
 
 Future<void> openAfterRide(BuildContext context, LoginFlow login, AfterRideView ride) =>
@@ -47,10 +48,10 @@ class _AfterRideBarState extends State<AfterRideBar> with WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
   }
 
-  /// Opened from the notification: the bar is there at once.
+  /// Opened from the notification: the bar is there at once, and nothing rings a second time.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _rides.read();
+    if (state == AppLifecycleState.resumed) _rides.back();
   }
 
   void _changed() { if (mounted) setState(() {}); }

@@ -895,8 +895,11 @@ class AdmissionReviewMySqlVerificationTest {
         assertNull(rides.ride(driver.token, client, ride.reservationId()).driverPosition(), "the driver gets no position");
         var finished = rides.driverAction(driver.token, client, ride.reservationId(), "finish", null);
         assertEquals("finished", finished.state());
+        // Thirty minutes after the ride (founder, 30 December 2026) nobody writes any more; before, see AfterRideContactMySqlVerificationTest.
+        jdbc.update("UPDATE ride_reservation SET ended_at=ended_at - INTERVAL 30 MINUTE WHERE gate_hash=? AND id=?", gate, rid.toString());
         assertEquals(com.waka.identity.files.FileException.Code.NOT_EDITABLE,
-                chatRefused.apply(() -> chat.send(rider.token, client, rid, UUID.randomUUID(), "Merci")), "the ride is over: no more messages");
+                chatRefused.apply(() -> chat.send(rider.token, client, rid, UUID.randomUUID(), "Merci")), "the thirty minutes are over: no more messages");
+        jdbc.update("UPDATE ride_reservation SET ended_at=ended_at + INTERVAL 30 MINUTE WHERE gate_hash=? AND id=?", gate, rid.toString());
         assertEquals(13, chat.messages(rider.token, client, rid).size(), "still readable by the two, for a dispute");
 
         // « Écran de lecture » (founder, 9 December 2026): support reads them only through a report on this ride, and every

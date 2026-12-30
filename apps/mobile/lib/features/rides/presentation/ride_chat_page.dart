@@ -87,16 +87,21 @@ class _RideChatPageState extends State<RideChatPage> {
   /// The 30 minutes after the ride, as the server gives them; null during the ride and once they are over.
   late final _after = AfterRides.of(widget.login);
   AfterRideView? get _open => _after.ride(widget.rideId);
-  bool _afterRead = false;
-  /// The server alone closes the contact: a phone set to the wrong time changes nothing.
-  bool get _over => widget.after && _afterRead && _open == null;
+  /// The ride is over: opened so, or ended while this page was on the screen.
+  late bool _ended = widget.after;
+  late final int _from = _after.readings;
+  /// The server alone closes the contact, once it has answered: a phone set to the wrong time changes nothing.
+  bool get _over => _ended && _open == null && _after.readings > _from;
   /// The answer to the last ring, and the key of one whose answer was lost: it rings once.
   String? _ringText, _ringKey, _reported;
   bool _ringRefused = false;
+  /// What was said of the last ring holds until it may ring again.
+  Timer? _ringSaid;
 
   @override
   void initState() {
     super.initState();
+    _from;
     _after.addListener(_afterChanged);
     if (widget.after) _readAfter();
     _refresh();
@@ -109,6 +114,7 @@ class _RideChatPageState extends State<RideChatPage> {
   void dispose() {
     _after.removeListener(_afterChanged);
     _live?.stop();
+    _ringSaid?.cancel();
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -122,6 +128,7 @@ class _RideChatPageState extends State<RideChatPage> {
 
   void _afterChanged() {
     if (!mounted) return;
+    if (_open != null) _ended = true;
     _after.seen(widget.rideId);
     setState(() {});
   }
@@ -131,9 +138,11 @@ class _RideChatPageState extends State<RideChatPage> {
       final (session, client) = _context();
       final list = await _gateway.rideMessages(session, client, widget.rideId);
       if (!mounted) return Reading.answered;
-      final grew = list.length != _messages.length;
+      final grew = list.length != _messages.length, answered = list.skip(_messages.length).any((m) => !m.mine);
       setState(() { _messages = list; _read = true; _unread = false; });
       widget.onSeen?.call(list.where((m) => !m.mine).length);
+      // Somebody answered: the ring did its work.
+      if (answered) _ringOver();
       if (grew) _toEnd();
       return Reading.answered;
     } on PhotoProblem catch (problem) {
@@ -145,9 +154,13 @@ class _RideChatPageState extends State<RideChatPage> {
 
   /// Then [_after] reads it again by itself, as long as the contact is open.
   Future<void> _readAfter() async {
-    if (await _after.read() != Reading.answered || !mounted) return;
-    _afterRead = true;
+    await _after.read();
     _afterChanged();
+  }
+
+  void _ringOver() {
+    _ringSaid?.cancel();
+    if (mounted && _ringText != null) setState(() => _ringText = null);
   }
 
   /// Said to the minute, rounded up: never refused at the time that was read here.
@@ -163,10 +176,12 @@ class _RideChatPageState extends State<RideChatPage> {
       if (!mounted) return;
       setState(() {
         _ringRefused = !ring.phoneReady;
-        _ringText = !ring.phoneReady ? tr('Ce téléphone n’accepte pas les sonneries : ton chauffeur verra ton appel en ouvrant Ouimoon. Écris aussi un message.')
-            : ring.next == null ? tr('Ça sonne. C’était la dernière fois : écris aussi un message.')
-            : tr('Ça sonne. Sans réponse, tu pourras refaire sonner à {time}.', {'time': _minute(ring.next!)});
+        _ringText = !ring.phoneReady ? tr('Le téléphone de ton chauffeur n’accepte pas les sonneries. Ton appel s’affichera à la prochaine ouverture de Ouimoon : écris aussi un message.')
+            : ring.next == null ? tr('Sonnerie envoyée. C’était la dernière fois : écris aussi un message.')
+            : tr('Sonnerie envoyée. Sans réponse, tu pourras refaire sonner à {time}.', {'time': _minute(ring.next!)});
       });
+      _ringSaid?.cancel();
+      if (ring.next case final next?) _ringSaid = Timer(next.difference(ring.at), _ringOver);
     } on PhotoProblem catch (problem) {
       if (problem.failure != PhotoFailure.uncertain) _ringKey = null;
       if (!mounted) return;
@@ -201,10 +216,11 @@ class _RideChatPageState extends State<RideChatPage> {
     try {
       await action();
       await _refresh();
-      if (widget.after) await _readAfter();
+      if (_ended) await _readAfter();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _message = widget.after && problem.code == 'NOT_EDITABLE' ? null : rideChatMessage(problem));
-      if (widget.after && problem.code == 'NOT_EDITABLE') await _readAfter();
+      // Closed meanwhile: the page says it by itself as soon as the server has answered.
+      if (problem.code == 'NOT_EDITABLE') await _readAfter();
+      if (mounted) setState(() => _message = _over ? null : rideChatMessage(problem));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -246,7 +262,7 @@ class _RideChatPageState extends State<RideChatPage> {
   Widget _afterCard(ThemeData theme, AfterRideView open, bool typing) {
     final scheme = theme.colorScheme, next = open.nextRingAt;
     final help = next == null ? open.ringsLeft == 0 ? tr('Tu as fait sonner 3 fois. Sans réponse, l’assistance peut t’aider.') : tr('Il est trop tard pour faire sonner : écris un message.')
-        : tr('S’il ne voit pas ton message, fais sonner : 3\u00a0fois au plus.');
+        : tr('Sans réponse à ton message, fais sonner : 3\u00a0fois au plus.');
     final said = _ringText;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Row(children: [
@@ -325,7 +341,7 @@ class _RideChatPageState extends State<RideChatPage> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final other = widget.otherName ?? (_client ? tr('Ton chauffeur') : tr('Ton client'));
-    final open = _open, after = widget.after || open != null, typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final open = _open, after = _ended || open != null, typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       appBar: AppBar(title: Text(other)),
       body: SafeArea(child: LayoutBuilder(builder: (context, room) => Column(children: [
@@ -350,7 +366,7 @@ class _RideChatPageState extends State<RideChatPage> {
           Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 4, ouimoonEdge, 0), child: Semantics(liveRegion: true,
               child: Text(_message!, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error)))),
         if (_over) Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 12, ouimoonEdge, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(tr('Les 30 minutes après la course sont passées : vous ne pouvez plus vous écrire.'), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+          Text(tr('Vous ne pouvez plus vous écrire : le contact direct dure 30 minutes au plus après la course.'), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
           _assistance(main: true),
         ])),
         if (!_over) SizedBox(height: 52, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge - 4),

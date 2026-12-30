@@ -215,6 +215,53 @@ class IncidentContextMySqlVerificationTest {
         assertThrows(RuntimeException.class, () -> contexts.context(paul.token, client, assistance.adminToken, own.alertId()));
     }
 
+    /** Founder, 30 December 2026 (« Montrer le compte »): the « Non » of thirty days, and those closed without action. */
+    @Test void theAgentSeesHowOftenThisClientSaidNo() {
+        Staff assistance = assistance();
+        Person marie = signUp(MARIE), paul = signUp(PAUL);
+        UUID current = ride(marie.account, paul.account, "boarded", null);
+        UUID report = incidents.report(marie.token, client, UUID.randomUUID(), "ride", current, "safety", "Il m'a menacée.", null).incidentId();
+        Supplier<IncidentContexts.ArrivalAnswers> read = () -> contexts.arrivalAnswers(assistance.person.token, client, assistance.adminToken, report);
+        assertEquals(new IncidentContexts.ArrivalAnswers(report, 30, 0, 0), read.get());
+
+        answered(marie, paul, "no", Duration.ofDays(2), "no_action");
+        answered(marie, paul, "no", Duration.ofDays(3), "refund_review");
+        answered(marie, paul, "no", Duration.ofDays(29), null);
+        answered(marie, paul, "no", Duration.ofDays(31), "no_action");
+        answered(marie, paul, "yes", Duration.ofDays(4), null);
+        answered(paul, marie, "no", Duration.ofDays(1), "no_action");
+        assertEquals(new IncidentContexts.ArrivalAnswers(report, 30, 3, 1), read.get(), "hers, thirty days, « Oui » and other people's left out");
+        // Contested, then decided again: only the last word counts.
+        String first = jdbc.queryForObject("SELECT i.id FROM incident i JOIN incident_message m ON m.gate_hash=i.gate_hash AND m.incident_id=i.id WHERE i.gate_hash=? "
+                + "AND i.client_account_id=? AND m.decision='refund_review'", String.class, gate, marie.account.toString());
+        decision(UUID.fromString(first), assistance.person.account, "no_action", 2);
+        assertEquals(2, read.get().dismissed());
+
+        assertThrows(AdminException.class, () -> contexts.arrivalAnswers(paul.token, client, assistance.adminToken, report), "not the driver");
+        UUID own = incidents.report(paul.token, client, UUID.randomUUID(), "ride", ride(assistance.person.account, paul.account, "boarded", null), "behaviour", "Client en retard.", null).incidentId();
+        refused(AdminException.Code.NOT_FOUND, () -> contexts.arrivalAnswers(assistance.person.token, client, assistance.adminToken, own));
+        assertEquals(List.of("ARRIVAL_ANSWERS:DENIED"), readings(assistance, own));
+        refused(AdminException.Code.NOT_FOUND, () -> contexts.arrivalAnswers(assistance.person.token, client, assistance.adminToken, UUID.randomUUID()));
+    }
+
+    /** A finished ride whose client answered; {@code decided}: the last word of the report her « Non » opened, null while it is open. */
+    private void answered(Person rider, Person driver, String answer, Duration ago, String decided) {
+        Instant end = now().minus(ago);
+        UUID ride = ride(rider.account, driver.account, "finished", end), incident = UUID.randomUUID();
+        jdbc.update("UPDATE ride_reservation SET arrival_asked_at=?,arrival_answer=?,arrival_answered_at=? WHERE gate_hash=? AND id=?", sql(end), answer, sql(end.plusSeconds(60)),
+                gate, ride.toString());
+        if (answer.equals("yes")) return;
+        jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,ride_reservation_id,reporter_account_id,reporter_role,client_account_id,driver_account_id,category,state,version,"
+                + "created_at,updated_at) VALUES (?,?,'ride',?,?,'client',?,?,'payment',?,1,?,?)", gate, incident.toString(), ride.toString(), rider.account.toString(),
+                rider.account.toString(), driver.account.toString(), decided == null ? "open" : "decided", sql(end), sql(end));
+        if (decided != null) decision(incident, founder.person.account, decided, 1);
+    }
+    private void decision(UUID incident, UUID agent, String decision, int position) {
+        jdbc.update("INSERT INTO incident_message (gate_hash,id,incident_id,author_account_id,author_role,kind,decision,reason_code,key_id,request_mac,payload_mac,created_at,position) "
+                + "VALUES (?,?,?,?,'assistance','decision',?,'INSUFFICIENT_EVIDENCE','cle-locale',?,?,?,?)", gate, UUID.randomUUID().toString(), incident.toString(), agent.toString(),
+                decision, mac(), mac(), sql(now()), position);
+    }
+
     private void refused(AdminException.Code code, Supplier<?> operation) {
         assertEquals(code, assertThrows(AdminException.class, operation::get).code());
     }
