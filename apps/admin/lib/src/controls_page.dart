@@ -497,6 +497,7 @@ class _ControlsPageState extends State<ControlsPage> {
         if (next != null && !next.usable) Padding(padding: const EdgeInsets.only(top: 12), child: Text(
             tooHighWords(name, next),
             style: text.titleSmall?.copyWith(color: AdminColors.red))),
+        if (silent) Padding(padding: const EdgeInsets.only(top: 12), child: Text(watched, style: text.titleSmall?.copyWith(color: AdminColors.amber))),
       ] else Text(watched, style: silent || !rates.listed && !rates.compared ? text.titleSmall?.copyWith(color: AdminColors.amber) : small),
       if (unsaid) Padding(padding: const EdgeInsets.only(top: 6), child: Text(
           '$name ne dit plus ce qu’il prend sur chaque opération, depuis le ${doualaMoment(fees)}, heure de Douala.',

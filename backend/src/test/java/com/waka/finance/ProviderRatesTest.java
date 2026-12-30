@@ -98,6 +98,8 @@ class ProviderRatesTest {
         // A tier that begins inside another one, and two that touch: the fixed part is never forgotten.
         assertEquals(new In(3_000, 100, 2_000), ProviderRates.in(List.of(new Tier(0, 200_000, 3_000, 0, 0), new Tier(2_001, 5_000_000, 3_000, 100, 0))));
         assertEquals(new In(3_000, 100, 2_000), ProviderRates.in(List.of(new Tier(0, 2_000, 3_000, 0, 0), new Tier(2_000, 5_000_000, 3_000, 100, 0))));
+        // Two that begin at nothing: from the first franc, and still a line that can be written.
+        assertEquals(new In(3_000, 100, 0), ProviderRates.in(List.of(new Tier(0, 2_000, 3_000, 0, 0), new Tier(0, 5_000_000, 3_000, 100, 0))));
         assertEquals(new In(3_000, 100, 0), ProviderRates.in(List.of(new Tier(100, 2_000, 3_000, 100, 0), new Tier(2_001, 5_000_000, 3_000, 0, 0))));
         // A hole in the tiers says nothing sure: not read at all.
         assertNull(ProviderRates.in(List.of(new Tier(0, 1_000, 3_000, 0, 0), new Tier(5_000, 5_000_000, 3_000, 0, 0))));

@@ -420,6 +420,75 @@ class ProviderRatesMySqlVerificationTest {
         assertEquals(900, view(founder).get("notice").get("takenXaf").asInt());
     }
 
+    /** A fixed part he accepted on a small sum never excuses a real rise on a large one; and a gain never hides a loss. */
+    @Test void whatHeAcceptedOnASmallSumExcusesNothingOnALargeOne() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        watch.run();
+        clock.advance(3_600);
+        operation(person, false, "cm.orange", 2_000, 254L);
+        assertEquals(1, watch.run().opened());
+        expect(as(founder, kept(UUID.randomUUID(), view(founder).get("notice").get("id").asString())), 200, null);
+        clock.advance(3_600);
+        operation(person, false, "cm.orange", 10_000, 470L);
+        assertEquals(0, watch.run().opened(), "the same 100 F");
+        clock.advance(3_600);
+        operation(person, false, "cm.orange", 10_000, 670L);
+        assertEquals(1, watch.run().opened(), "300 F are more than what he accepted");
+        expect(as(founder, kept(UUID.randomUUID(), view(founder).get("notice").get("id").asString())), 200, null);
+        saspay.exact = true;
+        clock.advance(3_600);
+        operation(person, false, "cm.mtn", 10_000, 300L);
+        assertEquals(1, watch.run().opened(), "in his favour");
+        clock.advance(3_600);
+        operation(person, false, "cm.mtn", 10_000, 420L);
+        assertEquals(1, watch.run().opened(), "a loss, while the gain still waits");
+        assertEquals(420, view(founder).get("notice").get("takenXaf").asInt());
+    }
+
+    /** Its withdrawals no longer say their fee, its payments still do: that silence is not hidden by the others. */
+    @Test void withdrawalsThatNoLongerSayTheirFeeAreASilenceEvenWhenPaymentsDo() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        int before = mailbox.size();
+        for (int i = 0; i < 26; i++) {
+            operation(person, true, "cm.mtn", 3_000, 190L);
+            if (i % 5 == 0) operation(person, false, "cm.mtn", 10_000, null);
+            watch.run();
+            clock.advance(3_600);
+        }
+        founder = again(founder);
+        assertFalse(view(founder).get("feesSilentSince").isNull());
+        assertEquals(1, mailbox.since(before).size());
+        operation(person, false, "cm.mtn", 10_000, 370L);
+        watch.run();
+        assertTrue(view(founder).get("feesSilentSince").isNull());
+    }
+
+    /** The first hour: the list was read once and says what is already counted. Rates written by hand are not contradicted by it. */
+    @Test void aListReadOnceThatSaysWhatIsCountedIsKnown() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        int before = mailbox.size();
+        watch.run();
+        clock.advance(60);
+        expect(change(founder, UUID.randomUUID(), asks(seen(founder), "3000+100>2000 3000+100>2000 2700+100 3700+100")), 200, null);
+        for (int i = 0; i < 3; i++) { clock.advance(3_600); assertEquals(0, watch.run().opened()); }
+        assertTrue(view(founder).get("notice").isNull());
+        assertEquals(before, mailbox.size());
+    }
+
+    /** Small payments win and large ones lose: both are said, the loss first. */
+    @Test void aGainOnSmallSumsNeverHidesALossOnLargeOnes() throws Exception {
+        staff(signUp(FOUNDER));
+        int before = mailbox.size();
+        saspay.rates = ProviderRates.parse("3500+50>2000 3500+50>2000 2700+100 2700+100");
+        for (int i = 0; i < 2; i++) { watch.run(); clock.advance(3_600); }
+        String loss = "Sur un paiement de 1 000 F par MTN, SasPay prend 35 F au lieu de 30 F : 5 F de perdus pour toi.", gain = "Sur un paiement de 3 000 F par MTN, SasPay prend 155 F au lieu de 190 F : 35 F de gagnés pour toi.";
+        String text = mailbox.since(before).getFirst().text().replace('\u00a0', ' ');
+        assertTrue(text.contains(loss) && text.contains(gain), text);
+        assertTrue(jdbc.queryForObject("SELECT summary FROM provider_rates_notice WHERE gate_hash=? AND state='open'", String.class, gate).replace('\u00a0', ' ').startsWith(loss + " " + gain));
+    }
+
     /** Several tiers are counted as the dearest: a sum that costs less than that is no news, one that costs more is. */
     @Test void aCheaperTierOfTheListRaisesNothing() throws Exception {
         Staff founder = staff(signUp(FOUNDER));
@@ -470,12 +539,18 @@ class ProviderRatesMySqlVerificationTest {
         clock.advance(3_600);
         operation(person, false, "cm.orange", 10_000, 380L);
         operation(person, true, "cm.mtn", 3_000, 400L);
-        assertEquals(0, watch.run().opened(), "the same one, and another subject: one question at a time");
+        operation(person, true, "cm.orange", 1_000, 45L);
+        assertEquals(1, watch.run().opened(), "the same one and a small one wait; 210 F lost on something else do not");
+        assertEquals(List.of(true, 400), List.of(view(founder).get("notice").get("incoming").asBoolean(), view(founder).get("notice").get("takenXaf").asInt()));
+        clock.advance(3_600);
+        operation(person, false, "cm.orange", 10_000, 380L);
+        operation(person, true, "cm.mtn", 3_000, 400L);
+        assertEquals(0, watch.run().opened(), "one question at a time, and never back and forth");
         clock.advance(3_600);
         operation(person, false, "cm.orange", 10_000, 870L);
         assertEquals(1, watch.run().opened());
         assertEquals(870, view(founder).get("notice").get("takenXaf").asInt());
-        assertEquals(2, mailbox.since(before).size());
+        assertEquals(3, mailbox.since(before).size());
         assertNotEquals(small, seen(founder));
         expect(change(founder, UUID.randomUUID(), asks(small, "3000+100>2000 3000+100>2000 2700+100 2800+100")), 409, "PRICES_CHANGED", "an answer to what is no longer on the screen");
         assertEquals(1, count("SELECT COUNT(*) FROM provider_rates_notice WHERE gate_hash=? AND state='open'"));
@@ -581,11 +656,11 @@ class ProviderRatesMySqlVerificationTest {
         var round = watch.run();
         assertEquals(List.of(1, true), List.of(round.opened(), round.told()));
         JsonNode notice = view(founder).get("notice");
-        assertEquals(List.of("payment", false, "cm.orange", 10_000, 370, 470), List.of(notice.get("source").asString(), notice.get("incoming").asBoolean(), notice.get("method").asString(),
+        assertEquals(List.of("payment", false, "cm.orange", 20_000, 640, 890), List.of(notice.get("source").asString(), notice.get("incoming").asBoolean(), notice.get("method").asString(),
                 notice.get("amountXaf").asInt(), notice.get("expectedXaf").asInt(), notice.get("takenXaf").asInt()));
         assertTrue(notice.get("rates").isNull());
         String text = mailbox.since(before).getFirst().text().replace('\u00a0', ' ');
-        assertTrue(text.contains("470 F sur un retrait de 10 000 F par Orange, au lieu de 370 F."), text);
+        assertTrue(text.contains("890 F sur un retrait de 20 000 F par Orange, au lieu de 640 F."), text);
         assertEquals(1, mailbox.since(before).size());
 
         // He writes the new rates: the question is answered, and the operations of before are not looked at again.

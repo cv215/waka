@@ -99,7 +99,10 @@ public final class ProviderRatesAdmin {
             boolean same = asked.equals(counted.rates());
             if (same && open == null) return FounderControls.Step.NOTHING;
             return FounderControls.Step.of(provider + ":" + (same ? "kept" : asked.code()), same ? "PROVIDER_RATES_KEPT" : "PROVIDER_RATES_APPLIED", "provider_rates", provider, "FOUNDER_CHOICE", () -> {
-                if (!same) RatesInForce.apply(jdbc, gate, provider, asked, ProviderRateWatch.heard(jdbc, gate, provider).known(), now, actor);
+                var heard = ProviderRateWatch.heard(jdbc, gate, provider);
+                // A list read once is known all the same when it says what was already counted here.
+                String known = heard.known() == null && counted.rates().code().equals(heard.rates()) ? heard.rates() : heard.known();
+                if (!same) RatesInForce.apply(jdbc, gate, provider, asked, known, now, actor);
                 ProviderRateWatch.answered(jdbc, gate, provider, asked, !same, now, actor);
             });
         });
