@@ -79,7 +79,7 @@ class ReferralMySqlVerificationTest {
     @AfterEach void cleanOnlyRandomNamespaces() {
         try {
             if (jdbc != null && gate != null) {
-                for (String table : List.of("referral_attempt", "referral_link", "referral_code", "identity_session",
+                for (String table : List.of("sponsor_question", "referral_attempt", "referral_link", "referral_code", "identity_session",
                         "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -155,6 +155,24 @@ class ReferralMySqlVerificationTest {
         Login again = login(contact);
         assertEquals(ReferralException.Code.CODE_NOT_RECOGNIZED, failure(() -> referrals.attach(again.token, client, unknownCode(firstCode))),
                 "after 24 hours the counter starts again");
+    }
+
+    /** K109 (founder, 30 December 2026): asked again until refused or put off at the first ride; open until a code is kept. */
+    @Test void theSponsorIsAskedForUntilAnAnswerAndTheTabStaysOpenUntilACode() {
+        Login referrer = login(contact);
+        String code = referrers(referrer).referralCode();
+        clock.advance(61);
+        Login referred = login(otherContact);
+        assertEquals(new PersistentReferralService.InvitationView(true, true), referrals.invitation(referred.token, client));
+        assertEquals(new PersistentReferralService.InvitationView(true, false), referrals.answerInvitation(referred.token, client, "LATER"),
+                "never asked twice, but the tab stays");
+        assertEquals(new PersistentReferralService.InvitationView(true, false), referrals.answerInvitation(referred.token, client, "NONE"));
+        assertEquals("LATER", jdbc.queryForObject("SELECT answer FROM sponsor_question WHERE gate_hash=? AND account_id=?", String.class,
+                gate, referred.account.toString()), "the first answer stays");
+        assertEquals(new PersistentReferralService.InvitationView(true, true), referrals.invitation(referrer.token, client), "each account for itself");
+        referrals.attach(referred.token, client, code);
+        assertEquals(new PersistentReferralService.InvitationView(false, false), referrals.invitation(referred.token, client), "closed for good");
+        assertEquals(ReferralException.Code.INVALID_REQUEST, failure(() -> referrals.answerInvitation(referred.token, client, "YES")));
     }
 
     @Test void codesUseTheUnambiguousAlphabet() {

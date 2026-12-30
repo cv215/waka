@@ -42,6 +42,7 @@ import '../../../core/platform/alert.dart' as platform_alert;
 import '../../../core/platform/stay_online.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/outcome_line.dart';
+import '../../referrals/presentation/sponsor_code.dart';
 import '../../../core/presentation/boarding_qr.dart';
 
 // The maps-app links live in their own file; exported so the screens that import this page still see them.
@@ -785,6 +786,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
       setState(() => _message = tr('Choisis ta direction dans la liste qui s’affiche, ou efface-la.'));
       return;
     }
+    // The sponsor's code, before the driver's first ride only (founder, 30 December 2026).
+    if (!await sponsorCodeFirst(context, widget.login, next: tr('Tu passes en ligne juste après.'))) return;
     await _sendPresence(true);
     if (_online) _startTimers();
     // Rides found again on opening: back online, the map goes straight to navigation.

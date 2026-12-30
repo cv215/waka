@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
@@ -11,6 +12,7 @@ import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
+import 'package:waka_mobile/features/identity/data/referral_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
@@ -221,11 +223,24 @@ Future<void> Function(WidgetTester) _googleThen(MapChoice next) {
 /// The map of these tests, for the other files that open the page.
 RideMapBuilder get fakeRideMap => _fakeMap;
 
+/// K109: the sponsor's code is asked for, as for somebody whose first ride it is.
+mixin _SponsorAsked implements SponsorInvitationGateway {
+  final sponsorAnswers = <String>[];
+  @override
+  Future<SponsorInvitation> sponsorInvitation(LoginSession s, String client) async => const SponsorInvitation(open: true, ask: true);
+  @override
+  Future<void> answerSponsorInvitation(LoginSession s, String client, String answer) async => sponsorAnswers.add(answer);
+}
+
+class _NewClient extends RideFixture with _SponsorAsked {
+  _NewClient(super.session);
+}
+
 /// [size]: the screen in logical pixels. [inShell]: inside the home with its floating tabs, which stay shown (the
 /// worst case for what the page draws at the bottom). [settleAfter]: false while a bar keeps running (a search).
 Future<(LoginFlow, RideFixture)> _open(WidgetTester tester, {void Function(RideFixture)? before,
     RidePoint? gps = const RidePoint(3.8667, 11.5167), Duration? pollEvery, Size size = const Size(900, 2600),
-    bool inShell = false, bool settleAfter = true, ThemeData? theme}) async {
+    bool inShell = false, bool settleAfter = true, ThemeData? theme, bool newClient = false}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -233,7 +248,7 @@ Future<(LoginFlow, RideFixture)> _open(WidgetTester tester, {void Function(RideF
     final session = fixture.grant();
     final store = fixture.MemoryStore();
     await store.write(LoginSnapshot(randomLoginId(), session: session));
-    final gateway = RideFixture(session);
+    final RideFixture gateway = newClient ? _NewClient(session) : RideFixture(session);
     before?.call(gateway);
     final login = LoginFlow(gateway, store);
     await login.initialize();
@@ -491,6 +506,30 @@ void main() {
     expect(find.textContaining('vient'), findsNothing);
     expect(find.textContaining('3 min'), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('première course : « Commander » demande d’abord le code du parrain, puis cherche un chauffeur', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final (_, server) = await _open(tester, newClient: true, pollEvery: const Duration(seconds: 1));
+    await tester.tap(find.text('Où vas-tu\u00a0?'));
+    await settle(tester);
+    await _type(tester, 'champ-arrivee', 'Bast');
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+    await settle(tester);
+    expect(find.text('Tu as un code de parrainage\u00a0?'), findsNothing, reason: 'looking at the prices asks nothing');
+    server.searchState = 'searching';
+    await tester.tap(find.text('Commander · 370\u00a0F'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Tu as un code de parrainage\u00a0?'), findsOneWidget);
+    expect(server.rideCalls.where((c) => c.startsWith('search')), isEmpty);
+    await tester.tap(find.text('Plus tard'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('Recherche d’un chauffeur…'), findsOneWidget);
+    expect((server as _NewClient).sponsorAnswers, ['LATER']);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('accueil sans carte, comme Uber ; la recherche s’ouvre ; une destination donne Partagé et VIP ; commander et payer', (tester) async {

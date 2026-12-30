@@ -52,6 +52,8 @@ class HelpPage extends StatelessWidget {
   ];
 
   static List<(String, String)> get _account => [
+    (tr('Où mettre le code de mon parrain ?'),
+        tr('Dans Compte, touche « Code de mon parrain », avant ta première course ou ton premier voyage. Une fois le code enregistré, ou la première course ou le premier voyage payé, cette ligne disparaît : le parrain ne peut plus être ajouté ni changé.')),
     (tr('J’ai oublié mon mot de passe'),
         tr('À la connexion, touche « Mot de passe oublié ? » : un code arrive par e-mail. Regarde aussi dans les courriers indésirables.')),
     (tr('Supprimer mon compte'), tr('Dans Compte, touche « Mes données », puis « Supprimer mon compte ».')),
@@ -95,6 +97,8 @@ class HelpPage extends StatelessWidget {
       body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
         children: [
+          row(Icons.play_circle_outline, tr('Comment ça marche, en vidéo'), () => showLegalPage(context, LegalPage.videos)),
+          const SizedBox(height: 4),
           questions(appVariant == AppVariant.driver ? _driver : _passenger),
           title(tr('Tu n’as pas trouvé ?')),
           Text(tr('Écris-nous : l’assistance lit chaque message.'), style: theme.textTheme.bodyMedium),

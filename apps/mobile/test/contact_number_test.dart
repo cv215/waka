@@ -336,6 +336,8 @@ void main() {
         expect(_title, findsNothing);
         expect(_question, findsOneWidget);
         await _tap(tester, find.text('Passer'));
+        // Then the referrer's code (K109), which can wait too.
+        await _tap(tester, find.text('Plus tard'));
         expect(_home, findsOneWidget);
 
         server.refusal = null;

@@ -147,6 +147,16 @@ try {
             }
             Write-Host ('Images des voitures : ' + $carCount + ' fichiers.')
         } else { Write-Host 'Information : images des voitures absentes de ce poste ; l application dessinera la voiture.' }
+        # Founder, 30 December 2026: one short video per feature, for comment-ca-marche.html. Kept out of Git; only the names
+        # the page can ask for are copied. A video the page names and this computer does not have stops the build.
+        $featureVideos = Join-Path $PrivateRoot 'videos-fonctions'
+        $page = Get-Content -LiteralPath (Join-Path $output 'web\comment-ca-marche.html') -Raw -Encoding UTF8
+        $videoDir = New-Item -ItemType Directory -Force -Path (Join-Path $output 'web\videos')
+        foreach ($name in ([regex]::Matches($page, 'videos/([a-z0-9]+(?:-[a-z0-9]+)*\.(?:mp4|webp))') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)) {
+            $video = Join-Path $featureVideos $name
+            if (-not (Test-Path -LiteralPath $video)) { throw ('Video absente de ce poste : ' + $name) }
+            Copy-Item -LiteralPath $video -Destination $videoDir.FullName
+        }
         # Browser map key (public by design, limited to the domain in the Google console), as the local relay serves it.
         # A key of its own for the web when saved (tools/save-google-web-map-key.ps1): Google allows one restriction kind per key.
         $webMapKey = Join-Path $secrets 'WAKA_GOOGLE_WEB_MAP_KEY.dpapi'

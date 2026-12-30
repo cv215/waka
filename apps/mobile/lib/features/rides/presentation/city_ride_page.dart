@@ -61,6 +61,7 @@ import 'road_signs.dart';
 import 'way_left.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/outcome_line.dart';
+import '../../referrals/presentation/sponsor_code.dart';
 import 'car_pictures.dart';
 import '../../../core/presentation/boarding_qr.dart';
 import '../application/maps_setting.dart';
@@ -698,7 +699,10 @@ class _CityRidePageState extends State<CityRidePage> {
   Future<void> _order({bool fresh = false}) {
     // On this touch, before anything is awaited: Safari on iPhone then lets the arrival ringtone sound later.
     widget.prepareRingtone();
-    return _run(() => _startSearch(fresh));
+    return _run(() async {
+      // The sponsor's code, before the first ride only (founder, 30 December 2026).
+      if (await sponsorCodeFirst(context, widget.login, next: tr('Ta commande continue juste après.'))) await _startSearch(fresh);
+    });
   }
 
   Future<void> _startSearch(bool fresh) async {

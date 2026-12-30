@@ -8,7 +8,10 @@ import '../../rides/presentation/navigation_links.dart';
 /// The site's own pages, the same for the apps and the website.
 enum LegalPage {
   terms('/conditions.html'),
-  privacy('/confidentialite.html');
+  privacy('/confidentialite.html'),
+  /// One short video per feature (founder, 30 December 2026: « Aussi dans l’application »). Added to the website without a
+  /// new version of the app.
+  videos('/comment-ca-marche.html');
 
   const LegalPage(this.path);
   final String path;

@@ -69,6 +69,23 @@ class ReferralView {
   }
 }
 
+/// K109 (founder, 30 December 2026). [open]: a sponsor's code can still be given: none kept, no paid ride yet. [ask]: open,
+/// and the person never said « Je n’ai pas de code », nor « Plus tard » at the first ride.
+class SponsorInvitation {
+  const SponsorInvitation({required this.open, required this.ask});
+  final bool open, ask;
+
+  static SponsorInvitation parse(Object? value) {
+    try {
+      final m = _exact(value, {'open', 'ask'});
+      if (m['open'] is! bool || m['ask'] is! bool || (m['ask'] as bool && !(m['open'] as bool))) throw const FormatException();
+      return SponsorInvitation(open: m['open'] as bool, ask: m['ask'] as bool);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
 /// Answer to an attachment; [created] is false when the same attachment was found again.
 class LinkageView {
   const LinkageView(this.attachedAt, this.created);

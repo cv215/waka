@@ -110,7 +110,7 @@ class AccountDeletionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
                 for (String table : List.of("platform_setting", "contact_number", "driver_order_notice", "driver_file_reminder", "car_paper_reminder", "driver_piece_review", "vehicle_photo", "activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
-                        "push_device", "notification_preference", "identity_nickname", "commercial_link", "commercial", "account_welcome", "voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
+                        "push_device", "notification_preference", "identity_nickname", "commercial_link", "commercial", "account_welcome", "sponsor_question", "voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
                         "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_policy", "subscription_period", "account_deletion",
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
@@ -170,6 +170,7 @@ class AccountDeletionMySqlVerificationTest {
 
         // K92: how the person heard about Ouimoon goes at the closing itself, not a month later.
         jdbc.update("INSERT INTO account_welcome (gate_hash,account_id,source,answered_at) VALUES (?,?,'FRIEND',?)", gate, account, agreedAt);
+        jdbc.update("INSERT INTO sponsor_question (gate_hash,account_id,answer,answered_at) VALUES (?,?,'LATER',?)", gate, account, agreedAt);
 
         // The code goes to the account's own address.
         UUID codeId = emails.startDeletion(paul.token, client);
@@ -190,6 +191,7 @@ class AccountDeletionMySqlVerificationTest {
         var closing = emails.confirmDeletion(paul.token, client, codeId, code, 1_900);
         assertEquals(closedAt.plus(AccountDeletions.DELAY), closing.dueAt());
         assertEquals("CLOSING", status(paul.account));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sponsor_question WHERE gate_hash=? AND account_id=?", Integer.class, gate, account));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM account_welcome WHERE gate_hash=? AND account_id=?", Integer.class, gate, account));
         assertEquals(PAUL, mailbox.last().to());
         assertTrue(mailbox.last().subject().startsWith("Ton compte Ouimoon sera supprimé le"), "the address learns the date and how to cancel");
@@ -238,6 +240,7 @@ class AccountDeletionMySqlVerificationTest {
         // K92: how the person heard about Ouimoon goes; the commercial who signed him up keeps his count, without a name.
         String commercial = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO account_welcome (gate_hash,account_id,source,answered_at) VALUES (?,?,'FRIEND',?)", gate, account, declaredAt);
+        jdbc.update("INSERT INTO sponsor_question (gate_hash,account_id,answer,answered_at) VALUES (?,?,'LATER',?)", gate, account, declaredAt);
         jdbc.update("INSERT INTO commercial (gate_hash,id,key_id,name_cipher,city,code,active,created_by,created_at,updated_at) VALUES (?,?,'test-key',?,'DOUALA','ABCDEF',1,?,?,?)",
                 gate, commercial, new byte[] { 1, 2, 3 }, account, declaredAt, declaredAt);
         jdbc.update("INSERT INTO commercial_link (gate_hash,account_id,commercial_id,linked_at) VALUES (?,?,?,?)", gate, account, commercial, declaredAt);
@@ -245,6 +248,7 @@ class AccountDeletionMySqlVerificationTest {
         assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM identity_nickname WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
                 "no nickname remains");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sponsor_question WHERE gate_hash=? AND account_id=?", Integer.class, gate, account));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM account_welcome WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
                 "nor how he heard about Ouimoon");
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM commercial_link WHERE gate_hash=? AND account_id=?", Integer.class, gate, account));

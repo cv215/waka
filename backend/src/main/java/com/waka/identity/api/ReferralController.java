@@ -49,6 +49,30 @@ public final class ReferralController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
+    /** K109: whether a sponsor's code can still be given, and whether to ask for it. */
+    @GetMapping(path = "/api/v1/me/referral-invitation", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentReferralService.InvitationView> invitation(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().invitation(token, client)));
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
+    /** Body {answer: NONE|LATER}; the first answer stays. */
+    @PostMapping(path = "/api/v1/me/referral-invitation", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentReferralService.InvitationView> answerInvitation(HttpServletRequest request) throws IOException {
+        String answer = LoginRequestReader.body(request, Set.of("answer")).get("answer");
+        if (!PersistentReferralService.INVITATION_ANSWERS.contains(answer)) throw LoginRequestReader.invalid();
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().answerInvitation(token, client, answer)));
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
     private PersistentReferralService service() {
         var service = services.getIfAvailable();
         if (service == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
