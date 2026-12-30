@@ -17,7 +17,9 @@ import 'navigation_test.dart' show SignUpGateway;
 /// Mirrors K109: open until a code is kept or a ride is paid; asked until an answer.
 class SponsorServer extends SignUpGateway implements ReferralGateway, SponsorInvitationGateway {
   static const sponsor = 'BCDFGH78';
-  bool open = true, answered = false, failing = false, silent = false;
+  bool open = true, answered = false, failing = false, silent = false, unsaid = false;
+  /// How long the server takes to keep a code.
+  Duration slow = Duration.zero;
   final calls = <String>[];
 
   @override
@@ -29,6 +31,7 @@ class SponsorServer extends SignUpGateway implements ReferralGateway, SponsorInv
   }
   @override
   Future<void> answerSponsorInvitation(LoginSession s, String client, String answer) async {
+    if (unsaid) throw const PhotoProblem(PhotoFailure.uncertain);
     calls.add(answer);
     answered = true;
   }
@@ -37,6 +40,7 @@ class SponsorServer extends SignUpGateway implements ReferralGateway, SponsorInv
   @override
   Future<LinkageView> attachReferrer(LoginSession s, String client, String code) async {
     calls.add('sponsor:$code');
+    if (slow > Duration.zero) await Future<void>.delayed(slow);
     if (code != sponsor) throw const PhotoProblem(PhotoFailure.codeNotRecognized);
     open = false;
     return LinkageView(DateTime.utc(2026, 12, 30), true);
@@ -63,7 +67,7 @@ Future<List<String>> _firstRide(WidgetTester tester, SponsorServer server, {Size
   addTearDown(tester.view.reset);
   final flow = login ?? await _signedIn(server), orders = <String>[];
   await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: Scaffold(body: Builder(builder: (context) => TextButton(
-      onPressed: () async => orders.add(await sponsorCodeFirst(context, flow) ? 'ordered' : 'kept back'), child: const Text('Commander'))))));
+      onPressed: () async => orders.add(await sponsorCodeFirst(context, flow, next: 'Ta commande continue juste après.') ? 'ordered' : 'kept back'), child: const Text('Commander'))))));
   return orders;
 }
 
@@ -88,6 +92,7 @@ void main() {
     await _tap(tester, 'Commander');
     expect(_title, findsOneWidget);
     expect(find.textContaining('dès que ta première course est payée'), findsOneWidget);
+    expect(find.textContaining('Ta commande continue juste après.'), findsOneWidget, reason: 'what the two buttons do is said');
     expect(orders, isEmpty);
     await tester.enterText(_field, 'abc');
     await _tap(tester, 'Enregistrer et continuer');
@@ -100,6 +105,61 @@ void main() {
     expect(_title, findsNothing);
     expect(orders, ['ordered']);
     expect(server.calls, ['read', 'sponsor:ZZZZZZZZ', 'sponsor:BCDFGH78']);
+    expect(find.text('Parrain enregistré.'), findsOneWidget, reason: 'the person sees that it is done');
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+
+  testWidgets('« Plus tard » et « Je n’ai pas de code » ne se ressemblent pas, et disent ce qu’ils font', (tester) async {
+    await _firstRide(tester, SponsorServer());
+    await _tap(tester, 'Commander');
+    expect(find.widgetWithText(OutlinedButton, 'Plus tard'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Je n’ai pas de code'), findsOneWidget);
+    expect(find.text('Tu le mettras toi-même dans Compte.'), findsOneWidget);
+    expect(find.text('On ne te le demandera plus.'), findsOneWidget);
+  });
+
+  testWidgets('premier voyage : la fenêtre parle du voyage, pas de la course', (tester) async {
+    final flow = await _signedIn(SponsorServer());
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: Scaffold(body: Builder(builder: (context) => TextButton(
+        onPressed: () => sponsorCodeFirst(context, flow, trip: true, next: 'Ta réservation continue juste après.'), child: const Text('Réserver'))))));
+    await _tap(tester, 'Réserver');
+    expect(find.textContaining('dès que ton premier voyage est payé'), findsOneWidget);
+  });
+
+  testWidgets('pendant l’enregistrement, rien d’autre ne se touche ; la fenêtre tirée vers le bas ne ferme pas l’écran', (tester) async {
+    final server = SponsorServer()..slow = const Duration(seconds: 3), orders = await _firstRide(tester, server);
+    await _tap(tester, 'Commander');
+    await tester.enterText(_field, SponsorServer.sponsor);
+    await tester.ensureVisible(find.text('Enregistrer et continuer'));
+    await tester.tap(find.text('Enregistrer et continuer'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Plus tard')).onPressed, isNull);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Je n’ai pas de code')).onPressed, isNull);
+    // Pulled down just before the answer: it is still sliding away when the code is kept.
+    await tester.pump(const Duration(milliseconds: 2710));
+    await tester.fling(_title, const Offset(0, 150), 900);
+    expect(orders, ['kept back'], reason: 'the window left before the answer');
+    expect(server.open, isTrue);
+    for (var i = 0; i < 12; i++) { await tester.pump(const Duration(milliseconds: 20)); }
+    await tester.pumpAndSettle();
+    await tester.pumpAndSettle(const Duration(seconds: 6));
+    expect(find.text('Commander'), findsOneWidget, reason: 'the page of the ride is still there');
+    expect(server.open, isFalse, reason: 'the code was kept all the same');
+    expect(orders, hasLength(1));
+  });
+
+  testWidgets('« Je n’ai pas de code » sans réseau : le serveur l’apprend à la course suivante', (tester) async {
+    final server = SponsorServer()..unsaid = true, orders = await _firstRide(tester, server);
+    await _tap(tester, 'Commander');
+    await _tap(tester, 'Je n’ai pas de code');
+    expect(orders, ['ordered']);
+    expect(server.calls, ['read']);
+    server.unsaid = false;
+    await _tap(tester, 'Commander');
+    expect(_title, findsNothing);
+    expect(server.calls, ['read', 'NONE']);
+    await _tap(tester, 'Commander');
+    expect(server.calls, ['read', 'NONE'], reason: 'once is enough');
   });
 
   for (final (label, answer) in [('Plus tard', 'LATER'), ('Je n’ai pas de code', 'NONE')]) {
@@ -163,7 +223,7 @@ void main() {
     final server = SponsorServer()..answered = true, login = await _signedIn(server);
     await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: AccountTab(login: login)));
     await tester.pumpAndSettle();
-    expect(find.text('À mettre avant ta première course'), findsOneWidget, reason: '« Plus tard » and « pas de code » keep the tab');
+    expect(find.text('À mettre avant ta première course ou ton premier voyage'), findsOneWidget, reason: '« Plus tard » and « pas de code » keep the tab');
     await _tap(tester, 'Code de mon parrain');
     expect(find.textContaining('tu ne paies rien de plus'), findsOneWidget);
     await tester.enterText(_field, SponsorServer.sponsor);

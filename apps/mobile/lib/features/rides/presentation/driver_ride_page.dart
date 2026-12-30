@@ -788,7 +788,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       return;
     }
     // The sponsor's code, before the driver's first ride only (founder, 30 December 2026).
-    if (!await sponsorCodeFirst(context, widget.login)) return;
+    if (!await sponsorCodeFirst(context, widget.login, next: tr('Tu passes en ligne juste après.'))) return;
     await _sendPresence(true);
     if (_online) _startTimers();
     // Rides found again on opening: back online, the map goes straight to navigation.

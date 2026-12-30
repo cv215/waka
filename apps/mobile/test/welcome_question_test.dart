@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
@@ -18,6 +19,7 @@ import 'navigation_test.dart' show SignUpGateway;
 /// Mirrors K92: one answer, one commercial, before the first sending.
 class WelcomeServer extends SignUpGateway implements WelcomeGateway, ReferralGateway, SponsorInvitationGateway {
   bool ask = true, codeOpen = true, failing = false;
+  SponsorInvitation invitation = const SponsorInvitation(open: true, ask: true);
   Duration delay = Duration.zero;
   String? commercial;
   final calls = <String>[];
@@ -46,7 +48,7 @@ class WelcomeServer extends SignUpGateway implements WelcomeGateway, ReferralGat
     return commercial = 'Emile M.';
   }
   @override
-  Future<SponsorInvitation> sponsorInvitation(LoginSession s, String client) async => const SponsorInvitation(open: true, ask: true);
+  Future<SponsorInvitation> sponsorInvitation(LoginSession s, String client) async => invitation;
   @override
   Future<void> answerSponsorInvitation(LoginSession s, String client, String answer) async {
     if (failing) throw const PhotoProblem(PhotoFailure.uncertain);
@@ -148,6 +150,25 @@ void main() {
     expect(_map, findsOneWidget);
   });
 
+  for (final (why, invitation) in [('déjà répondu', const SponsorInvitation(open: true, ask: false)), ('trop tard', const SponsorInvitation(open: false, ask: false))]) {
+    testWidgets('code $why : la question d’ouverture revient seule, jamais le code', (tester) async {
+      final server = await _signUp(tester, before: (s) => s.invitation = invitation);
+      await _tap(tester, find.text('Un proche'));
+      await _tap(tester, find.text('Continuer'));
+      expect(_codeTitle, findsNothing);
+      expect(server.calls, ['answer:FRIEND']);
+      expect(_map, findsOneWidget);
+    });
+  }
+
+  testWidgets('« Plus tard » et « Je n’ai pas de code » disent chacun ce qu’ils font', (tester) async {
+    await _signUp(tester);
+    await _toCode(tester);
+    expect(find.widgetWithText(OutlinedButton, 'Plus tard'), findsOneWidget);
+    expect(find.text('On te le redemande à ta première course.'), findsOneWidget);
+    expect(find.text('On ne te le demandera plus.'), findsOneWidget);
+  });
+
   testWidgets('la flèche revient à la question, la réponse gardée', (tester) async {
     await _signUp(tester);
     await _tap(tester, find.text('Un proche'));
@@ -176,6 +197,15 @@ void main() {
     await _signUp(tester, before: (s) => s.ask = false);
     expect(_question, findsNothing);
     expect(_map, findsOneWidget);
+  });
+
+  testWidgets('au code, l’étiquette de la case se lit en entier, même sur le plus petit écran', (tester) async {
+    await _signUp(tester, size: const Size(280, 653));
+    await _toCode(tester);
+    final label = find.descendant(of: find.byKey(const Key('invitation-code')), matching: find.text('Le code reçu'));
+    expect(label, findsOneWidget);
+    expect(tester.renderObject<RenderParagraph>(find.descendant(of: label, matching: find.byType(RichText))).didExceedMaxLines, isFalse);
+    expect(find.textContaining('ton parrain ou d’un commercial Ouimoon'), findsOneWidget, reason: 'both codes are still announced');
   });
 
   testWidgets('le code d’un commercial : son nom est montré, « Non » n’enregistre rien, « Oui » l’enregistre', (tester) async {

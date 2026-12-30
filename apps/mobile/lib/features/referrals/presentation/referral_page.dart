@@ -155,7 +155,7 @@ class _ReferralPageState extends State<ReferralPage> {
   /// WhatsApp opens with the message ready; the person chooses to whom it goes. It ends with the address: who receives it
   /// may not know Ouimoon yet.
   Future<void> _share(String code) async {
-    final link = Uri.https('wa.me', '/', {'text': tr('Rejoins Ouimoon avec mon code de parrainage : {code}. Mets-le avant ta première course, après ce n’est plus possible.', {'code': code}) + ' https://ouimoon.com'});
+    final link = Uri.https('wa.me', '/', {'text': '${tr('Rejoins Ouimoon avec mon code de parrainage : {code}. Mets-le avant ta première course ou ton premier voyage, après ce n’est plus possible.', {'code': code})} https://ouimoon.com'});
     final opened = await (widget.openLink ?? ((Uri l) => launchUrl(l, mode: LaunchMode.externalApplication)))(link);
     if (!opened && mounted) setState(() => _message = tr('WhatsApp n’a pas pu s’ouvrir : copie ton code.'));
   }
@@ -200,7 +200,7 @@ class _ReferralPageState extends State<ReferralPage> {
           OutlinedButton.icon(onPressed: () => _copy(view.code), icon: const Icon(Icons.copy), label: Text(tr('Copier mon code'))),
           const SizedBox(height: 10),
           // Founder, 30 December 2026: « il faut absolument mettre le code de parrainage avant votre première course ».
-          Text(tr('Dis-le à tes proches : ton code se met avant leur première course. Après, il est trop tard.'),
+          Text(tr('Dis-le à tes proches : ton code se met avant leur première course ou leur premier voyage. Après, il est trop tard.'),
               style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
           const SizedBox(height: 10),
           if (referralBonusText(view) case final bonus?) ...[
@@ -217,7 +217,7 @@ class _ReferralPageState extends State<ReferralPage> {
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           const SizedBox(height: 6),
         ],
-        Text(tr('Un bonus n’est dû qu’après une réservation payée et terminée par la personne parrainée, selon les règles de Ouimoon ; l’inscription seule ne donne rien.'),
+        Text(tr('Chaque course en ville payée et terminée par la personne parrainée te donne un bonus, pendant 12 mois. Ses voyages entre villes n’en donnent pas, et l’inscription seule ne donne rien.'),
             style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const Divider(height: 32),
         Text(tr('Mon parrain'), style: Theme.of(context).textTheme.titleLarge),
@@ -225,12 +225,12 @@ class _ReferralPageState extends State<ReferralPage> {
         if (view != null && view.attached)
           Text(tr('Un parrain est enregistré pour ton compte. Il ne peut pas être changé librement.')),
         if (view != null && !view.attached && _invitation?.open == false)
-          Text(tr('Le parrain se choisit avant ta première course : il ne peut plus être ajouté.')),
+          Text(tr('Le parrain se choisit avant ta première course ou ton premier voyage : il ne peut plus être ajouté.')),
         if (view != null && !view.attached && _invitation?.open != false) ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.person_add_alt_1_outlined),
           title: Text(tr('Mettre le code de mon parrain')),
-          subtitle: Text(tr('À mettre avant ta première course')),
+          subtitle: Text(tr('À mettre avant ta première course ou ton premier voyage')),
           trailing: const Icon(Icons.chevron_right),
           onTap: _busy ? null : _giveCode,
         ),

@@ -38,6 +38,8 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
   bool _ready = false, _busy = false;
   /// Founder, 30 December 2026: how the person knows Ouimoon first, then the code, « directement au début ».
   bool _askCode = false;
+  /// The sponsor's code may still be asked for here.
+  bool _codeWanted = true;
   String? _source, _error, _codeError;
 
   static List<(String, String)> get _sources => [
@@ -65,14 +67,19 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
 
   Future<void> _load() async {
     try {
+      // Both questions leave together: nobody waits twice.
+      final asked = sponsorCodeAtOpening(widget.login).catchError((Object _) => true);
       final (session, client) = openSession(widget.login);
       final view = await _gateway.welcome(session, client).timeout(const Duration(seconds: 5));
       if (!mounted) return;
       if (!view.ask) return _done();
       final scanned = view.codeOpen ? await scannedCode() : null;
+      // « Je n’ai pas de code » is never asked again, even when this question comes back for want of a network.
+      final code = scanned != null || await asked;
       if (!mounted) return;
       setState(() {
         _ready = true;
+        _codeWanted = code;
         if (scanned != null) {
           _code.text = scanned;
           _source = 'COMMERCIAL';
@@ -92,6 +99,10 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
   void _next({required bool skipped}) {
     if (!skipped && _source == null) {
       setState(() => _error = tr('Choisis une réponse, ou touche « Passer ».'));
+      return;
+    }
+    if (!_codeWanted) {
+      unawaited(_finish(skipped ? 'SKIPPED' : _source!));
       return;
     }
     setState(() { if (skipped) _source = null; _error = null; _askCode = true; });
@@ -125,6 +136,7 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (!commercial && mounted) sponsorKept(context);
     await _finish(_source ?? (commercial ? 'COMMERCIAL' : 'FRIEND'));
   }
 
@@ -193,7 +205,7 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
     const SizedBox(height: 8),
     _title(theme, appVariant == AppVariant.driver ? tr('On t’a donné un code ?') : tr('Tu as un code de parrainage ?')),
     const SizedBox(height: 12),
-    Text(tr('Mets-le avant ta première course : après, le code d’un parrain ne peut plus être ajouté.'), style: theme.textTheme.bodyLarge),
+    Text(tr('Mets-le avant ta première course ou ton premier voyage : après, le code d’un parrain ne peut plus être ajouté.'), style: theme.textTheme.bodyLarge),
     const SizedBox(height: 20),
     TextField(
       key: const Key('invitation-code'),
@@ -204,14 +216,14 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
       textCapitalization: TextCapitalization.characters,
       onChanged: (_) { if (_codeError != null) setState(() => _codeError = null); },
       onSubmitted: (_) => _keep(),
-      decoration: InputDecoration(labelText: tr('Code de ton parrain ou de ton commercial'), counterText: '',
-          helperText: tr('Ce choix est définitif.'), helperMaxLines: 2, errorText: _codeError, errorMaxLines: 4),
+      decoration: InputDecoration(labelText: tr('Le code reçu'), counterText: '',
+          helperText: tr('Celui de ton parrain ou d’un commercial Ouimoon. Ce choix est définitif.'), helperMaxLines: 4, errorText: _codeError, errorMaxLines: 4),
     ),
     const Spacer(),
     const SizedBox(height: 24),
     FilledButton(onPressed: _busy ? null : _keep, child: BusyLabel(tr('Enregistrer ce code'), busy: _busy)),
     const SizedBox(height: 8),
-    TextButton(onPressed: _busy ? null : () => _without(later: true), child: Text(tr('Plus tard'))),
-    TextButton(onPressed: _busy ? null : () => _without(later: false), child: Text(tr('Je n’ai pas de code'))),
+    SponsorChoices(busy: _busy, laterNote: tr('On te le redemande à ta première course.'),
+        onLater: () => _without(later: true), onNone: () => _without(later: false)),
   ];
 }

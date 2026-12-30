@@ -697,7 +697,7 @@ class _CityRidePageState extends State<CityRidePage> {
     widget.prepareRingtone();
     return _run(() async {
       // The sponsor's code, before the first ride only (founder, 30 December 2026).
-      if (await sponsorCodeFirst(context, widget.login)) await _startSearch(fresh);
+      if (await sponsorCodeFirst(context, widget.login, next: tr('Ta commande continue juste après.'))) await _startSearch(fresh);
     });
   }
 

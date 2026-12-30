@@ -224,7 +224,7 @@ class _AccountTabState extends State<AccountTab> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.person_add_alt_1_outlined),
             title: Text(tr('Code de mon parrain')),
-            subtitle: Text(tr('À mettre avant ta première course')),
+            subtitle: Text(tr('À mettre avant ta première course ou ton premier voyage')),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _open(context, SponsorCodePage(login: login)),
           ),

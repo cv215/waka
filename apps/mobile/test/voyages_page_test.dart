@@ -338,6 +338,24 @@ void main() {
     login.dispose();
   });
 
+  testWidgets('premier voyage publié : le code du parrain est demandé au chauffeur avant le formulaire', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final (login, _) = await show(tester, newTraveller: true);
+    await tester.tap(find.text('Mes voyages'));
+    await settle(tester);
+    await tester.tap(find.text('Publier un voyage'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Tu as un code de parrainage\u00a0?'), findsOneWidget);
+    expect(find.byType(PublishVoyagePage), findsNothing);
+    await tester.tap(find.text('Je n’ai pas de code'));
+    await settle(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(PublishVoyagePage), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
   testWidgets('le détail d’un voyage aux heures calculées : l’arrivée et la reprise de la route à chaque escale', (tester) async {
     expect(voyageHour(DateTime(2026, 12, 23, 9, 25)), '9 h 25');
     final (login, gateway) = await show(tester);

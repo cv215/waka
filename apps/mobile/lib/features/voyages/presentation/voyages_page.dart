@@ -532,7 +532,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Future<void> _reserve(VoyageView voyage, int from, int to, int seats) => _run(() async {
     // The sponsor's code, before the first trip only (founder, 30 December 2026).
-    if (!await sponsorCodeFirst(context, widget.login)) return;
+    if (!await sponsorCodeFirst(context, widget.login, trip: true, next: tr('Ta réservation continue juste après.'))) return;
     final (session, client) = _context();
     final request = 'reserve:${voyage.voyageId}:$from:$to:$seats';
     final ReservationView reservation;
@@ -993,18 +993,32 @@ class _VoyagesPageState extends State<VoyagesPage> {
     if (ok == true) await _cancelReservation(r);
   }
 
+  bool _opening = false;
+
+  Future<void> _openPublish() async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      // The sponsor's code, before the driver's first trip only (founder, 30 December 2026).
+      if (!await sponsorCodeFirst(context, widget.login, trip: true, next: tr('Tu publies ton voyage juste après.')) || !mounted) return;
+    } finally {
+      _opening = false;
+    }
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, breaks: _gateway is VoyageLiveGateway,
+            searchPlaces: _searchPlaces, computeTimes: _computeTimes,
+            onCompleteCar: () => openCarSeats(context, widget.login),
+            loadMaxSeats: () {
+              final (session, client) = _context();
+              return _gateway.driverVoyageSeats(session, client);
+            })));
+  }
+
   Widget _myVoyages() {
     final mine = _mine;
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       FilledButton.icon(
-        onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
-            builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, breaks: _gateway is VoyageLiveGateway,
-                searchPlaces: _searchPlaces, computeTimes: _computeTimes,
-                onCompleteCar: () => openCarSeats(context, widget.login),
-                loadMaxSeats: () {
-              final (session, client) = _context();
-              return _gateway.driverVoyageSeats(session, client);
-            }))),
+        onPressed: _busy ? null : _openPublish,
         icon: const Icon(Icons.add),
         label: Text(tr('Publier un voyage')),
       ),

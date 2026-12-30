@@ -42,6 +42,10 @@ void main() {
     for (final word in ['conditions.html', '« Mes offres sur mesure »', 'seulement si vous l\'activez', 'Vous arrêtez quand vous voulez']) {
       expect(privacy, contains(word), reason: word);
     }
+    // K109: the link between the two accounts and the answer kept are said, and what the sponsor never sees.
+    for (final word in ['<strong>Le parrainage</strong>', 'le lien entre vos deux comptes', 'jamais votre nom ni vos trajets']) {
+      expect(privacy, contains(word), reason: word);
+    }
     // The Play Store compares this page with the data declared: the ride's messages and photos (RideChatService.KEPT).
     for (final word in ['Les messages et les photos entre le client et le chauffeur', 'effacés après 90 jours']) {
       expect(privacy, contains(word), reason: word);
@@ -60,7 +64,7 @@ void main() {
     }
     expect(RegExp(r'<section id="[a-z-]+">').allMatches(page), hasLength(videos.length));
     expect(RegExp(r'<source src="videos/[a-z0-9-]+\.mp4" type="video/mp4">').allMatches(page), hasLength(videos.length));
-    expect(page, contains('avant la première course'));
+    expect(page, contains('avant la première course ou le premier voyage'));
     // No script: the page works under the strictest rules of the site, and on old phones.
     for (final word in ['<script', 'http://', '—', '__']) {
       expect(page.contains(word), isFalse, reason: word);
