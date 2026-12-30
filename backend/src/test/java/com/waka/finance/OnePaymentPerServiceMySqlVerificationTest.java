@@ -705,7 +705,7 @@ class OnePaymentPerServiceMySqlVerificationTest {
         UUID key = UUID.randomUUID();
         var small = payments.withdrawTotal(person.token, client, key, "credit", 600, "cm.orange", "688888888");
         assertEquals("pending", small.state());
-        assertEquals(504, small.amountXaf(), "8 % of 504 = 40.3, up to 41, + 55 = 96");
+        assertEquals(364, small.amountXaf(), "7 % of 364 = 25.5, up to 26, + 210 = 236");
         assertEquals(8_400, Ledger.balance(jdbc, gate, credit));
 
         minimum(founder, 5_000);
