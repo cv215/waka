@@ -36,6 +36,9 @@ Map<String, String> get _kindLabels => {
 String _lineTitle(WalletLine line) => switch ((line.kind, line.pocket)) {
   ('settlement', 'earnings') => tr('Gain d’un trajet'),
   ('settlement', _) => '${tr('Remboursement')} · ${tr('crédit')}',
+  // A ride refunded after the fact: the driver's share goes back, the client's money returns.
+  ('other', 'earnings') when line.amountXaf < 0 => tr('Gain repris'),
+  ('other', 'credit') when line.amountXaf > 0 => '${tr('Argent rendu')} · ${tr('crédit')}',
   _ => '${_kindLabels[line.kind]} · ${line.pocket == 'earnings' ? tr('gains') : tr('crédit')}',
 };
 

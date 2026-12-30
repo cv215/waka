@@ -1061,6 +1061,7 @@ class _CityRidePageState extends State<CityRidePage> {
                 shadowColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(OuimoonRadius.sheet)),
+                clipBehavior: Clip.antiAlias, // What scrolls never leaves the rounded corners.
                 child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Flexible(child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(ouimoonEdge, 10, ouimoonEdge, 16),
