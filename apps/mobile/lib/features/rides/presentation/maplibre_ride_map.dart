@@ -1258,6 +1258,8 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
           // On web liftMapSources already positions the attribution in CSS.
           // The web plugin expects integer margins and rejects fractional insets.
           attributionButtonMargins: kIsWeb ? null : math.Point(8, sources),
+          // The « i » hardly seen, as on the site (index.html). It must stay: OpenStreetMap's licence asks for its sources.
+          attributionButtonColor: const Color(0x668A8F98),
           gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)},
         );
         return Stack(fit: StackFit.expand, children: [

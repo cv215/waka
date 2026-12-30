@@ -54,6 +54,8 @@ void main() {
     await choose(tester, MapChoice.ouimoon);
     await show(tester);
     expect(find.byType(MapLibreMap), findsOneWidget);
+    // Founder, 30 December 2026: « invisibilise ça au maximum ». The « i » of the sources stays, in the site's faint grey.
+    expect(tester.widget<MapLibreMap>(find.byType(MapLibreMap)).attributionButtonColor, const Color(0x668A8F98));
     expect(find.byType(GoogleMap), findsNothing);
     appVariant = AppVariant.driver;
     await choose(tester, MapChoice.ouimoon);
