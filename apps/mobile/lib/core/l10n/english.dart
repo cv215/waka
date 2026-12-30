@@ -2830,6 +2830,87 @@ const english = <String, String>{
       'The answer did not arrive. Try again: the message will be sent only once.',
   'Le message n’est pas parti. Réessaie.':
       'The message was not sent. Try again.',
+  // Something left in the car (founder, 30 December 2026).
+  '1 message de {who}':
+      '1 message from {who}',
+  '{count} messages de {who}':
+      '{count} messages from {who}',
+  'ton chauffeur':
+      'your driver',
+  'Ton client a oublié quelque chose dans ta voiture':
+      'Your rider left something in your car',
+  '{who} a oublié quelque chose dans ta voiture':
+      '{who} left something in your car',
+  'Ouvre Ouimoon pour lui répondre.':
+      'Open Ouimoon to reply.',
+  'Objet oublié ?':
+      'Left something behind?',
+  'Objet trouvé ?':
+      'Found something?',
+  'Objet trouvé':
+      'Item found',
+  'Écris à {who} jusqu’à {time}':
+      'Write to {who} until {time}',
+  'J’ai oublié quelque chose':
+      'I left something behind',
+  'Regarde sur la banquette arrière':
+      'Look on the back seat',
+  'Où se retrouver ?':
+      'Where can we meet?',
+  'Je regarde tout de suite':
+      'I am looking right now',
+  'Je l’ai trouvé':
+      'I found it',
+  'Je ne vois rien':
+      'I do not see anything',
+  'Tu as oublié quelque chose':
+      'You left something behind',
+  'Ce téléphone n’accepte pas les sonneries : ton chauffeur verra ton appel en ouvrant Ouimoon. Écris aussi un message.':
+      'This phone does not accept rings: your driver will see your call when opening Ouimoon. Write a message too.',
+  'Ça sonne. C’était la dernière fois : écris aussi un message.':
+      'It is ringing. That was the last time: write a message too.',
+  'Ça sonne. Sans réponse, tu pourras refaire sonner à {time}.':
+      'It is ringing. Without an answer, you can ring again at {time}.',
+  'Tu pourras refaire sonner à {time}.':
+      'You can ring again at {time}.',
+  'La réponse n’est pas arrivée. Touche encore : ça ne sonnera qu’une fois.':
+      'The answer did not arrive. Tap again: it will ring only once.',
+  'La sonnerie n’est pas partie. Réessaie.':
+      'The ring was not sent. Try again.',
+  'Tu as fait sonner 3 fois. Sans réponse, l’assistance peut t’aider.':
+      'You rang 3 times. Without an answer, support can help you.',
+  'Il est trop tard pour faire sonner : écris un message.':
+      'It is too late to ring: write a message.',
+  'S’il ne voit pas ton message, fais sonner : 3\u00a0fois au plus.':
+      'If your message goes unseen, ring: 3 times at most.',
+  'Vous pouvez encore vous joindre jusqu’à {time}.':
+      'You can still reach each other until {time}.',
+  'Ouvert jusqu’à {time}':
+      'Open until {time}',
+  'Faire sonner son téléphone':
+      'Ring their phone',
+  'Ton client cherche un objet : regarde sur les sièges, sous les sièges et dans le coffre, puis réponds.':
+      'Your rider is looking for something: check on the seats, under the seats and in the boot, then reply.',
+  'Demander à l’assistance':
+      'Ask support',
+  'Aucun message.':
+      'No messages.',
+  'Dis à ton chauffeur ce que tu as oublié, et où.':
+      'Tell your driver what you left behind, and where.',
+  'Écris à ton client ce que tu as trouvé dans ta voiture.':
+      'Write to your rider about what you found in your car.',
+  'Les 30 minutes après la course sont passées : vous ne pouvez plus vous écrire.':
+      'The 30 minutes after the ride are over: you can no longer write to each other.',
+  'Décris l’objet pour pouvoir envoyer.':
+      'Describe the item to be able to send.',
+  'Dis ce que tu as trouvé et garde-le à l’abri : l’assistance prévient ton client. Le transport du retour est à sa charge.':
+      'Say what you found and keep it safe: support will tell your rider, who pays for its return.',
+  'La recherche est gratuite, sans garantie de retrouver l’objet. Le transport du retour est à ta charge.':
+      'The search is free, with no guarantee of finding the item. You pay for its return.',
+  'L’objet trouvé':
+      'The item found',
+  'Quel objet, et où ?':
+      'What item, and where?',
   'Messages':
       'Messages',
   'Messages · {count} nouveau(x)':

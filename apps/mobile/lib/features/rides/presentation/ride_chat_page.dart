@@ -9,16 +9,29 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../incidents/presentation/incident_forms.dart';
+import '../application/after_rides.dart';
 import '../application/screen_changes.dart';
 
 /// Founder, 9 December 2026: the ride's client and driver write to each other inside Ouimoon, so that no phone number
 /// has to circulate. Ready-made messages, free text (the server refuses numbers, links and e-mail addresses) and photos
-/// to show where one stands. Open from the driver's acceptance to the end of the ride.
+/// to show where one stands. Open from the driver's acceptance to 30 minutes after the end of the ride.
 class RideChatPage extends StatefulWidget {
-  const RideChatPage({super.key, required this.login, required this.ride, this.pickPhoto = pickWithDevice,
-      this.pollEvery = const Duration(seconds: 4), this.onSeen});
+  RideChatPage({super.key, required this.login, required CityRideView ride, this.pickPhoto = pickWithDevice,
+      this.pollEvery = const Duration(seconds: 4), this.onSeen})
+      : rideId = ride.reservationId, viewerRole = ride.viewerRole, after = false,
+        otherName = ride.viewerRole == 'client' ? ride.driver?.firstName : ride.clientFirstName;
+
+  /// Founder, 30 December 2026: the ride is over, something may have been left in the car. The client also makes the driver's
+  /// phone ring.
+  RideChatPage.after({super.key, required this.login, required AfterRideView ride, this.pickPhoto = pickWithDevice,
+      this.pollEvery = const Duration(seconds: 4), this.onSeen})
+      : rideId = ride.reservationId, viewerRole = ride.viewerRole, otherName = ride.otherFirstName, after = true;
+
   final LoginFlow login;
-  final CityRideView ride;
+  final String rideId, viewerRole;
+  final String? otherName;
+  final bool after;
   final PhotoPicker pickPhoto;
   /// Null in tests: the list refreshes after each sending only.
   final Duration? pollEvery;
@@ -31,8 +44,12 @@ class RideChatPage extends StatefulWidget {
 /// The ride panel's button: how many messages of the other party were not shown yet.
 String rideChatLabel(int unseen) => unseen > 0 ? tr('Messages · {count} nouveau(x)', {'count': unseen}) : tr('Messages');
 
-/// Ready-made messages, the most useful at a pickup.
-List<String> rideChatPresets(String viewerRole) => viewerRole == 'client'
+/// Ready-made messages, the most useful at a pickup, then about something left in the car.
+List<String> rideChatPresets(String viewerRole, {bool after = false}) => after
+    ? viewerRole == 'client'
+        ? [tr('J’ai oublié quelque chose'), tr('Regarde sur la banquette arrière'), tr('Où se retrouver ?')]
+        : [tr('Je regarde tout de suite'), tr('Je l’ai trouvé'), tr('Je ne vois rien'), tr('Tu as oublié quelque chose')]
+    : viewerRole == 'client'
     ? [tr('J’arrive'), tr('Je suis devant'), tr('Où es-tu exactement ?')]
     : [tr('J’arrive'), tr('Je suis devant'), tr('Je suis là dans 2 minutes')];
 
@@ -65,11 +82,23 @@ class _RideChatPageState extends State<RideChatPage> {
   /// Read again when the server tells of a new message (a send still reads the list again at once).
   LiveRefresh? _live;
 
-  bool get _client => widget.ride.viewerRole == 'client';
+  bool get _client => widget.viewerRole == 'client';
+
+  /// The 30 minutes after the ride, as the server gives them; null during the ride and once they are over.
+  late final _after = AfterRides.of(widget.login);
+  AfterRideView? get _open => _after.ride(widget.rideId);
+  bool _afterRead = false;
+  /// The server alone closes the contact: a phone set to the wrong time changes nothing.
+  bool get _over => widget.after && _afterRead && _open == null;
+  /// The answer to the last ring, and the key of one whose answer was lost: it rings once.
+  String? _ringText, _ringKey, _reported;
+  bool _ringRefused = false;
 
   @override
   void initState() {
     super.initState();
+    _after.addListener(_afterChanged);
+    if (widget.after) _readAfter();
     _refresh();
     if (widget.pollEvery case final every?) {
       _live = LiveRefresh(login: widget.login, parts: const {'rides'}, every: every, read: (_) => _refresh())..start();
@@ -78,6 +107,7 @@ class _RideChatPageState extends State<RideChatPage> {
 
   @override
   void dispose() {
+    _after.removeListener(_afterChanged);
     _live?.stop();
     _text.dispose();
     _scroll.dispose();
@@ -90,10 +120,16 @@ class _RideChatPageState extends State<RideChatPage> {
     return (session, client);
   }
 
+  void _afterChanged() {
+    if (!mounted) return;
+    _after.seen(widget.rideId);
+    setState(() {});
+  }
+
   Future<Reading> _refresh() async {
     try {
       final (session, client) = _context();
-      final list = await _gateway.rideMessages(session, client, widget.ride.reservationId);
+      final list = await _gateway.rideMessages(session, client, widget.rideId);
       if (!mounted) return Reading.answered;
       final grew = list.length != _messages.length;
       setState(() { _messages = list; _read = true; _unread = false; });
@@ -107,6 +143,54 @@ class _RideChatPageState extends State<RideChatPage> {
     }
   }
 
+  /// Then [_after] reads it again by itself, as long as the contact is open.
+  Future<void> _readAfter() async {
+    if (await _after.read() != Reading.answered || !mounted) return;
+    _afterRead = true;
+    _afterChanged();
+  }
+
+  /// Said to the minute, rounded up: never refused at the time that was read here.
+  static String _minute(DateTime at) => clockTime(at.toLocal().add(const Duration(seconds: 59)));
+
+  Future<void> _ring() async {
+    if (_busy) return;
+    setState(() { _busy = true; _message = null; });
+    try {
+      final (session, client) = _context();
+      final ring = await (widget.login.gateway as AfterRideGateway).ringDriver(session, client, widget.rideId, _ringKey ??= randomLoginId());
+      _ringKey = null;
+      if (!mounted) return;
+      setState(() {
+        _ringRefused = !ring.phoneReady;
+        _ringText = !ring.phoneReady ? tr('Ce téléphone n’accepte pas les sonneries : ton chauffeur verra ton appel en ouvrant Ouimoon. Écris aussi un message.')
+            : ring.next == null ? tr('Ça sonne. C’était la dernière fois : écris aussi un message.')
+            : tr('Ça sonne. Sans réponse, tu pourras refaire sonner à {time}.', {'time': _minute(ring.next!)});
+      });
+    } on PhotoProblem catch (problem) {
+      if (problem.failure != PhotoFailure.uncertain) _ringKey = null;
+      if (!mounted) return;
+      final next = _open?.nextRingAt;
+      setState(() {
+        _ringRefused = true;
+        _ringText = switch (problem.code) {
+          'TOO_MANY_ATTEMPTS' => next == null ? null : tr('Tu pourras refaire sonner à {time}.', {'time': _minute(next)}),
+          'NOT_EDITABLE' => null,
+          _ => problem.failure == PhotoFailure.uncertain ? tr('La réponse n’est pas arrivée. Touche encore : ça ne sonnera qu’une fois.')
+              : tr('La sonnerie n’est pas partie. Réessaie.'),
+        };
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (mounted) await _readAfter();
+  }
+
+  Future<void> _askAssistance() async {
+    final sent = await reportLostItem(context, widget.login, 'ride', widget.rideId, driver: !_client);
+    if (sent != null && mounted) setState(() => _reported = sent);
+  }
+
   void _toEnd() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
   });
@@ -117,8 +201,10 @@ class _RideChatPageState extends State<RideChatPage> {
     try {
       await action();
       await _refresh();
+      if (widget.after) await _readAfter();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _message = rideChatMessage(problem));
+      if (mounted) setState(() => _message = widget.after && problem.code == 'NOT_EDITABLE' ? null : rideChatMessage(problem));
+      if (widget.after && problem.code == 'NOT_EDITABLE') await _readAfter();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -128,7 +214,7 @@ class _RideChatPageState extends State<RideChatPage> {
     final clean = text.trim();
     if (clean.isEmpty) return;
     final (session, client) = _context();
-    await _gateway.sendRideMessage(session, client, widget.ride.reservationId, _keys.putIfAbsent(clean, randomLoginId), clean);
+    await _gateway.sendRideMessage(session, client, widget.rideId, _keys.putIfAbsent(clean, randomLoginId), clean);
     _keys.remove(clean);
     if (mounted && _text.text.trim() == clean) _text.clear();
   });
@@ -150,10 +236,51 @@ class _RideChatPageState extends State<RideChatPage> {
       final (session, client) = _context();
       // The same photo keeps its key (its answer was lost, perhaps); another one gets its own, or it would be refused.
       if (_photoKey == null || !listEquals(_photoSent, bytes)) { _photoKey = randomLoginId(); _photoSent = bytes; }
-      await _gateway.sendRidePhoto(session, client, widget.ride.reservationId, _photoKey!, bytes, type);
+      await _gateway.sendRidePhoto(session, client, widget.rideId, _photoKey!, bytes, type);
       _photoKey = null;
       _photoSent = null;
     });
+  }
+
+  /// What the 30 minutes after the ride offer, above the messages. One line only while the keyboard is open.
+  Widget _afterCard(ThemeData theme, AfterRideView open, bool typing) {
+    final scheme = theme.colorScheme, next = open.nextRingAt;
+    final help = next == null ? open.ringsLeft == 0 ? tr('Tu as fait sonner 3 fois. Sans réponse, l’assistance peut t’aider.') : tr('Il est trop tard pour faire sonner : écris un message.')
+        : tr('S’il ne voit pas ton message, fais sonner : 3\u00a0fois au plus.');
+    final said = _ringText;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      Row(children: [
+        Icon(Icons.schedule, size: 20, color: scheme.onSurface),
+        const SizedBox(width: 8),
+        Expanded(child: Text(tr(typing ? 'Ouvert jusqu’à {time}' : 'Vous pouvez encore vous joindre jusqu’à {time}.', {'time': clockTime(open.openUntil.toLocal())}),
+            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700))),
+      ]),
+      if (_client && !typing) ...[
+        if (next != null) Padding(padding: const EdgeInsets.only(top: 10), child: FilledButton.icon(key: const Key('faire-sonner'),
+            onPressed: _busy ? null : _ring, icon: const Icon(Icons.notifications_active_outlined), label: Text(tr('Faire sonner son téléphone')))),
+        Padding(padding: const EdgeInsets.only(top: 6), child: Semantics(liveRegion: said != null, child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (said != null) Padding(padding: const EdgeInsets.only(right: 8, top: 1), child: Icon(
+              _ringRefused ? Icons.notifications_off_outlined : Icons.check_circle_outline, size: 18, color: _ringRefused ? scheme.error : successColor(scheme))),
+          Expanded(child: Text(said ?? help, style: theme.textTheme.bodyMedium)),
+        ]))),
+        if (open.ringsLeft == 0) _assistance(),
+      ],
+      if (!_client && !typing && open.lastRingAt != null) Padding(padding: const EdgeInsets.only(top: 6),
+          child: Text(tr('Ton client cherche un objet : regarde sur les sièges, sous les sièges et dans le coffre, puis réponds.'), style: theme.textTheme.bodyMedium)),
+      if (!typing) Padding(padding: const EdgeInsets.only(top: 8), child: _privacy(theme)),
+    ]);
+  }
+
+  Widget _privacy(ThemeData theme) => Text(tr('Ne partage jamais ton numéro : les numéros, liens et adresses e-mail sont bloqués. Les messages sont gardés 90 jours pour l’assistance en cas de litige.'),
+      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant));
+
+  /// « Demander à l'assistance », then what became of it.
+  Widget _assistance({bool main = false}) {
+    if (!IncidentSender(widget.login).available) return const SizedBox.shrink();
+    if (_reported != null) return Padding(padding: const EdgeInsets.only(top: 8), child: Semantics(liveRegion: true, child: Text(_reported!)));
+    final label = Text(tr('Demander à l’assistance'));
+    return Padding(padding: const EdgeInsets.only(top: 8), child: main ? FilledButton(onPressed: _askAssistance, child: label)
+        : OutlinedButton(onPressed: _askAssistance, child: label));
   }
 
   Widget _bubble(ThemeData theme, RideMessageView m) {
@@ -174,7 +301,7 @@ class _RideChatPageState extends State<RideChatPage> {
               ClipRRect(borderRadius: BorderRadius.circular(OuimoonRadius.small), child: FutureBuilder<List<int>>(
                 future: _photos.putIfAbsent(m.messageId, () {
                   final (session, client) = _context();
-                  return _gateway.ridePhoto(session, client, widget.ride.reservationId, m.messageId);
+                  return _gateway.ridePhoto(session, client, widget.rideId, m.messageId);
                 }),
                 builder: (context, shot) => shot.hasData
                     ? Image.memory(Uint8List.fromList(shot.data!), width: 240, fit: BoxFit.cover,
@@ -197,20 +324,24 @@ class _RideChatPageState extends State<RideChatPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final other = _client ? (widget.ride.driver?.firstName ?? tr('Ton chauffeur')) : (widget.ride.clientFirstName ?? tr('Ton client'));
+    final other = widget.otherName ?? (_client ? tr('Ton chauffeur') : tr('Ton client'));
+    final open = _open, after = widget.after || open != null, typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       appBar: AppBar(title: Text(other)),
-      body: SafeArea(child: Column(children: [
-        Container(
+      body: SafeArea(child: LayoutBuilder(builder: (context, room) => Column(children: [
+        // Never more than its share: with large letters or the keyboard, the messages and the field keep their room.
+        if (!_over) ConstrainedBox(constraints: BoxConstraints(maxHeight: room.maxHeight * (typing ? 0.3 : 0.45)), child: Container(
           width: double.infinity,
-          color: scheme.surfaceContainerHigh,
-          padding: const EdgeInsets.fromLTRB(ouimoonEdge, 10, ouimoonEdge, 10),
-          child: Text(tr('Ne partage jamais ton numéro : les numéros, liens et adresses e-mail sont bloqués. Les messages sont gardés 90 jours pour l’assistance en cas de litige.'),
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-        ),
+          color: open == null ? scheme.surfaceContainerHigh : null,
+          child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 10, ouimoonEdge, 10),
+              child: open == null ? _privacy(theme) : _afterCard(theme, open, typing)),
+        )),
         Expanded(child: _messages.isEmpty
             ? !_read && !_unread ? const Center(child: CircularProgressIndicator()) : Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(
-                !_read ? tr('Messages pas encore lus : nouvel essai dans un instant…') : _client ? tr('Écris à ton chauffeur, ou envoie une photo de l’endroit où tu es.')
+                !_read ? tr('Messages pas encore lus : nouvel essai dans un instant…')
+                    : _over ? tr('Aucun message.')
+                    : after ? _client ? tr('Dis à ton chauffeur ce que tu as oublié, et où.') : tr('Écris à ton client ce que tu as trouvé dans ta voiture.')
+                    : _client ? tr('Écris à ton chauffeur, ou envoie une photo de l’endroit où tu es.')
                     : tr('Écris à ton client, ou envoie une photo de l’endroit où tu es.'),
                 textAlign: TextAlign.center, style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant))))
             : ListView(controller: _scroll, padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge, vertical: 8),
@@ -218,13 +349,17 @@ class _RideChatPageState extends State<RideChatPage> {
         if (_message != null)
           Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 4, ouimoonEdge, 0), child: Semantics(liveRegion: true,
               child: Text(_message!, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error)))),
-        SizedBox(height: 52, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge - 4),
+        if (_over) Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 12, ouimoonEdge, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(tr('Les 30 minutes après la course sont passées : vous ne pouvez plus vous écrire.'), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+          _assistance(main: true),
+        ])),
+        if (!_over) SizedBox(height: 52, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge - 4),
           children: [
-            for (final preset in rideChatPresets(widget.ride.viewerRole))
+            for (final preset in rideChatPresets(widget.viewerRole, after: after))
               Padding(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                   child: ActionChip(label: Text(preset), onPressed: _busy ? null : () => _send(preset))),
           ])),
-        Padding(
+        if (!_over) Padding(
           padding: const EdgeInsets.fromLTRB(ouimoonEdge - 8, 0, ouimoonEdge - 4, 8),
           child: Row(children: [
             IconButton(tooltip: tr('Envoyer une photo'), onPressed: _busy ? null : _photo, icon: const Icon(Icons.add_a_photo_outlined)),
@@ -243,7 +378,7 @@ class _RideChatPageState extends State<RideChatPage> {
                 onPressed: _busy ? null : () => _send(_text.text), icon: const Icon(Icons.send))),
           ]),
         ),
-      ])),
+      ]))),
     );
   }
 }

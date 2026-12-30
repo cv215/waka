@@ -30,8 +30,10 @@ import 'driving_bar.dart';
 import 'driving_view.dart';
 import 'place_sources.dart';
 import 'meeting_point.dart';
+import 'after_ride_bar.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
+import '../application/after_rides.dart';
 import '../application/screen_changes.dart';
 import '../data/driving_road.dart';
 import '../data/street_index.dart';
@@ -341,6 +343,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   void initState() {
     super.initState();
     _maps.addListener(_mapChanged);
+    _after.addListener(_afterChanged);
     // Back in front (phone unlocked, notification touched, Waze left): the position and the rides at once, not at the
     // next tick, so that a ride still waiting can be accepted.
     _lifecycle = AppLifecycleListener(onHide: () {
@@ -379,6 +382,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   @override
   void dispose() {
     _maps.removeListener(_mapChanged);
+    _after.removeListener(_afterChanged);
     newVersion.busy(this, false);
     _lifecycle.dispose();
     stopDriverVoice();
@@ -1217,7 +1221,25 @@ class _DriverRidePageState extends State<DriverRidePage> {
     }
     _waitingShares[ride.reservationId] = null;
     await _act(ride, 'finish');
+    unawaited(_after.read());
     if (_still(ride, const {'finished'})) await _readShares([ride.reservationId]);
+  }
+
+  /// Founder, 30 December 2026: a client left something in the car, up to 30 minutes after the ride. His ring is heard here
+  /// when the app is in front; otherwise the phone's notification rings.
+  late final _after = AfterRides.of(widget.login);
+
+  void _afterChanged() {
+    if (!mounted) return;
+    final rang = _after.takeRing();
+    if (rang != null) {
+      try { widget.newRideAlert(); } on Object { /* written on the screen too */ }
+      final text = afterRideCall(_after, rang) ?? tr('Ton client a oublié quelque chose dans ta voiture');
+      widget.stay.newRide(text, tr('Ouvre Ouimoon pour lui répondre.'), const Duration(seconds: 30));
+      _voiceLater?.cancel();
+      _voiceLater = Timer(const Duration(milliseconds: 1400), () { if (mounted) _say('$text.'); });
+    }
+    setState(() {});
   }
 
   /// Paid by the client and not in his earnings: under way, or ended and waiting for the client or the assistance.
@@ -1376,6 +1398,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
           ...meetingPointSection(context, ride, busy: _busy, onPropose: () => _proposeMeeting(ride),
               onAnswer: (accept) => _answerMeeting(ride, accept), onView: () => _viewMeeting(ride)),
         if (_chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
+        if (!ride.active) if (_after.ride(ride.reservationId) case final open?) Padding(padding: const EdgeInsets.only(top: 6), child: OutlinedButton.icon(
+            onPressed: () => openAfterRide(context, widget.login, open), icon: const Icon(lostItemIcon), label: Text(tr('Objet trouvé ?')))),
         if (ride.state == 'confirmed')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'arrive'),
               icon: const Icon(Icons.person_pin_circle_outlined), label: Text(tr('Je suis arrivé au départ')))),
@@ -1846,6 +1870,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
       onOpen: () => _openPanel(true), onStop: _toggleFollow,
       notices: [
         if (_message != null) DrivingNotice(Icons.error_outline, _message!, () => _openPanel(true), alert: true),
+        // The one thing here that somebody waits for: before the ride that ended, and one line whatever their number.
+        if (_after.waiting case final open?) if (afterRideCall(_after, open) case final call?)
+          DrivingNotice(_after.newRing(open) ? lostItemIcon : Icons.chat_bubble_outline, call, () => openAfterRide(context, widget.login, open)),
         if (ended != null) DrivingNotice(Icons.info_outline, _endText(ended), () => _openPanel(true)),
         for (final r in _rides) ...[
           if (r.state == 'awaiting_payment')
@@ -2037,7 +2064,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   /// « Signaler un problème » (contract E1) for one ride, as its driver: the quick form, sent at once.
   Future<void> _report(CityRideView ride) async {
-    final sent = await showQuickReport(context, categories: rideReportCategories,
+    final sent = await showQuickReport(context, categories: rideReportCategories, driver: true,
         send: (category, text) => _incidents.report('ride', ride.reservationId, category, text));
     if (sent == null || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reportSentText(sent.$1, sent.$2))));

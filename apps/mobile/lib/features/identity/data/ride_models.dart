@@ -316,6 +316,70 @@ class RideMessageView {
   }
 }
 
+/// Founder, 30 December 2026: a ride that ended less than 30 minutes ago. Its client and its driver still reach each other,
+/// for something left in the car; the server says until when.
+class AfterRideView {
+  const AfterRideView(this.reservationId, this.viewerRole, this.otherFirstName, this.endedAt, this.openUntil, this.waitingMessages,
+      this.ringsLeft, this.nextRingAt, this.lastRingAt);
+  final String reservationId, viewerRole;
+  final String? otherFirstName;
+  final DateTime endedAt, openUntil;
+  /// What the other person wrote since the end, or since this person's own last message.
+  final int waitingMessages;
+  /// The client's: how many times the driver's phone may still ring, and from when (null: no more).
+  final int ringsLeft;
+  final DateTime? nextRingAt;
+  /// Null while nobody rang; for the driver, null too once he wrote back.
+  final DateTime? lastRingAt;
+  bool get isClient => viewerRole == 'client';
+
+  static AfterRideView parse(Object? value) {
+    final m = _exact(value, {'reservationId', 'viewerRole', 'otherFirstName', 'endedAt', 'openUntil', 'waitingMessages', 'ringsLeft', 'nextRingAt', 'lastRingAt'});
+    final role = m['viewerRole'], name = m['otherFirstName'];
+    if (!{'client', 'driver'}.contains(role) || name != null && (name is! String || name.isEmpty || name.length > 120)) throw const FormatException();
+    return AfterRideView(_id(m['reservationId']), role as String, name as String?, _instant(m['endedAt']), _instant(m['openUntil']),
+        _amount(m['waitingMessages']), _amount(m['ringsLeft'], max: 10), _instantOrNull(m['nextRingAt']), _instantOrNull(m['lastRingAt']));
+  }
+
+  static List<AfterRideView> parseList(Object? value) {
+    try {
+      if (value is! List || value.length > 10) throw const FormatException();
+      return List.unmodifiable(value.map(parse));
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+
+  @override
+  bool operator ==(Object other) => other is AfterRideView && other.reservationId == reservationId && other.viewerRole == viewerRole
+      && other.otherFirstName == otherFirstName && other.openUntil == openUntil && other.waitingMessages == waitingMessages
+      && other.ringsLeft == ringsLeft && other.nextRingAt == nextRingAt && other.lastRingAt == lastRingAt;
+  @override
+  int get hashCode => Object.hash(reservationId, viewerRole, openUntil, waitingMessages, ringsLeft, nextRingAt, lastRingAt);
+  @override
+  String toString() => 'AfterRideView[REDACTED]';
+}
+
+/// The driver's phone was made to ring. [phoneReady] false: no phone of his takes notifications, he sees the call inside
+/// Ouimoon only.
+class RingView {
+  const RingView(this.at, this.left, this.next, this.phoneReady);
+  final DateTime at;
+  final int left;
+  final DateTime? next;
+  final bool phoneReady;
+
+  static RingView parse(Object? value) {
+    try {
+      final m = _exact(value, {'at', 'left', 'next', 'phoneReady', 'idempotentReplay'});
+      if (m['phoneReady'] is! bool || m['idempotentReplay'] is! bool) throw const FormatException();
+      return RingView(_instant(m['at']), _amount(m['left'], max: 10), _instantOrNull(m['next']), m['phoneReady'] as bool);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
 /// Founder, 16 December 2026 (« Demander au client »): a finished ride whose money waits for « Es-tu bien arrivé ? ».
 class ArrivalQuestionView {
   const ArrivalQuestionView(this.reservationId, this.createdAt, this.viewerRole, this.state, this.answerBefore, this.metres, this.driverXaf, this.incidentId);

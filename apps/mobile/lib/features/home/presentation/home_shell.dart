@@ -17,6 +17,7 @@ import '../../identity/presentation/contact_number_offer.dart';
 import '../../notifications/data/phone_notifications.dart';
 import '../../notifications/presentation/notifications_page.dart';
 import '../../offers/presentation/offers_page.dart';
+import '../../rides/presentation/after_ride_bar.dart';
 import '../../rides/presentation/arrival_question.dart';
 import '../../rides/presentation/city_ride_page.dart';
 import '../../rides/presentation/driver_ride_page.dart';
@@ -320,6 +321,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         AccountTab(visit: _accountVisit, login: login),
       ])),
       bottomNavigationBar: full ? null : Column(mainAxisSize: MainAxisSize.min, children: [
+        AfterRideBar(login: login, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         const ControlBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         const NewVersionBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         FloatingTabs(selected: _tab, onSelected: _select, drive: driverApp),

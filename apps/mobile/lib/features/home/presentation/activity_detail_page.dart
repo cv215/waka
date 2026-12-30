@@ -7,6 +7,8 @@ import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
+import '../../rides/application/after_rides.dart';
+import '../../rides/presentation/after_ride_bar.dart';
 import '../../rides/presentation/arrival_question.dart';
 import '../../../core/presentation/language_choice.dart';
 
@@ -92,6 +94,8 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   @override
   void initState() {
     super.initState();
+    _after.addListener(_afterChanged);
+    if (widget.item.kind == 'ride') unawaited(_after.read());
     _loadFollowUp();
     _loadDeadline();
     _loadArrival();
@@ -105,7 +109,21 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   @override
   void dispose() {
     _watch?.cancel();
+    _after.removeListener(_afterChanged);
     super.dispose();
+  }
+
+  /// Founder, 30 December 2026: something left in the car. 30 minutes to reach the other person, then the assistance.
+  late final _after = AfterRides.of(widget.login);
+  void _afterChanged() { if (mounted) setState(() {}); }
+
+  Future<void> _lost() async {
+    final item = widget.item, open = _after.ride(item.reservationId);
+    if (open != null) return openAfterRide(context, widget.login, open);
+    final sent = await reportLostItem(context, widget.login, item.kind, item.reservationId, driver: item.driven);
+    if (sent == null || !mounted) return;
+    setState(() => _message = sent);
+    await _loadFollowUp();
   }
 
   Future<void> _loadFollowUp() async {
@@ -159,7 +177,7 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   Future<void> _report() async {
     final item = widget.item;
     final sent = await showQuickReport(context, categories: item.kind == 'ride' ? rideReportCategories : voyageReportCategories,
-        send: (category, text) => _incidents.report(item.kind, item.reservationId, category, text));
+        driver: item.driven, send: (category, text) => _incidents.report(item.kind, item.reservationId, category, text));
     if (sent == null || !mounted) return;
     setState(() => _message = reportSentText(sent.$1, sent.$2));
     await _loadFollowUp();
@@ -236,6 +254,12 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
         if (_asked && canDispute) ...[
           FilledButton.icon(onPressed: _busy ? null : _answerArrival, icon: const Icon(Icons.where_to_vote_outlined),
               label: Text(tr('Dire si je suis bien arrivé'))),
+          const SizedBox(height: 10),
+        ],
+        // Asked once already: its follow-up is just below.
+        if (_after.ride(item.reservationId) != null || _incidents.available && item.canReport(now) && !followUp.any((i) => i.category == 'lost_item')) ...[
+          OutlinedButton.icon(onPressed: _busy ? null : _lost, icon: const Icon(lostItemIcon),
+              label: Text(item.driven ? tr('Objet trouvé ?') : tr('Objet oublié ?'))),
           const SizedBox(height: 10),
         ],
         if (_incidents.available && item.canReport(now))

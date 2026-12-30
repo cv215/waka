@@ -41,7 +41,7 @@ class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
+        ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, AfterRideGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
         DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway, VoyageArrivalGateway, AccountEmailGateway,
         EmergencyAlertGateway, DriverRefusalGateway, DriverFileStepsGateway, DrivenRidesGateway, MonthlyOfferGateway, WelcomeGateway,
@@ -550,6 +550,22 @@ class LoginClient
     if (!isLoginUuid(rideId) || !isLoginUuid(messageId)) throw const PhotoProblem(PhotoFailure.invalid);
     return (await _photoSend(session, client, 'GET', '/api/v1/rides/$rideId/messages/$messageId/photo', 200,
         maxBytes: 12 * 1024 * 1024, image: true))! as List<int>;
+  }
+
+  @override
+  Future<List<AfterRideView>> afterRides(LoginSession session, String client) async {
+    try {
+      return AfterRideView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/after-rides', 200));
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.notFound) return const []; // a server without this
+      rethrow;
+    }
+  }
+
+  @override
+  Future<RingView> ringDriver(LoginSession session, String client, String rideId, String key) async {
+    if (!isLoginUuid(rideId) || !isLoginUuid(key)) throw const PhotoProblem(PhotoFailure.invalid);
+    return RingView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/rings', 201, extra: {'Idempotency-Key': key}));
   }
 
   @override

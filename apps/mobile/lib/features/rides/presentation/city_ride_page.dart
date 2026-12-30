@@ -43,6 +43,7 @@ import '../../payments/presentation/pay_dialog.dart';
 import '../../payments/presentation/wallet_page.dart';
 import '../../voyages/data/voyage_route.dart';
 import '../../voyages/presentation/voyages_page.dart' show VoyageLink;
+import '../application/after_rides.dart';
 import '../application/screen_changes.dart';
 import '../data/driving_road.dart';
 import '../data/recent_places.dart';
@@ -53,6 +54,7 @@ import 'driving_view.dart';
 import 'meeting_point.dart';
 import 'nearby_cars.dart';
 import 'place_sources.dart';
+import 'after_ride_bar.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
 import 'road_signs.dart';
@@ -457,6 +459,7 @@ class _CityRidePageState extends State<CityRidePage> {
     super.initState();
     _maps.addListener(_mapChanged);
     arrivalAnswers.addListener(_arrivalAnswered);
+    _after.addListener(_mapChanged);
     unawaited(_rungRead);
     unawaited(ringtone.loadRingtoneChoice());
     loadRecentPlaces().then((list) { if (mounted) setState(() => _recents = list); });
@@ -511,6 +514,7 @@ class _CityRidePageState extends State<CityRidePage> {
     _live?.stop();
     _arrivalAgain?.cancel();
     arrivalAnswers.removeListener(_arrivalAnswered);
+    _after.removeListener(_mapChanged);
     _qrWaiting.dispose();
     _originText.dispose();
     _destinationText.dispose();
@@ -760,12 +764,18 @@ class _CityRidePageState extends State<CityRidePage> {
       final fresh = await _gateway.cityRide(session, client, ride.reservationId);
       if (mounted) setState(() { _ride = fresh; _message = null; _failure = null; });
       // Ended by its driver, its money waits for the client (founder, 16 and 29 December 2026).
-      if (mounted && ride.active && fresh.state == 'finished') unawaited(_askArrived(fresh.reservationId));
+      if (mounted && ride.active && fresh.state == 'finished') {
+        unawaited(_askArrived(fresh.reservationId));
+        unawaited(_after.read());
+      }
     } else if (_search != null) {
       final search = await _gateway.rideSearch(session, client, _search!.searchId);
       if (mounted) setState(() { _showSearch(search); _message = null; _failure = null; });
     }
   }
+
+  /// Founder, 30 December 2026: something left in the car, up to 30 minutes after the ride.
+  late final _after = AfterRides.of(widget.login);
 
   /// The money of the ride that ended on the screen: « asked » (it waits for the answer of this client, said here too once
   /// the question is closed without one: near the arrival, there are ten minutes), « disputed », « leaving » (nobody answered
@@ -2047,6 +2057,8 @@ class _CityRidePageState extends State<CityRidePage> {
         const SizedBox(height: 8),
         OutlinedButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
       ] else if (!ride.active) FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
+      if (_after.ride(ride.reservationId) case final open?) Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton.icon(
+          onPressed: () => openAfterRide(context, widget.login, open), icon: const Icon(lostItemIcon), label: Text(tr('Objet oublié ?')))),
       // During the ride and on its end screen; not before it is paid, nor when it expired unpaid.
       if (_incidents.available && reportableRide(ride))
         TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.report_outlined),

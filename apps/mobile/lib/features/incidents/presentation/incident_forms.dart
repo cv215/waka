@@ -203,18 +203,30 @@ class IncidentSender {
 
 /// « Signaler un problème »: the type in one touch, then what happened (1 to 1 000 characters). No delay, no minimum,
 /// no warning. Returns the incident and the type chosen once the server took it; null when the person closed the form.
-Future<(IncidentView, String)?> showQuickReport(BuildContext context, {required List<String> categories,
+///
+/// [lost]: opened from « Objet oublié ? », so the type is already known. [driver]: the person drove this trip.
+Future<(IncidentView, String)?> showQuickReport(BuildContext context, {required List<String> categories, bool lost = false, bool driver = false,
     required Future<IncidentView> Function(String category, String text) send}) => showModalBottomSheet<(IncidentView, String)>(
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
   useSafeArea: true,
-  builder: (_) => _QuickReportSheet(categories: categories, send: send),
+  builder: (_) => _QuickReportSheet(categories: categories, send: send, lost: lost, driver: driver),
 );
 
+/// Founder, 30 December 2026: once the 30 minutes of direct contact are over, the assistance looks for it (« recherche gratuite,
+/// sans garantie »). Returns what to tell the person, or null when the form was closed.
+Future<String?> reportLostItem(BuildContext context, LoginFlow login, String kind, String reservationId, {bool driver = false}) async {
+  final sender = IncidentSender(login);
+  final sent = await showQuickReport(context, categories: const ['lost_item'], lost: true, driver: driver,
+      send: (category, text) => sender.report(kind, reservationId, category, text));
+  return sent == null ? null : reportSentText(sent.$1, sent.$2);
+}
+
 class _QuickReportSheet extends StatefulWidget {
-  const _QuickReportSheet({required this.categories, required this.send});
+  const _QuickReportSheet({required this.categories, required this.send, required this.lost, required this.driver});
   final List<String> categories;
+  final bool lost, driver;
   final Future<IncidentView> Function(String category, String text) send;
   @override
   State<_QuickReportSheet> createState() => _QuickReportSheetState();
@@ -223,7 +235,8 @@ class _QuickReportSheet extends StatefulWidget {
 class _QuickReportSheetState extends State<_QuickReportSheet> {
   final _text = TextEditingController();
   final _writing = FocusNode();
-  String? _category, _problem;
+  late String? _category = widget.lost ? 'lost_item' : null;
+  String? _problem;
   bool _busy = false;
 
   @override
@@ -239,7 +252,7 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
     // Never a grey button: it shows what is missing, and goes there (founder, 16 December 2026).
     if (category == null) return setState(() => _problem = tr('Choisis d’abord le problème, en haut.'));
     if (text.isEmpty) {
-      setState(() => _problem = tr('Écris ce qui s’est passé pour pouvoir envoyer.'));
+      setState(() => _problem = widget.lost ? tr('Décris l’objet pour pouvoir envoyer.') : tr('Écris ce qui s’est passé pour pouvoir envoyer.'));
       return _writing.requestFocus();
     }
     setState(() { _busy = true; _problem = null; });
@@ -263,14 +276,19 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Text(tr('Signaler un problème'), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+          Text(!widget.lost ? tr('Signaler un problème') : widget.driver ? tr('Objet trouvé') : tr('Objet oublié'), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           // Founder, 12 December 2026 (« Assistance seule »): cash and safety reports never reach the other person.
           Text(_category == 'cash_request' || _category == 'safety'
               ? tr('Seule l’assistance Ouimoon lit ce signalement : l’autre personne ne le verra pas.')
               : tr('L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.'), style: muted),
           const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 4, children: [
+          if (_category == 'lost_item')
+            Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(key: const Key('regle-objet'), widget.driver
+                ? tr('Dis ce que tu as trouvé et garde-le à l’abri : l’assistance prévient ton client. Le transport du retour est à sa charge.')
+                : tr('La recherche est gratuite, sans garantie de retrouver l’objet. Le transport du retour est à ta charge.'),
+                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
+          if (!widget.lost) Wrap(spacing: 8, runSpacing: 4, children: [
             for (final c in widget.categories)
               ChoiceChip(label: Text(incidentCategories[c]!), selected: _category == c,
                   onSelected: _busy ? null : (_) => setState(() { _category = c; _problem = null; })),
@@ -282,7 +300,8 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
           const SizedBox(height: 8),
           TextField(controller: _text, focusNode: _writing, maxLength: maxReportLength, minLines: 3, maxLines: 6, enabled: !_busy,
               textCapitalization: TextCapitalization.sentences, onChanged: (_) { if (_problem != null) setState(() => _problem = null); },
-              decoration: InputDecoration(labelText: tr('Ce qui s’est passé'))),
+              decoration: InputDecoration(labelText: !widget.lost ? tr('Ce qui s’est passé')
+                  : widget.driver ? tr('L’objet trouvé') : tr('Quel objet, et où ?'))),
           if (_problem != null)
             Padding(padding: const EdgeInsets.only(top: 4, bottom: 4), child: Semantics(liveRegion: true,
                 child: Text(_problem!, style: TextStyle(color: theme.colorScheme.error)))),

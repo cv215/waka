@@ -286,6 +286,14 @@ abstract interface class RideChatGateway {
   Future<List<int>> ridePhoto(LoginSession session, String client, String rideId, String messageId);
 }
 
+/// Founder, 30 December 2026: something left in the car, up to 30 minutes after the ride.
+abstract interface class AfterRideGateway {
+  /// The rides of this account that ended less than 30 minutes ago, the latest first.
+  Future<List<AfterRideView>> afterRides(LoginSession session, String client);
+  /// The driver's phone rings (the client only, three times at most). [key]: the same for a resend, so it rings once.
+  Future<RingView> ringDriver(LoginSession session, String client, String rideId, String key);
+}
+
 /// Founder, 15 December 2026: one question kept open, answered when something of this account changes.
 abstract interface class ChangesGateway {
   /// [since]: the mark of the answer before, null the first time. Answered within 25 seconds, changed or not.

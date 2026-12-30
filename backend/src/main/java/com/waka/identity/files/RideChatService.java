@@ -51,11 +51,12 @@ public final class RideChatService {
     public record RingView(Instant at, int left, Instant next, boolean phoneReady, boolean idempotentReplay) { }
     /**
      * A ride of the caller that ended less than {@link #AFTER_RIDE} ago. {@code otherFirstName}: as during the ride, or null.
-     * {@code messagesSinceEnd}: what the other party wrote since the end. {@code ringsLeft} and {@code nextRingAt} are the
-     * client's (0 and null for the driver); {@code lastRingAt}: null while nobody rang.
+     * {@code waitingMessages}: what the other party wrote since the end, or since the caller's own last message.
+     * {@code ringsLeft} and {@code nextRingAt} are the client's (0 and null for the driver); {@code lastRingAt}: null while
+     * nobody rang, and for the driver once he wrote back.
      */
     public record AfterRide(UUID reservationId, String viewerRole, String otherFirstName, Instant endedAt, Instant openUntil,
-            int messagesSinceEnd, int ringsLeft, Instant nextRingAt, Instant lastRingAt) {
+            int waitingMessages, int ringsLeft, Instant nextRingAt, Instant lastRingAt) {
         @Override public String toString() { return "AfterRide[REDACTED]"; }
     }
     /** Told once the message or the ring is kept, outside any transaction; the text itself never leaves. */
@@ -254,13 +255,17 @@ public final class RideChatService {
         return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             String actor = session.accountId().toString();
             Instant now = micros(session.serverTime());
+            String mine = "(SELECT MAX(o.created_at) FROM ride_message o WHERE o.gate_hash=r.gate_hash AND o.reservation_id=r.id AND o.created_at>=r.ended_at "
+                    + "AND o.sender_role=IF(r.client_account_id=?,'client','driver'))";
             var open = jdbc.query("SELECT r.id,r.client_account_id,r.driver_account_id,r.ended_at,(SELECT COUNT(*) FROM ride_message m WHERE m.gate_hash=r.gate_hash "
-                    + "AND m.reservation_id=r.id AND m.created_at>=r.ended_at AND m.sender_role<>IF(r.client_account_id=?,'client','driver')) "
+                    + "AND m.reservation_id=r.id AND m.created_at>=r.ended_at AND m.sender_role<>IF(r.client_account_id=?,'client','driver') "
+                    + "AND m.created_at>COALESCE(" + mine + ",'2000-01-01'))," + mine + " "
                     + "FROM ride_reservation r WHERE r.gate_hash=? AND (r.client_account_id=? OR r.driver_account_id=?) AND r.state='finished' AND r.ended_at>? "
                     + "ORDER BY r.ended_at DESC,r.id LIMIT 10",
                     (rs, n) -> new Object[] { rs.getString(1), new Ride(rs.getString(2), rs.getString(3), "finished",
-                            rs.getObject(4, LocalDateTime.class).toInstant(ZoneOffset.UTC)), rs.getInt(5) },
-                    actor, gate, actor, actor, sql(now.minus(AFTER_RIDE)));
+                            rs.getObject(4, LocalDateTime.class).toInstant(ZoneOffset.UTC)), rs.getInt(5),
+                            rs.getObject(6) == null ? null : rs.getObject(6, LocalDateTime.class).toInstant(ZoneOffset.UTC) },
+                    actor, actor, actor, gate, actor, actor, sql(now.minus(AFTER_RIDE)));
             List<AfterRide> all = new ArrayList<>();
             for (Object[] row : open) {
                 Ride ride = (Ride) row[1];
@@ -268,9 +273,11 @@ public final class RideChatService {
                 Rings rings = rings((String) row[0]);
                 Instant until = ride.endedAt.plus(AFTER_RIDE);
                 Names called = names;
+                Instant wrote = (Instant) row[3];
+                boolean answered = !isClient && wrote != null && rings.last != null && wrote.isAfter(rings.last);
                 all.add(new AfterRide(UUID.fromString((String) row[0]), ride.role(actor), called == null ? null
                         : isClient ? called.ofDriver(UUID.fromString(ride.driver)) : called.ofClient(UUID.fromString(ride.client)),
-                        ride.endedAt, until, (Integer) row[2], isClient ? rings.left() : 0, isClient ? rings.next(now, until) : null, rings.last));
+                        ride.endedAt, until, (Integer) row[2], isClient ? rings.left() : 0, isClient ? rings.next(now, until) : null, answered ? null : rings.last));
             }
             return new Outcome<List<AfterRide>>(List.copyOf(all), null);
         }));

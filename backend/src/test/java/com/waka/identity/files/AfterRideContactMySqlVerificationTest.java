@@ -222,8 +222,26 @@ class AfterRideContactMySqlVerificationTest {
         send(aminata, ride, "Je suis devant");
         clock.advance(Duration.ofMinutes(10));
         end(ride);
-        assertEquals(0, chat.afterRides(paul.token, paul.client).getFirst().messagesSinceEnd());
+        assertEquals(0, chat.afterRides(paul.token, paul.client).getFirst().waitingMessages());
         assertEquals(List.of(), told, "during the ride the screens are open");
+    }
+
+    /** Whoever wrote back is not called again at each opening of the app; something new calls again. */
+    @Test void onceAnsweredNothingWaitsAnyMore() {
+        UUID ride = ride("finished");
+        send(aminata, ride, "J'ai oublié mon sac");
+        ring(aminata, ride);
+        clock.advance(Duration.ofMinutes(1));
+        send(paul, ride, "Je l'ai trouvé");
+        var driver = chat.afterRides(paul.token, paul.client).getFirst();
+        assertEquals(0, driver.waitingMessages());
+        assertNull(driver.lastRingAt());
+        var passenger = chat.afterRides(aminata.token, aminata.client).getFirst();
+        assertEquals(1, passenger.waitingMessages());
+        assertNotNull(passenger.lastRingAt(), "the client still sees when the phone rang");
+        clock.advance(Duration.ofMinutes(2));
+        ring(aminata, ride);
+        assertEquals(clock.instant(), chat.afterRides(paul.token, paul.client).getFirst().lastRingAt());
     }
 
     /** The driver's app is often closed by then: a message reaches his phone, one notification a minute at most. */
