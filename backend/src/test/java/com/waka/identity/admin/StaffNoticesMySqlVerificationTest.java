@@ -453,7 +453,7 @@ class StaffNoticesMySqlVerificationTest {
         notices.run(now());
         phone(founder, "a"); phone(examiner, "b");
         phones.sent.clear();
-        assertEquals(17, settings(founder).subjects().size(), "the maps allowance since 19 December 2026, the accesses and the settings since the 30th");
+        assertEquals(18, settings(founder).subjects().size(), "the maps allowance since 19 December 2026, the accesses, the settings and the payment fees since the 30th");
         assertEquals(List.of("files", "pieces"), settings(examiner).subjects().stream().map(StaffNotices.SubjectView::code).toList());
         assertAdmin(AdminException.Code.NOT_FOUND, () -> choose(examiner, "refunds", false), "not his work");
         for (String wrong : new String[] { "argent", "FILES", "", "files;" }) assertAdmin(AdminException.Code.INVALID_REQUEST, () -> choose(examiner, wrong, false), wrong);
@@ -874,7 +874,7 @@ class StaffNoticesMySqlVerificationTest {
         }
         for (StaffNoticeKind kind : StaffNoticeKind.values()) for (int n : new int[] { 1, 12 }) {
             new PushSender.Message(kind.title(n), n + " " + kind.brief(n), StaffNotices.ORDINARY, Map.of("section", kind.section), null, 60, false);
-            assertTrue(Set.of("applications", "assistance", "supportMail", "finance", "promotions", "privacy", "team", "grants", "statistics", "audit").contains(kind.section));
+            assertTrue(Set.of("applications", "assistance", "supportMail", "finance", "promotions", "privacy", "team", "grants", "statistics", "audit", "controls").contains(kind.section));
         }
         assertFalse(PushSender.RINGING.contains(StaffNotices.URGENT), "the apps of the clients and drivers ring for the rides only");
         choose(examiner, "files", false);

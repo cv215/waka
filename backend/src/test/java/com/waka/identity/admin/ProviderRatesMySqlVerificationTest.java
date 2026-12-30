@@ -191,7 +191,7 @@ class ProviderRatesMySqlVerificationTest {
 
         // Nothing moved: the same withdrawal prices, the notice beside them with those that would follow.
         JsonNode seen = view(founder);
-        assertEquals(List.of("first", NOW, 37, 70), List.of(seen.get("version").asString(), seen.get("inForce").get("code").asString(),
+        assertEquals(List.of("first." + seen.get("notice").get("id").asString(), NOW, 37, 70), List.of(seen.get("version").asString(), seen.get("inForce").get("code").asString(),
                 seen.get("inForce").get("earningsOrange").get("perMille").asInt(), seen.get("inForce").get("creditOrange").get("perMille").asInt()));
         JsonNode next = seen.get("notice").get("rates");
         assertEquals(List.of(DEARER, true, 42, 150), List.of(next.get("code").asString(), next.get("usable").asBoolean(),
@@ -497,7 +497,10 @@ class ProviderRatesMySqlVerificationTest {
         // A failure nobody foresaw stops neither the reading of the list nor the e-mail about it.
         saspay.closed = new IllegalStateException("BROKEN");
         saspay.rates = ProviderRates.parse(DEARER);
-        for (int i = 0; i < 2; i++) { clock.advance(3_600); assertThrows(PaymentProvider.ProviderUnavailable.class, () -> watch.run()); }
+        clock.advance(3_600);
+        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> watch.run());
+        clock.advance(3_600);
+        assertTrue(watch.run().told());
         assertEquals("SasPay a changé ses frais", mailbox.since(before).getLast().subject());
     }
 
