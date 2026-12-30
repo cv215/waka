@@ -42,6 +42,10 @@ void main() {
     for (final word in ['conditions.html', '« Mes offres sur mesure »', 'seulement si vous l\'activez', 'Vous arrêtez quand vous voulez']) {
       expect(privacy, contains(word), reason: word);
     }
+    // The Play Store compares this page with the data declared: the ride's messages and photos (RideChatService.KEPT).
+    for (final word in ['Les messages et les photos entre le client et le chauffeur', 'effacés après 90 jours']) {
+      expect(privacy, contains(word), reason: word);
+    }
     expect(privacy.contains('—'), isFalse);
   });
 
