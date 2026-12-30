@@ -2303,6 +2303,13 @@ public final class PersistentRideService {
     private DriverCard cardShown(UUID driver) {
         return PersistentSessionService.rowLock().isEmpty() ? cards.read(driver, micros(clock.instant()), at -> card(driver)) : card(driver);
     }
+    /** What the two parties of a ride called each other, for the thirty minutes after it (founder, 30 December 2026). */
+    public com.waka.identity.files.RideChatService.Names calledDuringTheRide() {
+        return new com.waka.identity.files.RideChatService.Names() {
+            @Override public String ofDriver(UUID driver) { return firstName(driver); }
+            @Override public String ofClient(UUID client) { return profiles == null ? null : nameShown(client); }
+        };
+    }
     private String nameShown(UUID client) {
         return PersistentSessionService.rowLock().isEmpty()
                 ? names.read(client, micros(clock.instant()), at -> Optional.ofNullable(profiles.callNameLocked(client))).orElse(null) : profiles.callNameLocked(client);

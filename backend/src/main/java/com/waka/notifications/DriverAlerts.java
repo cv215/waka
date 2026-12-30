@@ -57,7 +57,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * (security review of 5 December 2026: a town typed by a stranger must never reach a lock screen). Ceilings for the
  * whole service too, so that many new accounts cannot flood the drivers.
  */
-public final class DriverAlerts implements ClientAlerts {
+public final class DriverAlerts implements ClientAlerts, com.waka.identity.files.RideChatService.AfterRideAlerts {
     public static final ZoneId DOUALA = ZoneId.of("Africa/Douala");
     public static final Duration AREA_KEPT = Duration.ofHours(12), DRIVER_SPACING = Duration.ofMinutes(10);
     public static final double NEARBY_KM = 3.0;
@@ -71,7 +71,8 @@ public final class DriverAlerts implements ClientAlerts {
     /** Drivers examined per call (each one costs a few reads): the nearest ones. */
     static final int CANDIDATES = 60;
     /** Alerts worth a few seconds only: on their own threads, never behind the calls to the drivers around. */
-    private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived", "driver_found", "ride_paid", "ride_cancelled");
+    private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived", "driver_found", "ride_paid", "ride_cancelled",
+            "client_ring");
     /** A cell is 0.01 degree: about 1.1 km in Cameroon. */
     static final int CELLS_PER_DEGREE = 100;
 
@@ -223,6 +224,17 @@ public final class DriverAlerts implements ClientAlerts {
     /** The client's driver is there. Nothing about the driver, the place or the price in the alert. */
     @Override public void driverArrived(UUID client) {
         send(client, new PushSender.Alert("Ton chauffeur est là", "Il t’attend au point de rendez-vous.", "driver_arrived", 600));
+    }
+
+    // Founder, 30 December 2026: something was left in the car. Never the words of a message: a lock screen shows Ouimoon's only.
+    /** The client makes the driver's phone ring, without a call; worth hearing for ten minutes. */
+    @Override public void clientRings(UUID driver) {
+        send(driver, new PushSender.Alert("Ton client a oublié quelque chose", "Regarde dans ta voiture, puis réponds-lui dans Ouimoon.", "client_ring", 600));
+    }
+    /** A message written once the ride is over, when the other party has often closed Ouimoon; without a sound. */
+    @Override public void messageAfterRide(UUID to, boolean toDriver) {
+        send(to, new PushSender.Alert(toDriver ? "Message de ton client" : "Message de ton chauffeur", "Ouvre Ouimoon pour le lire et lui répondre.",
+                "ride_message", 1800));
     }
 
     @Override public void driverCancelled(UUID client, long refundXaf) {

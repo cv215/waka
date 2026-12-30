@@ -85,6 +85,22 @@ public final class RideChatController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
+    /** Founder, 30 December 2026: the client left something in the car, the driver's phone rings. No body; Idempotency-Key. */
+    @PostMapping(path = "/api/v1/rides/{rideId}/rings", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<RideChatService.RingView> ring(@PathVariable String rideId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(rideId);
+        if (request.getQueryString() != null || request.getInputStream().read() != -1) throw LoginRequestReader.invalid();
+        UUID key = LoginRequestReader.key(request);
+        return call(request, HttpStatus.CREATED, (token, client) -> service().ring(token, client, id, key));
+    }
+
+    /** The caller's rides that ended less than 30 minutes ago: both parties still reach each other. */
+    @GetMapping(path = "/api/v1/me/after-rides", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<RideChatService.AfterRide>> afterRides(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        return call(request, HttpStatus.OK, (token, client) -> service().afterRides(token, client));
+    }
+
     /** Exactly {"text": "..."}: nothing else is read. */
     private static String text(HttpServletRequest request) throws IOException {
         byte[] bytes = request.getInputStream().readNBytes(MAX_JSON + 1);

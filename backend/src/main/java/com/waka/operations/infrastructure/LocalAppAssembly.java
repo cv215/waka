@@ -1136,11 +1136,14 @@ public class LocalAppAssembly {
             PersistentVoyageService voyages, PaymentService payments, com.waka.mobility.voyage.VoyageLiveService voyageLive,
             AdmissionReviewService reviews, com.waka.identity.admission.DriverPieces pieces, com.waka.identity.files.IdentityVideoService videos,
             PersistentIncidentService incidents, com.waka.mobility.voyage.VoyageMeetingService voyageMeetings,
-            EmailAccounts emailAccounts) {
+            EmailAccounts emailAccounts, com.waka.identity.files.RideChatService chat) {
         DriverAlerts alerts = new DriverAlerts(sessions, jdbc, tx, applications, notifications, key("driver-alerts:mac"),
                 alertThreads("waka-driver-alerts", 500), alertThreads("waka-ride-alerts", 100));
         rides.useAlerts(alerts);
         voyages.useAlerts(alerts);
+        // Founder, 30 December 2026: something was left in the car, the driver's phone rings; and what is written after the ride.
+        chat.useAlerts(alerts);
+        chat.useNames(rides.calledDuringTheRide());
         // Founder, 22 December 2026: the passengers of a voyage told of a stopover and of a delay.
         voyageLive.useAlerts(alerts);
         voyageMeetings.useAlerts(alerts);

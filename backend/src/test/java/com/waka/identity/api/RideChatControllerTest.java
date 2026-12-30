@@ -56,6 +56,30 @@ class RideChatControllerTest {
         verify(chat, never()).send(any(), anyString(), any(), any(), eq("Bonjour"));
     }
 
+    /** Founder, 30 December 2026: the driver's phone rings for what was left in his car. */
+    @Test void aRingTakesNoBodyAndNeedsItsKey() throws Exception {
+        String path = "/api/v1/rides/" + ride + "/rings";
+        when(chat.ring(any(), eq(client), eq(ride), eq(key))).thenReturn(new RideChatService.RingView(Instant.EPOCH, 2, null, true, false));
+        mvc.perform(post(path).header("Authorization", bearer).header("X-Waka-Client-Instance", client).header("Idempotency-Key", key.toString()))
+                .andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$.left").value(2))
+                .andExpect(jsonPath("$.phoneReady").value(true));
+        mvc.perform(post(path).header("Authorization", bearer).header("X-Waka-Client-Instance", client)).andExpect(status().isBadRequest());
+        mvc.perform(post(path).header("X-Waka-Client-Instance", client).header("Idempotency-Key", key.toString())).andExpect(status().isUnauthorized());
+        mvc.perform(post(path).header("Authorization", bearer).header("X-Waka-Client-Instance", client).header("Idempotency-Key", key.toString())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"times\":50}")).andExpect(status().isBadRequest());
+        when(chat.ring(any(), anyString(), any(), any())).thenThrow(new FileException(FileException.Code.TOO_MANY_ATTEMPTS));
+        mvc.perform(post(path).header("Authorization", bearer).header("X-Waka-Client-Instance", client).header("Idempotency-Key", key.toString()))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test void theRidesStillOpenNeedASession() throws Exception {
+        when(chat.afterRides(any(), eq(client))).thenReturn(java.util.List.of(new RideChatService.AfterRide(ride, "driver", "Aminata", Instant.EPOCH,
+                Instant.EPOCH.plusSeconds(1800), 1, 0, null, null)));
+        mvc.perform(get("/api/v1/me/after-rides").header("Authorization", bearer).header("X-Waka-Client-Instance", client)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$[0].otherFirstName").value("Aminata"));
+        mvc.perform(get("/api/v1/me/after-rides").header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
+    }
+
     @Test void aPhotoIsServedOnlyAsASandboxedJpegAndOnlyAnImageIsSent() throws Exception {
         UUID message = UUID.randomUUID();
         when(chat.photo(any(), eq(client), eq(ride), eq(message))).thenReturn(new RideChatService.Photo(new byte[] { (byte) 0xFF, (byte) 0xD8 }));

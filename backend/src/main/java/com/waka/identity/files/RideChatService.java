@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -22,11 +23,19 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * number has to circulate. Open from the driver's acceptance to the end of the ride; ready-made or free text (no phone
  * number, link or e-mail address) and photos to show where one stands (re-encoded without metadata such as the GPS
  * position, stored encrypted). Only the ride's two parties read them; they are kept {@link #KEPT} for disputes.
+ * <p>Founder, 30 December 2026 (« si un client se rend compte qu'il a oublié un truc, il peut contacter le chauffeur depuis le
+ * chat ou bien faire sonner le téléphone du chauffeur »): once a ride has taken place, both still write to each other for
+ * {@link #AFTER_RIDE}, and its client may make the driver's phone ring, {@link #MAX_RINGS} times, {@link #RING_EVERY} apart.
+ * Then nobody reaches the other any more: the assistance takes over.
  */
 public final class RideChatService {
     public static final Set<String> OPEN_STATES = Set.of("awaiting_payment", "confirmed", "driver_arrived", "boarded");
     public static final int MAX_LINES = 10, MAX_TEXT = 300, MAX_TEXTS = 60, MAX_PHOTOS = 6, PER_MINUTE = 12, LISTED = 200;
     public static final Duration KEPT = Duration.ofDays(90);
+    public static final Duration AFTER_RIDE = Duration.ofMinutes(30), RING_EVERY = Duration.ofMinutes(2);
+    public static final int MAX_RINGS = 3;
+    /** After a ride, a sender's messages make one notification a minute at most. */
+    private static final Duration ALERT_EVERY = Duration.ofMinutes(1);
     /** {@code by}: client or driver; {@code mine}: sent by the account reading. A photo has no text. */
     public record MessageView(UUID messageId, String by, String kind, String text, Instant at, boolean mine, boolean idempotentReplay) {
         @Override public String toString() { return "MessageView[REDACTED]"; }
@@ -34,8 +43,45 @@ public final class RideChatService {
     public record Photo(byte[] jpeg) {
         @Override public String toString() { return "Photo[REDACTED]"; }
     }
-    private record Ride(String client, String driver, String state) {
+    /**
+     * The driver's phone was made to ring at {@code at}. {@code left}: how many times it still may; {@code next}: from when
+     * (null: never again). {@code phoneReady}: a phone or a browser of the driver receives notifications; otherwise he only
+     * sees the call inside Ouimoon, and the client is told.
+     */
+    public record RingView(Instant at, int left, Instant next, boolean phoneReady, boolean idempotentReplay) { }
+    /**
+     * A ride of the caller that ended less than {@link #AFTER_RIDE} ago. {@code otherFirstName}: as during the ride, or null.
+     * {@code messagesSinceEnd}: what the other party wrote since the end. {@code ringsLeft} and {@code nextRingAt} are the
+     * client's (0 and null for the driver); {@code lastRingAt}: null while nobody rang.
+     */
+    public record AfterRide(UUID reservationId, String viewerRole, String otherFirstName, Instant endedAt, Instant openUntil,
+            int messagesSinceEnd, int ringsLeft, Instant nextRingAt, Instant lastRingAt) {
+        @Override public String toString() { return "AfterRide[REDACTED]"; }
+    }
+    /** Told once the message or the ring is kept, outside any transaction; the text itself never leaves. */
+    public interface AfterRideAlerts {
+        void clientRings(UUID driver);
+        void messageAfterRide(UUID to, boolean toDriver);
+    }
+    /** The first names shown during the ride, never a full name. */
+    public interface Names {
+        String ofDriver(UUID driver);
+        String ofClient(UUID client);
+    }
+    private record Ride(String client, String driver, String state, Instant endedAt) {
         String role(String actor) { return actor.equals(client) ? "client" : "driver"; }
+        /** Over, with somebody on board: something may have been left in the car. */
+        boolean after(Instant now) { return "finished".equals(state) && endedAt != null && now.isBefore(endedAt.plus(AFTER_RIDE)); }
+        boolean open(Instant now) { return OPEN_STATES.contains(state) || after(now); }
+    }
+    private record Rings(int count, Instant last) {
+        int left() { return Math.max(0, MAX_RINGS - count); }
+        /** From when the phone may ring again while the contact is open, or null. */
+        Instant next(Instant now, Instant openUntil) {
+            if (left() == 0) return null;
+            Instant from = last == null || !now.isBefore(last.plus(RING_EVERY)) ? now : last.plus(RING_EVERY);
+            return from.isBefore(openUntil) ? from : null;
+        }
     }
     private record Outcome<T>(T value, FileException.Code refusal) { }
 
@@ -47,6 +93,10 @@ public final class RideChatService {
     /** Tells the other phone of a new message (founder, 15 December 2026); nobody listens to this one when not assembled. */
     private volatile ScreenSignals signals = new ScreenSignals();
     public void useSignals(ScreenSignals signals) { this.signals = Objects.requireNonNull(signals); }
+    private volatile AfterRideAlerts alerts;
+    public void useAlerts(AfterRideAlerts alerts) { this.alerts = Objects.requireNonNull(alerts); }
+    private volatile Names names;
+    public void useNames(Names names) { this.names = Objects.requireNonNull(names); }
 
     public RideChatService(PersistentSessionService sessions, JdbcTemplate jdbc, PrivateFileStore store, ProfileCrypto crypto) {
         this.sessions = Objects.requireNonNull(sessions);
@@ -83,7 +133,8 @@ public final class RideChatService {
         if (clean.isEmpty() || clean.length() > MAX_TEXT || clean.codePoints().anyMatch(c -> (Character.isISOControl(c) && c != '\n') || bidiControl(c))
                 || clean.chars().filter(c -> c == '\n').count() > MAX_LINES) throw invalid();
         if (ContactFilter.containsContact(clean)) throw new FileException(FileException.Code.CONTACT_BLOCKED);
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        var tell = new AtomicReference<Runnable>();
+        MessageView sent = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString(), id = rideId.toString();
             Instant now = micros(session.serverTime());
             String request = store.mac("ride-message-request-v1", actor, id, key.toString());
@@ -95,6 +146,7 @@ public final class RideChatService {
                     : new Outcome<>(again, null);
             FileException.Code refusal = refusal(ride, id, ride.role(actor), "text", now);
             if (refusal != null) return new Outcome<MessageView>(null, refusal);
+            tell.set(toldAfterRide(ride, id, actor, now));
             UUID messageId = UUID.randomUUID();
             byte[] cipher = crypto.encrypt(clean.getBytes(StandardCharsets.UTF_8), textAad(id, messageId.toString(), crypto.keyId()));
             jdbc.update("INSERT INTO ride_message (gate_hash,id,reservation_id,sender_role,kind,key_id,text_cipher,request_mac,payload_mac,"
@@ -103,6 +155,8 @@ public final class RideChatService {
             signals.rideOnceKept(jdbc, gate, id);
             return new Outcome<>(new MessageView(messageId, ride.role(actor), "text", clean, now, true, false), null);
         }));
+        tell(tell.get());
+        return sent;
     }
 
     /**
@@ -131,6 +185,7 @@ public final class RideChatService {
         UUID fileId = UUID.randomUUID();
         store.write(fileId, gate, photo.jpeg());
         boolean kept = false;
+        var tell = new AtomicReference<Runnable>();
         try {
             MessageView sent = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
                 String actor = session.accountId().toString();
@@ -144,6 +199,7 @@ public final class RideChatService {
                         : new Outcome<>(again, null);
                 FileException.Code refusal = refusal(ride, id, ride.role(actor), "photo", now);
                 if (refusal != null) return new Outcome<MessageView>(null, refusal);
+                tell.set(toldAfterRide(ride, id, actor, now));
                 UUID messageId = UUID.randomUUID();
                 jdbc.update("INSERT INTO ride_message (gate_hash,id,reservation_id,sender_role,kind,key_id,photo_file_id,request_mac,payload_mac,"
                         + "created_at,erase_after) VALUES (?,?,?,?,'photo',?,?,?,?,?,?)",
@@ -152,11 +208,97 @@ public final class RideChatService {
                 return new Outcome<>(new MessageView(messageId, ride.role(actor), "photo", null, now, true, false), null);
             }));
             kept = !sent.idempotentReplay();
+            tell(tell.get());
             return sent;
         } finally {
             Arrays.fill(photo.jpeg(), (byte) 0);
             if (!kept) store.deleteQuietly(fileId);
         }
+    }
+
+    /**
+     * The client left something in the car: the driver's phone rings, without a call. In the {@link #AFTER_RIDE} after the ride
+     * only, {@link #MAX_RINGS} times, {@link #RING_EVERY} apart; the same key rings once.
+     */
+    public RingView ring(char[] token, String client, UUID rideId, UUID key) {
+        if (rideId == null || key == null) throw invalid();
+        String id = rideId.toString();
+        var tell = new AtomicReference<Runnable>();
+        RingView rung = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            String actor = session.accountId().toString();
+            Instant now = micros(session.serverTime());
+            Ride ride = ride(id, actor, true);
+            if (ride == null) return new Outcome<RingView>(null, FileException.Code.NOT_FOUND);
+            if (!actor.equals(ride.client)) return new Outcome<RingView>(null, FileException.Code.NOT_AUTHORIZED);
+            String request = store.mac("ride-ring-request-v1", actor, id, key.toString());
+            var before = jdbc.query("SELECT created_at FROM ride_ring WHERE gate_hash=? AND request_mac=?",
+                    (rs, n) -> rs.getObject(1, LocalDateTime.class).toInstant(ZoneOffset.UTC), gate, request);
+            Rings rings = rings(id);
+            if (!before.isEmpty()) return new Outcome<>(rang(ride, before.getFirst(), rings, now, true), null);
+            if (!ride.after(now)) return new Outcome<RingView>(null, FileException.Code.NOT_EDITABLE);
+            if (!now.equals(rings.next(now, ride.endedAt.plus(AFTER_RIDE)))) return new Outcome<RingView>(null, FileException.Code.TOO_MANY_ATTEMPTS);
+            jdbc.update("INSERT INTO ride_ring (gate_hash,id,reservation_id,request_mac,created_at,erase_after) VALUES (?,?,?,?,?,?)",
+                    gate, UUID.randomUUID().toString(), id, request, sql(now), sql(now.plus(KEPT)));
+            signals.rideOnceKept(jdbc, gate, id);
+            var told = alerts;
+            UUID driver = UUID.fromString(ride.driver);
+            if (told != null) tell.set(() -> told.clientRings(driver));
+            return new Outcome<>(rang(ride, now, new Rings(rings.count + 1, now), now, false), null);
+        }));
+        tell(tell.get());
+        return rung;
+    }
+
+    /** The caller's rides whose contact is still open, the latest first: what may have been left in a car. */
+    public List<AfterRide> afterRides(char[] token, String client) {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
+            String actor = session.accountId().toString();
+            Instant now = micros(session.serverTime());
+            var open = jdbc.query("SELECT r.id,r.client_account_id,r.driver_account_id,r.ended_at,(SELECT COUNT(*) FROM ride_message m WHERE m.gate_hash=r.gate_hash "
+                    + "AND m.reservation_id=r.id AND m.created_at>=r.ended_at AND m.sender_role<>IF(r.client_account_id=?,'client','driver')) "
+                    + "FROM ride_reservation r WHERE r.gate_hash=? AND (r.client_account_id=? OR r.driver_account_id=?) AND r.state='finished' AND r.ended_at>? "
+                    + "ORDER BY r.ended_at DESC,r.id LIMIT 10",
+                    (rs, n) -> new Object[] { rs.getString(1), new Ride(rs.getString(2), rs.getString(3), "finished",
+                            rs.getObject(4, LocalDateTime.class).toInstant(ZoneOffset.UTC)), rs.getInt(5) },
+                    actor, gate, actor, actor, sql(now.minus(AFTER_RIDE)));
+            List<AfterRide> all = new ArrayList<>();
+            for (Object[] row : open) {
+                Ride ride = (Ride) row[1];
+                boolean isClient = actor.equals(ride.client);
+                Rings rings = rings((String) row[0]);
+                Instant until = ride.endedAt.plus(AFTER_RIDE);
+                Names called = names;
+                all.add(new AfterRide(UUID.fromString((String) row[0]), ride.role(actor), called == null ? null
+                        : isClient ? called.ofDriver(UUID.fromString(ride.driver)) : called.ofClient(UUID.fromString(ride.client)),
+                        ride.endedAt, until, (Integer) row[2], isClient ? rings.left() : 0, isClient ? rings.next(now, until) : null, rings.last));
+            }
+            return new Outcome<List<AfterRide>>(List.copyOf(all), null);
+        }));
+    }
+
+    private Rings rings(String rideId) {
+        return jdbc.queryForObject("SELECT COUNT(*),MAX(created_at) FROM ride_ring WHERE gate_hash=? AND reservation_id=?",
+                (rs, n) -> new Rings(rs.getInt(1), rs.getObject(2) == null ? null : rs.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC)), gate, rideId);
+    }
+    private RingView rang(Ride ride, Instant at, Rings rings, Instant now, boolean replay) {
+        Integer phones = jdbc.queryForObject("SELECT COUNT(*) FROM push_device WHERE gate_hash=? AND account_id=?", Integer.class, gate, ride.driver);
+        return new RingView(at, rings.left(), ride.endedAt == null ? null : rings.next(now, ride.endedAt.plus(AFTER_RIDE)), phones != null && phones > 0, replay);
+    }
+    /** What to tell the other party of a message written now, before it is kept; null during the ride, or told a moment ago. */
+    private Runnable toldAfterRide(Ride ride, String id, String actor, Instant now) {
+        var told = alerts;
+        if (told == null || !ride.after(now)) return null;
+        String role = ride.role(actor);
+        Integer recent = jdbc.queryForObject("SELECT COUNT(*) FROM ride_message WHERE gate_hash=? AND reservation_id=? AND sender_role=? AND created_at>? AND created_at>=?",
+                Integer.class, gate, id, role, sql(now.minus(ALERT_EVERY)), sql(ride.endedAt));
+        boolean toDriver = "client".equals(role);
+        UUID to = UUID.fromString(toDriver ? ride.driver : ride.client);
+        return recent != null && recent > 0 ? null : () -> told.messageAfterRide(to, toDriver);
+    }
+    /** The message or the ring is kept: a notification that fails changes nothing. */
+    private static void tell(Runnable alert) {
+        if (alert == null) return;
+        try { alert.run(); } catch (RuntimeException ignored) { /* the other party still finds it inside Ouimoon */ }
     }
 
     /** The photo of a message, for the ride's two parties only. */
@@ -172,8 +314,9 @@ public final class RideChatService {
         return new Photo(store.read(UUID.fromString(fileId), gate));
     }
 
-    /** Messages older than {@link #KEPT}: their rows, then their photo files, are erased. Returns how many. */
+    /** Messages older than {@link #KEPT}: their rows, then their photo files, are erased, and the rings of that age. Returns how many messages. */
     public int sweep(Instant now, int limit) {
+        jdbc.update("DELETE FROM ride_ring WHERE gate_hash=? AND erase_after<=? LIMIT " + Math.max(1, limit), gate, sql(now));
         var rows = jdbc.query("SELECT id,photo_file_id FROM ride_message WHERE gate_hash=? AND erase_after<=? ORDER BY erase_after LIMIT " + Math.max(1, limit),
                 (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, sql(now));
         int erased = 0;
@@ -221,15 +364,16 @@ public final class RideChatService {
     // ---- Internals ----
 
     private Ride ride(String id, String actor, boolean lock) {
-        var rows = jdbc.query("SELECT client_account_id,driver_account_id,state FROM ride_reservation WHERE gate_hash=? AND id=? "
+        var rows = jdbc.query("SELECT client_account_id,driver_account_id,state,ended_at FROM ride_reservation WHERE gate_hash=? AND id=? "
                 + "AND (client_account_id=? OR driver_account_id=?)" + (lock ? " FOR UPDATE" : ""),
-                (rs, n) -> new Ride(rs.getString(1), rs.getString(2), rs.getString(3)), gate, id, actor, actor);
+                (rs, n) -> new Ride(rs.getString(1), rs.getString(2), rs.getString(3), rs.getObject(4) == null ? null
+                        : rs.getObject(4, LocalDateTime.class).toInstant(ZoneOffset.UTC)), gate, id, actor, actor);
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
-    /** Open ride, within the counts of this sender: {@link #MAX_TEXTS} texts, {@link #MAX_PHOTOS} photos, {@link #PER_MINUTE} a minute. */
+    /** Open ride, or over for less than {@link #AFTER_RIDE}, within the counts of this sender: {@link #MAX_TEXTS} texts, {@link #MAX_PHOTOS} photos, {@link #PER_MINUTE} a minute. */
     private FileException.Code refusal(Ride ride, String id, String role, String kind, Instant now) {
-        if (!OPEN_STATES.contains(ride.state)) return FileException.Code.NOT_EDITABLE;
+        if (!ride.open(now)) return FileException.Code.NOT_EDITABLE;
         Integer ofKind = jdbc.queryForObject("SELECT COUNT(*) FROM ride_message WHERE gate_hash=? AND reservation_id=? AND sender_role=? AND kind=?",
                 Integer.class, gate, id, role, kind);
         if (ofKind != null && ofKind >= ("text".equals(kind) ? MAX_TEXTS : MAX_PHOTOS)) return FileException.Code.TOO_MANY_ATTEMPTS;
