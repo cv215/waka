@@ -99,7 +99,7 @@ public final class DriverFileSteps {
                     gate, change, list, now, actor, request, payload);
             // The journal keeps who and when, and points to the change, which carries the list itself.
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) "
-                    + "VALUES (?,?,?,?,?,?,?,?,?)", now, "DRIVER_FILE_STEPS_CHANGED", actor, "HABILITATIONS",
+                    + "VALUES (?,?,?,?,?,?,?,?,?)", now, "DRIVER_FILE_STEPS_CHANGED", actor, context.scope(AdminFunction.DIRECTION),
                     "driver_file_step_setting", change, "BEFORE_" + wanted.size(), "APPLIED", context.adminSessionId().toString());
             return new Out<>(view(true), null);
         }, DriverFileSteps::refused));
@@ -126,7 +126,7 @@ public final class DriverFileSteps {
     }
 
     private boolean mayChange(PersistentAdminService.AdminContext context) {
-        return ExaminerLevel.of(jdbc, gate, context) == ExaminerLevel.FOUNDER;
+        return context.allows(AdminFunction.DIRECTION);
     }
     private View view(boolean mayChange) {
         record Row(List<String> before, Instant at, String by) { }

@@ -19,7 +19,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * map (CONNECTION_ZONES) counts again; restoring removes that moment and the full figures come back.
  * <p>Allowed to the holders of STATISTICS_RESET only, checked here on the server, and only for a category the holder
  * may read (CONNECTIONS needs CONNECTION_ZONES, the others STATISTICS). STATISTICS_RESET is granted by the super
- * administrator alone (grants need HABILITATIONS) and no post carries it ({@link StaffPost#functions}), so a member who
+ * administrator and his deputy (K106); of the posts, only the deputy's carries it ({@link StaffPost#functions}): another member who
  * received it cannot hand it on. Every reset and restore is written to the audit journal, in the transaction of the
  * rights check. A second reset of the same category within 10 seconds (a double click) changes nothing.
  */

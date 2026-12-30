@@ -17,7 +17,7 @@ String withdrawalMinimumMessage(Object error) {
   if (error is ApiProblem) {
     final text = switch (error.code) {
       'SETTING_OUT_OF_RANGE' => _range,
-      'ACTION_NOT_ALLOWED' => 'Seul le super administrateur peut voir et changer ce minimum.',
+      'ACTION_NOT_ALLOWED' => 'Ton compte n’a pas l’accès « Réglages ».',
       'IDEMPOTENCY_KEY_REUSED' => 'Ce changement ne correspond plus à la tentative précédente. Vérifie la somme, puis confirme à '
           'nouveau.',
       AdminApi.settingChanged => 'Le minimum a changé entre-temps : vérifie la somme affichée avant de recommencer.',

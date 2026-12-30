@@ -39,7 +39,14 @@ public final class PersistentAdminService {
     }
     public record AdminContext(UUID accountId, UUID adminSessionId, List<AdminFunction> functions,
             Instant idleExpiresAt, Instant absoluteExpiresAt, Instant serverTime) {
-        public boolean allows(AdminFunction function) { return functions.contains(function); }
+        /** K106: what the founder alone opened stays his, even in a session opened before it became an access he can give. */
+        public boolean allows(AdminFunction function) {
+            return functions.contains(function) || function.founders() && functions.contains(AdminFunction.HABILITATIONS);
+        }
+        /** By which right this is done, for the journal: the founder's own, or the access somebody else was given. */
+        public String scope(AdminFunction function) {
+            return (functions.contains(AdminFunction.HABILITATIONS) ? AdminFunction.HABILITATIONS : function).name();
+        }
         @Override public String toString() { return "AdminContext[REDACTED]"; }
     }
     public static final class AdminGrant implements AutoCloseable {
@@ -265,6 +272,13 @@ public final class PersistentAdminService {
                 sql(now), event, actor, scope, objectType, objectRef, reason, "APPLIED", correlation);
     }
 
+    /** K106: the founder's private notebook opened by somebody he gave it to; his own readings leave no line. */
+    public void founderNotesRead(AdminContext context) {
+        if (context.allows(AdminFunction.HABILITATIONS)) return;
+        auditEvent(context.serverTime(), "FOUNDER_NOTES_READ", context.accountId().toString(), context.scope(AdminFunction.FOUNDER_NOTES), "founder_notes",
+                "NOTES", "READ", context.adminSessionId().toString());
+    }
+
     /** Lost phone: removes the second factor and ends open administrative sessions; grants are kept. */
     public void resetSecondFactor(UUID accountId) {
         if (accountId == null) throw invalid();
@@ -428,7 +442,7 @@ public final class PersistentAdminService {
                 endDevice(row.id, now, "NO_ACCOUNT");
                 return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
             }
-            functions = everyFunctionOfTheSuperAdministrator(row.account, functions, now);
+            functions = everyFunctionOfTheDeputy(row.account, everyFunctionOfTheSuperAdministrator(row.account, functions, now), now);
             var clientGrant = sessions.openForTrustedDevice(UUID.fromString(row.account), client, now);
             char[] adminToken = crypto.newToken();
             String adminId = UUID.randomUUID().toString();
@@ -602,7 +616,7 @@ public final class PersistentAdminService {
             Instant now = session.serverTime();
             AdminException.Code refusal = checkCode(actor, row, code, now);
             if (refusal != null) return new Outcome<AdminGrant>(null, refusal);
-            functions = everyFunctionOfTheSuperAdministrator(actor, functions, now);
+            functions = everyFunctionOfTheDeputy(actor, everyFunctionOfTheSuperAdministrator(actor, functions, now), now);
             char[] adminToken = crypto.newToken();
             UUID id = UUID.randomUUID();
             Instant absolute = earliest(now.plus(policy.absoluteLifetime()), session.absoluteExpiresAt());
@@ -626,6 +640,33 @@ public final class PersistentAdminService {
             insertGrantIfMissing(actor, missing, actor, SUPER_ADMIN_ALL, now);
         }
         auditEvent(now, "ADMIN_SUPER_ADMIN_FUNCTIONS", actor, "HABILITATIONS", "identity_account", actor, SUPER_ADMIN_ALL, null);
+        return activeFunctions(actor);
+    }
+
+    /**
+     * K106 (founder, 30 December 2026: « il n'a toujours pas tout les acces […] donnes lui les acces deja »): a deputy named
+     * before an access existed receives it at his next opening, in the name of the one who named him. Only what he never had
+     * since that day: an access the founder took back stays taken back, and without « Équipe » nothing more arrives. What the
+     * change of post itself ended is not what he took back; a line reopened by hand in the database is worth nothing and is
+     * never replaced by a good one.
+     */
+    private List<AdminFunction> everyFunctionOfTheDeputy(String actor, List<AdminFunction> functions, Instant now) {
+        Set<AdminFunction> wanted = StaffPost.SUPPLEANT.functions(StaffPost.Level.CHEF);
+        if (functions.contains(AdminFunction.HABILITATIONS) || !functions.contains(AdminFunction.TEAM) || functions.containsAll(wanted)
+                || !deputy(actor, true)) return functions;
+        int added = 0;
+        for (AdminFunction missing : wanted) {
+            if (functions.contains(missing)) continue;
+            Integer known = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant g JOIN admin_staff_post p ON p.gate_hash=g.gate_hash AND p.account_id=g.account_id "
+                    + "WHERE g.gate_hash=? AND g.account_id=? AND g.admin_function=? AND (g.revoked_at IS NULL OR g.revoked_at>=p.assigned_at "
+                    + "AND g.revoke_reason NOT LIKE 'TEAM!_%' ESCAPE '!')", Integer.class, gate, actor, missing.name());
+            if (known == null || known > 0) continue;
+            String namedBy = jdbc.queryForObject("SELECT assigned_by FROM admin_staff_post WHERE gate_hash=? AND account_id=?", String.class, gate, actor);
+            insertGrant(UUID.randomUUID().toString(), actor, missing, namedBy, POST_REASON + StaffPost.SUPPLEANT.name(), now);
+            added++;
+        }
+        if (added == 0) return functions;
+        auditEvent(now, "ADMIN_POST_COMPLETED", null, "TEAM", "identity_account", actor, POST_REASON + StaffPost.SUPPLEANT.name(), null);
         return activeFunctions(actor);
     }
 
@@ -747,8 +788,8 @@ public final class PersistentAdminService {
     /**
      * Grants a function to another active account. Never to oneself (no self-escalation); an identical
      * active grant is returned as is, so a repeated command has a single effect. Audited.
-     * HABILITATIONS itself is never granted here: it makes the super administrator, who alone gives and removes the
-     * other accesses. It comes only from the founder's one-time bootstrap (local maintenance), so a simple agent, or a
+     * HABILITATIONS itself is never granted here: it makes the super administrator, whose accesses, account and file nobody
+     * else touches; everything else he opens can be given (K106). It comes only from the founder's one-time bootstrap (local maintenance), so a simple agent, or a
      * stolen administrative session, can never create another super administrator. The deputy gives only what he holds, to
      * anyone but the founder, another deputy and himself (see {@link Giver}).
      */

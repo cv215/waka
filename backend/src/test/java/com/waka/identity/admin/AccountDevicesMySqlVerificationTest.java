@@ -204,7 +204,18 @@ class AccountDevicesMySqlVerificationTest {
         jdbc.update("UPDATE identity_account SET status='CLOSING',deletion_due_at=NOW(6) WHERE gate_hash=? AND id=?", gate, paul.account.toString());
         assertFalse(devices.search(founder.token, client, founderAdmin, "paul.etoa@yahoo.fr").found(), "a closing account is not found");
 
-        for (int i = 5; i <= AccountDevices.SEARCHES_AN_HOUR; i++) devices.search(founder.token, client, founderAdmin, "personne@example.org");
+        // K106: whoever the founder gave it to searches too, but never finds the founder; the journal does not name him either.
+        address(founder, "serge.fondateur@example.org");
+        assertTrue(devices.search(founder.token, client, founderAdmin, "serge.fondateur@example.org").found());
+        Login marie = login();
+        grant(marie, "DIRECTION");
+        char[] marieAdmin = openSession(marie);
+        assertTrue(devices.search(marie.token, client, marieAdmin, "awa.ndiaye@gmail.com").found());
+        assertEquals(new AccountDevices.Found(false, List.of()), devices.search(marie.token, client, marieAdmin, "serge.fondateur@example.org"));
+        assertEquals(List.of("DIRECTION|" + awa.account, "DIRECTION|NONE"), jdbc.queryForList("SELECT CONCAT(actor_scope,'|',object_ref) FROM audit_event "
+                + "WHERE event_type='ACCOUNT_DEVICE_SEARCH' AND actor_ref=? ORDER BY id", String.class, marie.account.toString()));
+
+        for (int i = 6; i <= AccountDevices.SEARCHES_AN_HOUR; i++) devices.search(founder.token, client, founderAdmin, "personne@example.org");
         assertEquals(AccountDevices.SEARCHES_AN_HOUR, journal("ACCOUNT_DEVICE_SEARCH", founder));
         assertEquals(AdminException.Code.RATE_LIMITED, assertThrows(AdminException.class,
                 () -> devices.search(founder.token, client, founderAdmin, "awa.ndiaye@gmail.com")).code(), "30 searches an hour");

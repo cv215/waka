@@ -372,7 +372,7 @@ class DrivenRidesMySqlVerificationTest {
         assertTrue(rides.nearbyCars(rider.token, rider.client, quote.quoteId(), false).isEmpty());
     }
 
-    @Test void onlyTheSuperAdministratorCanReadTheCurrentFleet() {
+    @Test void onlyTheFounderAndWhoHeGaveItToReadTheCurrentFleet() {
         agent = login(AGENT);
         admin.bootstrapFounder(agent.account, Set.of(AdminFunction.HABILITATIONS));
         adminToken = openSession(agent);
@@ -404,6 +404,13 @@ class DrivenRidesMySqlVerificationTest {
         }
         assertEquals(AdminException.Code.NOT_AUTHORIZED, assertThrows(AdminException.class,
                 () -> fleet.view(viewer.token, viewer.client, viewerToken)).code());
+        UUID given = admin.grant(agent.token, agent.client, adminToken, viewer.account, AdminFunction.LIVE_RIDES, "NOUVELLE_MISSION").grantId();
+        var seen = fleet.view(viewer.token, viewer.client, viewerToken).vehicles();
+        assertEquals(cars.get().stream().map(AdminLiveRides.Vehicle::rides).toList(), seen.stream().map(AdminLiveRides.Vehicle::rides).toList(), "K106: given by the founder");
+        assertNotEquals(cars.get().getFirst().id(), seen.getFirst().id(), "a car's reference is never the same for two people");
+        admin.revoke(agent.token, agent.client, adminToken, given, "FIN_DE_MISSION");
+        assertEquals(AdminException.Code.NOT_AUTHORIZED, assertThrows(AdminException.class,
+                () -> fleet.view(viewer.token, viewer.client, viewerToken)).code(), "taken back, at once");
         var exact = new GeoPoint(new BigDecimal("3.848056"), new BigDecimal("11.502031"));
         rides.presence(driver.token, driver.client, true, exact, THERE);
         var snapshot = cars.get();

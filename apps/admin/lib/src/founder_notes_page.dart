@@ -50,8 +50,8 @@ class _FounderNotesPageState extends State<FounderNotesPage> {
           AdminPanel(gap: 2, children: [
             AdminHeading('Carnet privé', icon: Icons.lock_outline_rounded,
                 trailing: TextButton(onPressed: _busy ? null : _load, child: const Text('Recharger'))),
-            Text(notes?.updatedAt == null ? 'Visible seulement par le super administrateur.'
-                : 'Visible seulement par le super administrateur · mis à jour le ${shortDate(notes!.updatedAt!)}',
+            Text(notes?.updatedAt == null ? 'Visible par le fondateur et par qui il en a donné l’accès.'
+                : 'Visible par le fondateur et par qui il en a donné l’accès · mis à jour le ${shortDate(notes!.updatedAt!)}',
                 style: Theme.of(context).textTheme.bodySmall),
           ]),
           const SizedBox(height: 6),

@@ -10,8 +10,8 @@ import java.util.Set;
  * anyone but the founder and himself (PersistentAdminService.Giver); the posts below keep their own rules.
  */
 public enum StaffPost {
-    SUPPLEANT("Administrateur suppléant", EnumSet.of(AdminFunction.ADMISSION, AdminFunction.ASSISTANCE, AdminFunction.PRIVACY,
-            AdminFunction.AUDIT, AdminFunction.TEAM, AdminFunction.STATISTICS, AdminFunction.MEDIA)),
+    /** K106 (founder, 30 December 2026: « donnes lui les acces deja »): every access there is or will be, but the founder's own. */
+    SUPPLEANT("Administrateur suppléant", EnumSet.complementOf(EnumSet.of(AdminFunction.HABILITATIONS))),
     EXAMINATEUR("Examinateur", EnumSet.of(AdminFunction.ADMISSION)),
     SERVICE_CLIENT("Service client", EnumSet.of(AdminFunction.ASSISTANCE)),
     FINANCES("Finances", EnumSet.of(AdminFunction.FINANCE)),
@@ -35,16 +35,18 @@ public enum StaffPost {
 
     public Set<AdminFunction> functions(Level level) {
         EnumSet<AdminFunction> all = EnumSet.copyOf(functions);
+        // Never through a post: what makes the founder is his alone.
+        all.remove(AdminFunction.HABILITATIONS);
+        if (this == SUPPLEANT) return all;
         if (level == Level.CHEF) all.add(AdminFunction.TEAM);
         // Founder, 16 December 2026: a launch offer waits for him, the chief of finances or the deputy; never the marketing.
-        if (level == Level.CHEF && (this == FINANCES || this == SUPPLEANT)) all.add(AdminFunction.PROMOTION_APPROVAL);
-        // Never through a post: the super administrator's function stays the founder's alone, and the e-mail budget is
-        // given by him only, member by member (founder, 6 December 2026), so no chief or deputy can hand it on.
-        all.remove(AdminFunction.HABILITATIONS);
+        if (level == Level.CHEF && this == FINANCES) all.add(AdminFunction.PROMOTION_APPROVAL);
+        // What follows is given person by person, on « Accès des agents »; of the posts, only the deputy's carries it.
+        // The e-mail budget (founder, 6 December 2026).
         all.remove(AdminFunction.EMAIL_BUDGET);
-        // Founder, 7 December 2026: where people connect, even counted by zone, is given by the super administrator only.
+        // Founder, 7 December 2026: where people connect, even counted by zone.
         all.remove(AdminFunction.CONNECTION_ZONES);
-        // Founder, 13 December 2026: the reset of the statistics is entrusted by him only, member by member.
+        // Founder, 13 December 2026: the reset of the statistics.
         all.remove(AdminFunction.STATISTICS_RESET);
         // Founder, 13 December 2026: the assistance mailbox is given person by person (SupportMailbox), never by a post.
         all.remove(AdminFunction.SUPPORT_MAIL);

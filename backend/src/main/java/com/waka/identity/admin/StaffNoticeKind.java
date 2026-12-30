@@ -102,10 +102,14 @@ enum StaffNoticeKind {
         @Override Object[] values(String gate, Instant now) { return new Object[] { gate, sql(now) }; }
     },
     /** K88 (founder, 22 December 2026): the budget of the month's offers, which the founder alone accepts. */
-    MONTHLY_OFFER_WAITING(Subject.OFFERS, AdminFunction.HABILITATIONS, "promotions", "La remise du mois attend ton accord", "remises du mois attendent ton accord",
+    MONTHLY_OFFER_WAITING(Subject.OFFERS, AdminFunction.DIRECTION, "promotions", "La remise du mois attend ton accord", "remises du mois attendent ton accord",
             "SELECT id AS ref,created_at AS since FROM promotion WHERE gate_hash=? AND kind='monthly' AND state='pending' AND ends_at>?") {
         @Override Object[] values(String gate, Instant now) { return new Object[] { gate, sql(now) }; }
-        @Override boolean suits(Member member) { return member.founder(); }
+        /** The page that decides it opens with the offers. */
+        @Override boolean suits(Member member) {
+            return member.founder() || super.suits(member) && (member.functions.contains(AdminFunction.PROMOTIONS)
+                    || member.functions.contains(AdminFunction.PROMOTION_APPROVAL));
+        }
     },
     OFFER_ACCEPTED(Subject.OFFERS, AdminFunction.PROMOTIONS, "promotions", "Une offre a été accordée", "offres accordées",
             "SELECT id AS ref,decided_at AS since,decided_by AS a,created_by AS extra FROM promotion WHERE gate_hash=? AND kind<>'monthly' "
@@ -170,6 +174,20 @@ enum StaffNoticeKind {
             return new Object[] { gate, sql(now.minus(NEWS)), gate, sql(now.minus(NEWS)), sql(now.minus(NEWS)), gate };
         }
         @Override boolean news() { return true; }
+    },
+    /**
+     * K106 (30 December 2026): what the founder alone changed can be changed by somebody he gave the access to: prices, switches,
+     * settings, maps, reserved decisions. He learns of each change he did not make himself, whatever
+     * its result (an answer to the month's budget is ACCEPTED, REFUSED or STOPPED); the journal says which and by whom.
+     */
+    CONTROL_CHANGED(Subject.CONTROLS, AdminFunction.HABILITATIONS, "audit", "Un réglage ou un prix a été changé par quelqu’un d’autre que toi",
+            "réglages ou prix changés par quelqu’un d’autre que toi",
+            "SELECT CONVERT(CONCAT('c',e.id) USING ascii) COLLATE ascii_bin AS ref,e.occurred_at AS since,"
+                    + "CONVERT(e.actor_ref USING ascii) COLLATE ascii_bin AS a FROM audit_event e WHERE e.occurred_at>? "
+                    + "AND e.actor_scope IN ('CONTROLS','SETTINGS','MAPS','DIRECTION') AND e.event_type<>'ACCOUNT_DEVICE_SEARCH' "
+                    + "AND EXISTS (SELECT 1 FROM admin_grant held WHERE held.gate_hash=? AND held.account_id=CONVERT(e.actor_ref USING ascii) COLLATE ascii_bin)") {
+        @Override Object[] values(String gate, Instant now) { return new Object[] { sql(now.minus(NEWS)), gate }; }
+        @Override boolean news() { return true; }
     };
 
     /** A piece of news (an answer, an arrival) waits for nobody: it stays in the list this long. */
@@ -182,7 +200,8 @@ enum StaffNoticeKind {
         REPORTS("Signalements", false), DISPUTES("Litiges de paiement", false), VOYAGES("Voyages bloqués ou à régler", false),
         MAIL("E-mails de la boîte assistance", false), PAYMENTS("Paiements et retraits à régler", false),
         REFUNDS("Remboursements à accorder", false), GAPS("Écarts avec SasPay", false), OFFERS("Offres", false),
-        PRIVACY("Données personnelles", false), TEAM("Arrivées dans l’équipe", false), ACCESS("Accès et postes changés par d’autres", false), MAPS("Plafond des cartes", false);
+        PRIVACY("Données personnelles", false), TEAM("Arrivées dans l’équipe", false), ACCESS("Accès et postes changés par d’autres", false),
+        CONTROLS("Réglages et prix changés par d’autres", false), MAPS("Plafond des cartes", false);
 
         final String label;
         /** Arrives day and night, with one short sound (« Urgences jour et nuit », « Son pour les urgences »). */
@@ -274,6 +293,7 @@ enum StaffNoticeKind {
             case PRIVACY_REQUEST -> "demande" + s + " sur des données personnelles";
             case TEAM_JOINED -> "arrivée" + s + " dans l’équipe";
             case ACCESS_CHANGED -> "accès changé" + s;
+            case CONTROL_CHANGED -> "réglage" + s + " changé" + s;
             case MAPS_NEAR -> "plafond" + s + " de cartes bientôt atteint" + s;
             case MAPS_SPENT -> "plafond" + s + " de cartes atteint" + s;
         };

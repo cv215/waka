@@ -308,6 +308,116 @@ void main() {
         expect(server.requests.where((r) => r.url.path.endsWith('/giveable')), isEmpty, reason: 'le fondateur n’a rien à demander');
       });
 
+      test('« vraiment tous les accès » : chacun des six ouvre sa page et elle seule, le fondateur les garde toutes', () async {
+        const pages = {'CONTROLS': AdminSection.controls, 'LIVE_RIDES': AdminSection.liveRides, 'SETTINGS': AdminSection.settings,
+          'MAPS': AdminSection.maps, 'FOUNDER_NOTES': AdminSection.notes};
+        for (final MapEntry(key: function, value: page) in pages.entries) {
+          expect(sectionsFor((await ready([function])).$2), [page], reason: function);
+        }
+        final (_, founder, _) = await ready(['HABILITATIONS']);
+        expect(sectionsFor(founder), containsAll(pages.values), reason: 'sa session ouverte avant la mise à jour garde tout');
+        expect(founder.canDirect, isTrue);
+        final (_, decides, _) = await ready(['DIRECTION', 'STATISTICS']);
+        expect(decides.canDirect, isTrue);
+        expect(sectionsFor(decides).toSet().intersection(pages.values.toSet()), isEmpty, reason: 'les décisions réservées n’ouvrent aucune de ces pages');
+        // Le poste d'adjoint : le même menu que le fondateur.
+        final everything = [for (final f in adminFunctions) if (f != 'HABILITATIONS') f];
+        final (server, deputy, _) = await ready(everything);
+        server.on('GET /api/v1/admin/grants/giveable', (_) => json(200, {'functions': [for (final f in everything) if (f != 'TEAM') f]}));
+        await deputy.readGiveable();
+        final (_, complete, _) = await ready([...adminFunctions]);
+        expect(sectionsFor(deputy), sectionsFor(complete));
+        expect(grantableFunctions.toSet(), adminFunctions.difference({'HABILITATIONS', 'TEAM'}));
+      });
+
+      testWidgets('« Tout cocher » coche ce qui manque ; ce qui est déjà donné se voit et ne part pas deux fois', (tester) async {
+        large(tester);
+        final (server, s, own) = (await tester.runAsync(() => ready(['HABILITATIONS', 'TEAM'])))!;
+        final deputy = id(), amina = id();
+        server.on('GET /api/v1/admin/grants', (_) => json(200, [
+          grantJson(own, 'HABILITATIONS'), {...grantJson(amina, 'ASSISTANCE'), 'reasonCode': 'NOUVEL_AGENT'},
+          for (final f in grantableFunctions) {...grantJson(deputy, f), 'grantedBy': own, 'reasonCode': 'POST_SUPPLEANT'},
+        ]));
+        server.on('GET /api/v1/admin/team', (_) => json(200, {'members': [person(own, null, 'SUPER_ADMIN', you: true),
+          person(deputy, 'carine.fouda@gmail.com', 'SUPPLEANT'), person(amina, 'amina.nkoulou@yahoo.fr', 'SERVICE_CLIENT')],
+          'invitations': [], 'assignable': []}));
+        server.on('POST /api/v1/admin/grants', (r) => json(201, grantJson(amina, (jsonDecode(r.body) as Map)['function'] as String)));
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: GrantsPage(session: s))));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+        await tester.pumpAndSettle();
+        final field = find.widgetWithText(TextField, 'Identifiant du compte de l’agent');
+        CheckboxListTile box(String label) => tester.widget(find.widgetWithText(CheckboxListTile, label));
+
+        await tester.enterText(field, amina);
+        await tester.pumpAndSettle();
+        expect((box('Assistance').value, box('Assistance').onChanged), (true, null), reason: 'déjà donné : coché et figé');
+        expect(find.textContaining('Déjà donné.'), findsOneWidget);
+        await tester.tap(find.text('Tout cocher'));
+        await tester.pumpAndSettle();
+        expect(tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)).every((t) => t.value!), isTrue);
+        await tester.tap(find.text('Tout décocher'));
+        await tester.pumpAndSettle();
+        expect(tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)).where((t) => t.value!), hasLength(1));
+        await tester.tap(find.text('Tout cocher'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Donner ces accès'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Donner ces accès').last);
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+        await tester.pumpAndSettle();
+        final sent = [for (final r in server.requests) if (r.method == 'POST' && r.url.path == '/api/v1/admin/grants') (jsonDecode(r.body) as Map)['function']];
+        expect(sent, [for (final f in grantableFunctions) if (f != 'ASSISTANCE') f], reason: 'tout ce qui manquait, une fois, jamais ce qui était déjà là');
+
+        await tester.enterText(field, deputy);
+        await tester.pumpAndSettle();
+        expect(find.text('Cette personne a déjà tous ces accès.'), findsOneWidget);
+        expect(find.text('Tout cocher'), findsNothing);
+        expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Donner ces accès')).onPressed, isNull);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('ce qui est coché pour une personne ne part jamais à une autre', (tester) async {
+        large(tester);
+        final (server, s, own) = (await tester.runAsync(() => ready(['HABILITATIONS', 'TEAM'])))!;
+        final amina = id(), paul = id();
+        server.on('GET /api/v1/admin/grants', (_) => json(200, [grantJson(own, 'HABILITATIONS')]));
+        server.on('GET /api/v1/admin/team', (_) => json(200, {'members': [person(own, null, 'SUPER_ADMIN', you: true),
+          person(amina, 'amina.nkoulou@yahoo.fr', 'SERVICE_CLIENT'), person(paul, 'paul.etoa@yahoo.fr', 'DESIGNER')], 'invitations': [], 'assignable': []}));
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: GrantsPage(session: s))));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+        await tester.pumpAndSettle();
+        final field = find.widgetWithText(TextField, 'Identifiant du compte de l’agent');
+        int ticked() => tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)).where((t) => t.value!).length;
+        await tester.tap(find.widgetWithText(CheckboxListTile, 'Finances'));
+        await tester.pumpAndSettle();
+        await tester.enterText(field, amina);
+        await tester.pumpAndSettle();
+        expect(ticked(), 1, reason: 'coché avant de choisir la personne : gardé');
+        await tester.enterText(field, paul);
+        await tester.pumpAndSettle();
+        expect(ticked(), 0, reason: 'une autre personne : on recommence');
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('le journal dit en mots ce qui a changé, et par qui', (tester) async {
+        large(tester);
+        final (server, s, own) = (await tester.runAsync(() => ready(['HABILITATIONS', 'TEAM', 'AUDIT'])))!;
+        final deputy = id();
+        server.on('GET /api/v1/admin/team', (_) => json(200, {'members': [person(own, null, 'SUPER_ADMIN', you: true),
+          person(deputy, 'carine.fouda@gmail.com', 'SUPPLEANT')], 'invitations': [], 'assignable': []}));
+        server.on('GET /api/v1/admin/audit', (_) => json(200, [
+          {...auditJson(9), 'eventType': 'PRICES_CHANGED', 'actorRef': deputy, 'actorScope': 'CONTROLS', 'objectType': 'fare_schedule', 'objectRef': 'launch-v11'},
+          {...auditJson(8), 'eventType': 'PLATFORM_SETTING_CHANGED', 'actorRef': own, 'objectType': 'platform_setting', 'objectRef': 'withdrawal_minimum_xaf'},
+        ]));
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: AuditPage(session: s))));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+        await tester.pumpAndSettle();
+        expect(find.text('Prix changés'), findsOneWidget);
+        expect(find.textContaining('· par carine.fouda@gmail.com'), findsOneWidget);
+        expect(find.text('Réglage changé'), findsOneWidget);
+        expect(find.textContaining('· par toi'), findsOneWidget);
+      });
+
       test('tous les accès ouverts sont lus, même au-delà de 200 lignes', () {
         final many = [for (var i = 0; i < 260; i++) grantJson(id(), 'ASSISTANCE')];
         expect(GrantView.parseList(many), hasLength(260));
@@ -398,6 +508,24 @@ void main() {
       expect(find.text('Accès « Finances » retiré.'), findsOneWidget);
     });
 
+    testWidgets('journal : jamais un nom technique en titre, même pour ce qui n’est pas encore traduit', (tester) async {
+      large(tester);
+      final (server, s, _) = (await tester.runAsync(() => ready(['AUDIT'])))!;
+      server.on('GET /api/v1/admin/audit', (_) => json(200, [
+        {...auditJson(9), 'eventType': 'PAYMENT_DISPUTES_OVERDUE_NOT_TOLD', 'objectType': 'payment_dispute'},
+        {...auditJson(8), 'eventType': 'CONNECTION_ZONES_READ', 'objectType': 'connection_city'},
+        {...auditJson(7), 'eventType': 'SOMETHING_NEW', 'objectType': 'something_new'},
+      ]));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: AuditPage(session: s))));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      expect(find.text('Contestation de paiement'), findsOneWidget);
+      expect(find.text('Connexions par ville'), findsOneWidget);
+      expect(find.text('Autre action'), findsOneWidget);
+      for (final technical in ['payment_dispute', 'connection_city', 'something_new']) {
+        expect(find.text(technical), findsNothing);
+      }
+    });
     testWidgets('journal : page suivante avec le curseur de la dernière entrée', (tester) async {
       large(tester);
       final (server, s, _) = (await tester.runAsync(() => ready(['AUDIT'])))!;

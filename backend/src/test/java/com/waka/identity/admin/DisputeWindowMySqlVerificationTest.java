@@ -153,16 +153,14 @@ class DisputeWindowMySqlVerificationTest {
      * value they send. The founder reads exactly five fields; a change is kept with its author's post, audited once, and
      * the same Idempotency-Key is the same change (another value with it is refused).
      */
-    @Test void onlyTheSuperAdministratorReadsAndChangesTheWindowAndARequestSentTwiceIsOneChange() throws Exception {
+    @Test void onlyTheSettingsAccessReadsAndChangesTheWindowAndARequestSentTwiceIsOneChange() throws Exception {
         Staff founder = staff(signUp(FOUNDER));
         team.invite(founder.person.token, client, founder.adminToken, PAUL, StaffPost.MARKETING, CHEF);
         team.invite(founder.person.token, client, founder.adminToken, AMINA, StaffPost.SUPPLEANT, CHEF);
         Staff paul = staff(signUp(PAUL)), amina = staff(signUp(AMINA));
-        for (Staff member : List.of(paul, amina)) {
-            expect(as(member, get(ROUTE)), 403, "ACTION_NOT_ALLOWED");
-            expect(change(member, UUID.randomUUID(), "{\"hours\":2}"), 403, "ACTION_NOT_ALLOWED");
-            expect(change(member, UUID.randomUUID(), "{\"hours\":9}"), 403, "ACTION_NOT_ALLOWED", "the rights before the range");
-        }
+        expect(as(paul, get(ROUTE)), 403, "ACTION_NOT_ALLOWED");
+        expect(change(paul, UUID.randomUUID(), "{\"hours\":2}"), 403, "ACTION_NOT_ALLOWED");
+        expect(change(paul, UUID.randomUUID(), "{\"hours\":9}"), 403, "ACTION_NOT_ALLOWED", "the rights before the range");
         assertEquals(0, count("SELECT COUNT(*) FROM platform_setting WHERE gate_hash=?"), "a refused change writes nothing");
         assertEquals(0, count("SELECT COUNT(*) FROM platform_setting_change WHERE gate_hash=?"));
 
@@ -192,12 +190,16 @@ class DisputeWindowMySqlVerificationTest {
         expect(change(founder, key, "{\"hours\":3}"), 409, "IDEMPOTENCY_KEY_REUSED");
         assertEquals(2, DisputeWindow.hours(jdbc, gate));
         assertEquals(1, count("SELECT COUNT(*) FROM platform_setting_change WHERE gate_hash=?"));
+        expect(as(amina, get(ROUTE)), 200, null, "the deputy has the settings (K106)");
         assertEquals(List.of("PLATFORM_SETTING_CHANGED|" + founder.person.account + "|HABILITATIONS|PAYMENT_DISPUTE_WINDOW_2H"),
                 jdbc.queryForList("SELECT CONCAT(event_type,'|',actor_ref,'|',actor_scope,'|',reason_code) FROM audit_event WHERE id>? "
                         + "AND event_type='PLATFORM_SETTING_CHANGED' AND object_ref=? AND actor_ref=?", String.class, auditStart,
                         DisputeWindow.SETTING, founder.person.account.toString()), "audited once");
-        // Still refused to the others after the change.
-        expect(as(amina, get(ROUTE)), 403, "ACTION_NOT_ALLOWED");
+        // K106: the deputy changes it too, under her own access; still refused to the others.
+        assertEquals("Suppléant", json(expect(change(amina, UUID.randomUUID(), "{\"hours\":3}"), 200, null)).get("updatedBy").asString());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE id>? AND actor_ref=? AND actor_scope='SETTINGS' AND reason_code='PAYMENT_DISPUTE_WINDOW_3H'",
+                Integer.class, auditStart, amina.person.account.toString()));
+        expect(as(paul, get(ROUTE)), 403, "ACTION_NOT_ALLOWED");
     }
 
     /** Point 5: a whole number from 1 to 4 (422 otherwise), exactly one field and an Idempotency-Key (400 otherwise). */

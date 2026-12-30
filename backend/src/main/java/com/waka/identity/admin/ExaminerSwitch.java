@@ -11,7 +11,7 @@ import java.util.UUID;
 
 /**
  * Founder, 25 December 2026 (« Compte d'examen isolé »): turning an account into the one Google Play's examiner opens, and
- * back. The founder only (HABILITATIONS), on an ordinary account: active, never his own nor a member of the team's, never an
+ * back. DIRECTION only (the founder, and whoever he gave it to, K106), on an ordinary account: active, never his own nor a member of the team's, never an
  * approved driver's, nothing under way and nothing in its pockets, so that nobody's ride or money is ever shut behind it.
  * Turning it off is always possible. Each change is in the audit journal; the same request again changes nothing.
  */
@@ -35,33 +35,35 @@ public final class ExaminerSwitch {
 
     public ExaminerView view(char[] token, String client, char[] adminToken, UUID accountId) {
         if (accountId == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) ->
-                seen(accountId, context.accountId().toString(), session.serverTime().truncatedTo(ChronoUnit.MICROS)),
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.DIRECTION, (session, context) ->
+                seen(accountId, context, session.serverTime().truncatedTo(ChronoUnit.MICROS)),
                 code -> new Result(null, code)));
     }
 
     public ExaminerView change(char[] token, String client, char[] adminToken, UUID accountId, boolean on) {
         if (accountId == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
-        ExaminerView after = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        ExaminerView after = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.DIRECTION, (session, context) -> {
             String actor = context.accountId().toString(), account = accountId.toString();
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
             // Nothing begins on this account while its situation is read.
             admin.jdbc().query("SELECT id FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> 1, admin.gate(), account);
-            Result before = seen(accountId, actor, now);
+            Result before = seen(accountId, context, now);
             if (before.refusal() != null || before.value().examiner() == on) return before;
             if (on && before.value().blockedBy() != null) return new Result(null, AdminException.Code.EXAMINER_NOT_POSSIBLE);
             admin.jdbc().update("INSERT INTO examiner_account (gate_hash,account_id,active,changed_at,changed_by) VALUES (?,?,?,?,?) "
                     + "ON DUPLICATE KEY UPDATE active=?,changed_at=?,changed_by=?", admin.gate(), account, on, sql(now), actor, on, sql(now), actor);
-            admin.auditEvent(now, on ? "EXAMINER_ACCOUNT_ON" : "EXAMINER_ACCOUNT_OFF", actor, AdminFunction.HABILITATIONS.name(),
+            admin.auditEvent(now, on ? "EXAMINER_ACCOUNT_ON" : "EXAMINER_ACCOUNT_OFF", actor, context.scope(AdminFunction.DIRECTION),
                     "identity_account", account, "FOUNDER", context.adminSessionId().toString());
-            return seen(accountId, actor, now);
+            return seen(accountId, context, now);
         }, code -> new Result(null, code)));
         examiners.changed();
         return after;
     }
 
-    private Result seen(UUID accountId, String actor, Instant now) {
-        var sheet = accounts.shown(accountId, actor, true, now);
+    /** The team, the founder first, does not exist here for anybody but him. */
+    private Result seen(UUID accountId, PersistentAdminService.AdminContext context, Instant now) {
+        String actor = context.accountId().toString();
+        var sheet = accounts.shown(accountId, actor, context.allows(AdminFunction.HABILITATIONS), now);
         if (sheet == null) return new Result(null, AdminException.Code.NOT_FOUND);
         String account = accountId.toString();
         var rows = admin.jdbc().query("SELECT active,changed_at FROM examiner_account WHERE gate_hash=? AND account_id=?",

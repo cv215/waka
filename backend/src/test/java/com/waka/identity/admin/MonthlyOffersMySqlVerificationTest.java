@@ -272,8 +272,13 @@ class MonthlyOffersMySqlVerificationTest {
         assertAdmin(AdminException.Code.INVALID_REQUEST, () -> monthly.decide(founder.token, founder.client, adminToken, waiting.id(), "stop"));
         assertNull(monthly.mine(aminata.token, aminata.client).offer());
 
-        assertEquals("active", decide(founder, waiting.id(), "accept").state());
+        // K106: whoever the founder gave the reserved decisions to may answer in his place.
+        Staff deputy = staff(phone(53), AdminFunction.PROMOTIONS, AdminFunction.DIRECTION);
+        assertTrue(overview(deputy).months().getFirst().mayDecide());
+        assertEquals("active", monthly.decide(deputy.who.token, deputy.who.client, deputy.adminToken, waiting.id(), "accept").state());
         assertEquals("active", decide(founder, waiting.id(), "accept").state(), "the same answer again changes nothing");
+        assertEquals(List.of(deputy.who.account + "|DIRECTION"), jdbc.queryForList("SELECT CONCAT(actor_ref,'|',actor_scope) FROM audit_event "
+                + "WHERE event_type='MONTHLY_OFFER_ACCEPTED' AND object_ref=?", String.class, waiting.id().toString()));
         assertAdmin(AdminException.Code.ALREADY_DECIDED, () -> monthly.decide(founder.token, founder.client, adminToken, waiting.id(), "refuse"));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='MONTHLY_OFFER_ACCEPTED' AND object_ref=?", Integer.class,
                 waiting.id().toString()));
