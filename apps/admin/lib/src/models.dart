@@ -1349,8 +1349,10 @@ const disputeWindowLowest = 1, disputeWindowHighest = 4;
 /// Founder, 28 December 2026: the smallest withdrawal, from 500 to 10 000 F by hundreds. [updatedAt] and [updatedBy] (a
 /// post label) are null until the first change.
 class WithdrawalMinimum {
-  const WithdrawalMinimum(this.xaf, this.updatedAt, this.updatedBy);
+  const WithdrawalMinimum(this.xaf, this.lowest, this.updatedAt, this.updatedBy);
   final int xaf;
+  /// 500 F, or more when the fees of the payment provider would leave nothing of it (K108).
+  final int lowest;
   final DateTime? updatedAt;
   final String? updatedBy;
 
@@ -1358,13 +1360,13 @@ class WithdrawalMinimum {
 
   factory WithdrawalMinimum.parse(Object? value) {
     final m = exact(value, {'minimumXaf', 'lowestXaf', 'highestXaf', 'stepXaf', 'updatedAt', 'updatedBy'});
-    final xaf = m['minimumXaf'], by = m['updatedBy'];
+    final xaf = m['minimumXaf'], lowest = m['lowestXaf'], by = m['updatedBy'];
     final at = optionalInstant(m['updatedAt']);
-    if (xaf is! int || !valid(xaf) || m['lowestXaf'] != withdrawalMinimumLowest || m['highestXaf'] != withdrawalMinimumHighest ||
+    if (xaf is! int || !valid(xaf) || lowest is! int || !valid(lowest) || m['highestXaf'] != withdrawalMinimumHighest ||
         m['stepXaf'] != withdrawalMinimumStep || (at == null) != (by == null) || (by != null && !_postLabel(by))) {
       throw const ResponseShapeError();
     }
-    return WithdrawalMinimum(xaf, at, by as String?);
+    return WithdrawalMinimum(xaf, lowest, at, by as String?);
   }
 }
 

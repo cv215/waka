@@ -6,12 +6,14 @@
 -- Les tarifs appliqués, dans l'ordre : le dernier compte. Une ligne n'est jamais modifiée ni effacée ; chacune porte son
 -- sceau (money_seal, PROVIDER_RATES), et une ligne écrite à la main ne compte pas. Écriture : « 3000+100>2000 », soit 3 %
 -- (millièmes de pour cent) et 100 F au-dessus de 2 000 F ; paiement MTN, paiement Orange, retrait MTN, retrait Orange.
+-- « listed » : ce que le prestataire annonçait à ce moment-là. Si la personne a écrit autre chose, elle le savait déjà.
 CREATE TABLE provider_rates (
     seq BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     gate_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     provider VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     rates VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    listed VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL,
     applied_at DATETIME(6) NOT NULL,
     applied_by CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     PRIMARY KEY (seq),
@@ -21,14 +23,19 @@ CREATE TABLE provider_rates (
 ) ENGINE=InnoDB;
 
 -- Ce que le prestataire annonce, lu chez lui : la dernière lecture, et combien de fois de suite elle a dit la même chose.
+-- « silent_since » : depuis quand sa liste ne se lit plus ; « fees_silent_since » : depuis quand il ne dit plus ce qu'il prend.
 CREATE TABLE provider_rates_read (
     gate_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     provider VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    rates VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    rates VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL,
     times INT NOT NULL,
-    since_at DATETIME(6) NOT NULL,
-    last_at DATETIME(6) NOT NULL,
-    PRIMARY KEY (gate_hash, provider)
+    since_at DATETIME(6) NULL,
+    last_at DATETIME(6) NULL,
+    silent_since DATETIME(6) NULL,
+    fees_silent_since DATETIME(6) NULL,
+    PRIMARY KEY (gate_hash, provider),
+    CONSTRAINT ck_provider_rates_read CHECK ((rates IS NULL AND since_at IS NULL AND last_at IS NULL)
+        OR (rates IS NOT NULL AND since_at IS NOT NULL AND last_at IS NOT NULL))
 ) ENGINE=InnoDB;
 
 -- Une différence avec les tarifs appliqués. « list » : ses tarifs annoncés ont changé. « payment » : il a pris autre chose
@@ -44,7 +51,7 @@ CREATE TABLE provider_rates_notice (
     amount_xaf BIGINT NULL,
     expected_xaf BIGINT NULL,
     taken_xaf BIGINT NULL,
-    summary VARCHAR(200) NOT NULL,
+    summary VARCHAR(400) NOT NULL,
     state VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     open_marker TINYINT NULL,
     found_at DATETIME(6) NOT NULL,
@@ -69,4 +76,4 @@ ALTER TABLE founder_control_change
 ALTER TABLE founder_notice
     DROP CHECK ck_founder_notice_kind,
     ADD CONSTRAINT ck_founder_notice_kind CHECK (kind IN ('PAYMENT_DISPUTES_OVERDUE', 'LEDGER_ALARM', 'PROVIDER_GAPS', 'PROVIDER_CHECK_LATE',
-        'WITHDRAWALS_REOPENED', 'PROVIDER_RATES'));
+        'WITHDRAWALS_REOPENED', 'PROVIDER_RATES', 'PROVIDER_RATES_SILENT'));

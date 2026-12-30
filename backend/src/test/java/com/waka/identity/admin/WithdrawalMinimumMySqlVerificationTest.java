@@ -116,7 +116,7 @@ class WithdrawalMinimumMySqlVerificationTest {
             team = new AdminTeam(admin, mailbox);
             watch = new PaymentDisputeWatch(admin, emails, clock);
             var beans = new DefaultListableBeanFactory();
-            beans.registerSingleton("settings", new PlatformSettingsAdmin(admin, team));
+            beans.registerSingleton("settings", new PlatformSettingsAdmin(admin, team, "saspay"));
             mvc = MockMvcBuilders.standaloneSetup(new AdminSettingsController(beans.getBeanProvider(PlatformSettingsAdmin.class)))
                     .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
             auditStart = jdbc.queryForObject("SELECT COALESCE(MAX(id),0) FROM audit_event", Long.class);

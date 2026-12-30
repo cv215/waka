@@ -77,6 +77,8 @@ public interface PaymentProvider {
     /** What the provider recorded during a period, or null when it does not list it through its API (read-only). */
     default Operations operations(Instant from, Instant to, String next) throws ProviderUnavailable { return null; }
 
+    /** Whether {@link #operations} also says what the provider took on each one. */
+    default boolean givesFees() { return false; }
     /** Whether the provider gives its own rates through its API; otherwise they are written by hand in the administration. */
     default boolean givesRates() { return false; }
     /** What it takes today on a payment and on a withdrawal (K108; read-only), or null when it does not say it. */

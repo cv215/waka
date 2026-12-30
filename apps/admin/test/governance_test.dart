@@ -77,10 +77,11 @@ class Server {
 }
 
 /// Nothing to answer about the provider's fees.
-const sameFees = {'providerName': 'SasPay', 'listed': true, 'readAt': '2026-12-30T15:00:00Z', 'version': 'first', 'appliedAt': null, 'inForce': {
+const sameFees = {'providerName': 'SasPay', 'listed': true, 'compared': true,
+  'readAt': '2026-12-30T15:00:00Z', 'listSilentSince': null, 'feesSilentSince': null, 'version': 'first', 'appliedAt': null, 'inForce': {
   'code': '3000+100>2000 3000+100>2000 2700+100 2700+100', 'mtnIn': {'rate': 3000, 'fixedXaf': 100, 'aboveXaf': 2000},
   'orangeIn': {'rate': 3000, 'fixedXaf': 100, 'aboveXaf': 2000}, 'mtnOut': {'rate': 2700, 'fixedXaf': 100}, 'orangeOut': {'rate': 2700, 'fixedXaf': 100},
-  'usable': true, 'earningsMtn': {'perMille': 37, 'fixedXaf': 100}, 'earningsOrange': {'perMille': 37, 'fixedXaf': 100},
+  'usable': true, 'leastXaf': 500, 'earningsMtn': {'perMille': 37, 'fixedXaf': 100}, 'earningsOrange': {'perMille': 37, 'fixedXaf': 100},
   'creditMtn': {'perMille': 70, 'fixedXaf': 210}, 'creditOrange': {'perMille': 70, 'fixedXaf': 210}}, 'notice': null,
   'rides': [{'km': '3', 'seatPriceXaf': 420, 'seatLeftXaf': 12, 'seatNextXaf': null, 'vipPriceXaf': 700, 'vipLeftXaf': 60, 'vipNextXaf': null}], 'changesLeft': 40};
 

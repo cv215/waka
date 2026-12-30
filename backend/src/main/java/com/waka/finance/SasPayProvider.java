@@ -340,6 +340,7 @@ public final class SasPayProvider implements PaymentProvider {
         catch (IllegalArgumentException unreadable) { throw new ProviderUnavailable("SASPAY_LIST_SHAPE"); }
     }
     @Override public boolean givesRates() { return true; }
+    @Override public boolean givesFees() { return true; }
 
     /**
      * {@code GET pricing/my-rates/} (its documentation, 30 December 2026): the rates of Ouimoon's own account, one row by

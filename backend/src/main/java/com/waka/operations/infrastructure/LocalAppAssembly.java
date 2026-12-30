@@ -783,8 +783,9 @@ public class LocalAppAssembly {
         return executor;
     }
     /** K49 (founder, 6 December 2026): the payment-dispute window of a city ride, 1 to 4 hours, HABILITATIONS only. */
-    @Bean com.waka.identity.admin.PlatformSettingsAdmin platformSettings(PersistentAdminService admin, AdminTeam team) {
-        return new com.waka.identity.admin.PlatformSettingsAdmin(admin, team);
+    @Bean com.waka.identity.admin.PlatformSettingsAdmin platformSettings(PersistentAdminService admin, AdminTeam team,
+            PaymentProvider paymentProvider) {
+        return new com.waka.identity.admin.PlatformSettingsAdmin(admin, team, paymentProvider.name());
     }
     /**
      * Founder, 20 December 2026 (« Bouton dans l'admin »): the map of the passengers and the drivers' one, HABILITATIONS only,

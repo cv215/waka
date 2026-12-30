@@ -9,7 +9,9 @@ import 'models.dart';
 /// Founder, 30 December 2026 (« une alerte sur les frais SasPay ou d'un autre agrégateur … et le mettre dans l'app pour
 /// recalculer »): what the payment provider takes, and what a withdrawal costs from it. The contract is K108; read strictly.
 /// The bounds are the server's: nothing outside them is sent.
-const rateMost = 15000, rateMostFixed = 500, rateMostAbove = 200000;
+const rateMost = 15000, rateMostFixed = 1000, rateMostAbove = 200000;
+/// What a provider may announce, however wrong: read all the same, so that the page can say it.
+const _announced = 999999;
 
 int _whole(Object? value, int max) {
   if (value is! int || value < 0 || value > max) throw const ResponseShapeError();
@@ -34,7 +36,7 @@ class RateIn {
   final int rate, fixed, above;
   factory RateIn.parse(Object? value) {
     final m = exact(value, {'rate', 'fixedXaf', 'aboveXaf'});
-    return RateIn(_whole(m['rate'], 100000), _whole(m['fixedXaf'], 100000), _whole(m['aboveXaf'], 1000000));
+    return RateIn(_whole(m['rate'], _announced), _whole(m['fixedXaf'], _announced), _whole(m['aboveXaf'], _announced));
   }
   int cost(int xaf) => (xaf * rate + 99999) ~/ 100000 + (xaf > above ? fixed : 0);
   String get words => fixed == 0 ? rateWords(rate) : above == 0 ? '${rateWords(rate)} + ${francs(fixed)}'
@@ -48,7 +50,7 @@ class RateOut {
   final int rate, fixed;
   factory RateOut.parse(Object? value) {
     final m = exact(value, {'rate', 'fixedXaf'});
-    return RateOut(_whole(m['rate'], 100000), _whole(m['fixedXaf'], 100000));
+    return RateOut(_whole(m['rate'], _announced), _whole(m['fixedXaf'], _announced));
   }
   int cost(int xaf) => (xaf * rate + 99999) ~/ 100000 + fixed;
   String get words => fixed == 0 ? rateWords(rate) : '${rateWords(rate)} + ${francs(fixed)}';
@@ -68,28 +70,31 @@ class WithdrawalPrice {
 }
 
 class ProviderRates {
-  const ProviderRates(this.code, this.mtnIn, this.orangeIn, this.mtnOut, this.orangeOut, this.usable, this.earningsMtn,
+  const ProviderRates(this.code, this.mtnIn, this.orangeIn, this.mtnOut, this.orangeOut, this.usable, this.least, this.earningsMtn,
       this.earningsOrange, this.creditMtn, this.creditOrange);
   final String code;
   final RateIn mtnIn, orangeIn;
   final RateOut mtnOut, orangeOut;
   /// False when they cannot be applied here: no withdrawal price follows.
   final bool usable;
+  /// The smallest withdrawal that still brings something with them: the minimum has to be raised to it first. Null when they
+  /// are out of every bound.
+  final int? least;
   final WithdrawalPrice? earningsMtn, earningsOrange, creditMtn, creditOrange;
 
   static String codeOf(RateIn mtnIn, RateIn orangeIn, RateOut mtnOut, RateOut orangeOut) =>
       '${mtnIn.code} ${orangeIn.code} ${mtnOut.code} ${orangeOut.code}';
 
   factory ProviderRates.parse(Object? value) {
-    final m = exact(value, {'code', 'mtnIn', 'orangeIn', 'mtnOut', 'orangeOut', 'usable', 'earningsMtn', 'earningsOrange', 'creditMtn',
-      'creditOrange'});
-    final usable = m['usable'];
+    final m = exact(value, {'code', 'mtnIn', 'orangeIn', 'mtnOut', 'orangeOut', 'usable', 'leastXaf', 'earningsMtn', 'earningsOrange',
+      'creditMtn', 'creditOrange'});
+    final usable = m['usable'], least = m['leastXaf'] == null ? null : _whole(m['leastXaf'], withdrawalMinimumHighest);
     final rates = [for (final key in const ['earningsMtn', 'earningsOrange', 'creditMtn', 'creditOrange']) WithdrawalPrice.parse(m[key])];
     final a = RateIn.parse(m['mtnIn']), b = RateIn.parse(m['orangeIn']), c = RateOut.parse(m['mtnOut']), d = RateOut.parse(m['orangeOut']);
-    if (usable is! bool || rates.any((price) => (price != null) != usable) || m['code'] != codeOf(a, b, c, d)) {
+    if (usable is! bool || usable && least == null || rates.any((price) => (price != null) != usable) || m['code'] != codeOf(a, b, c, d)) {
       throw const ResponseShapeError();
     }
-    return ProviderRates(m['code'] as String, a, b, c, d, usable, rates[0], rates[1], rates[2], rates[3]);
+    return ProviderRates(m['code'] as String, a, b, c, d, usable, least, rates[0], rates[1], rates[2], rates[3]);
   }
 }
 
@@ -139,24 +144,27 @@ List<RideLeft> _rides(Object? value) {
 }
 
 class RatesView {
-  const RatesView(this.provider, this.listed, this.readAt, this.version, this.appliedAt, this.inForce, this.notice, this.rides);
+  const RatesView(this.provider, this.listed, this.compared, this.readAt, this.listSilentSince, this.feesSilentSince, this.version, this.appliedAt,
+      this.inForce, this.notice, this.rides);
   final String provider, version;
-  /// The provider gives its rates by itself; [readAt], the last time they were read.
-  final bool listed;
-  final DateTime? readAt, appliedAt;
+  /// The provider gives its rates by itself; [readAt], the last time they were read. [compared]: it says what it took on each
+  /// operation. [listSilentSince], [feesSilentSince]: since when it no longer does.
+  final bool listed, compared;
+  final DateTime? readAt, listSilentSince, feesSilentSince, appliedAt;
   final ProviderRates inForce;
   final RatesNotice? notice;
   final List<RideLeft> rides;
 
   factory RatesView.parse(Object? value) {
-    final m = exact(value, {'providerName', 'listed', 'readAt', 'version', 'appliedAt', 'inForce', 'notice', 'rides', 'changesLeft'});
-    final name = m['providerName'], listed = m['listed'], version = m['version'], inForce = ProviderRates.parse(m['inForce']);
-    if (name is! String || name.isEmpty || name.length > 40 || listed is! bool || version is! String ||
+    final m = exact(value, {'providerName', 'listed', 'compared', 'readAt', 'listSilentSince', 'feesSilentSince', 'version', 'appliedAt', 'inForce',
+      'notice', 'rides', 'changesLeft'});
+    final name = m['providerName'], listed = m['listed'], compared = m['compared'], version = m['version'], inForce = ProviderRates.parse(m['inForce']);
+    if (name is! String || name.isEmpty || name.length > 40 || listed is! bool || compared is! bool || version is! String ||
         !(version == 'first' || uuidPattern.hasMatch(version)) || !inForce.usable) {
       throw const ResponseShapeError();
     }
     _whole(m['changesLeft'], 40);
-    return RatesView(name, listed, optionalInstant(m['readAt']), version, optionalInstant(m['appliedAt']), inForce, RatesNotice.parse(m['notice']),
+    return RatesView(name, listed, compared, optionalInstant(m['readAt']), optionalInstant(m['listSilentSince']), optionalInstant(m['feesSilentSince']), version, optionalInstant(m['appliedAt']), inForce, RatesNotice.parse(m['notice']),
         _rides(m['rides']));
   }
 }
@@ -168,14 +176,21 @@ class RatesPreview {
   factory RatesPreview.parse(Object? value) {
     final m = exact(value, {'rates', 'rides'});
     final rates = ProviderRates.parse(m['rates']);
-    if (!rates.usable) throw const ResponseShapeError();
+    if (!rates.usable && rates.least == null) throw const ResponseShapeError();
     return RatesPreview(rates, _rides(m['rides']));
   }
 }
 
-/// What the change makes of one payment and of one withdrawal, on usual sums: only what moves, with the franc lost or won.
+/// Rates that leave nothing of a small withdrawal, and what to do about it.
+String tooHighWords(String provider, ProviderRates rates) => rates.least == null
+    ? 'Ces frais dépassent ce que l’application peut appliquer. Vois avec $provider ; en attendant, tu peux mettre les retraits en pause.'
+    : 'Avec ces frais, un petit retrait ne laisserait presque rien. Relève d’abord le minimum de retrait à ${francs(rates.least!)} dans '
+        '« Réglages », puis reviens ici.';
+
+/// What the change makes of one payment and of one withdrawal, on usual sums, or on the first one where something moves (a fixed
+/// part that starts earlier): only what moves, with the franc lost or won.
 List<String> rateEffects(String provider, ProviderRates now, ProviderRates next) {
-  const paid = 3000, sent = 10000;
+  const payments = [3000, 1000, 1500, 2000, 500, 10000, 50000, 200000], withdrawals = [10000, 50000, 2000, 5000, 1000, 500, 200000];
   String? effect(String what, int before, int after) => before == after ? null
       : '$what : $provider prend ${francs(after)} au lieu de ${francs(before)}, soit ${francs((after - before).abs())} de '
         '${after > before ? 'plus' : 'moins'}.';
@@ -186,10 +201,12 @@ List<String> rateEffects(String provider, ProviderRates now, ProviderRates next)
   }
   RateIn inOf(ProviderRates r, String code) => code == 'cm.mtn' ? r.mtnIn : r.orangeIn;
   RateOut outOf(ProviderRates r, String code) => code == 'cm.mtn' ? r.mtnOut : r.orangeOut;
+  List<String> first(List<int> sums, List<String?> Function(int) of) =>
+      sums.map((xaf) => of(xaf).nonNulls.toList()).firstWhere((lines) => lines.isNotEmpty, orElse: () => const []);
   return [
-    ...both('Paiement', paid, (c) => inOf(now, c).cost(paid), (c) => inOf(next, c).cost(paid)),
-    ...both('Retrait', sent, (c) => outOf(now, c).cost(sent), (c) => outOf(next, c).cost(sent)),
-  ].nonNulls.toList();
+    ...first(payments, (xaf) => both('Paiement', xaf, (c) => inOf(now, c).cost(xaf), (c) => inOf(next, c).cost(xaf))),
+    ...first(withdrawals, (xaf) => both('Retrait', xaf, (c) => outOf(now, c).cost(xaf), (c) => outOf(next, c).cost(xaf))),
+  ];
 }
 
 /// What the provider takes and what the clients pay to withdraw; with [next], the former value above the one that would follow.
@@ -415,13 +432,15 @@ class _RatesFormState extends State<RatesForm> {
       if (preview != null) ...[
         RatesTable(provider: view.provider, now: view.inForce, next: preview.rates),
         RidesLeft(rides: preview.rides, provider: view.provider),
+        if (!preview.rates.usable) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(
+            tooHighWords(view.provider, preview.rates), style: text.titleSmall?.copyWith(color: AdminColors.red)))),
       ],
       if (unchanged && view.notice == null) Padding(padding: const EdgeInsets.only(top: 12),
           child: Text('Ce sont déjà les frais comptés aujourd’hui.', style: text.bodySmall)),
       Padding(padding: const EdgeInsets.only(top: 16), child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         if (preview == null) FilledButton(onPressed: _reading || widget.busy || code == null || (unchanged && view.notice == null) ? null : _look,
             child: Text(_reading ? 'Calcul…' : 'Voir ce que ça donne'))
-        else FilledButton(onPressed: widget.busy ? null : () => widget.onApply(preview.rates), child: const Text('Appliquer ces frais')),
+        else if (preview.rates.usable) FilledButton(onPressed: widget.busy ? null : () => widget.onApply(preview.rates), child: const Text('Appliquer ces frais')),
         TextButton(onPressed: widget.onClose, child: const Text('Annuler')),
       ])),
     ]);

@@ -116,7 +116,7 @@ class ProviderRatesMySqlVerificationTest {
         clock = new MutableClock(); mailbox = new Mailbox();
         try {
             sessions = new PersistentSessionService(jdbc, manager, new PersistedOtpProofVerifier(jdbc, new OtpCrypto(otpMac, otpEnc, random), clock),
-                    new SessionCrypto(lookup, random), new SessionPolicy(Duration.ofHours(24), Duration.ofHours(24)), clock);
+                    new SessionCrypto(lookup, random), SessionPolicy.mobile(), clock);
             gate = sessions.identityGateHash();
             budget = EmailBudget.standard(clock::millis);
             emails = new EmailAccounts(sessions, new ProfileCrypto(vaultEnc, vaultMac, "email-local", random),
@@ -149,7 +149,7 @@ class ProviderRatesMySqlVerificationTest {
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
                 jdbc.update("DELETE FROM audit_event WHERE id>? AND event_type LIKE 'PROVIDER_RATES%'", auditStart);
                 for (String table : List.of("money_seal", "provider_rates", "provider_rates_read", "provider_rates_notice", "founder_control_change", "fare_choice",
-                        "founder_notice", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "ledger_entry", "payment", "withdrawal", "staff_notice_recipient", "staff_notice", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp",
+                        "founder_notice", "platform_setting_change", "platform_setting", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "ledger_entry", "payment", "withdrawal", "staff_notice_recipient", "staff_notice", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp",
                         "admin_grant", "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session",
                         "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -242,7 +242,7 @@ class ProviderRatesMySqlVerificationTest {
     @Test void whatIsWrittenByHandStaysWithinWhatTheAppCanSell() throws Exception {
         Staff founder = staff(signUp(FOUNDER));
         for (String wrong : List.of("", "3000", NOW + " ", "3000+100>2000 3000+100>2000 2700+100", "-1+100>2000 3000+100>2000 2700+100 2700+100",
-                "3000+100>2000 3000+100>2000 2700+501 2700+100", "15001+0>0 3000+0>0 2700+100 2700+100", "3000+100>200001 3000+100>2000 2700+100 2700+100",
+                "3000+100>2000 3000+100>2000 2700+1001 2700+100", "15001+0>0 3000+0>0 2700+100 2700+100", "3000+100>200001 3000+100>2000 2700+100 2700+100",
                 "3000+100>2000 3000+100>2000 2700+100 2700+100;DROP TABLE payment", "03000+100>2000 3000+100>2000 2700+100 2700+100")) {
             expect(change(founder, UUID.randomUUID(), "{\"from\":\"first\",\"rates\":\"" + wrong + "\"}"), 422, "SETTING_OUT_OF_RANGE", wrong);
             expect(as(founder, preview(wrong)), 422, "SETTING_OUT_OF_RANGE", wrong);
@@ -296,6 +296,172 @@ class ProviderRatesMySqlVerificationTest {
         assertEquals(before + 1, mailbox.size());
     }
 
+    /** A fixed part that would eat the smallest withdrawal he allows: he raises that minimum, then applies; and it cannot go back under. */
+    @Test void aHigherFixedPartAsksForAHigherMinimumFirst() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        String rates = "3000+100>2000 3000+100>2000 2700+500 2700+500", body = "{\"from\":\"first\",\"rates\":\"" + rates + "\"}";
+        minimum(founder, 500);
+        saspay.rates = ProviderRates.parse(rates);
+        for (int i = 0; i < 2; i++) { clock.advance(3_600); watch.run(); }
+        JsonNode next = view(founder).get("notice").get("rates");
+        assertEquals(List.of(false, 800), List.of(next.get("usable").asBoolean(), next.get("leastXaf").asInt()));
+        assertFalse(view(founder).get("rides").get(0).get("seatNextXaf").isNull(), "what he loses by ride is said even so");
+        expect(change(founder, UUID.randomUUID(), body), 422, "SETTING_OUT_OF_RANGE");
+        minimum(founder, 800);
+        assertTrue(view(founder).get("notice").get("rates").get("usable").asBoolean());
+        expect(change(founder, UUID.randomUUID(), body), 200, null);
+        var settings = new PlatformSettingsAdmin(admin, team, "saspay");
+        assertEquals(800, settings.withdrawalMinimum(founder.person.token, client, founder.adminToken).lowestXaf());
+        assertEquals(AdminException.Code.SETTING_OUT_OF_RANGE, assertThrows(AdminException.class, () -> settings.changeWithdrawalMinimum(founder.person.token, client,
+                founder.adminToken, UUID.randomUUID(), 700L)).code());
+        assertEquals(900, settings.changeWithdrawalMinimum(founder.person.token, client, founder.adminToken, UUID.randomUUID(), 900L).minimumXaf());
+    }
+    private void minimum(Staff founder, int xaf) {
+        jdbc.update("INSERT INTO platform_setting (gate_hash,name,int_value,updated_at,updated_by) VALUES (?,?,?,UTC_TIMESTAMP(6),?) ON DUPLICATE KEY UPDATE int_value=?",
+                gate, com.waka.finance.WithdrawalMinimum.SETTING, xaf, founder.person.account.toString(), xaf);
+    }
+
+    /** Nobody must believe that all is well when nothing is read: the page says since when, and he gets one e-mail a day later. */
+    @Test void aListThatWasNeverReadIsSaidToo() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        int before = mailbox.size();
+        saspay.silent = true;
+        Instant start = clock.instant();
+        for (int i = 0; i < 23; i++) { assertThrows(PaymentProvider.ProviderUnavailable.class, () -> watch.run()); clock.advance(3_600); }
+        JsonNode seen = view(founder);
+        assertTrue(seen.get("readAt").isNull());
+        assertEquals(start.truncatedTo(java.time.temporal.ChronoUnit.MICROS), Instant.parse(seen.get("listSilentSince").asString()));
+        assertEquals(before, mailbox.size(), "not for an outage of a few hours");
+        for (int i = 0; i < 30; i++) { clock.advance(3_600); assertThrows(PaymentProvider.ProviderUnavailable.class, () -> watch.run()); }
+        assertEquals(1, mailbox.since(before).size(), "once");
+        assertEquals("SasPay ne dit plus ses frais", mailbox.since(before).getFirst().subject());
+        assertTrue(mailbox.since(before).getFirst().text().contains("n’arrive pas à lire la liste de frais de SasPay"), mailbox.since(before).getFirst().text());
+        saspay.silent = false;
+        clock.advance(3_600);
+        watch.run();
+        founder = again(founder);
+        assertTrue(view(founder).get("listSilentSince").isNull());
+        assertFalse(view(founder).get("readAt").isNull());
+        // A failure nobody foresaw is a silence too, and does not stop the comparison of what was taken.
+        saspay.broken = true;
+        clock.advance(3_600);
+        operation(signUp(PAUL).account, false, "cm.orange", 10_000, 470L);
+        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> watch.run());
+        assertFalse(view(founder).get("listSilentSince").isNull());
+        assertEquals("payment", view(founder).get("notice").get("source").asString());
+    }
+
+    /** It still lists the operations, without what it took on them: said on the page, then by e-mail. */
+    @Test void aProviderThatNoLongerSaysWhatItTakesIsSaidToo() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        int before = mailbox.size();
+        for (int i = 0; i < 26; i++) { operation(person, true, "cm.mtn", 3_000, null); watch.run(); clock.advance(3_600); }
+        founder = again(founder);
+        assertFalse(view(founder).get("feesSilentSince").isNull());
+        assertEquals(1, mailbox.since(before).size());
+        assertTrue(mailbox.since(before).getFirst().text().contains("SasPay ne dit plus ce qu’il prend sur chaque opération"), mailbox.since(before).getFirst().text());
+        operation(person, true, "cm.mtn", 3_000, 190L);
+        watch.run();
+        assertTrue(view(founder).get("feesSilentSince").isNull());
+    }
+
+    /** What he wrote by hand against an unchanged list is his answer: the old list never comes back as « news » that would cost him. */
+    @Test void ratesWrittenByHandAreNotContradictedByTheListHeAlreadyKnew() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        for (int i = 0; i < 2; i++) { watch.run(); clock.advance(3_600); }
+        operation(person, false, "cm.orange", 10_000, 470L);
+        assertEquals(1, watch.run().opened());
+        clock.advance(60);
+        expect(change(founder, UUID.randomUUID(), "{\"from\":\"first\",\"rates\":\"3000+100>2000 3000+100>2000 2700+100 3700+100\"}"), 200, null);
+        int before = mailbox.size();
+        for (int i = 0; i < 4; i++) { clock.advance(3_600); operation(person, false, "cm.orange", 10_000, 470L); watch.run(); }
+        assertTrue(view(founder).get("notice").isNull(), "the list says what it said when he decided");
+        assertEquals(before, mailbox.size());
+        // SasPay goes back to its list without a word: the list explains nothing any more, he is told.
+        clock.advance(3_600);
+        operation(person, false, "cm.orange", 10_000, 370L);
+        assertEquals(1, watch.run().opened());
+        assertEquals(List.of(470, 370), List.of(view(founder).get("notice").get("expectedXaf").asInt(), view(founder).get("notice").get("takenXaf").asInt()));
+        // And when the list itself moves, it is news again.
+        saspay.rates = ProviderRates.parse(DEARER);
+        for (int i = 0; i < 2; i++) { clock.advance(3_600); watch.run(); }
+        assertEquals(DEARER, view(founder).get("notice").get("rates").get("code").asString());
+    }
+
+    /** « Garder » a small difference: never asked again, while a larger one, or one on something else, still is. */
+    @Test void aDifferenceHeAcceptedHidesNoOther() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        watch.run();
+        clock.advance(3_600);
+        operation(person, false, "cm.orange", 10_000, 380L);
+        assertEquals(1, watch.run().opened());
+        String notice = view(founder).get("notice").get("id").asString();
+        expect(as(founder, kept(UUID.randomUUID(), notice)), 200, null);
+        for (int i = 0; i < 8; i++) {
+            clock.advance(86_400);
+            operation(person, false, "cm.orange", 10_000, 380L);
+            operation(person, false, "cm.orange", 20_000, 660L);
+            assertEquals(0, watch.run().opened(), "the same one, day " + i);
+        }
+        founder = again(founder);
+        clock.advance(3_600);
+        operation(person, false, "cm.mtn", 10_000, 380L);
+        assertEquals(1, watch.run().opened(), "the other operator");
+        expect(as(founder, kept(UUID.randomUUID(), view(founder).get("notice").get("id").asString())), 200, null);
+        clock.advance(3_600);
+        operation(person, false, "cm.orange", 10_000, 900L);
+        assertEquals(1, watch.run().opened(), "a larger one");
+        assertEquals(900, view(founder).get("notice").get("takenXaf").asInt());
+    }
+
+    /** Several tiers are counted as the dearest: a sum that costs less than that is no news, one that costs more is. */
+    @Test void aCheaperTierOfTheListRaisesNothing() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        for (int i = 0; i < 2; i++) { watch.run(); clock.advance(3_600); }
+        operation(person, false, "cm.orange", 10_000, 300L);
+        assertEquals(0, watch.run().opened());
+        clock.advance(3_600);
+        operation(person, false, "cm.orange", 10_000, 400L);
+        assertEquals(1, watch.run().opened());
+        assertNotNull(view(founder).get("notice").get("id"));
+    }
+
+    /** A server started again, or a second one, a few seconds later: one reading, not two. And a change of provider leaves no question behind. */
+    @Test void twoReadingsInARowAreOneAndAnotherProvidersQuestionEnds() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        watch.run();
+        saspay.rates = ProviderRates.parse(DEARER);
+        clock.advance(3_600);
+        assertEquals(0, watch.run().opened());
+        var second = new ProviderRateWatch(jdbc, gate, saspay, new FounderNotices(admin, emails, clock), clock);
+        clock.advance(5);
+        assertEquals(0, second.run().opened(), "five seconds later");
+        clock.advance(900);
+        assertEquals(1, watch.run().opened(), "a quarter of an hour later");
+        String summary = jdbc.queryForObject("SELECT summary FROM provider_rates_notice WHERE gate_hash=? AND state='open'", String.class, gate).replace('\u00a0', ' ');
+        assertTrue(summary.startsWith("Sur un paiement de 3 000 F par MTN, SasPay prend 205 F au lieu de 190 F : 15 F de perdus pour toi. Sur un retrait de 10 000 F par Orange, "
+                + "SasPay prend 470 F au lieu de 370 F : 100 F de perdus pour toi."), summary);
+        jdbc.update("UPDATE provider_rates_notice SET provider='fapshi' WHERE gate_hash=?", gate);
+        clock.advance(3_600);
+        watch.run();
+        assertEquals(1, count("SELECT COUNT(*) FROM provider_rates_notice WHERE gate_hash=? AND provider='fapshi' AND state='gone'"));
+        assertEquals("saspay", jdbc.queryForObject("SELECT provider FROM provider_rates_notice WHERE gate_hash=? AND state='open'", String.class, gate));
+    }
+
+    /** A fixed part that starts earlier costs nothing on the usual sums: the e-mail shows one where it does. */
+    @Test void aThresholdThatMovesIsShownOnASumWhereItCosts() throws Exception {
+        staff(signUp(FOUNDER));
+        int before = mailbox.size();
+        saspay.rates = ProviderRates.parse("3000+100>1000 3000+100>1000 2700+100 2700+100");
+        for (int i = 0; i < 2; i++) { watch.run(); clock.advance(3_600); }
+        String text = mailbox.since(before).getFirst().text().replace('\u00a0', ' ');
+        assertTrue(text.contains("Sur un paiement de 1 500 F par MTN, SasPay prend 145 F au lieu de 45 F : 100 F de perdus pour toi."), text);
+    }
+
     /** Rates nobody could sell a small withdrawal with: told all the same, but no button can apply them. */
     @Test void ratesTooHighAreToldAndCannotBeApplied() throws Exception {
         Staff founder = staff(signUp(FOUNDER));
@@ -303,7 +469,7 @@ class ProviderRatesMySqlVerificationTest {
         for (int i = 0; i < 2; i++) { clock.advance(3_600); watch.run(); }
         JsonNode rates = view(founder).get("notice").get("rates");
         assertFalse(rates.get("usable").asBoolean());
-        assertTrue(rates.get("earningsMtn").isNull());
+        assertTrue(rates.get("earningsMtn").isNull() && rates.get("leastXaf").isNull());
         expect(change(founder, UUID.randomUUID(), "{\"from\":\"first\",\"rates\":\"" + rates.get("code").asString() + "\"}"), 422, "SETTING_OUT_OF_RANGE");
     }
 
@@ -311,6 +477,7 @@ class ProviderRatesMySqlVerificationTest {
     @Test void aFeeTakenOtherwiseIsToldWithItsFigures() throws Exception {
         Staff founder = staff(signUp(FOUNDER));
         saspay.rates = null;
+        saspay.priced = false;
         UUID person = signUp(PAUL).account;
         int before = mailbox.size();
         operation(person, true, "cm.mtn", 1_500, 45L);
@@ -466,13 +633,17 @@ class ProviderRatesMySqlVerificationTest {
         try (SessionGrant grant = emails.confirmSignup(signup, mailbox.code(), client)) { return new Person(grant.token().clone(), grant.accountId()); }
     }
     /** Enrolls the second factor, confirms it, then opens an administrative session, as the administration app does. */
+    private final java.util.Map<UUID, byte[]> secrets = new java.util.HashMap<>();
     private Staff staff(Person person) {
         byte[] secret = decode(admin.enroll(person.token, client).secret());
         admin.confirmEnrollment(person.token, client, current(secret));
+        secrets.put(person.account, secret);
+        return again(new Staff(person, null));
+    }
+    /** The administration asks for the code again after a day. */
+    private Staff again(Staff who) {
         clock.advance(31);
-        try (var grant = admin.open(person.token, client, current(secret))) {
-            return new Staff(person, grant.token());
-        }
+        try (var grant = admin.open(who.person.token, client, current(secrets.get(who.person.account)))) { return new Staff(who.person, grant.token()); }
     }
     private String current(byte[] secret) { return Totp.code(secret, Totp.step(clock.instant()), Totp.DIGITS); }
     private static byte[] decode(String base32) {
@@ -494,12 +665,14 @@ class ProviderRatesMySqlVerificationTest {
     /** The provider's side, in memory. */
     private static final class SasPay implements PaymentProvider {
         volatile ProviderRates rates = ProviderRates.DEFAULT;
-        volatile boolean silent;
+        volatile boolean silent, broken, priced = true;
         final List<Operation> listed = new ArrayList<>();
         @Override public String name() { return "saspay"; }
-        @Override public boolean givesRates() { return true; }
+        @Override public boolean givesRates() { return priced; }
+        @Override public boolean givesFees() { return true; }
         @Override public ProviderRates rates() throws ProviderUnavailable {
             if (silent) throw new ProviderUnavailable("SILENT");
+            if (broken) throw new IllegalStateException("BROKEN");
             return rates;
         }
         @Override public Operations operations(Instant from, Instant to, String next) {

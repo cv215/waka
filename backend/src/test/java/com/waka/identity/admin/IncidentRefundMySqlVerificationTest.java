@@ -632,7 +632,7 @@ class IncidentRefundMySqlVerificationTest {
         Login aminata = login(phone(20)), brice = login(phone(30));
         attach(aminata, brice);
         fund(aminata, 20_000);
-        var settings = new PlatformSettingsAdmin(admin, new AdminTeam(admin, message -> { }));
+        var settings = new PlatformSettingsAdmin(admin, new AdminTeam(admin, message -> { }), "saspay");
         assertEquals(1, settings.changeDisputeWindow(odile.token, odile.client, odileAdmin, UUID.randomUUID(), 1L).window().hours());
         UUID one = finished(aminata, jean, Mode.SHARED, 1);
         assertEquals(endedAt(one).plus(Duration.ofHours(1)), disputeUntil(one));
@@ -666,7 +666,7 @@ class IncidentRefundMySqlVerificationTest {
     @Test void aRideJustAfterMidnightIsPaidWithItsDayNotAtThe4OfItsOwnMorning() {
         clock.set(Instant.parse("2026-10-29T23:20:00Z"));     // Friday 30 October, 00:20 in Douala
         founder();
-        var settings = new PlatformSettingsAdmin(admin, new AdminTeam(admin, message -> { }));
+        var settings = new PlatformSettingsAdmin(admin, new AdminTeam(admin, message -> { }), "saspay");
         assertEquals(1, settings.changeDisputeWindow(odile.token, odile.client, odileAdmin, UUID.randomUUID(), 1L).window().hours());
         Login jean = driver(phone(10), "CE 767-AB");
         Login aminata = login(phone(20)), brice = login(phone(30));

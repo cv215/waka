@@ -56,13 +56,15 @@ Map<String, Object?> _out(int rate, int fixed) => {'rate': rate, 'fixedXaf': fix
 Map<String, Object?> _price(int perMille, int fixed) => {'perMille': perMille, 'fixedXaf': fixed};
 /// The rates of 30 December 2026, then dearer ones on every payment and on Orange's withdrawals.
 final _today3012 = {'code': '3000+100>2000 3000+100>2000 2700+100 2700+100', 'mtnIn': _in(3000, 100, 2000), 'orangeIn': _in(3000, 100, 2000),
-  'mtnOut': _out(2700, 100), 'orangeOut': _out(2700, 100), 'usable': true, 'earningsMtn': _price(37, 100), 'earningsOrange': _price(37, 100),
+  'mtnOut': _out(2700, 100), 'orangeOut': _out(2700, 100), 'usable': true, 'leastXaf': 500, 'earningsMtn': _price(37, 100), 'earningsOrange': _price(37, 100),
   'creditMtn': _price(70, 210), 'creditOrange': _price(70, 210)};
 final _dearer = {'code': '3500+100>2000 3500+100>2000 2700+100 3200+150', 'mtnIn': _in(3500, 100, 2000), 'orangeIn': _in(3500, 100, 2000),
-  'mtnOut': _out(2700, 100), 'orangeOut': _out(3200, 150), 'usable': true, 'earningsMtn': _price(37, 100), 'earningsOrange': _price(42, 150),
+  'mtnOut': _out(2700, 100), 'orangeOut': _out(3200, 150), 'usable': true, 'leastXaf': 500, 'earningsMtn': _price(37, 100), 'earningsOrange': _price(42, 150),
   'creditMtn': _price(75, 220), 'creditOrange': _price(80, 270)};
-final _tooHigh = {..._dearer, 'code': '3500+100>2000 3500+100>2000 2700+100 40000+900', 'orangeOut': _out(40000, 900), 'usable': false,
+final _tooHigh = {..._dearer, 'code': '3500+100>2000 3500+100>2000 2700+100 40000+900', 'orangeOut': _out(40000, 900), 'usable': false, 'leastXaf': null,
   'earningsMtn': null, 'earningsOrange': null, 'creditMtn': null, 'creditOrange': null};
+/// A fixed part of 500 F: applicable once the smallest withdrawal is 800 F.
+final _raised = {..._tooHigh, 'code': '3500+100>2000 3500+100>2000 2700+100 3200+500', 'orangeOut': _out(3200, 500), 'leastXaf': 800};
 const _noticeId = '6b1f7c1e-2d3a-4f5b-8c9d-0e1f2a3b4c5d', _applied = '0f1e2d3c-4b5a-4968-8776-655443322110';
 
 Map<String, Object?> _notice({Object? rates, bool payment = false}) => {'id': _noticeId, 'source': payment ? 'payment' : 'list',
@@ -70,9 +72,9 @@ Map<String, Object?> _notice({Object? rates, bool payment = false}) => {'id': _n
   'amountXaf': payment ? 10000 : null, 'expectedXaf': payment ? 370 : null, 'takenXaf': payment ? 470 : null, 'foundAt': '2026-12-21T11:00:00Z'};
 Map<String, Object?> _ride(String km, int seat, int vip, {int? seatNext, int? vipNext}) => {'km': km, 'seatPriceXaf': 400, 'seatLeftXaf': seat,
   'seatNextXaf': seatNext, 'vipPriceXaf': 900, 'vipLeftXaf': vip, 'vipNextXaf': vipNext};
-Map<String, Object?> _rates({Map<String, Object?>? notice, Map<String, Object?>? inForce, String version = 'first', bool listed = true,
-        String? readAt = '2026-12-21T11:30:00Z', List<Object?>? rides}) =>
-    {'providerName': 'SasPay', 'listed': listed, 'readAt': readAt, 'version': version, 'appliedAt': null, 'inForce': inForce ?? _today3012,
+Map<String, Object?> _rates({Map<String, Object?>? notice, Map<String, Object?>? inForce, String version = 'first', bool listed = true, bool compared = true,
+        String? readAt = '2026-12-21T11:30:00Z', String? mute, String? unsaid, List<Object?>? rides}) =>
+    {'providerName': 'SasPay', 'listed': listed, 'compared': compared, 'readAt': readAt, 'listSilentSince': mute, 'feesSilentSince': unsaid, 'version': version, 'appliedAt': null, 'inForce': inForce ?? _today3012,
       'notice': notice, 'rides': rides ?? [_ride('3', 12, 78), _ride('4.5', 30, 90)], 'changesLeft': 40};
 
 Iterable<http.Request> _sent(g.Server server) =>
@@ -381,11 +383,17 @@ void main() {
       'Paiement de 3\u202f000\u00a0F : SasPay prend 205\u00a0F au lieu de 190\u00a0F, soit 15\u00a0F de plus.',
       'Retrait de 10\u202f000\u00a0F par Orange : SasPay prend 470\u00a0F au lieu de 370\u00a0F, soit 100\u00a0F de plus.']);
     expect(rateEffects('SasPay', view.notice!.rates!, view.inForce).last, endsWith('soit 100\u00a0F de moins.'));
+    // The fixed part starts earlier: nothing moves on the usual sums, the first one where it costs is shown.
+    final earlier = ProviderRates.parse({..._today3012, 'code': '3000+100>1000 3000+100>1000 2700+100 2700+100',
+      'mtnIn': _in(3000, 100, 1000), 'orangeIn': _in(3000, 100, 1000)});
+    expect(rateEffects('SasPay', view.inForce, earlier),
+        ['Paiement de 1\u202f500\u00a0F : SasPay prend 145\u00a0F au lieu de 45\u00a0F, soit 100\u00a0F de plus.']);
     for (final (reason, bad) in <(String, Map<String, Object?>)>[
       ('un champ inconnu', {..._rates(), 'key': 'x'}),
       ('un code qui ne dit pas les mêmes frais', _rates(inForce: {..._today3012, 'code': _dearer['code']})),
       ('des frais comptés qui ne seraient pas applicables', _rates(inForce: _tooHigh)),
       ('applicables sans prix de retrait', _rates(notice: _notice(rates: {..._dearer, 'earningsMtn': null}))),
+      ('applicables sans minimum de retrait', _rates(notice: _notice(rates: {..._dearer, 'leastXaf': null}))),
       ('un écart sans son opérateur', _rates(notice: {..._notice(payment: true), 'method': 'cm.camtel'})),
       ('une version inventée', _rates(version: 'autre')),
       ('aucune course', _rates(rides: [])),
@@ -441,7 +449,7 @@ void main() {
     server.on('PUT $_path/provider-rates/kept', (_) => g.json(200, _rates()));
     await _open(tester, s);
     await _tap(tester, find.widgetWithText(OutlinedButton, 'Garder les frais actuels'));
-    expect(find.textContaining('la différence est pour Ouimoon'), findsOneWidget);
+    expect(find.textContaining('c’est Ouimoon qui paie la différence'), findsOneWidget);
     await _tap(tester, _button('Garder'));
     await settle(tester);
     expect(find.text('Ces frais ont changé entre-temps. Regarde ceux affichés avant de recommencer.'), findsOneWidget);
@@ -507,6 +515,55 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await _open(tester, late);
     expect(find.text('SasPay ne donne plus ses frais depuis le lundi 21 décembre à 03:00, heure de Douala.'), findsOneWidget);
+  });
+
+  testWidgets('une somme fixe plus haute : le minimum à relever d’abord, aussi quand les frais s’écrivent à la main', (tester) async {
+    final (server, s) = await _ready(tester, rates: _rates(notice: _notice(rates: _raised)));
+    server.on('POST $_path/provider-rates/preview', (_) => g.json(200, {'rates': _raised, 'rides': [_ride('3', 12, 78, seatNext: 12, vipNext: 78)]}));
+    await _open(tester, s);
+    final first = find.textContaining('Relève d’abord le minimum de retrait à 800\u00a0F dans « Réglages »');
+    expect(first, findsOneWidget);
+    expect(_button('Appliquer ces frais'), findsNothing);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Écrire d’autres frais'));
+    await _tap(tester, _button('Voir ce que ça donne'));
+    await settle(tester);
+    expect(first, findsNWidgets(2));
+    expect(_button('Appliquer ces frais'), findsNothing, reason: 'le serveur refuserait');
+  });
+
+  testWidgets('rien de lu ne se dit jamais comme une bonne nouvelle', (tester) async {
+    for (final (rates, text) in [
+      (_rates(readAt: null, mute: '2026-12-21T01:00:00Z'), 'Ouimoon n’arrive pas à lire les frais de SasPay depuis le lundi 21 décembre à 02:00, '
+          'heure de Douala. Regarde-les dans ton compte SasPay.'),
+      (_rates(readAt: null, mute: '2026-12-21T11:00:00Z'), 'Premier relevé dans l’heure.'),
+      (_rates(unsaid: '2026-12-21T01:00:00Z'), 'SasPay ne dit plus ce qu’il prend sur chaque opération, depuis le lundi 21 décembre à 02:00, heure de Douala.'),
+      (_rates(listed: false, readAt: null), 'SasPay ne publie pas ses frais : ils sont comparés sur chaque paiement.'),
+      (_rates(listed: false, compared: false, readAt: null), 'SasPay ne publie pas ses frais et ne dit pas ce qu’il prend : aucune alerte n’est possible. '
+          'Regarde-les dans ton compte SasPay, et écris-les ici s’ils changent.'),
+      (_rates(readAt: null, notice: _notice(payment: true)), 'Regarde ses frais dans ton compte SasPay : s’ils ont changé, écris-les ici.'),
+    ]) {
+      final (_, s) = await _ready(tester, rates: rates);
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, s);
+      expect(find.textContaining(text), findsOneWidget, reason: text);
+    }
+  });
+
+  testWidgets('les frais illisibles n’emportent ni les pauses ni les prix', (tester) async {
+    final (server, s) = await _ready(tester, rates: {'providerName': 'SasPay'});
+    await _open(tester, s);
+    expect(find.text('Services'), findsOneWidget);
+    expect(find.text('Prix des courses en ville'), findsOneWidget);
+    expect(find.text('Frais de paiement'), findsOneWidget);
+    expect(find.text('Les autres réglages de cette page fonctionnent.'), findsOneWidget);
+    // The first answer is used up by this reading, the next one is right.
+    server.on('GET $_path/provider-rates', (_) => g.json(200, _rates()));
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Relire les frais'));
+    await settle(tester);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Relire les frais'));
+    await settle(tester);
+    expect(find.text('Frais de SasPay'), findsOneWidget);
+    expect(find.text('Frais de paiement'), findsNothing);
   });
 
   testWidgets('un message à tous : texte, public, affichage et notification, puis retiré', (tester) async {

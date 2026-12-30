@@ -1,5 +1,6 @@
 package com.waka.identity.admin;
 
+import com.waka.finance.RatesInForce;
 import com.waka.finance.WithdrawalMinimum;
 import com.waka.mobility.incident.DisputeWindow;
 import java.time.Instant;
@@ -34,10 +35,12 @@ public final class PlatformSettingsAdmin {
     private final AdminTeam team;
     private final JdbcTemplate jdbc;
     private final String gate;
+    private final String provider;
 
-    public PlatformSettingsAdmin(PersistentAdminService admin, AdminTeam team) {
+    public PlatformSettingsAdmin(PersistentAdminService admin, AdminTeam team, String provider) {
         this.admin = Objects.requireNonNull(admin);
         this.team = Objects.requireNonNull(team);
+        this.provider = Objects.requireNonNull(provider);
         this.jdbc = admin.jdbc();
         this.gate = admin.gate();
     }
@@ -72,12 +75,12 @@ public final class PlatformSettingsAdmin {
 
     /**
      * Sets the smallest withdrawal. {@code xaf} null: present but not a whole number. Out of {@link WithdrawalMinimum#allowed}
-     * (or null): SETTING_OUT_OF_RANGE, after the rights.
+     * (or null), or so small that the fees of the moment would eat it (K108): SETTING_OUT_OF_RANGE, after the rights.
      */
     public MinimumView changeWithdrawalMinimum(char[] token, String client, char[] adminToken, UUID key, Long xaf) {
         if (key == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.SETTINGS, (session, context) -> {
-            if (xaf == null || !WithdrawalMinimum.allowed(xaf)) return new Outcome<MinimumView>(null, AdminException.Code.SETTING_OUT_OF_RANGE);
+            if (xaf == null || !WithdrawalMinimum.allowed(xaf) || xaf < lowest()) return new Outcome<MinimumView>(null, AdminException.Code.SETTING_OUT_OF_RANGE);
             Written written = write(session.serverTime(), context, key, WithdrawalMinimum.SETTING, xaf.intValue(), "WITHDRAWAL_MINIMUM_" + xaf + "_XAF");
             return written == Written.KEY_REUSED ? new Outcome<MinimumView>(null, AdminException.Code.IDEMPOTENCY_KEY_REUSED) : new Outcome<>(minimum(), null);
         }, code -> new Outcome<MinimumView>(null, code)));
@@ -112,9 +115,12 @@ public final class PlatformSettingsAdmin {
 
     private MinimumView minimum() {
         Changed last = changed(WithdrawalMinimum.SETTING);
-        return new MinimumView(WithdrawalMinimum.xaf(jdbc, gate), WithdrawalMinimum.LOWEST_XAF, WithdrawalMinimum.HIGHEST_XAF,
+        return new MinimumView(WithdrawalMinimum.xaf(jdbc, gate), lowest(), WithdrawalMinimum.HIGHEST_XAF,
                 WithdrawalMinimum.STEP_XAF, last.at, last.by);
     }
+
+    /** K108: the smallest one that still brings something with the provider's rates of the moment. */
+    private int lowest() { return RatesInForce.of(jdbc, gate, provider).leastWithdrawalXaf(); }
 
     /** When and by which post the setting was changed last; both null until a change. */
     private Changed changed(String setting) {

@@ -22,7 +22,8 @@ class ProviderRatesTest {
             assertEquals(60, now.collectCost(method, 2_000));
             assertEquals(161, now.collectCost(method, 2_001));
         }
-        assertTrue(now.usable());
+        assertTrue(now.usable(WithdrawalMinimum.LOWEST_XAF));
+        assertEquals(WithdrawalMinimum.LOWEST_XAF, now.leastWithdrawalXaf());
     }
 
     @Test void theRatesOfThe3DecemberGiveBackThePricesOfThatDay() {
@@ -36,7 +37,7 @@ class ProviderRatesTest {
         int tried = 0;
         for (int i = 0; i < 4_000; i++) {
             var rates = new ProviderRates(in(random), in(random), out(random), out(random));
-            if (!rates.usable()) continue;
+            if (!rates.usable(WithdrawalMinimum.LOWEST_XAF)) continue;
             tried++;
             for (String method : METHODS) for (int j = 0; j < 40; j++) {
                 int total = WithdrawalMinimum.LOWEST_XAF + random.nextInt(PaymentService.WITHDRAW_MAX - WithdrawalMinimum.LOWEST_XAF + 1);
@@ -58,11 +59,21 @@ class ProviderRatesTest {
     private static In in(Random r) { return new In(r.nextInt(6_001), r.nextInt(151), r.nextInt(4) * 1_000); }
     private static Out out(Random r) { return new Out(r.nextInt(6_001), r.nextInt(151)); }
 
-    @Test void ratesThatWouldEatASmallWithdrawalAreNotUsable() {
-        assertFalse(new ProviderRates(new In(3_000, 100, 2_000), new In(3_000, 100, 2_000), new Out(2_700, 500), new Out(2_700, 100)).usable());
-        assertFalse(new ProviderRates(new In(-1, 0, 0), new In(0, 0, 0), new Out(0, 0), new Out(0, 0)).usable());
-        assertFalse(new ProviderRates(new In(15_001, 0, 0), new In(0, 0, 0), new Out(0, 0), new Out(0, 0)).usable());
-        assertFalse(new ProviderRates(new In(0, 0, 200_001), new In(0, 0, 0), new Out(0, 0), new Out(0, 0)).usable());
+    @Test void ratesThatWouldEatASmallWithdrawalAskForAHigherMinimum() {
+        var dearer = new ProviderRates(new In(3_000, 100, 2_000), new In(3_000, 100, 2_000), new Out(2_700, 500), new Out(2_700, 100));
+        assertEquals(new ProviderRates.Price(70, 630), dearer.price("credit", "cm.mtn"));
+        assertEquals(800, dearer.leastWithdrawalXaf(), "700 F would bring 65 F, 800 F bring 158 F");
+        assertEquals(65, dearer.received("credit", "cm.mtn", 700));
+        assertEquals(158, dearer.received("credit", "cm.mtn", 800));
+        assertFalse(dearer.usable(700));
+        assertTrue(dearer.usable(800));
+        // The highest ones known here still fit under the highest minimum: he is never left without an answer.
+        var highest = new ProviderRates(new In(15_000, 1_000, 0), new In(15_000, 1_000, 0), new Out(15_000, 1_000), new Out(15_000, 1_000));
+        assertTrue(highest.bounded() && highest.leastWithdrawalXaf() <= WithdrawalMinimum.HIGHEST_XAF);
+        assertFalse(new ProviderRates(new In(0, 0, 0), new In(0, 0, 0), new Out(0, 1_001), new Out(0, 0)).usable(10_000));
+        assertFalse(new ProviderRates(new In(-1, 0, 0), new In(0, 0, 0), new Out(0, 0), new Out(0, 0)).usable(10_000));
+        assertFalse(new ProviderRates(new In(15_001, 0, 0), new In(0, 0, 0), new Out(0, 0), new Out(0, 0)).usable(10_000));
+        assertFalse(new ProviderRates(new In(0, 0, 200_001), new In(0, 0, 0), new Out(0, 0), new Out(0, 0)).usable(10_000));
         assertThrows(IllegalArgumentException.class, () -> ProviderRates.DEFAULT.price("hold", "cm.mtn"));
         assertThrows(IllegalArgumentException.class, () -> ProviderRates.DEFAULT.price("credit", "cm.other"));
     }

@@ -4,6 +4,7 @@ import com.waka.finance.PaymentProvider;
 import com.waka.finance.ProviderRateWatch;
 import com.waka.finance.ProviderRates;
 import com.waka.finance.RatesInForce;
+import com.waka.finance.WithdrawalMinimum;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -18,12 +19,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * rides keep their prices, a withdrawal already asked keeps its fee.
  */
 public final class ProviderRatesAdmin {
-    /** The withdrawal prices that follow are null when these rates cannot be applied here ({@code usable} false). */
-    public record Rates(String code, ProviderRates.In mtnIn, ProviderRates.In orangeIn, ProviderRates.Out mtnOut, ProviderRates.Out orangeOut, boolean usable,
+    /**
+     * The withdrawal prices that follow are null when these rates cannot be applied here ({@code usable} false). {@code leastXaf}:
+     * the smallest withdrawal that still brings something with them, null when they are out of bounds altogether; over the
+     * minimum of the moment, that minimum has to be raised first.
+     */
+    public record Rates(String code, ProviderRates.In mtnIn, ProviderRates.In orangeIn, ProviderRates.Out mtnOut, ProviderRates.Out orangeOut, boolean usable, Integer leastXaf,
             ProviderRates.Price earningsMtn, ProviderRates.Price earningsOrange, ProviderRates.Price creditMtn, ProviderRates.Price creditOrange) {
-        static Rates of(ProviderRates r) {
-            boolean usable = r.usable();
-            return new Rates(r.code(), r.mtnIn(), r.orangeIn(), r.mtnOut(), r.orangeOut(), usable, usable ? r.price("earnings", "cm.mtn") : null,
+        static Rates of(ProviderRates r, boolean usable) {
+            return new Rates(r.code(), r.mtnIn(), r.orangeIn(), r.mtnOut(), r.orangeOut(), usable, r.bounded() ? r.leastWithdrawalXaf() : null, usable ? r.price("earnings", "cm.mtn") : null,
                     usable ? r.price("earnings", "cm.orange") : null, usable ? r.price("credit", "cm.mtn") : null, usable ? r.price("credit", "cm.orange") : null);
         }
     }
@@ -31,8 +35,12 @@ public final class ProviderRatesAdmin {
     public record Notice(UUID id, String source, Rates rates, Boolean incoming, String method, Long amountXaf, Long expectedXaf, Long takenXaf, Instant foundAt) { }
     /** What is left to Ouimoon of a city ride once the provider is paid; {@code next…}: with the other rates, null without any. */
     public record Ride(String km, long seatPriceXaf, long seatLeftXaf, Long seatNextXaf, long vipPriceXaf, long vipLeftXaf, Long vipNextXaf) { }
-    /** {@code listed}: the provider gives its rates by itself; {@code readAt}: when they were last read. {@code version}: given back with an answer. */
-    public record RatesView(String providerName, boolean listed, Instant readAt, String version, Instant appliedAt, Rates inForce, Notice notice, List<Ride> rides,
+    /**
+     * {@code listed}: the provider gives its rates by itself; {@code readAt}: when they were last read. {@code compared}: it says
+     * what it took on each operation. {@code listSilentSince}, {@code feesSilentSince}: since when it no longer does. {@code version}:
+     * given back with an answer.
+     */
+    public record RatesView(String providerName, boolean listed, boolean compared, Instant readAt, Instant listSilentSince, Instant feesSilentSince, String version, Instant appliedAt, Rates inForce, Notice notice, List<Ride> rides,
             int changesLeft) { }
     public record Preview(Rates rates, List<Ride> rides) { }
 
@@ -40,7 +48,7 @@ public final class ProviderRatesAdmin {
     private final FounderControls controls;
     private final FounderPrices prices;
     private final String provider;
-    private final boolean listed;
+    private final boolean listed, compared;
     private final JdbcTemplate jdbc;
     private final String gate;
 
@@ -50,6 +58,7 @@ public final class ProviderRatesAdmin {
         this.prices = Objects.requireNonNull(prices);
         this.provider = provider.name();
         this.listed = provider.givesRates();
+        this.compared = provider.givesFees();
         this.jdbc = admin.jdbc();
         this.gate = admin.gate();
     }
@@ -59,18 +68,20 @@ public final class ProviderRatesAdmin {
             var counted = RatesInForce.last(jdbc, gate, provider);
             var open = ProviderRateWatch.open(jdbc, gate, provider);
             ProviderRates announced = open == null || open.rates() == null ? null : ProviderRates.parse(open.rates());
-            Notice notice = open == null ? null : new Notice(UUID.fromString(open.id()), open.source(), announced == null ? null : Rates.of(announced), open.incoming(),
+            Notice notice = open == null ? null : new Notice(UUID.fromString(open.id()), open.source(), announced == null ? null : Rates.of(announced, usable(announced)), open.incoming(),
                     open.method(), open.amountXaf(), open.expectedXaf(), open.takenXaf(), open.foundAt());
-            return new RatesView(ProviderRateWatch.nameOf(provider), listed, ProviderRateWatch.readAt(jdbc, gate, provider), counted.id(), counted.at(), Rates.of(counted.rates()),
-                    notice, rides(counted.rates(), announced), controls.changesLeft(session.serverTime(), session.accountId().toString()));
+            var heard = ProviderRateWatch.heard(jdbc, gate, provider);
+            return new RatesView(ProviderRateWatch.nameOf(provider), listed, compared, heard.readAt(), heard.listSilentSince(), heard.feesSilentSince(), counted.id(), counted.at(),
+                    Rates.of(counted.rates(), true), notice, rides(counted.rates(), announced != null && announced.bounded() ? announced : null), controls.changesLeft(session.serverTime(), session.accountId().toString()));
         });
     }
 
-    /** What these rates would make of the withdrawals and of the rides; nothing is kept. */
+    /** What these rates would make of the withdrawals and of the rides, or the minimum to raise first; nothing is kept. */
     public Preview preview(char[] token, String client, char[] adminToken, String code) {
         return prices.read(token, client, adminToken, session -> {
-            ProviderRates asked = usable(code);
-            return new Preview(Rates.of(asked), rides(RatesInForce.of(jdbc, gate, provider), asked));
+            ProviderRates asked = ProviderRates.parse(code);
+            if (asked == null || !asked.bounded()) throw new AdminException(AdminException.Code.SETTING_OUT_OF_RANGE);
+            return new Preview(Rates.of(asked, usable(asked)), rides(RatesInForce.of(jdbc, gate, provider), asked));
         });
     }
 
@@ -84,7 +95,7 @@ public final class ProviderRatesAdmin {
             boolean same = asked.equals(counted.rates());
             if (same && ProviderRateWatch.open(jdbc, gate, provider) == null) return FounderControls.Step.NOTHING;
             return FounderControls.Step.of(provider + ":" + (same ? "kept" : asked.code()), same ? "PROVIDER_RATES_KEPT" : "PROVIDER_RATES_APPLIED", "provider_rates", provider, "FOUNDER_CHOICE", () -> {
-                if (!same) RatesInForce.apply(jdbc, gate, provider, asked, now, actor);
+                if (!same) RatesInForce.apply(jdbc, gate, provider, asked, ProviderRateWatch.heard(jdbc, gate, provider).rates(), now, actor);
                 ProviderRateWatch.answered(jdbc, gate, provider, asked, !same, now, actor);
             });
         });
@@ -103,15 +114,17 @@ public final class ProviderRatesAdmin {
         return view(token, client, adminToken);
     }
 
-    private static ProviderRates usable(String code) {
+    /** With the smallest withdrawal he chose: raised first when these rates would leave nothing of it. */
+    private boolean usable(ProviderRates rates) { return rates.usable(WithdrawalMinimum.xaf(jdbc, gate)); }
+    private ProviderRates usable(String code) {
         ProviderRates rates = ProviderRates.parse(code);
-        if (rates == null || !rates.usable()) throw new AdminException(AdminException.Code.SETTING_OUT_OF_RANGE);
+        if (rates == null || !usable(rates)) throw new AdminException(AdminException.Code.SETTING_OUT_OF_RANGE);
         return rates;
     }
 
     private List<Ride> rides(ProviderRates counted, ProviderRates next) {
         var now = prices.onSale(counted);
-        var then = next == null || !next.usable() ? null : prices.onSale(next);
+        var then = next == null ? null : prices.onSale(next);
         return java.util.stream.IntStream.range(0, now.size()).mapToObj(i -> {
             var ride = now.get(i);
             return new Ride(ride.kilometres(), ride.seatXaf(), ride.seatLeftXaf(), then == null ? null : then.get(i).seatLeftXaf(), ride.vipXaf(), ride.vipLeftXaf(),

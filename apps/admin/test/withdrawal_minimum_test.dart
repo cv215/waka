@@ -18,8 +18,8 @@ import 'statistics_test.dart' show nb;
 const _path = '/api/v1/admin/settings/withdrawal-minimum';
 
 /// The server's answer (K104).
-Map<String, Object?> minimum({int xaf = 2000, String? at, String? by}) =>
-    {'minimumXaf': xaf, 'lowestXaf': 500, 'highestXaf': 10000, 'stepXaf': 100, 'updatedAt': at, 'updatedBy': by};
+Map<String, Object?> minimum({int xaf = 2000, int lowest = 500, String? at, String? by}) =>
+    {'minimumXaf': xaf, 'lowestXaf': lowest, 'highestXaf': 10000, 'stepXaf': 100, 'updatedAt': at, 'updatedBy': by};
 
 Iterable<http.Request> _puts(g.Server server) => server.requests.where((r) => r.method == 'PUT' && r.url.path == _path);
 
@@ -123,6 +123,23 @@ void main() {
     expect(find.text('Actuellement : 1${nb}000\u00a0F'), findsOneWidget);
     expect(find.text('Changé le lundi 28 décembre à 21:30, heure de Douala, par Fondateur.'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('carte : avec des frais plus hauts, rien sous le montant qu’ils laissent possible', (tester) async {
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
+    server.on('GET $_path', (_) => g.json(200, minimum(lowest: 800)));
+    await mount(tester, SingleChildScrollView(child: WithdrawalMinimumCard(session: s)));
+    expect(find.widgetWithText(ChoiceChip, '500\u00a0F'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, '1${nb}000\u00a0F'), findsOneWidget);
+    expect(find.textContaining('un retrait de moins de 800\u00a0F ne laisserait presque rien'), findsOneWidget);
+    bool open() => tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Enregistrer')).onPressed != null;
+    await tester.enterText(field, '700');
+    await tester.pump();
+    expect(open(), isFalse);
+    expect(find.text('Écris une somme de 800 à 10${nb}000\u00a0F, par centaines.'), findsOneWidget);
+    await tester.enterText(field, '800');
+    await tester.pump();
+    expect(open(), isTrue);
   });
 
   testWidgets('carte : réponse perdue mais changement fait, la somme relue le dit et rien n’est renvoyé', (tester) async {

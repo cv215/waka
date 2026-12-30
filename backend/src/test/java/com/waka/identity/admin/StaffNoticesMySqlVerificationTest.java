@@ -778,7 +778,7 @@ class StaffNoticesMySqlVerificationTest {
         Staff founder = staff(signUp(FOUNDER));
         Staff deputy = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF);
         phone(founder, "a"); phone(deputy, "b");
-        var settings = new PlatformSettingsAdmin(admin, team);
+        var settings = new PlatformSettingsAdmin(admin, team, "saspay");
         settings.changeWithdrawalMinimum(founder.person.token, client, founder.adminToken, UUID.randomUUID(), 1_000L);
         clock.advance(60);
         notices.run(now());

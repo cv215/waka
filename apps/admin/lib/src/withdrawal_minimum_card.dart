@@ -8,15 +8,15 @@ import 'email_budget_page.dart' show doualaMoment;
 import 'finance_page.dart' show francs;
 import 'models.dart';
 
-final _range = 'Écris une somme de $withdrawalMinimumLowest à ${francs(withdrawalMinimumHighest)}, par centaines.';
+String _range(int lowest) => 'Écris une somme de $lowest à ${francs(withdrawalMinimumHighest)}, par centaines.';
 
-String withdrawalMinimumMessage(Object error) {
+String withdrawalMinimumMessage(Object error, [int lowest = withdrawalMinimumLowest]) {
   if (error is ApiProblem && error.uncertain) {
     return 'Pas de réponse fiable du serveur. Touche « Réessayer » : le changement ne sera pas appliqué deux fois.';
   }
   if (error is ApiProblem) {
     final text = switch (error.code) {
-      'SETTING_OUT_OF_RANGE' => _range,
+      'SETTING_OUT_OF_RANGE' => _range(lowest),
       'ACTION_NOT_ALLOWED' => 'Ton compte n’a pas l’accès « Réglages ».',
       'IDEMPOTENCY_KEY_REUSED' => 'Ce changement ne correspond plus à la tentative précédente. Vérifie la somme, puis confirme à '
           'nouveau.',
@@ -46,6 +46,7 @@ class WithdrawalMinimumCard extends StatefulWidget {
 
 class _WithdrawalMinimumCardState extends State<WithdrawalMinimumCard> {
   static const _usual = [500, 1000, 2000, 5000];
+  bool _valid(int xaf) => WithdrawalMinimum.valid(xaf) && xaf >= _view!.lowest;
   final _sum = TextEditingController();
   WithdrawalMinimum? _view;
   _Pending? _pending;
@@ -81,7 +82,7 @@ class _WithdrawalMinimumCardState extends State<WithdrawalMinimumCard> {
 
   Future<void> _ask() async {
     final view = _view, xaf = int.tryParse(_sum.text);
-    if (view == null || xaf == null || xaf == view.xaf || !WithdrawalMinimum.valid(xaf) || _busy) return;
+    if (view == null || xaf == null || xaf == view.xaf || !_valid(xaf) || _busy) return;
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Changer le minimum ?'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,7 +125,7 @@ class _WithdrawalMinimumCardState extends State<WithdrawalMinimumCard> {
       s.handleSessionLoss(problem);
       if (mounted) {
         setState(() {
-          _message = withdrawalMinimumMessage(problem);
+          _message = withdrawalMinimumMessage(problem, _view?.lowest ?? withdrawalMinimumLowest);
           // A clear refusal ends this attempt; only an unknown outcome keeps its key for « Réessayer ».
           if (!(problem is ApiProblem && problem.uncertain)) _pending = null;
         });
@@ -144,7 +145,7 @@ class _WithdrawalMinimumCardState extends State<WithdrawalMinimumCard> {
     final text = Theme.of(context).textTheme;
     final view = _view, pending = _pending;
     final xaf = int.tryParse(_sum.text);
-    final valid = xaf != null && WithdrawalMinimum.valid(xaf);
+    final valid = xaf != null && view != null && _valid(xaf);
     final at = view?.updatedAt;
     return AdminPanel(key: const ValueKey('withdrawal-minimum'), gap: 12, children: [
       const AdminHeading('Minimum de retrait', icon: Icons.account_balance_wallet_outlined),
@@ -161,7 +162,7 @@ class _WithdrawalMinimumCardState extends State<WithdrawalMinimumCard> {
             : 'Changé le ${doualaMoment(at)}, heure de Douala, par ${view.updatedBy}.', style: text.bodySmall),
         const Text('La plus petite somme qu’un passager ou un chauffeur peut retirer, frais compris.'),
         Wrap(spacing: 8, runSpacing: 4, children: [
-          for (final usual in _usual) ChoiceChip(label: Text(francs(usual)), selected: xaf == usual,
+          for (final usual in _usual.where((xaf) => xaf >= view.lowest)) ChoiceChip(label: Text(francs(usual)), selected: xaf == usual,
               onSelected: _busy ? null : (_) => setState(() => _sum.text = '$usual')),
         ]),
         TextField(
@@ -170,9 +171,11 @@ class _WithdrawalMinimumCardState extends State<WithdrawalMinimumCard> {
           enabled: !_busy,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
-          decoration: InputDecoration(labelText: 'Nouveau minimum', suffixText: 'F', errorText: valid ? null : _range, errorMaxLines: 3),
+          decoration: InputDecoration(labelText: 'Nouveau minimum', suffixText: 'F', errorText: valid ? null : _range(view.lowest), errorMaxLines: 3),
           onChanged: (_) => setState(() {}),
         ),
+        if (view.lowest > withdrawalMinimumLowest) Text('Avec les frais de paiement du moment, un retrait de moins de ${francs(view.lowest)} ne '
+            'laisserait presque rien à la personne.', style: text.bodySmall),
         const Divider(),
         FilledButton(onPressed: _busy || !valid || xaf == view.xaf ? null : _ask, child: const Row(
           mainAxisSize: MainAxisSize.min, children: [

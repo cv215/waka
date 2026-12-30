@@ -23,24 +23,31 @@ public record ProviderRates(In mtnIn, In orangeIn, Out mtnOut, Out orangeOut) {
 
     /** SasPay, read in its account on 30 December 2026: 3 %, plus 100 F above 2 000 F; withdrawals 2.7 % + 100 F. */
     public static final ProviderRates DEFAULT = new ProviderRates(new In(3_000, 100, 2_000), new In(3_000, 100, 2_000), new Out(2_700, 100), new Out(2_700, 100));
-    public static final int MAX_RATE = 15_000, MAX_FIXED_XAF = 500, MAX_ABOVE_XAF = 200_000;
-    /** What must still arrive when somebody withdraws the smallest sum the founder may allow. */
+    public static final int MAX_RATE = 15_000, MAX_FIXED_XAF = 1_000, MAX_ABOVE_XAF = 200_000;
+    /** What must still arrive when somebody withdraws the smallest sum allowed at the moment ({@link WithdrawalMinimum}). */
     static final int LEAST_RECEIVED_XAF = 100;
     private static final int WHOLE = 100_000, MARGIN = PaymentService.WITHDRAW_MARGIN_PER_MILLE * 100;
 
-    /** Within what the app can put on sale: known bounds, and a small withdrawal that still brings something. */
-    public boolean usable() {
+    /** Within the bounds known here, whatever the smallest withdrawal. */
+    public boolean bounded() {
         for (In in : new In[] { mtnIn, orangeIn }) {
             if (in.rate < 0 || in.rate > MAX_RATE || in.fixedXaf < 0 || in.fixedXaf > MAX_FIXED_XAF || in.aboveXaf < 0 || in.aboveXaf > MAX_ABOVE_XAF) return false;
         }
         for (Out out : new Out[] { mtnOut, orangeOut }) {
             if (out.rate < 0 || out.rate > MAX_RATE || out.fixedXaf < 0 || out.fixedXaf > MAX_FIXED_XAF) return false;
         }
-        for (String method : new String[] { "cm.mtn", "cm.orange" }) for (String pocket : new String[] { "credit", "earnings" }) {
-            if (received(pocket, method, WithdrawalMinimum.LOWEST_XAF) < LEAST_RECEIVED_XAF) return false;
-        }
         return true;
     }
+    /** The smallest withdrawal, by the steps of {@link WithdrawalMinimum}, that still brings something with these rates, from any pocket. */
+    public int leastWithdrawalXaf() {
+        int least = WithdrawalMinimum.LOWEST_XAF;
+        for (String method : new String[] { "cm.mtn", "cm.orange" }) for (String pocket : new String[] { "credit", "earnings" }) {
+            while (received(pocket, method, least) < LEAST_RECEIVED_XAF) least += WithdrawalMinimum.STEP_XAF;
+        }
+        return least;
+    }
+    /** What the app can put on sale while the smallest withdrawal is {@code minimumXaf}. */
+    public boolean usable(int minimumXaf) { return bounded() && leastWithdrawalXaf() <= minimumXaf; }
 
     public int collectCost(String method, long amount) {
         In in = in(method);

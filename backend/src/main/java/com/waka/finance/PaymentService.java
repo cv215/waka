@@ -544,14 +544,15 @@ public final class PaymentService {
     }
 
     /**
-     * {@code seenFeeXaf}: the fee the person read before asking (null from a copy of the app that does not say it). A higher one
-     * since (K108) sends nothing: WITHDRAWAL_FEE_CHANGED.
+     * {@code seenFeeXaf}: the fee the person read before asking. A higher one since (K108) sends nothing: WITHDRAWAL_FEE_CHANGED.
+     * Null from a copy of the app that does not say it: it can only show the fees of 30 December 2026.
      */
     public WithdrawalView withdrawTotal(char[] token, String client, UUID key, String pocketName, int totalXaf, String method, String phone,
             Integer seenFeeXaf) {
         checkWithdrawal(key, pocketName, totalXaf, method);
         ProviderRates rates = rates();
         int amount = rates.received(pocketName, method, totalXaf);
+        if (seenFeeXaf == null) seenFeeXaf = totalXaf - ProviderRates.DEFAULT.received(pocketName, method, totalXaf);
         return withdraw(token, client, key, pocketName, totalXaf, amount, totalXaf - amount, rates.payoutCost(method, amount), seenFeeXaf, method, phone);
     }
 
@@ -562,8 +563,8 @@ public final class PaymentService {
     public WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int amountXaf, String method, String phone) {
         checkWithdrawal(key, pocketName, amountXaf, method);
         ProviderRates rates = rates();
-        return withdraw(token, client, key, pocketName, amountXaf, amountXaf, rates.fee(pocketName, method, amountXaf), rates.payoutCost(method, amountXaf), null,
-                method, phone);
+        return withdraw(token, client, key, pocketName, amountXaf, amountXaf, rates.fee(pocketName, method, amountXaf), rates.payoutCost(method, amountXaf),
+                ProviderRates.DEFAULT.fee(pocketName, method, amountXaf), method, phone);
     }
 
     private static void checkWithdrawal(UUID key, String pocketName, int xaf, String method) {
@@ -572,7 +573,7 @@ public final class PaymentService {
     }
 
     /** {@code asked}: the sum the person wrote, held to the minimum of the moment. */
-    private WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int asked, int amountXaf, int fee, int cost, Integer seenFee,
+    private WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int asked, int amountXaf, int fee, int cost, int seenFee,
             String method, String phone) {
         String number = phone(phone);
         var watched = guard;
@@ -584,8 +585,8 @@ public final class PaymentService {
             if (!previous.isEmpty()) return sameWithdrawal(previous.getFirst());
             open.accept(com.waka.controls.AppService.WITHDRAWALS);
             // After the request already answered: a minimum raised since never hides a withdrawal that left.
-            if (asked < WithdrawalMinimum.xaf(jdbc, gate)) return new Object[] { null, PaymentException.Code.WITHDRAWAL_TOO_SMALL };
-            if (seenFee != null && fee > seenFee) return new Object[] { null, PaymentException.Code.WITHDRAWAL_FEE_CHANGED };
+            if (asked < WithdrawalMinimum.xaf(jdbc, gate) || amountXaf < ProviderRates.LEAST_RECEIVED_XAF) return new Object[] { null, PaymentException.Code.WITHDRAWAL_TOO_SMALL };
+            if (fee > seenFee) return new Object[] { null, PaymentException.Code.WITHDRAWAL_FEE_CHANGED };
             if (!sessions.isAccountPhone(session.accountId(), number)
                     || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PHONE, actor)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
             Instant now = micros(session.serverTime());
