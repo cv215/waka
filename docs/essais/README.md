@@ -172,7 +172,7 @@ Refaites une course pour chaque ligne. Notez ce que vous voyez.
 
 ## 8. Une course VIP
 
-Même déroulé que la section 6 avec **VIP** et 3 personnes. **À vérifier :** le prix VIP est celui de la tranche (R04, 1 260 F à 4,5 km depuis le 26 décembre 2026, 1 000 F au minimum) et ne change pas avec le nombre de personnes ; à 3 personnes, « Moins cher pour ton groupe » s'affiche quand les trois places coûtent plus cher que la voiture, et ton ami ne reçoit pas d'autre client pendant cette course.
+Même déroulé que la section 6 avec **VIP** et 3 personnes. **À vérifier :** le prix VIP est celui de la tranche (R04, 900 F à 4,5 km depuis le 30 décembre 2026, 700 F au minimum) et ne change pas avec le nombre de personnes ; à 3 personnes, « Moins cher pour ton groupe » s'affiche quand les trois places coûtent plus cher que la voiture, et ton ami ne reçoit pas d'autre client pendant cette course.
 
 ---
 

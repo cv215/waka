@@ -168,7 +168,7 @@ void main() {
     await _decide(active: false, paused: ['rides', 'vip']);
     expect(rideMessage(PhotoFailure.servicePaused), 'Les courses en ville sont en pause pour le moment. Réessaie plus tard.');
     await _decide(active: false, paused: ['vip']);
-    expect(rideMessage(PhotoFailure.servicePaused), 'Le VIP est en pause pour le moment. Choisis une place partagée.');
+    expect(rideMessage(PhotoFailure.servicePaused), 'Le VIP est en pause pour le moment. Le partagé reste ouvert, pour 3 personnes au plus.');
     expect(voyageMessage(PhotoFailure.servicePaused), startsWith('Les voyages sont en pause pour le moment. Les places déjà réservées restent valables.'));
     expect(paymentMessage(PhotoFailure.servicePaused), startsWith('C’est en pause pour le moment. Ton argent reste sur ton compte'));
     // Too many Mobile Money requests: the wait the server gives.

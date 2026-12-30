@@ -3256,7 +3256,8 @@ const english = <String, String>{
   'Prendre 30 jours d’abonnement ({price})': 'Take 30 days of subscription ({price})',
   'Aucun abonnement n’est demandé pour le moment : il n’y a rien à payer.': 'No subscription is asked for now: there is nothing to pay.',
   'C’est en pause pour le moment. Ton argent reste sur ton compte : réessaie plus tard.': 'This is on hold for now. Your money stays in your account: try again later.',
-  'Le VIP est en pause pour le moment. Choisis une place partagée.': 'VIP is on hold for now. Choose a shared seat.',
+  'Le VIP est en pause pour le moment. Le partagé reste ouvert, pour 3 personnes au plus.':
+      'VIP is on hold for now. Shared rides stay open, for 3 people at most.',
   'Les courses en ville sont en pause pour le moment. Réessaie plus tard.': 'Rides in town are on hold for now. Try again later.',
   'en pause pour le moment': 'on hold for now',
   'Les voyages sont en pause pour le moment. Les places déjà réservées restent valables. Réessaie plus tard.': 'Trips between towns are on hold for now. Seats already booked stay valid. Try again later.',

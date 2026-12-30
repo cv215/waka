@@ -84,6 +84,12 @@ class VipNearYangoGridTest {
         assertThrows(PricingException.class, () -> lower.adjusted("prix-2", 0, -20, grid));
     }
 
+    /** 44 % more on the seats makes one seat 750 F at 4 km, the price of the whole car: refused too. */
+    @Test void oneSeatNeverCostsTheWholeCar() {
+        assertThrows(PricingException.class, () -> grid.adjusted("prix-1", 44, 0, grid));
+        for (var band : grid.adjusted("prix-1", 40, 0, grid).bands()) assertTrue(band.vipPriceXaf() > band.unitPriceXaf(), band.id());
+    }
+
     /** Its Éco price, rounded up to 50 F as its pages say: 25 F a minute, at 25 km/h up to 10.3 km, then at 30 km/h. */
     private static long yango(int metres, int base, int freeMetres, int freeMinutes, int perKilometre) {
         long tenths = base * 10_000L + Math.max(0, metres - freeMetres) * 10L * perKilometre

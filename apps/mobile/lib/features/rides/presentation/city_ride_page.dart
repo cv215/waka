@@ -90,7 +90,7 @@ String rideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.tooManyAttempts => tr('Beaucoup de demandes en peu de temps. Attends un peu, puis réessaie.'),
   // Founder, 21 December 2026: he put the rides, or the VIP alone, on hold.
   PhotoFailure.servicePaused => appControls.view.paused.contains(AppService.vip) && !appControls.view.paused.contains(AppService.rides)
-      ? tr('Le VIP est en pause pour le moment. Choisis une place partagée.')
+      ? tr('Le VIP est en pause pour le moment. Le partagé reste ouvert, pour 3 personnes au plus.')
       : tr('Les courses en ville sont en pause pour le moment. Réessaie plus tard.'),
   PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.'),
   // Usually an app older than the server (a page left open across an update): reloading fixes it.
