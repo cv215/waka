@@ -2,7 +2,7 @@
 
 Ce guide permet à une nouvelle personne de reprendre Ouimoon seule, sur un PC Windows neuf : installer, lancer, tester, comprendre les règles et savoir ce qui reste à faire.
 
-État technique au 23 novembre 2026. Le code se trouve sur la branche `socle-ouimoon`.
+Le code se trouve sur la branche principale `main` du dépôt [cv215/waka](https://github.com/cv215/waka). Les indications techniques de ce guide datent du 23 novembre 2026.
 
 ---
 
@@ -75,12 +75,11 @@ Une seule fois. Compte une à deux heures, surtout pour les téléchargements. T
 
 ### 4.2 Le code
 
-Le nom GitHub retenu est `cv215/ouimoon`. Pendant la transition, remplace la première commande par `git clone https://github.com/cv215/waka.git ouimoon`.
+Pour obtenir le projet sur la branche `main`, ouvre PowerShell dans le dossier où tu souhaites créer le répertoire `ouimoon`.
 
 ```powershell
-git clone https://github.com/cv215/ouimoon.git
-cd ouimoon
-git checkout socle-ouimoon
+git clone https://github.com/cv215/waka.git ouimoon
+Set-Location ouimoon
 ```
 
 L'historique a été réécrit le 23 novembre 2026. Une copie plus ancienne ne correspond plus : il faut recloner.

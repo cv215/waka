@@ -1,6 +1,6 @@
 # Documentation Ouimoon
 
-Le dépôt de travail a pour adresse cible `cv215/ouimoon`.
+Le code et la documentation se trouvent sur la branche `main` du dépôt [cv215/waka](https://github.com/cv215/waka).
 
 **Nouvelle personne sur le projet** : commencer par le [guide de reprise](reprise/README.md).
 

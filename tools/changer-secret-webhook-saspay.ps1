@@ -57,5 +57,5 @@ $secret = $null
 $answer | ForEach-Object { Write-Host ('   ' + $_) }
 $text = $answer -join "`n"
 if ($code -ne 0 -or $text -notmatch [regex]::Escape($name + ' : recu')) { Write-Host 'Le serveur n a pas enregistre le secret.'; Write-Host $retry; exit 1 }
-if ($text -notmatch 'Ouimoon est demarre\.') { Write-Host 'Secret enregistre, mais Ouimoon n a pas dit qu il est demarre : previens Claude tout de suite.'; exit 1 }
+if ($text -notmatch 'Ouimoon est demarre\.') { Write-Host 'Secret enregistre, mais Ouimoon n a pas dit qu il est demarre : previens l equipe technique tout de suite.'; exit 1 }
 Write-Host '3. C est fait. Retourne dans SasPay et reactive le webhook.'
