@@ -591,6 +591,88 @@ class ProviderRatesMySqlVerificationTest {
         assertEquals(before, mailbox.size());
     }
 
+    /** Two withdrawals without their fee the same day, then none at all: no e-mail for that, and it is not on the page for ever. */
+    @Test void aSilenceThatDidNotLastIsNeverToldAndEnds() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        int before = mailbox.size();
+        for (int i = 0; i < 30; i++) {
+            operation(person, true, "cm.mtn", 3_000, 190L);
+            if (i == 0 || i == 4) operation(person, false, "cm.orange", 10_000, null);
+            watch.run();
+            clock.advance(3_600);
+        }
+        founder = again(founder);
+        assertFalse(view(founder).get("feesSilentSince").isNull(), "the last ones said nothing");
+        for (int i = 0; i < 7; i++) { clock.advance(86_400); operation(person, true, "cm.mtn", 3_000, 190L); watch.run(); }
+        founder = again(founder);
+        assertTrue(view(founder).get("feesSilentSince").isNull());
+        assertEquals(before, mailbox.size());
+    }
+
+    /** A server started again in the middle: the payments that speak do not end the silence of the withdrawals. */
+    @Test void aSilenceOutlivesARestart() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        int before = mailbox.size();
+        for (int i = 0; i < 26; i++) {
+            operation(person, true, "cm.mtn", 3_000, 190L);
+            operation(person, true, "cm.orange", 3_000, 190L);
+            if (i == 0 || i == 5 || i == 25) operation(person, false, "cm.orange", 10_000, null);
+            if (i % 8 == 7) watch = new ProviderRateWatch(jdbc, gate, saspay, new FounderNotices(admin, emails, clock), clock);
+            watch.run();
+            clock.advance(3_600);
+        }
+        founder = again(founder);
+        assertFalse(view(founder).get("feesSilentSince").isNull());
+        assertEquals(1, mailbox.since(before).size());
+    }
+
+    /** One network wins, the other loses, and withdrawals lose more: what he loses comes first, whole, on a phone too. */
+    @Test void aLossIsNeverHiddenByTheOtherNetworkNorCutOnAPhone() throws Exception {
+        staff(signUp(FOUNDER));
+        saspay.rates = ProviderRates.parse("2500+100>2000 3300+100>2000 2700+400 2700+400");
+        for (int i = 0; i < 2; i++) { watch.run(); clock.advance(3_600); }
+        String summary = jdbc.queryForObject("SELECT summary FROM provider_rates_notice WHERE gate_hash=? AND state='open'", String.class, gate).replace('\u00a0', ' ');
+        String losses = "Sur un paiement de 3 000 F par Orange, SasPay prend 199 F au lieu de 190 F : 9 F de perdus pour toi. Sur un retrait de 10 000 F par MTN, SasPay prend 670 F au lieu de 370 F : 300 F de perdus pour toi.";
+        assertTrue(summary.startsWith(losses + " Sur un paiement de 3 000 F par MTN, SasPay prend 175 F au lieu de 190 F : 15 F de gagnés pour toi."), summary);
+        assertTrue(StaffNotices.fits(summary).startsWith(losses), StaffNotices.fits(summary));
+    }
+
+    /** Lower fees on every sum are one question, on the largest: not one after the other. */
+    @Test void lowerFeesAreAskedOnce() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        saspay.exact = true;
+        watch.run();
+        for (int i = 0; i < 3; i++) {
+            clock.advance(3_600);
+            operation(person, true, "cm.mtn", 3_000, 187L);
+            operation(person, true, "cm.mtn", 100_000, 3_000L);
+            operation(person, true, "cm.mtn", 10_000, 390L);
+            assertEquals(i == 0 ? 1 : 0, watch.run().opened(), "hour " + i);
+            if (i == 0) {
+                assertEquals(3_000, view(founder).get("notice").get("takenXaf").asInt());
+                expect(as(founder, kept(UUID.randomUUID(), view(founder).get("notice").get("id").asString())), 200, null);
+            }
+        }
+    }
+
+    /** He writes the new rates himself before the list was read twice: they are the list's, a cheaper tier of it is no news. */
+    @Test void theListsOwnRatesWrittenEarlyAreNotRatesByHand() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        for (int i = 0; i < 2; i++) { watch.run(); clock.advance(3_600); }
+        saspay.rates = ProviderRates.parse(DEARER);
+        watch.run();
+        clock.advance(60);
+        expect(change(founder, UUID.randomUUID(), asks(seen(founder), DEARER)), 200, null);
+        clock.advance(3_600);
+        operation(person, false, "cm.orange", 10_000, 300L);
+        assertEquals(0, watch.run().opened());
+        assertTrue(view(founder).get("notice").isNull());
+    }
+
     /** A server started again, or a second one, a few seconds later: one reading, not two. And a change of provider leaves no question behind. */
     @Test void twoReadingsInARowAreOneAndAnotherProvidersQuestionEnds() throws Exception {
         Staff founder = staff(signUp(FOUNDER));
