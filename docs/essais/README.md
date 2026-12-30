@@ -204,7 +204,7 @@ Essayez aussi **Annuler la réservation** : elle est gratuite jusqu'à 12 h avan
 ## 11. Parrainage et données personnelles
 
 - **Toi** : **Compte**, **Parrainage**, **Copier mon code**, l'envoyer à ton ami.
-- **Ton ami** : **Parrainage**, **Mon parrain**, coller le code, **Enregistrer ce parrain**. À vérifier : il ne peut plus le changer librement.
+- **Ton ami** : à l'inscription, ou dans **Compte**, **Code de mon parrain**, avant sa première course : coller le code, **Enregistrer ce code**. À vérifier : la ligne disparaît, il ne peut plus le changer.
 - **Chacun** : **Compte**, **Mes données** : voir ce qu'Ouimoon garde sur lui.
 
 ---

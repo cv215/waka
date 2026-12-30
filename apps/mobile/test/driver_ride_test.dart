@@ -2,11 +2,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
+import 'package:waka_mobile/features/identity/data/referral_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
@@ -272,9 +274,23 @@ class _FakeStay implements StayOnline {
 /// The tabs under the page, as in the app.
 const _tabsHeight = 76.0;
 
+/// K109: the sponsor's code is asked for, as for somebody whose first ride it is.
+mixin _SponsorAsked implements SponsorInvitationGateway {
+  final sponsorAnswers = <String>[];
+  @override
+  Future<SponsorInvitation> sponsorInvitation(LoginSession s, String client) async => const SponsorInvitation(open: true, ask: true);
+  @override
+  Future<void> answerSponsorInvitation(LoginSession s, String client, String answer) async => sponsorAnswers.add(answer);
+}
+
+class _NewDriver extends DriverFixture with _SponsorAsked {
+  _NewDriver(super.session);
+}
+
 Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoint(3.8601, 11.5202),
     void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false, Future<RidePoint?> Function()? readPosition, bool tabs = false,
-    StayOnline stay = const _FakeStay(), DateTime Function()? now, WakaThemeChoice theme = WakaThemeChoice.dark}) async {
+    StayOnline stay = const _FakeStay(), DateTime Function()? now, WakaThemeChoice theme = WakaThemeChoice.dark,
+    bool newDriver = false}) async {
   opened.clear();
   alertsPlayed = 0;
   alertsAsked = 0;
@@ -287,7 +303,7 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
     final session = fixture.grant();
     final store = fixture.MemoryStore();
     await store.write(LoginSnapshot(randomLoginId(), session: session));
-    final gateway = roads ? RoadFixture(session) : DriverFixture(session);
+    final gateway = roads ? RoadFixture(session) : newDriver ? _NewDriver(session) : DriverFixture(session);
     before?.call(gateway);
     final login = LoginFlow(gateway, store);
     await login.initialize();
@@ -622,6 +638,21 @@ void main() {
     await tester.tap(find.byKey(const Key('en-ligne')));
     await settle(tester);
     expect(find.bySemanticsLabel('Signaler sur la route'), findsNothing);
+  });
+
+  testWidgets('première mise en ligne : le code du parrain est demandé avant', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final server = await _open(tester, newDriver: true);
+    await tester.tap(find.text('Passer\nen ligne'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Tu as un code de parrainage\u00a0?'), findsOneWidget);
+    expect(server.driverCalls.where((c) => c.startsWith('presence:true')), isEmpty);
+    await tester.tap(find.text('Je n’ai pas de code'));
+    await settle(tester);
+    expect(server.driverCalls.where((c) => c.startsWith('presence:true')), hasLength(1));
+    expect((server as _NewDriver).sponsorAnswers, ['NONE']);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('arrivé au point de rendez-vous : une voix le dit, avec le prénom du client, une seule fois', (tester) async {

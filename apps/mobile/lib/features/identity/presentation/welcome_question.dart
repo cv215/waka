@@ -9,6 +9,7 @@ import '../application/login_flow.dart';
 import '../data/commercial_models.dart';
 import '../data/login_client.dart';
 import '../data/vehicle_photo_models.dart';
+import '../../referrals/presentation/sponsor_code.dart';
 import 'account_fields.dart';
 import 'invitation_code.dart';
 
@@ -35,9 +36,9 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
   WelcomeGateway get _gateway => widget.login.gateway as WelcomeGateway;
   final _code = TextEditingController();
   bool _ready = false, _busy = false;
+  /// Founder, 30 December 2026: how the person knows Ouimoon first, then the code, « directement au début ».
+  bool _askCode = false;
   String? _source, _error, _codeError;
-  /// The code kept already, if a later step fails: never asked for twice.
-  String? _kept;
 
   static List<(String, String)> get _sources => [
     if (appVariant == AppVariant.driver) ('COMMERCIAL', tr('Un commercial Ouimoon')),
@@ -88,109 +89,129 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
     widget.onDone();
   }
 
-  void _skip() {
-    try {
-      final (session, client) = openSession(widget.login);
-      unawaited(_gateway.answerWelcome(session, client, 'SKIPPED').then<void>((_) {}, onError: (_) {}));
-    } on PhotoProblem {
-      // Nothing to tell the server without a session.
+  void _next({required bool skipped}) {
+    if (!skipped && _source == null) {
+      setState(() => _error = tr('Choisis une réponse, ou touche « Passer ».'));
+      return;
     }
-    _done();
+    setState(() { if (skipped) _source = null; _error = null; _askCode = true; });
   }
 
-  Future<void> _continue() async {
+  void _back() {
+    FocusScope.of(context).unfocus();
+    setState(() { _codeError = null; _askCode = false; });
+  }
+
+  Future<void> _keep() async {
     if (_busy) return;
     final code = cleanCode(_code.text);
-    setState(() { _error = null; _codeError = null; });
-    if (code.isNotEmpty && code != _kept && !isInvitationCode(code)) {
+    if (!isInvitationCode(code)) {
       setState(() => _codeError = tr('Un code compte 6 ou 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).'));
       return;
     }
     final commercial = commercialCodePattern.hasMatch(code);
-    final source = _source ?? (code.isEmpty ? null : commercial ? 'COMMERCIAL' : 'FRIEND');
-    if (source == null) {
-      setState(() => _error = tr('Choisis une réponse, ou touche « Passer ».'));
-      return;
-    }
     FocusScope.of(context).unfocus();
-    setState(() => _busy = true);
+    setState(() { _busy = true; _codeError = null; });
     try {
-      if (code.isNotEmpty && code != _kept) {
-        try {
-          if (commercial) {
-            if (await keepCommercialCode(context, widget.login, code) == null) return;
-          } else {
-            final (session, client) = openSession(widget.login);
-            await (widget.login.gateway as ReferralGateway).attachReferrer(session, client, code);
-          }
-          _kept = code;
-        } on PhotoProblem catch (problem) {
-          if (mounted) setState(() => _codeError = commercial ? commercialCodeError(problem.failure) : _sponsorError(problem.failure));
-          return;
-        }
+      if (commercial) {
+        if (await keepCommercialCode(context, widget.login, code) == null) return;
+      } else {
+        final (session, client) = openSession(widget.login);
+        await (widget.login.gateway as ReferralGateway).attachReferrer(session, client, code);
       }
-      final (session, client) = openSession(widget.login);
-      await _gateway.answerWelcome(session, client, source);
-      if (mounted) _done();
-    } on PhotoProblem {
-      if (mounted) setState(() => _error = tr('Ta réponse n’a pas pu être envoyée. Réessaie, ou touche « Passer ».'));
+    } on PhotoProblem catch (problem) {
+      if (mounted) setState(() => _codeError = commercial ? commercialCodeError(problem.failure) : sponsorError(problem.failure));
+      return;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    await _finish(_source ?? (commercial ? 'COMMERCIAL' : 'FRIEND'));
   }
 
-  static String _sponsorError(PhotoFailure failure) => switch (failure) {
-    PhotoFailure.selfReferral => tr('C’est ton propre code : tu ne peux pas être ton propre parrain.'),
-    PhotoFailure.referrerAlreadySet => tr('Un parrain est déjà enregistré. Pour une erreur, contacte l’assistance Ouimoon.'),
-    PhotoFailure.mutualReferral => tr('Cette personne est déjà ton filleul : vous ne pouvez pas vous parrainer l’un l’autre.'),
-    PhotoFailure.referralWindowClosed => tr('Le parrain ne peut plus être ajouté : il se choisit avant ta première course.'),
-    _ => commercialCodeError(failure),
-  };
+  /// « Je n’ai pas de code »: never asked again. « Plus tard » says nothing to the server: the first ride asks again.
+  Future<void> _without({required bool later}) async {
+    if (_busy) return;
+    if (!later) unawaited(sponsorAnswered(widget.login, 'NONE'));
+    await _finish(_source ?? 'SKIPPED');
+  }
+
+  /// The answer leaves by itself: a slow or absent network never keeps anybody here, and the question then comes back at
+  /// the next opening.
+  Future<void> _finish(String source) async {
+    if (!mounted) return;
+    try {
+      final (session, client) = openSession(widget.login);
+      unawaited(_gateway.answerWelcome(session, client, source).then<void>((_) => welcomeWaits(false), onError: (_) {}));
+    } on PhotoProblem {
+      // Nothing to tell the server without a session.
+    }
+    widget.onDone();
+  }
 
   @override
   Widget build(BuildContext context) {
     if (!_ready) return widget.waiting;
     final theme = Theme.of(context);
-    return PopScope(canPop: false, child: Scaffold(body: SafeArea(child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(
+    return PopScope(canPop: false, onPopInvokedWithResult: (_, _) { if (_askCode && !_busy) _back(); },
+        child: Scaffold(body: SafeArea(child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(
+      key: ValueKey(_askCode),
       padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
       child: Align(alignment: Alignment.topCenter, child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 480, minHeight: (box.maxHeight - 56).clamp(0, double.infinity)),
-        child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Semantics(header: true, child: Text(tr('Comment as-tu connu Ouimoon ?'),
-              style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700))),
-          const SizedBox(height: 20),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final (value, label) in _sources) ChoiceChip(
-              key: ValueKey('source-$value'),
-              label: Text(label),
-              selected: _source == value,
-              onSelected: _busy ? null : (on) => setState(() { _source = on ? value : null; _error = null; }),
-            ),
-          ]),
-          const SizedBox(height: 28),
-          Text(tr('On t’a donné un code ?'), style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
-          TextField(
-            key: const Key('invitation-code'),
-            controller: _code,
-            readOnly: _busy,
-            maxLength: 12,
-            autocorrect: false,
-            textCapitalization: TextCapitalization.characters,
-            onChanged: (_) { if (_codeError != null) setState(() => _codeError = null); },
-            onSubmitted: (_) => _continue(),
-            decoration: InputDecoration(labelText: tr('Code de ton parrain ou de ton commercial'), counterText: '',
-                helperText: tr('Facultatif. Ce choix est définitif.'), helperMaxLines: 2, errorText: _codeError, errorMaxLines: 3),
-          ),
-          const Spacer(),
-          const SizedBox(height: 24),
-          if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Semantics(liveRegion: true,
-              child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)))),
-          FilledButton(onPressed: _busy ? null : _continue, child: BusyLabel(tr('Continuer'), busy: _busy)),
-          const SizedBox(height: 8),
-          TextButton(onPressed: _busy ? null : _skip, child: Text(tr('Passer'))),
-        ])),
+        child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _askCode ? _codeStep(theme) : _sourceStep(theme))),
       )),
     )))));
   }
+
+  Widget _title(ThemeData theme, String text) => Semantics(header: true,
+      child: Text(text, style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)));
+
+  List<Widget> _sourceStep(ThemeData theme) => [
+    _title(theme, tr('Comment as-tu connu Ouimoon ?')),
+    const SizedBox(height: 20),
+    Wrap(spacing: 8, runSpacing: 8, children: [
+      for (final (value, label) in _sources) ChoiceChip(
+        key: ValueKey('source-$value'),
+        label: Text(label),
+        selected: _source == value,
+        onSelected: (on) => setState(() { _source = on ? value : null; _error = null; }),
+      ),
+    ]),
+    const Spacer(),
+    const SizedBox(height: 24),
+    if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Semantics(liveRegion: true,
+        child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)))),
+    FilledButton(onPressed: () => _next(skipped: false), child: Text(tr('Continuer'))),
+    const SizedBox(height: 8),
+    TextButton(onPressed: () => _next(skipped: true), child: Text(tr('Passer'))),
+  ];
+
+  List<Widget> _codeStep(ThemeData theme) => [
+    Align(alignment: AlignmentDirectional.centerStart, child: IconButton(tooltip: tr('Retour'), onPressed: _busy ? null : _back,
+        icon: const Icon(Icons.arrow_back))),
+    const SizedBox(height: 8),
+    _title(theme, appVariant == AppVariant.driver ? tr('On t’a donné un code ?') : tr('Tu as un code de parrainage ?')),
+    const SizedBox(height: 12),
+    Text(tr('Mets-le avant ta première course : après, le code d’un parrain ne peut plus être ajouté.'), style: theme.textTheme.bodyLarge),
+    const SizedBox(height: 20),
+    TextField(
+      key: const Key('invitation-code'),
+      controller: _code,
+      readOnly: _busy,
+      maxLength: 12,
+      autocorrect: false,
+      textCapitalization: TextCapitalization.characters,
+      onChanged: (_) { if (_codeError != null) setState(() => _codeError = null); },
+      onSubmitted: (_) => _keep(),
+      decoration: InputDecoration(labelText: tr('Code de ton parrain ou de ton commercial'), counterText: '',
+          helperText: tr('Ce choix est définitif.'), helperMaxLines: 2, errorText: _codeError, errorMaxLines: 4),
+    ),
+    const Spacer(),
+    const SizedBox(height: 24),
+    FilledButton(onPressed: _busy ? null : _keep, child: BusyLabel(tr('Enregistrer ce code'), busy: _busy)),
+    const SizedBox(height: 8),
+    TextButton(onPressed: _busy ? null : () => _without(later: true), child: Text(tr('Plus tard'))),
+    TextButton(onPressed: _busy ? null : () => _without(later: false), child: Text(tr('Je n’ai pas de code'))),
+  ];
 }

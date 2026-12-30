@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/driver_access_models.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
+import 'package:waka_mobile/features/identity/data/referral_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_live_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_models.dart';
@@ -210,7 +212,16 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, VoyageTime
   }
 }
 
-Future<(LoginFlow, VoyageFixture)> show(WidgetTester tester, {PickDateTime? pick, String access = 'active'}) async {
+/// K109: somebody whose first trip it is.
+class _NewTraveller extends VoyageFixture implements SponsorInvitationGateway {
+  _NewTraveller(super.session);
+  @override
+  Future<SponsorInvitation> sponsorInvitation(LoginSession s, String client) async => const SponsorInvitation(open: true, ask: true);
+  @override
+  Future<void> answerSponsorInvitation(LoginSession s, String client, String answer) async {}
+}
+
+Future<(LoginFlow, VoyageFixture)> show(WidgetTester tester, {PickDateTime? pick, String access = 'active', bool newTraveller = false}) async {
   tester.view.physicalSize = const Size(900, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -218,7 +229,7 @@ Future<(LoginFlow, VoyageFixture)> show(WidgetTester tester, {PickDateTime? pick
     final session = fixture.grant();
     final store = fixture.MemoryStore();
     await store.write(LoginSnapshot(randomLoginId(), session: session));
-    final gateway = VoyageFixture(session)..access = access;
+    final gateway = (newTraveller ? _NewTraveller(session) : VoyageFixture(session))..access = access;
     final login = LoginFlow(gateway, store);
     await login.initialize();
     return (login, gateway);
@@ -306,6 +317,23 @@ void main() {
     await settle(tester);
     expect(gateway.reserved.single, endsWith(':0-2:1'));
     expect(find.textContaining('Tes places sont gardées 3 minutes\u00a0: paie maintenant.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('premier voyage : le code du parrain est demandé avant la réservation', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final (login, gateway) = await show(tester, newTraveller: true);
+    await tester.tap(find.text('Yaoundé – Edéa – Douala'));
+    await settle(tester);
+    await tester.tap(find.text('Réserver · 6 000\u00a0F'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Tu as un code de parrainage\u00a0?'), findsOneWidget);
+    expect(gateway.reserved, isEmpty);
+    await tester.tap(find.text('Plus tard'));
+    await settle(tester);
+    expect(gateway.reserved, hasLength(1));
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

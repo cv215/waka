@@ -34,6 +34,7 @@ import '../../privacy/presentation/my_data_page.dart';
 import '../../referrals/presentation/referral_page.dart';
 import '../../notifications/presentation/notifications_page.dart';
 import '../../offers/presentation/offers_page.dart';
+import '../../referrals/presentation/sponsor_code.dart';
 import '../../rides/presentation/driver_ride_page.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../rides/presentation/car_pictures.dart';
@@ -64,6 +65,8 @@ class _AccountTabState extends State<AccountTab> {
   NicknameView? _nickname;
   /// K81: the account's own address. Null (older server, no answer, no address): nothing is shown.
   AccountEmail? _email;
+  /// K109: a sponsor's code can still be given. False without an answer: no row.
+  bool _sponsorOpen = false;
   /// K100: the number the team can call this person back on. Null (older server, no answer): no row.
   ContactNumber? _number;
 
@@ -131,8 +134,12 @@ class _AccountTabState extends State<AccountTab> {
         // What was shown stays.
       }
     }
+    Future<void> sponsor() async {
+      final invitation = await sponsorInvitation(login);
+      if (invitation != null && mounted) setState(() => _sponsorOpen = invitation.open);
+    }
     // All at once (one wait on a slow network); each row is decorated as soon as its own answer comes.
-    await Future.wait([access(), nickname(), balance(), email(), number()]);
+    await Future.wait([access(), nickname(), balance(), email(), number(), sponsor()]);
   }
 
   /// « Chauffeur taxi · actif » for an approved driver, null otherwise.
@@ -211,6 +218,16 @@ class _AccountTabState extends State<AccountTab> {
               IdentityVideoPage(login: login, forDriver: appVariant == AppVariant.driver))),
         if (gateway is OfferGateway && appVariant.rides)
           _row(Icons.local_offer_outlined, tr('Offres et codes promo'), () => _open(context, OffersPage(login: login))),
+        // Founder, 30 December 2026: a tab of its own, gone for good once the code is given or the first ride is paid.
+        if (_sponsorOpen)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.person_add_alt_1_outlined),
+            title: Text(tr('Code de mon parrain')),
+            subtitle: Text(tr('À mettre avant ta première course')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(context, SponsorCodePage(login: login)),
+          ),
         if (gateway is ReferralGateway)
           _row(Icons.card_giftcard_outlined, tr('Parrainage'), () => _open(context, ReferralPage(login: login))),
         if (_email?.email != null && _email!.confirmed)

@@ -309,6 +309,13 @@ abstract interface class ReferralGateway {
   void dispose();
 }
 
+/// K109 (founder, 30 December 2026): the sponsor's code asked at the sign-up, then at the first ride.
+abstract interface class SponsorInvitationGateway {
+  Future<SponsorInvitation> sponsorInvitation(LoginSession session, String client);
+  /// « NONE », no code; « LATER », later, said at the first ride. The first answer stays.
+  Future<void> answerSponsorInvitation(LoginSession session, String client, String answer);
+}
+
 /// K92 (founder, 24 December 2026): « Comment as-tu connu Ouimoon ? » for a new account, and the commercial who signed a
 /// driver up, before his file is first sent.
 abstract interface class WelcomeGateway {

@@ -68,6 +68,27 @@ class ReferralControllerTest {
                 .andExpect(jsonPath("$.referees").doesNotExist());
     }
 
+    /** K109 (founder, 30 December 2026): whether a sponsor's code can still be given, and whether to ask for it. */
+    @Test void theInvitationSaysWhetherToAskAndKeepsOnlyTheTwoAnswersOfTheApp() throws Exception {
+        var service = mock(PersistentReferralService.class);
+        when(service.invitation(any(), eq(client))).thenReturn(new PersistentReferralService.InvitationView(true, true));
+        when(service.answerInvitation(any(), eq(client), eq("NONE"))).thenReturn(new PersistentReferralService.InvitationView(true, false));
+        MockMvc mvc = mvc(service);
+        mvc.perform(withClient(get("/api/v1/me/referral-invitation"))).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.open").value(true)).andExpect(jsonPath("$.ask").value(true)).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(invitation("{\"answer\":\"NONE\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.ask").value(false));
+        for (String body : new String[] { "{\"answer\":\"none\"}", "{\"answer\":\"YES\"}", "{\"answer\":\"NONE\",\"accountId\":\"x\"}", "{}" }) {
+            mvc.perform(invitation(body)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/api/v1/me/referral-invitation")).andExpect(status().isUnauthorized());
+        verify(service, times(1)).answerInvitation(any(), any(), any());
+        mvc(null).perform(withClient(get("/api/v1/me/referral-invitation"))).andExpect(status().isServiceUnavailable());
+    }
+
+    private MockHttpServletRequestBuilder invitation(String body) {
+        return withClient(post("/api/v1/me/referral-invitation")).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
     private MockHttpServletRequestBuilder link(String body) {
         return withClient(post("/api/v1/me/referral-linkages")).contentType(MediaType.APPLICATION_JSON).content(body);
     }

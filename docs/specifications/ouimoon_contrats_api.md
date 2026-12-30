@@ -2261,3 +2261,19 @@ Demande du fondateur : « il faut aussi faire une alerte sur les frais saspay ou
 Limites connues : la lecture chez SasPay n'a été vérifiée que sur sa documentation et sur les réponses déjà vues d'un autre compte ; la première vraie lecture se fait en ligne. Le compte de la base utilisé par l'application pourrait effacer la dernière ligne de `provider_rates` (la lecture protégée demande plus que « ajouter seulement ») : on retomberait sur des tarifs plus anciens mais authentiques, jamais sur des tarifs inventés. Les frais d'un dépôt ne se voient pas dans l'application, qui n'en prend pas.
 
 Preuves : `ProviderRatesTest` (4 000 tarifs tirés au hasard : un retrait laisse toujours au moins 1 %), `SasPayProviderTest`, `ProviderRatesMySqlVerificationTest` (deux lectures espacées, une seule alerte, silence, droits, bornes, minimum à relever, ligne écrite à la main, deux réponses en même temps), `OnePaymentPerServiceMySqlVerificationTest`, `PaymentControllerTest`, `StaffNoticesMySqlVerificationTest` ; `controls_page_test.dart` (administration) ; `payments_test.dart`, `server_answers_test.dart`, `driver_guide_test.dart` (application).
+
+### K109 - Le code du parrain : au début, à la première course, puis un onglet (30 décembre 2026)
+
+Demande du fondateur : à l'inscription, demander comment la personne a connu Ouimoon, puis « voulez-vous mettre le code promo de parrainage de la personne ? » ; « s'il a refusé de le faire, on ne lui pose pas la question » ; remis à plus tard, « la question est reposée au moment de prendre sa première course » ; sinon « il y a un onglet dédié », et « une fois qu'il a rempli ce code de parrainage-là, l'onglet se ferme définitivement ». Par formulaire, sur la limite : « Dès la première course même, c'est mieux », avec la consigne de le dire dans les publicités.
+
+- **La limite ne change pas** (R12) : aucun parrain une fois un service payé commencé ou terminé, client comme chauffeur. Un seul parrain, jamais changé.
+- **`GET /api/v1/me/referral-invitation`** (titulaire, `no-store`) : `{open, ask}`. `open` : un code serait encore accepté par A34. `ask` : `open`, et la personne n'a jamais répondu.
+- **`POST /api/v1/me/referral-invitation`**, corps `{answer}` parmi `NONE` (« Je n'ai pas de code ») et `LATER` (« Plus tard », dit à la première course). La première réponse reste. Les deux arrêtent la question ; l'onglet, lui, suit `open`. « Plus tard » à l'inscription n'est pas envoyé : la question revient d'elle-même à la première course.
+- **Dans l'application** : la question d'ouverture (K92) en deux temps, la raison puis le code ; une fenêtre avant « Commander », « Réserver » (voyage) et « Passer en ligne » (chauffeur), pour la première fois seulement ; « Code de mon parrain » dans Compte. Sans réponse du serveur en trois secondes, la course part. Fermer la fenêtre ne commande rien.
+- **Partage** : le message WhatsApp du parrain dit de mettre le code avant la première course.
+
+**Données.** `V125` : `sponsor_question` (une réponse par compte), effacée à la fermeture du compte.
+
+**Ordre de mise en ligne.** Le serveur d'abord. Une application plus ancienne garde l'ancienne question en une page ; la nouvelle application avec un ancien serveur ne pose rien à la première course et ne montre pas l'onglet.
+
+Preuves : `ReferralMySqlVerificationTest.theSponsorIsAskedForUntilAnAnswerAndTheTabStaysOpenUntilACode`, `ReferralBonusMySqlVerificationTest.noReferrerIsAttachedDuringAPaidServiceNotYetOver`, `ReferralControllerTest`, `ExaminerWallTest`, `AccountDeletionMySqlVerificationTest`, `sponsor_code_test.dart`, `welcome_question_test.dart`, `referral_page_test.dart`, `city_ride_test.dart`, `voyages_page_test.dart`, `driver_ride_test.dart`.

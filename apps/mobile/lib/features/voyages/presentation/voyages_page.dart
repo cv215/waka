@@ -42,6 +42,7 @@ import '../data/voyage_eta.dart';
 import '../data/voyage_route.dart';
 import '../../identity/data/examiner_client.dart' show refusedSession;
 import '../../../core/presentation/outcome_line.dart';
+import '../../referrals/presentation/sponsor_code.dart';
 
 // The pages opened from the trips screen, one file each.
 part 'voyage_detail_page.dart';
@@ -530,6 +531,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
   String _key(String request) => _keys.putIfAbsent(request, randomLoginId);
 
   Future<void> _reserve(VoyageView voyage, int from, int to, int seats) => _run(() async {
+    // The sponsor's code, before the first trip only (founder, 30 December 2026).
+    if (!await sponsorCodeFirst(context, widget.login)) return;
     final (session, client) = _context();
     final request = 'reserve:${voyage.voyageId}:$from:$to:$seats';
     final ReservationView reservation;

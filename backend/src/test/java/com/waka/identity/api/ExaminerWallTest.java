@@ -19,7 +19,7 @@ class ExaminerWallTest {
     private static final Set<String> OPEN = Set.of(
             "POST /api/v1/auth/sessions/{sessionId}/revocations", "PATCH /api/v1/me", "PUT /api/v1/me/nickname", "PUT /api/v1/me/device",
             "PUT /api/v1/me/connection-zone", "PUT /api/v1/me/notification-language", "PUT /api/v1/me/contact-number", "POST /api/v1/me/changes", "POST /api/v1/me/push-devices",
-            "POST /api/v1/me/push-devices/forget", "POST /api/v1/me/notification-preferences", "POST /api/v1/me/welcome",
+            "POST /api/v1/me/push-devices/forget", "POST /api/v1/me/notification-preferences", "POST /api/v1/me/welcome", "POST /api/v1/me/referral-invitation",
             "POST /api/v1/me/account-deletion-codes", "POST /api/v1/me/account-deletion-codes/{codeId}/verifications",
             "POST /api/v1/me/activity-notifications/opened", "POST /api/v1/me/activity-notifications/trial",
             "POST /api/v1/places/suggestions", "POST /api/v1/places/locations", "POST /api/v1/voyage-places/search", "POST /api/v1/voyage-times",

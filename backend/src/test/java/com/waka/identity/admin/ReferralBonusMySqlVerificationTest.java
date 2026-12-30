@@ -161,7 +161,7 @@ class ReferralBonusMySqlVerificationTest {
                 for (String table : List.of("driver_piece_review", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area",
                         "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim",
                         "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation",
-                        "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code",
+                        "ride_proposal", "ride_search", "quote", "driver_presence", "sponsor_question", "referral_attempt", "referral_link", "referral_code",
                         "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver",
                         "admission_document_review", "admission_photo_review", "admission_decision", "driver_document", "vehicle_photo",
                         "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
@@ -683,7 +683,12 @@ class ReferralBonusMySqlVerificationTest {
         Login gaston = login(phone(30)), florence = login(phone(31));
         fund(clarisse, 10_000);
 
+        // K109: the tab and the question are there before the first paid ride only.
+        assertEquals(new PersistentReferralService.InvitationView(true, true), referrals.invitation(clarisse.token, clarisse.client));
+        assertEquals(new PersistentReferralService.InvitationView(true, true), referrals.invitation(joseph.token, joseph.client));
         UUID ride = paidNotBoarded(clarisse, joseph);
+        assertEquals(new PersistentReferralService.InvitationView(false, false), referrals.invitation(clarisse.token, clarisse.client));
+        assertEquals(new PersistentReferralService.InvitationView(false, false), referrals.invitation(joseph.token, joseph.client));
         assertEquals(ReferralException.Code.WINDOW_CLOSED, refusal(() -> attach(clarisse, gaston)), "paid, the driver on his way");
         assertEquals(ReferralException.Code.WINDOW_CLOSED, refusal(() -> attach(joseph, gaston)), "the driver of that ride");
         assertEquals("driver_arrived", rides.driverAction(joseph.token, joseph.client, ride, "arrive", null).state());
@@ -698,6 +703,8 @@ class ReferralBonusMySqlVerificationTest {
         assertEquals(0, earnings(gaston));
         assertEquals(41, revenue(), "the whole commission stays with Ouimoon");
         assertEquals(ReferralException.Code.WINDOW_CLOSED, refusal(() -> attach(clarisse, gaston)), "after the ride");
+        assertEquals(new PersistentReferralService.InvitationView(false, false), referrals.invitation(clarisse.token, clarisse.client));
+        assertEquals(new PersistentReferralService.InvitationView(false, false), referrals.invitation(joseph.token, joseph.client));
         assertFalse(referrals.mine(clarisse.token, clarisse.client).referrerAttached());
 
         // A paid voyage seat not yet boarded closes the window of its client and of the voyage's driver.

@@ -52,6 +52,8 @@ class HelpPage extends StatelessWidget {
   ];
 
   static List<(String, String)> get _account => [
+    (tr('Où mettre le code de mon parrain ?'),
+        tr('Dans Compte, touche « Code de mon parrain », avant ta première course. Une fois le code enregistré ou la première course payée, cette ligne disparaît : le parrain ne peut plus être ajouté ni changé.')),
     (tr('J’ai oublié mon mot de passe'),
         tr('À la connexion, touche « Mot de passe oublié ? » : un code arrive par e-mail. Regarde aussi dans les courriers indésirables.')),
     (tr('Supprimer mon compte'), tr('Dans Compte, touche « Mes données », puis « Supprimer mon compte ».')),

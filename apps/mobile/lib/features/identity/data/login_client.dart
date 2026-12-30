@@ -39,7 +39,7 @@ import '../../rides/application/maps_setting.dart';
 
 class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
-        PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
+        PrivacyGateway, ReferralGateway, SponsorInvitationGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
@@ -658,6 +658,17 @@ class LoginClient
     if (!referralCodePattern.hasMatch(code)) throw const PhotoProblem(PhotoFailure.invalid);
     return LinkageView.parse(await _photoSend(session, client, 'POST', '/api/v1/me/referral-linkages', 201,
         alsoExpected: 200, contentType: 'application/json', bytes: utf8.encode(jsonEncode({'referralCode': code}))));
+  }
+
+  @override
+  Future<SponsorInvitation> sponsorInvitation(LoginSession session, String client) async =>
+      SponsorInvitation.parse(await _photoSend(session, client, 'GET', '/api/v1/me/referral-invitation', 200, maxBytes: 1024));
+
+  @override
+  Future<void> answerSponsorInvitation(LoginSession session, String client, String answer) async {
+    if (answer != 'NONE' && answer != 'LATER') throw const PhotoProblem(PhotoFailure.invalid);
+    SponsorInvitation.parse(await _photoSend(session, client, 'POST', '/api/v1/me/referral-invitation', 200, maxBytes: 1024,
+        contentType: 'application/json', bytes: _json({'answer': answer})));
   }
 
   @override

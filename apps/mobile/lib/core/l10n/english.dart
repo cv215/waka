@@ -189,18 +189,38 @@ const english = <String, String>{
       'A code has 6 or 8 characters (letters and digits, without 0, O, 1 or I).',
   'Choisis une réponse, ou touche « Passer ».':
       'Choose an answer, or tap “Skip”.',
-  'Ta réponse n’a pas pu être envoyée. Réessaie, ou touche « Passer ».':
-      'Your answer could not be sent. Try again, or tap “Skip”.',
   'On t’a donné un code ?':
       'Were you given a code?',
   'Code de ton parrain ou de ton commercial':
       'Code from your referrer or your agent',
-  'Facultatif. Ce choix est définitif.':
-      'Optional. This choice is final.',
   'Passer':
       'Skip',
   'C’est le code d’un commercial : il s’ajoute à la dernière étape du dossier chauffeur.':
       'This is an agent’s code: it is added at the last step of the driver file.',
+  // The sponsor's code, at the sign-up, at the first ride and in its own tab (30 December 2026).
+  'Tu as un code de parrainage ?': 'Do you have a referral code?',
+  'Mets-le avant ta première course : après, le code d’un parrain ne peut plus être ajouté.':
+      'Enter it before your first ride: after that, a referrer’s code can no longer be added.',
+  'Ce choix est définitif.': 'This choice is final.',
+  'Je n’ai pas de code': 'I don’t have a code',
+  'Tu as une minute ? C’est le moment : dès que ta première course est payée, le code ne peut plus être ajouté.':
+      'Do you have a minute? Now is the time: once your first ride is paid, the code can no longer be added.',
+  'Enregistrer et continuer': 'Save and continue',
+  'Quelqu’un t’a fait découvrir Ouimoon ? Mets son code ici. Cette personne reçoit un bonus sur tes courses, et toi, tu ne paies rien de plus.':
+      'Did someone tell you about Ouimoon? Enter their code here. They get a bonus on your rides, and you pay nothing more.',
+  'À faire avant ta première course : après, le code ne peut plus être ajouté.':
+      'To do before your first ride: after that, the code can no longer be added.',
+  'À mettre avant ta première course': 'To enter before your first ride',
+  'Où mettre le code de mon parrain ?': 'Where do I enter my referrer’s code?',
+  'Dans Compte, touche « Code de mon parrain », avant ta première course. Une fois le code enregistré ou la première course payée, cette ligne disparaît : le parrain ne peut plus être ajouté ni changé.':
+      'In Account, tap “My referrer’s code” before your first ride. Once the code is saved or the first ride is paid, this line disappears: the referrer can no longer be added or changed.',
+  'Mettre le code de mon parrain': 'Enter my referrer’s code',
+  'Le parrain se choisit avant ta première course : il ne peut plus être ajouté.':
+      'A referrer is chosen before your first ride: it can no longer be added.',
+  'Dis-le à tes proches : ton code se met avant leur première course. Après, il est trop tard.':
+      'Tell your friends: your code goes in before their first ride. After that, it is too late.',
+  'Rejoins Ouimoon avec mon code de parrainage : {code}. Mets-le avant ta première course, après ce n’est plus possible.':
+      'Join Ouimoon with my referral code: {code}. Enter it before your first ride, after that it is no longer possible.',
   // The time left before the taxi and before the destination, and the arrival ringtone (15 December 2026).
   'Ton chauffeur arrive dans {n} min': 'Your driver is coming in {n} min',
   'Ton chauffeur arrive dans moins d’une minute': 'Your driver is coming in less than a minute',
@@ -1894,8 +1914,6 @@ const english = <String, String>{
       'A day’s bonuses are confirmed {validationHours} h after each ride if there is no complaint, then paid all together the next day at 4 am (Douala time). After a complaint following an incident, a bonus can be cancelled.',
   'Parrain enregistré.':
       'Referrer saved.',
-  'Ce parrain était déjà enregistré.':
-      'This referrer was already saved.',
   'C’est ton propre code : tu ne peux pas être ton propre parrain.':
       'This is your own code: you cannot be your own referrer.',
   'Ce code n’est pas reconnu. Vérifie-le auprès de la personne qui te l’a donné.':
@@ -1910,12 +1928,8 @@ const english = <String, String>{
       'Too many unrecognised codes. Try again in 24 hours.',
   'Le code compte 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).':
       'The code has 8 characters (letters and digits, without 0, O, 1 or I).',
-  'Le parrainage est momentanément indisponible. Réessaie plus tard.':
-      'Referral is temporarily unavailable. Try again later.',
   'La réponse n’est pas arrivée. Réessaie : le même code ne crée pas de doublon.':
       'The answer did not arrive. Try again: the same code does not create a duplicate.',
-  'Rejoins Ouimoon avec mon code de parrainage : {code}':
-      'Join Ouimoon with my referral code: {code}',
   'WhatsApp n’a pas pu s’ouvrir : copie ton code.':
       'WhatsApp could not open: copy your code.',
   'Code copié.':
@@ -1932,8 +1946,6 @@ const english = <String, String>{
       'My referrer',
   'Code de mon parrain':
       'My referrer’s code',
-  'Enregistrer ce parrain':
-      'Save this referrer',
   'Ouimoon roule partout au Cameroun et dans le Nord de la France. Choisis un départ et une arrivée dans la même région.':
       'Ouimoon runs everywhere in Cameroon and in the Nord in France. Choose a pickup and a destination in the same region.',
   'Aucune route praticable entre ces deux points. Choisis-en d’autres.':
@@ -2607,8 +2619,6 @@ const english = <String, String>{
       'Your code could not be loaded. Check your connection and try again.',
   'Un parrain est enregistré pour ton compte. Il ne peut pas être changé librement.':
       'A referrer is saved for your account. It cannot be changed freely.',
-  'Facultatif : si quelqu’un t’a recommandé Ouimoon, saisis son code. Ce choix est définitif.':
-      'Optional: if someone recommended Ouimoon to you, enter their code. This choice is final.',
   'Point sur la carte':
       'Point on the map',
   'Choisis ton départ':

@@ -73,6 +73,44 @@ public final class PersistentReferralService {
         }));
     }
 
+    /** What the app may answer to « Un code de parrainage ? »: no code, or later. */
+    public static final java.util.Set<String> INVITATION_ANSWERS = java.util.Set.of("NONE", "LATER");
+
+    /**
+     * K109 (founder, 30 December 2026). {@code open}: a sponsor's code can still be given, exactly as {@link #attach} would
+     * accept it: none kept yet, and no paid service begun or finished. {@code ask}: open, and never answered.
+     */
+    public record InvitationView(boolean open, boolean ask) { }
+
+    public InvitationView invitation(char[] token, String client) {
+        return unwrap(sessions.withAuthenticatedSession(token, client, session -> new Outcome<>(invitation(session.accountId().toString()), null)));
+    }
+
+    /**
+     * « Je n'ai pas de code », or « Plus tard » at the first ride: not asked again, while the tab stays. The first answer
+     * stays. « Plus tard » at the sign-up is not sent: the question then comes back by itself at the first ride.
+     */
+    public InvitationView answerInvitation(char[] token, String client, String answer) {
+        if (answer == null || !INVITATION_ANSWERS.contains(answer)) throw new ReferralException(ReferralException.Code.INVALID_REQUEST);
+        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            String actor = session.accountId().toString();
+            jdbc.update("INSERT INTO sponsor_question (gate_hash,account_id,answer,answered_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE answer=answer",
+                    gate, actor, answer, sql(session.serverTime().truncatedTo(ChronoUnit.MICROS)));
+            return new Outcome<>(invitation(actor), null);
+        }));
+    }
+
+    private InvitationView invitation(String actor) {
+        boolean open = count("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND account_id=?", actor) == 0
+                && ReferralBonuses.firstService(jdbc, gate, actor) == null && !serviceUnderway(actor);
+        return new InvitationView(open, open && count("SELECT COUNT(*) FROM sponsor_question WHERE gate_hash=? AND account_id=?", actor) == 0);
+    }
+
+    private int count(String sql, String actor) {
+        Integer n = jdbc.queryForObject(sql, Integer.class, gate, actor);
+        return n == null ? 0 : n;
+    }
+
     /**
      * Attaches the owner of {@code referralCode} as referrer. The same code again finds the same
      * attachment (200); another code once attached is refused. Unknown codes and inactive owners get
