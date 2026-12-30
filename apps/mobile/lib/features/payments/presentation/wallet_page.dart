@@ -517,7 +517,8 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
           RadioListTile<String>(value: 'credit', title: Text(tr('Mon crédit ({creditXaf} F)', {'creditXaf': widget.wallet.creditXaf}))),
         ])),
         TextField(controller: _amount, keyboardType: TextInputType.number,
-            decoration: InputDecoration(labelText: tr('Somme à retirer ({withdrawMin} à {withdrawMax} F)', {'withdrawMin': _minimum, 'withdrawMax': withdrawMax}))),
+            decoration: InputDecoration(labelText: tr('Somme à retirer'), helperMaxLines: 2, // Under the field: as a label, the maximum was cut on a phone.
+                helperText: tr('De {withdrawMin} à {withdrawMax} F, frais compris.', {'withdrawMin': _minimum, 'withdrawMax': withdrawMax}))),
         if (total != null && received != null)
           Padding(padding: const EdgeInsets.only(top: 8), child: Text(
               tr('Tu reçois {received} F · frais compris : {fee} F', {'received': received, 'fee': total - received}),

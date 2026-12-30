@@ -1760,8 +1760,8 @@ const english = <String, String>{
       'My earnings ({earningsXaf} F)',
   'Mon crédit ({creditXaf} F)':
       'My credit ({creditXaf} F)',
-  'Somme à retirer ({withdrawMin} à {withdrawMax} F)':
-      'Sum to withdraw ({withdrawMin} to {withdrawMax} F)',
+  'Somme à retirer': 'Sum to withdraw',
+  'De {withdrawMin} à {withdrawMax} F, frais compris.': 'From {withdrawMin} to {withdrawMax} F, fee included.',
   'Tu reçois {received} F · frais compris : {fee} F':
       'You receive {received} F · fee included: {fee} F',
   'Frais des gains, sur la somme reçue : 3,7 % + 100 F, par MTN comme par Orange.':

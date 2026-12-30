@@ -339,7 +339,7 @@ void main() {
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(operatorLabels['cm.orange']!));
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)'), '2500');
+    await tester.enterText(find.widgetWithText(TextField, 'De 2 000 à 200 000\u00a0F, frais compris.'), '2500');
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '690000031');
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);

@@ -568,7 +568,7 @@ void main() {
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)'), '2000');
+    await tester.enterText(find.widgetWithText(TextField, 'De 2 000 à 200 000\u00a0F, frais compris.'), '2000');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
@@ -596,7 +596,7 @@ void main() {
       await tester.pumpAndSettle();
     }
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)'), '2000');
+    await tester.enterText(find.widgetWithText(TextField, 'De 2 000 à 200 000\u00a0F, frais compris.'), '2000');
     await tester.pump();
     if (size != null) { tester.view.physicalSize = size; await tester.pumpAndSettle(); }
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
@@ -699,7 +699,7 @@ void main() {
     final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 5000);
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
-    final amount = find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)');
+    final amount = find.widgetWithText(TextField, 'De 2 000 à 200 000\u00a0F, frais compris.');
     Future<void> refused(String sum, String reason) async {
       await tester.enterText(amount, sum);
       await tester.pump();
@@ -747,7 +747,7 @@ void main() {
         before: (g) => g.minimum = 600);
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
-    final amount = find.widgetWithText(TextField, 'Somme à retirer (600 à 200 000\u00a0F)');
+    final amount = find.widgetWithText(TextField, 'De 600 à 200 000\u00a0F, frais compris.');
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
     await tester.enterText(amount, '599');
     await tester.pump();
@@ -766,7 +766,7 @@ void main() {
     expect(gateway.earnings, 1200);
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (1 000 à 200 000\u00a0F)'), '1000');
+    await tester.enterText(find.widgetWithText(TextField, 'De 1 000 à 200 000\u00a0F, frais compris.'), '1000');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
@@ -779,7 +779,7 @@ void main() {
     final (login, _) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), before: (g) => g.minimum = null);
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'De 2 000 à 200 000\u00a0F, frais compris.'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -790,7 +790,7 @@ void main() {
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Mes gains (595\u00a0F)'));
-    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)'), '500');
+    await tester.enterText(find.widgetWithText(TextField, 'De 2 000 à 200 000\u00a0F, frais compris.'), '500');
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await tester.pumpAndSettle();
@@ -815,7 +815,7 @@ void main() {
       tester.view.physicalSize = size;
       tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
       await tester.pumpAndSettle();
-      final amount = find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)');
+      final amount = find.widgetWithText(TextField, 'De 2 000 à 200 000\u00a0F, frais compris.');
       await tester.ensureVisible(amount);
       await tester.enterText(amount, '500');
       await tester.pumpAndSettle();
@@ -845,7 +845,7 @@ void main() {
       gateway.refusesWithdrawals = true;
       await tester.tap(find.text('Retirer'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2 000 à 200 000\u00a0F)'), '2000');
+      await tester.enterText(find.widgetWithText(TextField, 'De 2 000 à 200 000\u00a0F, frais compris.'), '2000');
       await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
       await tester.tap(find.text(operatorLabels['cm.orange']!));
       tester.view.physicalSize = size;
