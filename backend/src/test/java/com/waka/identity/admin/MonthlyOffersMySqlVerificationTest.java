@@ -227,8 +227,8 @@ class MonthlyOffersMySqlVerificationTest {
         Login paul = driver(phone(10), "CE 101-AB"), aminata = login(phone(20)), brice = login(phone(30));
         fund(aminata, 50_000);
         fund(brice, 50_000);
-        // Twenty seats at 380 F: 71 F each for Ouimoon less 14 F of SasPay, 1 140 F in all, so 228 F at most: a quarter of
-        // 380 F is 95 F, 100 F on two rides. Brice, three VIP at 1 050 F: 173 F each less 37 F, 408 F in all, so 81 F at most,
+        // Twenty seats at 380 F: 71 F each for Ouimoon less 12 F of SasPay, 1 180 F in all, so 236 F at most: a quarter of
+        // 380 F is 95 F, 100 F on two rides. Brice, three VIP at 1 050 F: 173 F each less 32 F, 423 F in all, so 84 F at most,
         // less than a quarter of 1 050 F: one ride at 50 F.
         for (int i = 0; i < 20; i++) move(finished(aminata, paul, Mode.SHARED, 1), SEPTEMBER);
         for (int i = 0; i < 3; i++) move(finished(brice, paul, Mode.VIP, 1), SEPTEMBER);
@@ -249,7 +249,7 @@ class MonthlyOffersMySqlVerificationTest {
         assertEquals(2, waiting.people());
         assertEquals(2, waiting.offers());
         assertEquals(3, waiting.rides());
-        assertEquals(1140 + 408, waiting.earnedXaf());
+        assertEquals(1180 + 423, waiting.earnedXaf());
         assertEquals(20, waiting.sharePercent());
         assertEquals(250, waiting.offeredXaf());
         assertEquals(200, waiting.largestXaf());
@@ -379,7 +379,7 @@ class MonthlyOffersMySqlVerificationTest {
         assertEquals(100, discount(used));
         monthly.sweep(END.plus(Duration.ofHours(2)));
         assertEquals(1, count("SELECT COUNT(*) FROM monthly_offer WHERE gate_hash=?"), "a discount given stays with the money");
-        // October: one seat at 71 F, less 14 F of SasPay, less the 100 F already given: nothing earned, nothing offered.
+        // October: one seat at 71 F, less 12 F of SasPay, less the 100 F already given: nothing earned, nothing offered.
         assertEquals(new MonthlyOffers.Prepared(true, 0, 0), monthly.prepare(NOVEMBER));
         assertEquals("none", overview(founder()).months().getFirst().state());
         assertEquals(0, overview(founder()).months().getFirst().people(), "only those who earned something are counted");
@@ -392,14 +392,14 @@ class MonthlyOffersMySqlVerificationTest {
         List<UUID> done = new ArrayList<>();
         for (int i = 0; i < 20; i++) done.add(finished(aminata, paul, Mode.SHARED, 1));
         for (UUID ride : done) move(ride, SEPTEMBER);
-        // Without these six rides: 14 x 57 = 798 F, so 159 F at most, one ride at 100 F.
+        // Without these six rides: 14 x 59 = 826 F, so 165 F at most, one ride at 100 F.
         for (int i = 0; i < 6; i++) report(done.get(i), aminata, paul, i < 3 ? "open" : "decided", i < 3 ? null : i < 5 ? "pending" : "approved");
         // An answer without any money given back counts again.
         report(done.get(6), aminata, paul, "decided", null);
         report(done.get(7), aminata, paul, "decided", "rejected");
         monthly.agree(aminata.token, aminata.client, true);
         assertEquals(new MonthlyOffers.Prepared(true, 1, 100), monthly.prepare(OCTOBER));
-        assertEquals(798, overview(founder()).months().getFirst().earnedXaf());
+        assertEquals(826, overview(founder()).months().getFirst().earnedXaf());
     }
 
     /** Refunded or reported between the calculation and the founder's answer: never more than a fifth of what is left. */
@@ -415,8 +415,8 @@ class MonthlyOffersMySqlVerificationTest {
         monthly.agree(aminata.token, aminata.client, true);
         assertEquals(new MonthlyOffers.Prepared(true, 2, 400), monthly.prepare(OCTOBER));
         Login founder = founder();
-        // 17 rides left, 969 F: 193 F at most, less than the 200 F offered. Brice loses one ride of twenty: 216 F at most, he keeps his.
-        for (int i = 0; i < 3; i++) report(done.get(i), aminata, paul, i == 0 ? "open" : "decided", i == 0 ? null : "approved");
+        // 16 rides left, 944 F: 188 F at most, less than the 200 F offered. Brice loses one ride of twenty: 224 F at most, he keeps his.
+        for (int i = 0; i < 4; i++) report(done.get(i), aminata, paul, i == 0 ? "open" : "decided", i == 0 ? null : "approved");
         String one = jdbc.queryForObject("SELECT id FROM ride_reservation WHERE gate_hash=? AND client_account_id=? ORDER BY id LIMIT 1", String.class, gate, brice.account.toString());
         report(UUID.fromString(one), brice, paul, "decided", "approved");
         assertEquals("active", decide(founder, overview(founder).months().getFirst().id(), "accept").state());
@@ -444,7 +444,7 @@ class MonthlyOffersMySqlVerificationTest {
                 + "credit_account,90000,created_at FROM ledger_entry WHERE gate_hash=? AND credit_account=? AND journal LIKE 'release:hold:ride:%'", gate, Ledger.REVENUE) >= 20);
         monthly.agree(aminata.token, aminata.client, true);
         assertEquals(new MonthlyOffers.Prepared(true, 1, 200), monthly.prepare(OCTOBER));
-        assertEquals(1140, overview(founder()).months().getFirst().earnedXaf());
+        assertEquals(1180, overview(founder()).months().getFirst().earnedXaf());
     }
 
     @Test void aFigureWrittenByHandGivesNothing() {

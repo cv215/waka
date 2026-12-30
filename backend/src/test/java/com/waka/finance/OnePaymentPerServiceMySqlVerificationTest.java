@@ -676,12 +676,12 @@ class OnePaymentPerServiceMySqlVerificationTest {
         provider.refuseSend = false;
         UUID key = UUID.randomUUID();
         var done = payments.withdrawTotal(person.token, client, key, "credit", 2_000, "cm.orange", "688888888");
-        assertEquals(1_800, done.amountXaf());
-        assertEquals(200, done.feeXaf());
-        assertEquals(1_800L, provider.sentXaf.get(done.withdrawalId().toString()), "what the operator is asked to send");
+        assertEquals(1_672, done.amountXaf());
+        assertEquals(328, done.feeXaf());
+        assertEquals(1_672L, provider.sentXaf.get(done.withdrawalId().toString()), "what the operator is asked to send");
         assertEquals(0, Ledger.balance(jdbc, gate, credit), "the pocket is emptied to the franc");
-        assertEquals(1_800, Ledger.balance(jdbc, gate, "payout:" + done.withdrawalId()));
-        assertEquals(200, Ledger.balance(jdbc, gate, Ledger.REVENUE));
+        assertEquals(1_672, Ledger.balance(jdbc, gate, "payout:" + done.withdrawalId()));
+        assertEquals(328, Ledger.balance(jdbc, gate, Ledger.REVENUE));
         // The same request again, even with another sum: the same withdrawal, nothing sent twice.
         assertEquals(done.withdrawalId(), payments.withdrawTotal(person.token, client, key, "credit", 5_000, "cm.orange", "688888888").withdrawalId());
         assertEquals(2, provider.sent.size());
