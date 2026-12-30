@@ -49,27 +49,35 @@
   <link rel="preload" href="https://fonts.gstatic.com/s/roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2" as="fetch" crossorigin fetchpriority="low">
   <style>
     html, body { margin: 0; height: 100%; background: #000; }
-    /* The map's sources stay inside the map, or they would float over the app's panels. */
-    flt-platform-view:has(.maplibregl-map) { isolation: isolate; }
+    /* What the map writes stays inside the map, or it would float over the app's panels. On the map itself: its frame,
+       flt-platform-view, is an inline element, of which Safari may not make a layer (founder's iPhone, 30 December 2026). */
+    .maplibregl-map { position: relative; z-index: 0; isolation: isolate; }
+    /* A panel or a window over the page (map_sources_web.dart): the map takes no touch meant for it, and its sources go. */
+    html[data-ouimoon-carte-couverte] .maplibregl-map, html[data-ouimoon-carte-couverte] .maplibregl-map * { pointer-events: none !important; }
+    html[data-ouimoon-carte-couverte] .maplibregl-ctrl-attrib { visibility: hidden; }
     /* Its sources (« © OpenStreetMap… ») just above the page's panel: the app sets the height (map_sources_web.dart). */
     .maplibregl-map .maplibregl-ctrl-bottom-right, .maplibregl-map .maplibregl-ctrl-bottom-left { bottom: var(--ouimoon-sources-carte, 0px); }
-    /* Once folded (map_sources_web.dart), the sources leave only a very discreet « i » (founder, 20 December 2026): a thin
-       grey ring with no white disc, seen on the day and the night map alike; a touch still spreads them out, as
-       OpenStreetMap's rules ask. The touch area stays 24 points wide. */
+    /* Once folded (map_sources_web.dart), the sources leave only an « i » hardly seen (founder, 20 and 30 December 2026:
+       « invisibilise ça au maximum »): a thin grey ring, the same on the day and the night map. It must stay, with the
+       sources behind it, as OpenStreetMap's licence asks. The touch area stays 24 points wide. */
     .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { background-color: transparent; min-height: 24px;
       padding: 0 24px 0 0; margin: 4px; }
-    .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-button {
-      background-color: transparent; background-repeat: no-repeat; background-position: center; background-size: 15px; opacity: .75;
+    .maplibregl-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button { background-color: transparent;
+      background-repeat: no-repeat; background-position: center; background-size: 12px; opacity: .4;
       background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8' fill='none' stroke='%238a8f98' stroke-width='1.5'/%3E%3Ccircle cx='10' cy='6.3' r='1.15' fill='%238a8f98'/%3E%3Crect x='9.15' y='8.6' width='1.7' height='5.6' rx='.85' fill='%238a8f98'/%3E%3C/svg%3E"); }
+    .maplibregl-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:focus:not(:focus-visible) { box-shadow: none; }
+    /* Opened by a touch on the « i »: small grey letters for a few seconds, no white box. */
+    .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact-show[data-ouimoon-replie] { background-color: rgba(127, 131, 139, .16);
+      color: #8a8f98; font-size: 9px; line-height: 13px; margin: 4px; max-width: 260px; }
+    .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact-show[data-ouimoon-replie] a { color: #8a8f98; }
     /* At the opening, before they fold (map_sources_web.dart), the sources are spread out but almost invisible (founder,
        20 December 2026: « je veux que l'ecriture soit invisible ou quasiment »): very small, pale, without their white
        strip. They are there for the first seconds and behind the « i » afterwards, as OpenStreetMap's rules ask; once
        folded, a touch on the « i » shows them readable. Written stronger than maplibre-gl.css, which the page loads later. */
     .maplibregl-map .maplibregl-ctrl-attrib:not([data-ouimoon-replie]) { background-color: transparent; font-size: 8px;
       line-height: 11px; min-height: 0; opacity: .35; box-shadow: none; }
-    .maplibregl-map .maplibregl-ctrl-attrib:not([data-ouimoon-replie]) a { color: #8a8f98; }
-    .maplibregl-map .maplibregl-ctrl-attrib:not([data-ouimoon-replie]) .maplibregl-ctrl-attrib-button { background-color: transparent;
-      background-size: 12px; background-repeat: no-repeat; background-position: center; }
+    .maplibregl-map .maplibregl-ctrl-attrib:not([data-ouimoon-replie]) a { color: #8a8f98; pointer-events: none; }
+    .maplibregl-map .maplibregl-ctrl-attrib:not([data-ouimoon-replie]) .maplibregl-ctrl-attrib-button { opacity: 1; }
     #demarrage { position: fixed; inset: 0; z-index: 10; background: #fff; color: #000;
       /* As wide as the opening animation draws the word: 84 % of the screen, 340 px at most, a third of its height. */
       --w: min(84vw, 340px, calc(35vh * 4.4547)); }

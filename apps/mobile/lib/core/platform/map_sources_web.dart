@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import 'map_sources.dart' show mapSourcesShown;
+
 /// The sources of every MapLibre map of the page sit [pixels] above its bottom (web/index.html reads the value).
 void liftMapSources(double pixels) {
   try {
+    _foldAtAnyTouch();
     (web.document.documentElement as web.HTMLElement?)?.style.setProperty('--ouimoon-sources-carte', '${pixels.round()}px');
   } catch (_) {
     // An old browser without custom properties: the sources stay at the bottom of the map.
@@ -30,13 +34,46 @@ bool foldMapSources() {
   }
 }
 
+/// Hides every map's sources and gives the maps no touch while a panel or a window stands over them (web/index.html).
+void writeMapSourcesCovered(bool covered) {
+  try {
+    if (covered) foldMapSources();
+    web.document.documentElement?.toggleAttribute('data-ouimoon-carte-couverte', covered);
+  } catch (_) {
+    // The map keeps its sources, folded.
+  }
+}
+
+bool _touchesHeard = false;
+
+/// A touch anywhere but on the sources folds them, not only a touch on the map itself.
+void _foldAtAnyTouch() {
+  if (_touchesHeard) return;
+  _touchesHeard = true;
+  web.document.addEventListener('pointerdown', ((web.Event touch) {
+    final at = touch.target;
+    if (at.isA<web.Element>() && (at! as web.Element).closest('.maplibregl-ctrl-attrib') != null) return;
+    foldMapSources();
+  }).toJS, true.toJS);
+}
+
 /// On a map wider than 640 points MapLibre spreads its sources out again each time the map is resized or a source changes:
-/// once folded, they stay behind their button, which still spreads them out at a touch.
+/// once folded, they stay behind their button, which still spreads them out at a touch, for a few seconds.
 void _keepFolded(web.Element sources) {
   if (sources.hasAttribute('data-ouimoon-replie')) return;
   sources.setAttribute('data-ouimoon-replie', '');
+  Timer? shown;
   web.MutationObserver(((JSArray<web.MutationRecord> _, web.MutationObserver _) {
     if (!sources.classList.contains('maplibregl-compact')) sources.classList.add('maplibregl-compact');
+    if (sources.classList.contains('maplibregl-compact-show')) {
+      shown ??= Timer(mapSourcesShown, () {
+        shown = null;
+        sources.classList.remove('maplibregl-compact-show');
+      });
+    } else {
+      shown?.cancel();
+      shown = null;
+    }
   }).toJS).observe(sources, web.MutationObserverInit(attributes: true, attributeFilter: ['class'.toJS].toJS));
 }
 

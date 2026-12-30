@@ -545,6 +545,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
 
   @override
   void dispose() {
+    coverMapSources(this, null);
     _turning?.cancel();
     _quoteCamera.dispose();
     _folding?.cancel();
@@ -1220,6 +1221,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     final names = _TripLabels.maybeOf(context), origin = widget.origin, destination = widget.destination;
     final passenger = context.dependOnInheritedWidgetOfExactType<_TripLabels>() != null;
     liftMapSources(sources);
+    coverMapSources(this, ModalRoute.isCurrentOf(context) == false);
     return Stack(fit: StackFit.expand, children: [
       // The ground colour of the map while it loads.
       ColoredBox(color: night ? const Color(0xFF2B2D33) : const Color(0xFFEEEEEE)),

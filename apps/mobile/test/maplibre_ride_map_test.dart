@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -272,6 +273,54 @@ void main() {
         builder: (context) => ouimoonRideMap(context, yaoundeCentre, null, (_) {})))));
     expect(find.byType(MapLibreMap), findsOneWidget);
     expect(find.byType(GoogleMap), findsNothing);
+  });
+
+  // Founder's iPhone, 30 December 2026 (« retire ce truc qui s'affiche »): the sources opened as a white box over the
+  // panel « Enregistrer comme Maison » and hid its second row, a touch on the panel having gone through to the « i ».
+  testWidgets('a panel over the map hides the sources and keeps the touches off the map; both come back after it', (tester) async {
+    late BuildContext page;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) {
+      page = context;
+      return ouimoonRideMap(context, yaoundeCentre, null, (_) {});
+    }))));
+    expect(mapSourcesCovered, isFalse);
+    showModalBottomSheet<void>(context: page, builder: (_) => const SizedBox(height: 200, child: Text('Odza')));
+    await tester.pumpAndSettle();
+    expect(find.text('Odza'), findsOneWidget);
+    expect(mapSourcesCovered, isTrue);
+    Navigator.of(page).pop();
+    await tester.pumpAndSettle();
+    expect(mapSourcesCovered, isFalse);
+    showDialog<void>(context: page, builder: (_) => const AlertDialog(title: Text('Fermer ?')));
+    await tester.pumpAndSettle();
+    expect(mapSourcesCovered, isTrue, reason: 'a window in the middle of the screen covers it too');
+    await tester.pumpWidget(const SizedBox());
+    expect(mapSourcesCovered, isFalse, reason: 'the map is gone: nothing is held back for the next one');
+  });
+
+  testWidgets('a map on a page above another map keeps its own sources', (tester) async {
+    late BuildContext page;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) {
+      page = context;
+      return ouimoonRideMap(context, yaoundeCentre, null, (_) {});
+    }))));
+    Navigator.of(page).push(MaterialPageRoute<void>(builder: (context) =>
+        Scaffold(body: ouimoonRideMap(context, yaoundeCentre, null, (_) {}))));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(mapSourcesCovered, isFalse);
+    Navigator.of(page).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(mapSourcesCovered, isFalse);
+  });
+
+  test('in a browser the map is a layer of its own: nothing it writes rises over the app’s panels, on Safari either', () {
+    final page = File('web/index.html').readAsStringSync();
+    expect(page, contains('.maplibregl-map { position: relative; z-index: 0; isolation: isolate; }'),
+        reason: 'on the map itself: its frame is an inline element, of which Safari may not make a layer');
+    expect(page, contains('html[data-ouimoon-carte-couverte] .maplibregl-map, html[data-ouimoon-carte-couverte] .maplibregl-map * { pointer-events: none !important; }'));
+    expect(page, contains('html[data-ouimoon-carte-couverte] .maplibregl-ctrl-attrib { visibility: hidden; }'));
   });
 }
 

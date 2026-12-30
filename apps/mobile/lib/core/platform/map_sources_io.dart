@@ -6,3 +6,6 @@ double mapSourcesHeight() => 0;
 
 /// A phone's map has only its button: nothing to fold.
 bool foldMapSources() => true;
+
+/// On a phone the map is under Flutter's panels, for the eye and for the finger: nothing to hide.
+void writeMapSourcesCovered(bool covered) {}
