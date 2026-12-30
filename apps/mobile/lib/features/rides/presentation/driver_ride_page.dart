@@ -1701,6 +1701,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
                     boxShadow: const [BoxShadow(color: Color(0x2E000000), blurRadius: 10, offset: Offset(0, -9))]), child: Material(
                   color: scheme.surface,
                   borderRadius: BorderRadius.vertical(top: Radius.circular(preview ? 26 : 22)),
+                  clipBehavior: Clip.antiAlias, // What scrolls never leaves the rounded corners.
                   child: SafeArea(top: false, child: compactOffer
                       ? _fixedOffer(theme, offer, preview: true) : _panel(theme, drawn, tour, offer)),
                 )),

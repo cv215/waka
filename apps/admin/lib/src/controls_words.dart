@@ -15,7 +15,7 @@ class ServiceWords {
 const serviceWords = {
   'rides': ServiceWords('Courses en ville', 'Devis et commandes, en partagé ou VIP',
       'Plus de nouvelle commande, partagée ou VIP. Les courses en cours vont jusqu’à leur fin et restent payées.'),
-  'vip': ServiceWords('VIP', 'Voiture privatisée',
+  'vip': ServiceWords('VIP', 'Voiture entière, 4 personnes au plus',
       'Plus de nouvelle course VIP. Les places partagées restent ouvertes, et les VIP en cours vont jusqu’à leur fin.'),
   'voyages': ServiceWords('Voyages entre villes', 'Publication et réservation',
       'Plus de nouveau trajet ni de nouvelle réservation. Les places déjà réservées restent valables.'),

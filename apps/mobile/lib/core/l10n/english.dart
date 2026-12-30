@@ -1712,6 +1712,8 @@ const english = <String, String>{
       'Referral bonus taken back',
   'Mouvement':
       'Transaction',
+  'Gain repris': 'Earnings taken back',
+  'Argent rendu': 'Money returned',
   'Tes gains sont négatifs : tes prochaines courses les remettent à zéro.':
       'Your earnings are negative: your next rides bring them back to zero.',
   'Ton crédit est négatif : une recharge le remet à zéro.':

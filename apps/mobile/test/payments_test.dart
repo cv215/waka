@@ -334,6 +334,28 @@ void main() {
     login.dispose();
   });
 
+  // Independent review of the screens, 30 December 2026: « Mouvement · gains −561 F » said nothing of why the money left.
+  testWidgets('Mon argent : un gain repris et un client remboursé le disent, dans les deux langues', (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null));
+    gateway.lines = [
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': -561, 'kind': 'other'},
+      {'at': iso(departure), 'pocket': 'credit', 'amountXaf': 660, 'kind': 'other'},
+    ];
+    addTearDown(() => appLanguage.value = AppLanguage.fr);
+    for (final (language, taken, back) in const [(AppLanguage.fr, 'Gain repris', 'Argent rendu · crédit'),
+        (AppLanguage.en, 'Earnings taken back', 'Money returned · credit')]) {
+      appLanguage.value = language;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(MaterialApp(home: WalletPage(login: login, pollEvery: null)));
+      await settle(tester);
+      expect(find.descendant(of: find.widgetWithText(ListTile, taken), matching: find.text('-561\u00a0F')), findsOneWidget);
+      expect(find.descendant(of: find.widgetWithText(ListTile, back), matching: find.text('+660\u00a0F')), findsOneWidget);
+      expect(find.textContaining('Mouvement'), findsNothing);
+    }
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
   testWidgets('Mon argent : un bonus repris se lit « Bonus de parrainage repris · gains », en sortie, sans la couleur des entrées',
       (tester) async {
     final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 950);
