@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -160,7 +162,7 @@ class RatesView {
       'notice', 'rides', 'changesLeft'});
     final name = m['providerName'], listed = m['listed'], compared = m['compared'], version = m['version'], inForce = ProviderRates.parse(m['inForce']);
     if (name is! String || name.isEmpty || name.length > 40 || listed is! bool || compared is! bool || version is! String ||
-        !(version == 'first' || uuidPattern.hasMatch(version)) || !inForce.usable) {
+        !_version(version) || !inForce.usable) {
       throw const ResponseShapeError();
     }
     _whole(m['changesLeft'], 40);
@@ -179,6 +181,12 @@ class RatesPreview {
     if (!rates.usable && rates.least == null) throw const ResponseShapeError();
     return RatesPreview(rates, _rides(m['rides']));
   }
+}
+
+/// What was on the screen: the rates that apply, and the difference that waits.
+bool _version(String version) {
+  final parts = version.split('.');
+  return parts.length <= 2 && (parts.first == 'first' || uuidPattern.hasMatch(parts.first)) && (parts.length == 1 || uuidPattern.hasMatch(parts.last));
 }
 
 /// Rates that leave nothing of a small withdrawal, and what to do about it.
@@ -204,7 +212,9 @@ List<String> rateEffects(String provider, ProviderRates now, ProviderRates next)
   List<String> first(List<int> sums, List<String?> Function(int) of) =>
       sums.map((xaf) => of(xaf).nonNulls.toList()).firstWhere((lines) => lines.isNotEmpty, orElse: () => const []);
   return [
-    ...first(payments, (xaf) => both('Paiement', xaf, (c) => inOf(now, c).cost(xaf), (c) => inOf(next, c).cost(xaf))),
+    // Up to the last of these sums, one of the two has no fixed part yet.
+    ...first([...payments, max(now.mtnIn.above, next.mtnIn.above), max(now.orangeIn.above, next.orangeIn.above)],
+        (xaf) => both('Paiement', xaf, (c) => inOf(now, c).cost(xaf), (c) => inOf(next, c).cost(xaf))),
     ...first(withdrawals, (xaf) => both('Retrait', xaf, (c) => outOf(now, c).cost(xaf), (c) => outOf(next, c).cost(xaf))),
   ];
 }

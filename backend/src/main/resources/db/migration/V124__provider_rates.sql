@@ -23,7 +23,8 @@ CREATE TABLE provider_rates (
 ) ENGINE=InnoDB;
 
 -- Ce que le prestataire annonce, lu chez lui : la dernière lecture, et combien de fois de suite elle a dit la même chose.
--- « silent_since » : depuis quand sa liste ne se lit plus ; « fees_silent_since » : depuis quand il ne dit plus ce qu'il prend.
+-- « silent_since » : depuis quand sa liste ne se lit plus ; « operations_silent_since » : depuis quand ses opérations ne se lisent
+-- plus ; « fees_silent_since » : première opération sans ses frais, « fees_unsaid_at » : la dernière.
 CREATE TABLE provider_rates_read (
     gate_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     provider VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -32,10 +33,13 @@ CREATE TABLE provider_rates_read (
     since_at DATETIME(6) NULL,
     last_at DATETIME(6) NULL,
     silent_since DATETIME(6) NULL,
+    operations_silent_since DATETIME(6) NULL,
     fees_silent_since DATETIME(6) NULL,
+    fees_unsaid_at DATETIME(6) NULL,
     PRIMARY KEY (gate_hash, provider),
     CONSTRAINT ck_provider_rates_read CHECK ((rates IS NULL AND since_at IS NULL AND last_at IS NULL)
-        OR (rates IS NOT NULL AND since_at IS NOT NULL AND last_at IS NOT NULL))
+        OR (rates IS NOT NULL AND since_at IS NOT NULL AND last_at IS NOT NULL)),
+    CONSTRAINT ck_provider_rates_read_unsaid CHECK ((fees_silent_since IS NULL) = (fees_unsaid_at IS NULL))
 ) ENGINE=InnoDB;
 
 -- Une différence avec les tarifs appliqués. « list » : ses tarifs annoncés ont changé. « payment » : il a pris autre chose
@@ -60,6 +64,7 @@ CREATE TABLE provider_rates_notice (
     closed_by CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
     PRIMARY KEY (gate_hash, id),
     CONSTRAINT uq_provider_rates_notice_open UNIQUE (gate_hash, provider, source, open_marker),
+    CONSTRAINT ck_provider_rates_notice_rates CHECK (rates REGEXP '^([0-9]{1,6}[+][0-9]{1,6}>[0-9]{1,6} ){2}[0-9]{1,6}[+][0-9]{1,6} [0-9]{1,6}[+][0-9]{1,6}$'),
     CONSTRAINT ck_provider_rates_notice_source CHECK ((source = 'list' AND rates IS NOT NULL AND taken_xaf IS NULL)
         OR (source = 'payment' AND rates IS NULL AND incoming IS NOT NULL AND method IS NOT NULL AND amount_xaf IS NOT NULL
             AND expected_xaf IS NOT NULL AND taken_xaf IS NOT NULL)),

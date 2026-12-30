@@ -274,6 +274,8 @@ class _ControlsPageState extends State<ControlsPage> {
 
   Future<void> _applyRates(ProviderRates rates) async {
     final view = _rates!;
+    // Written by hand, and the same as today: it is « Garder », and it says so.
+    if (rates.code == view.inForce.code) return _keepRates();
     String both(WithdrawalPrice mtn, WithdrawalPrice orange) =>
         mtn.words == orange.words ? mtn.words : '${mtn.words} par MTN et ${orange.words} par Orange';
     final ok = await _confirm('Appliquer ces frais ?', [

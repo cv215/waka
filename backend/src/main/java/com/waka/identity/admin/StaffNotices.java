@@ -57,7 +57,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>A round, twice a minute, compares what waits now (the same conditions as the administration's pages,
  * {@link StaffNoticeKind}) with what was already told, so a restart or a second server forgets and repeats nothing. Who is
  * told is chosen from the sealed functions only, and asked again when the list is read and when a phone is notified: a
- * right taken away closes the notifications with it. No text carries a name, a number or an amount.
+ * right taken away closes the notifications with it. No text carries a name, a phone
+ * number or what somebody paid; K108's alone says figures, those of the payment provider's price list.
  */
 public final class StaffNotices {
     public static final ZoneId DOUALA = ZoneId.of("Africa/Douala");
@@ -630,6 +631,13 @@ public final class StaffNotices {
                 URGENT, Map.of("about", kind.name().toLowerCase(Locale.ROOT), "section", kind.section), null, 86_400, true);
     }
 
+    /** As much as a phone can show, cut at the end of a sentence: a longer text would not leave at all. */
+    static String fits(String text) {
+        if (text.length() <= PushSender.MAX_BODY) return text;
+        int end = text.lastIndexOf(". ", PushSender.MAX_BODY - 1);
+        return end > 0 ? text.substring(0, end + 1) : text.substring(0, PushSender.MAX_BODY - 1) + "…";
+    }
+
     private PushSender.Message ordinary(Member member, ZonedDateTime local) {
         var counts = told(member);
         counts.keySet().removeIf(StaffNoticeKind::urgent);
@@ -640,7 +648,7 @@ public final class StaffNotices {
             title = counts.keySet().iterator().next().title(total);
             // K108: what changed, in figures, without opening anything.
             if (counts.containsKey(StaffNoticeKind.PROVIDER_RATES)) body = jdbc.queryForList("SELECT summary FROM provider_rates_notice WHERE gate_hash=? AND state='open' "
-                    + "ORDER BY found_at DESC LIMIT 1", String.class, gate).stream().findFirst().orElse(body);
+                    + "ORDER BY found_at DESC LIMIT 1", String.class, gate).stream().findFirst().map(StaffNotices::fits).orElse(body);
         }
         else {
             title = total + " nouveautés dans ton travail";

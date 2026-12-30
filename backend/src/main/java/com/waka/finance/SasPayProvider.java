@@ -341,6 +341,8 @@ public final class SasPayProvider implements PaymentProvider {
     }
     @Override public boolean givesRates() { return true; }
     @Override public boolean givesFees() { return true; }
+    private volatile boolean ratesExact;
+    @Override public boolean ratesExact() { return ratesExact; }
 
     /**
      * {@code GET pricing/my-rates/} (its documentation, 30 December 2026): the rates of Ouimoon's own account, one row by
@@ -361,22 +363,25 @@ public final class SasPayProvider implements PaymentProvider {
             if (network("cm.orange").equals(network)) orange = row;
         }
         if (mtn == null || orange == null) throw new ProviderUnavailable("SASPAY_RATES_MISSING");
-        ProviderRates.In mtnIn = ProviderRates.in(tiers(mtn.path("payin"))), orangeIn = ProviderRates.in(tiers(orange.path("payin")));
-        ProviderRates.Out mtnOut = ProviderRates.out(tiers(mtn.path("payout"))), orangeOut = ProviderRates.out(tiers(orange.path("payout")));
+        var in = java.util.List.of(tiers(mtn.path("payin")), tiers(orange.path("payin")));
+        var out = java.util.List.of(tiers(mtn.path("payout")), tiers(orange.path("payout")));
+        ProviderRates.In mtnIn = ProviderRates.in(in.getFirst()), orangeIn = ProviderRates.in(in.getLast());
+        ProviderRates.Out mtnOut = ProviderRates.out(out.getFirst()), orangeOut = ProviderRates.out(out.getLast());
         if (mtnIn == null || orangeIn == null || mtnOut == null || orangeOut == null) throw new ProviderUnavailable("SASPAY_RATES_SHAPE");
+        ratesExact = in.stream().allMatch(ProviderRates::exactIn) && out.stream().allMatch(ProviderRates::exactOut);
         return new ProviderRates(mtnIn, orangeIn, mtnOut, orangeOut);
     }
     private static java.util.List<ProviderRates.Tier> tiers(JsonNode side) throws ProviderUnavailable {
         var tiers = new ArrayList<ProviderRates.Tier>();
         for (JsonNode row : side.path("tiers")) {
             JsonNode last = row.path("max_amount"), least = row.path("floor_amount");
-            Long min = francs(row.path("min_amount")), max = none(last) ? Long.valueOf(Long.MAX_VALUE / 2) : francs(last), fixed = up(row.path("fixed")),
+            Long min = up(row.path("min_amount")), max = none(last) ? Long.valueOf(Long.MAX_VALUE / 2) : francs(last), fixed = up(row.path("fixed")),
                     floor = none(least) ? Long.valueOf(0) : up(least);
             Integer rate = thousandths(row.path("percent"));
             JsonNode currency = row.path("currency");
             if (min == null || max == null || max < min || fixed == null || floor == null || rate == null || fixed > 999_999 || floor > 999_999
                     || !none(currency) && !"XAF".equals(text(row, "currency"))) throw new ProviderUnavailable("SASPAY_RATES_SHAPE");
-            tiers.add(new ProviderRates.Tier(min, max, rate, fixed.intValue(), floor.intValue()));
+            tiers.add(new ProviderRates.Tier(min, max, rate, fixed.intValue(), floor.intValue(), !none(row.path("cap_amount"))));
         }
         return tiers;
     }

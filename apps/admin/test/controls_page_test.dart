@@ -388,6 +388,10 @@ void main() {
       'mtnIn': _in(3000, 100, 1000), 'orangeIn': _in(3000, 100, 1000)});
     expect(rateEffects('SasPay', view.inForce, earlier),
         ['Paiement de 1\u202f500\u00a0F : SasPay prend 145\u00a0F au lieu de 45\u00a0F, soit 100\u00a0F de plus.']);
+    final later = ProviderRates.parse({..._today3012, 'code': '3000+100>2300 3000+100>2300 2700+100 2700+100',
+      'mtnIn': _in(3000, 100, 2300), 'orangeIn': _in(3000, 100, 2300)});
+    expect(rateEffects('SasPay', view.inForce, later).single, startsWith('Paiement de 2\u202f300\u00a0F : SasPay prend 69\u00a0F au lieu de 169\u00a0F'));
+    expect(RatesView.parse(_rates(version: 'first.$_noticeId')).version, 'first.$_noticeId');
     for (final (reason, bad) in <(String, Map<String, Object?>)>[
       ('un champ inconnu', {..._rates(), 'key': 'x'}),
       ('un code qui ne dit pas les mêmes frais', _rates(inForce: {..._today3012, 'code': _dearer['code']})),
@@ -396,6 +400,7 @@ void main() {
       ('applicables sans minimum de retrait', _rates(notice: _notice(rates: {..._dearer, 'leastXaf': null}))),
       ('un écart sans son opérateur', _rates(notice: {..._notice(payment: true), 'method': 'cm.camtel'})),
       ('une version inventée', _rates(version: 'autre')),
+      ('une version à trois morceaux', _rates(version: 'first.$_noticeId.$_noticeId')),
       ('aucune course', _rates(rides: [])),
     ]) {
       expect(() => RatesView.parse(bad), throwsA(isA<ResponseShapeError>()), reason: reason);
@@ -490,6 +495,22 @@ void main() {
     await settle(tester);
     expect([for (final r in _sent(server)) jsonDecode(r.body)], [{'rates': asked}, {'from': 'first', 'rates': asked}]);
     expect(find.byType(RatesForm), findsNothing);
+  });
+
+  testWidgets('écrire les mêmes frais qu’aujourd’hui, c’est les garder, et la page le dit', (tester) async {
+    final (server, s) = await _ready(tester, rates: _rates(notice: _notice(payment: true)));
+    server.on('POST $_path/provider-rates/preview', (_) => g.json(200, {'rates': _today3012, 'rides': [_ride('3', 12, 78, seatNext: 12, vipNext: 78)]}));
+    server.on('PUT $_path/provider-rates/kept', (_) => g.json(200, _rates()));
+    await _open(tester, s);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Écrire d’autres frais'));
+    await _tap(tester, _button('Voir ce que ça donne'));
+    await settle(tester);
+    await _tap(tester, _button('Appliquer ces frais'));
+    expect(find.text('Garder les frais actuels ?'), findsOneWidget);
+    await _tap(tester, _button('Garder'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).last.body), {'notice': _noticeId});
+    expect(find.text('Frais gardés comme avant.'), findsOneWidget);
   });
 
   test('l’accueil dit que les frais ont changé, à qui peut répondre seulement', () async {

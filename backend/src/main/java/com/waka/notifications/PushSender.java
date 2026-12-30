@@ -48,6 +48,8 @@ public interface PushSender {
         return alert == null ? Result.FAILED : send(deviceToken, alert.title(), alert.body());
     }
 
+    int MAX_BODY = 240;
+
     /**
      * Founder, 13 December 2026: a notification that makes a client open Ouimoon. {@code data}: short codes and the
      * notification's own random id only (never a name, a place typed by someone, a position); {@code channel}: the
@@ -55,7 +57,7 @@ public interface PushSender {
      */
     record Message(String title, String body, String kind, java.util.Map<String, String> data, String channel, int ttlSeconds, boolean urgent) {
         public Message {
-            if (title == null || body == null || title.length() > 80 || body.length() > 240 || kind == null || !kind.matches("[a-z_]{3,24}")
+            if (title == null || body == null || title.length() > 80 || body.length() > MAX_BODY || kind == null || !kind.matches("[a-z_]{3,24}")
                     || data == null || data.size() > 6 || (channel != null && !channel.matches("[a-z_]{3,32}")) || ttlSeconds < 0 || ttlSeconds > 86_400) {
                 throw new IllegalArgumentException("INVALID_MESSAGE");
             }

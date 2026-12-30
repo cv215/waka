@@ -81,6 +81,8 @@ public interface PaymentProvider {
     default boolean givesFees() { return false; }
     /** Whether the provider gives its own rates through its API; otherwise they are written by hand in the administration. */
     default boolean givesRates() { return false; }
+    /** Whether the last rates it gave say the price of every sum exactly; otherwise some sums cost less than they say. */
+    default boolean ratesExact() { return false; }
     /** What it takes today on a payment and on a withdrawal (K108; read-only), or null when it does not say it. */
     default ProviderRates rates() throws ProviderUnavailable { return null; }
 

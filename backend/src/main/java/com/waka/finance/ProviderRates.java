@@ -16,8 +16,10 @@ public record ProviderRates(In mtnIn, In orangeIn, Out mtnOut, Out orangeOut) {
     public record In(int rate, int fixedXaf, int aboveXaf) { }
     /** A withdrawal: {@code rate} on the sum received, and {@code fixedXaf} each time. */
     public record Out(int rate, int fixedXaf) { }
-    /** One line of the provider's own price list; {@code leastXaf}: never less than this. */
-    public record Tier(long minXaf, long maxXaf, int rate, int fixedXaf, int leastXaf) { }
+    /** One line of the provider's own price list; {@code leastXaf}: never less than this; {@code capped}: never more than some sum. */
+    public record Tier(long minXaf, long maxXaf, int rate, int fixedXaf, int leastXaf, boolean capped) {
+        public Tier(long minXaf, long maxXaf, int rate, int fixedXaf, int leastXaf) { this(minXaf, maxXaf, rate, fixedXaf, leastXaf, false); }
+    }
     /** What a person pays to withdraw, on the sum received: thousandths, and francs. */
     public record Price(int perMille, int fixedXaf) { }
 
@@ -125,17 +127,35 @@ public record ProviderRates(In mtnIn, In orangeIn, Out mtnOut, Out orangeOut) {
     public static In in(List<Tier> tiers) {
         List<Tier> ours = ours(tiers);
         if (ours == null) return null;
-        long above = 0;
-        for (Tier tier : ours) {
-            if (part(tier) > 0) break;
-            above = tier.maxXaf;
-        }
+        // Where the fixed part begins, even when a tier without any goes on beside it; « up to 2 000 » then « from 2 000 »: above 2 000.
+        long above = part(ours.getFirst()) > 0 ? 0 : ours.stream().filter(tier -> part(tier) > 0).mapToLong(tier -> tier.minXaf - 1).min().orElse(0);
+        long next = above + 1;
+        if (above > 0 && ours.stream().anyMatch(tier -> part(tier) == 0 && tier.maxXaf == next)) above = next;
         int fixed = ours.stream().mapToInt(ProviderRates::part).max().orElse(0);
         return new In(ours.stream().mapToInt(Tier::rate).max().orElse(0), fixed, fixed == 0 ? 0 : (int) Math.min(above, MAX_ABOVE_XAF));
     }
     public static Out out(List<Tier> tiers) {
         List<Tier> ours = ours(tiers);
         return ours == null ? null : new Out(ours.stream().mapToInt(Tier::rate).max().orElse(0), ours.stream().mapToInt(ProviderRates::part).max().orElse(0));
+    }
+    /** Whether {@link #in} says what each sum costs, and not only the dearest of several prices. */
+    public static boolean exactIn(List<Tier> tiers) {
+        List<Tier> ours = ours(tiers);
+        if (ours == null || !plain(ours)) return false;
+        var paid = ours.stream().filter(tier -> part(tier) > 0).toList();
+        return paid.isEmpty() || paid.stream().allMatch(tier -> part(tier) == part(paid.getFirst())) && ours.subList(ours.size() - paid.size(), ours.size()).equals(paid);
+    }
+    public static boolean exactOut(List<Tier> tiers) {
+        List<Tier> ours = ours(tiers);
+        return ours != null && plain(ours) && ours.stream().allMatch(tier -> part(tier) == part(ours.getFirst()));
+    }
+    private static boolean plain(List<Tier> ours) {
+        long reached = -1;
+        for (Tier tier : ours) {
+            if (tier.capped || tier.leastXaf > 0 || tier.rate != ours.getFirst().rate || reached >= 0 && tier.minXaf < reached) return false;
+            reached = tier.maxXaf;
+        }
+        return true;
     }
     private static int part(Tier tier) { return Math.max(tier.fixedXaf, tier.leastXaf); }
 

@@ -344,7 +344,13 @@ class SasPayProviderTest {
             answers.put(route, body);
             assertEquals(ProviderRates.parse("3000+100>2000 3000+100>2000 2700+100 3201+50"), provider.rates(), body);
         }
-        assertTrue(provider.givesRates());
+        assertTrue(provider.givesRates() && provider.givesFees());
+        assertTrue(provider.ratesExact());
+        for (String several : new String[] { all.replaceFirst("\"cap_amount\":null", "\"cap_amount\":\"5000.00\""), all.replace("\"floor_amount\":\"0.00\"", "\"floor_amount\":\"50.00\"") }) {
+            answers.put(route, several);
+            provider.rates();
+            assertFalse(provider.ratesExact(), several);
+        }
         assertTrue(seen.getLast().startsWith(route + " auth=Bearer " + KEY + " key=null"), "a plain read");
 
         for (String bad : new String[] { "{}", "[]", "[" + network("mtn_cm", in, out) + "]", all.replace("orange_cm", "camtel_cm"), all.replace("\"2.700\"", "\"gratuit\""),

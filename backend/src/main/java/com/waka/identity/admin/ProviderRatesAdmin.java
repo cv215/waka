@@ -71,7 +71,7 @@ public final class ProviderRatesAdmin {
             Notice notice = open == null ? null : new Notice(UUID.fromString(open.id()), open.source(), announced == null ? null : Rates.of(announced, usable(announced)), open.incoming(),
                     open.method(), open.amountXaf(), open.expectedXaf(), open.takenXaf(), open.foundAt());
             var heard = ProviderRateWatch.heard(jdbc, gate, provider);
-            return new RatesView(ProviderRateWatch.nameOf(provider), listed, compared, heard.readAt(), heard.listSilentSince(), heard.feesSilentSince(), counted.id(), counted.at(),
+            return new RatesView(ProviderRateWatch.nameOf(provider), listed, compared, heard.readAt(), heard.listSilentSince(), heard.feesSilentSince(), version(counted, open), counted.at(),
                     Rates.of(counted.rates(), true), notice, rides(counted.rates(), announced != null && announced.bounded() ? announced : null), controls.changesLeft(session.serverTime(), session.accountId().toString()));
         });
     }
@@ -85,17 +85,21 @@ public final class ProviderRatesAdmin {
         });
     }
 
-    /** {@code from}: the version he was looking at; another one applied meanwhile is PRICES_CHANGED. */
+    /** The rates that apply and the difference that waits: an answer is only good for what was on the screen. */
+    private static String version(RatesInForce.Applied counted, ProviderRateWatch.Notice open) { return counted.id() + (open == null ? "" : "." + open.id()); }
+
+    /** {@code from}: the version he was looking at; other rates applied meanwhile, or another difference, are PRICES_CHANGED. */
     public RatesView apply(char[] token, String client, char[] adminToken, UUID key, String from, String code) {
         controls.change(token, client, adminToken, key, "provider_rates", from + "|" + code, (now, actor) -> {
             var counted = RatesInForce.last(jdbc, gate, provider, true);
-            if (!counted.id().equals(from)) return FounderControls.Step.refused(AdminException.Code.PRICES_CHANGED);
+            var open = ProviderRateWatch.open(jdbc, gate, provider);
+            if (!version(counted, open).equals(from)) return FounderControls.Step.refused(AdminException.Code.PRICES_CHANGED);
             ProviderRates asked;
             try { asked = usable(code); } catch (AdminException refused) { return FounderControls.Step.refused(refused.code()); }
             boolean same = asked.equals(counted.rates());
-            if (same && ProviderRateWatch.open(jdbc, gate, provider) == null) return FounderControls.Step.NOTHING;
+            if (same && open == null) return FounderControls.Step.NOTHING;
             return FounderControls.Step.of(provider + ":" + (same ? "kept" : asked.code()), same ? "PROVIDER_RATES_KEPT" : "PROVIDER_RATES_APPLIED", "provider_rates", provider, "FOUNDER_CHOICE", () -> {
-                if (!same) RatesInForce.apply(jdbc, gate, provider, asked, ProviderRateWatch.heard(jdbc, gate, provider).rates(), now, actor);
+                if (!same) RatesInForce.apply(jdbc, gate, provider, asked, ProviderRateWatch.heard(jdbc, gate, provider).known(), now, actor);
                 ProviderRateWatch.answered(jdbc, gate, provider, asked, !same, now, actor);
             });
         });

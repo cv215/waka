@@ -13,8 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * hand in the database, or out of bounds, does not count.
  */
 public final class RatesInForce {
-    /** {@code id}: « first » until somebody applies others; {@code at} is then null. */
-    /** {@code listed}: what the provider announced when these were applied, or null. */
+    /** {@code id}: « first » until somebody applies others; {@code at} is then null. {@code listed}: what the provider announced when these were applied, or null. */
     public record Applied(String id, ProviderRates rates, String listed, Instant at) { }
     public static final String FIRST = "first";
 

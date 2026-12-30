@@ -545,7 +545,8 @@ public final class PaymentService {
 
     /**
      * {@code seenFeeXaf}: the fee the person read before asking. A higher one since (K108) sends nothing: WITHDRAWAL_FEE_CHANGED.
-     * Null from a copy of the app that does not say it: it can only show the fees of 30 December 2026.
+     * Null from a copy of the app that does not say it: it is held to the fees of 30 December 2026.
+     * A copy older than those shows less: such a version has to be closed (« Interrupteurs », obligatory version).
      */
     public WithdrawalView withdrawTotal(char[] token, String client, UUID key, String pocketName, int totalXaf, String method, String phone,
             Integer seenFeeXaf) {

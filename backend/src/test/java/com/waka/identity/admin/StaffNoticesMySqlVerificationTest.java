@@ -821,6 +821,25 @@ class StaffNoticesMySqlVerificationTest {
     }
 
     /** « Il peut pas me toucher »: the founder's own driver file waits for him alone, so nobody else is called for it. */
+    /** K108: SasPay changes its payments and its withdrawals together: longer than a phone can show, and it leaves all the same. */
+    @Test void newFeesReachThePhoneInFiguresHoweverLongTheyAre() {
+        Staff founder = staff(signUp(FOUNDER));
+        notices.run(now());
+        phone(founder, "a");
+        phones.sent.clear();
+        String effects = "Sur un paiement de 3 000 F par MTN, SasPay prend 205 F au lieu de 190 F : 15 F de perdus pour toi. "
+                + "Sur un retrait de 10 000 F par Orange, SasPay prend 470 F au lieu de 370 F : 100 F de perdus pour toi.";
+        String summary = effects + " Paiement MTN et Orange : 3 %, plus 100 F au-dessus de 2 000 F devient 3,5 %, plus 100 F au-dessus de 2 000 F. Retrait Orange : 2,7 % + 100 F devient 3,2 % + 150 F.";
+        assertTrue(summary.length() > PushSender.MAX_BODY);
+        jdbc.update("INSERT INTO provider_rates_notice (gate_hash,id,provider,source,rates,summary,state,open_marker,found_at) "
+                + "VALUES (?,?,'saspay','list','3500+100>2000 3500+100>2000 2700+100 3200+150',?,'open',1,?)", gate, UUID.randomUUID().toString(), summary, at());
+        assertEquals(1, notices.run(now()).sent());
+        assertEquals(List.of("Des frais de paiement différents : à toi de valider", effects), List.of(phones.sent.getFirst().title(), phones.sent.getFirst().body()));
+        assertEquals(Map.of("about", "work", "section", "controls"), phones.sent.getFirst().data());
+        assertEquals("court", StaffNotices.fits("court"));
+        assertEquals(PushSender.MAX_BODY, StaffNotices.fits("x".repeat(400)).length());
+    }
+
     @Test void theFoundersOwnDriverFileIsToldToHimAlone() {
         Staff founder = staff(signUp(FOUNDER));
         Staff deputy = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF), examiner = member(founder, PAUL, StaffPost.EXAMINATEUR, MEMBRE);

@@ -180,7 +180,6 @@ class HeldMoneyView {
 bool withdrawalOpeningSoon(Object? value) =>
     _in(_exact(value, const {'state'})['state'], const {'open', 'soon'}) == 'soon';
 
-/// The smallest withdrawal, set by the founder (K104, 28 December 2026): {minimumXaf}, from 500 to 10 000 F.
 /// What a withdrawal costs now (K108): both pockets, both networks, nothing else.
 WithdrawalFees withdrawalFeesOf(Object? value) {
   final pockets = _exact(_exact(value, const {'pockets'})['pockets'], const {'earnings', 'credit'});
@@ -191,6 +190,7 @@ WithdrawalFees withdrawalFeesOf(Object? value) {
   })});
 }
 
+/// The smallest withdrawal, set by the founder (K104, 28 December 2026): {minimumXaf}, from 500 to 10 000 F.
 int withdrawalMinimumXaf(Object? value) {
   final xaf = _amount(_exact(value, const {'minimumXaf'})['minimumXaf']);
   return xaf >= 500 && xaf <= 10000 ? xaf : _bad();

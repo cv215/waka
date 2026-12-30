@@ -101,7 +101,7 @@ enum StaffNoticeKind {
      * K108 (founder, 30 December 2026: « une alerte sur les frais saspay ou d'un autre agrégateur de paiement dans le cas où ça
      * change »): the provider announces or takes other fees than those Ouimoon counts with. The line ends with the answer.
      */
-    PROVIDER_RATES(Subject.FEES, AdminFunction.CONTROLS, "controls", "Les frais de paiement ont changé : à toi de valider", "changements de frais à valider",
+    PROVIDER_RATES(Subject.FEES, AdminFunction.CONTROLS, "controls", "Des frais de paiement différents : à toi de valider", "changements de frais à valider",
             "SELECT id AS ref,found_at AS since FROM provider_rates_notice WHERE gate_hash=? AND state='open'"),
     OFFER_WAITING(Subject.OFFERS, AdminFunction.PROMOTION_APPROVAL, "promotions", "Une offre attend ton accord", "offres attendent ton accord",
             "SELECT id AS ref,created_at AS since,created_by AS a FROM promotion WHERE gate_hash=? AND kind<>'monthly' AND state='pending' AND ends_at>?") {
