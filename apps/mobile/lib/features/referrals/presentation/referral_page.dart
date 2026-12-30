@@ -152,9 +152,10 @@ class _ReferralPageState extends State<ReferralPage> {
     _ => tr('La réponse n’a pas pu être vérifiée. Réessaie.'),
   };
 
-  /// WhatsApp opens with the message ready; the person chooses to whom it goes.
+  /// WhatsApp opens with the message ready; the person chooses to whom it goes. It ends with the address: who receives it
+  /// may not know Ouimoon yet.
   Future<void> _share(String code) async {
-    final link = Uri.https('wa.me', '/', {'text': tr('Rejoins Ouimoon avec mon code de parrainage : {code}. Mets-le avant ta première course, après ce n’est plus possible.', {'code': code})});
+    final link = Uri.https('wa.me', '/', {'text': tr('Rejoins Ouimoon avec mon code de parrainage : {code}. Mets-le avant ta première course, après ce n’est plus possible.', {'code': code}) + ' https://ouimoon.com'});
     final opened = await (widget.openLink ?? ((Uri l) => launchUrl(l, mode: LaunchMode.externalApplication)))(link);
     if (!opened && mounted) setState(() => _message = tr('WhatsApp n’a pas pu s’ouvrir : copie ton code.'));
   }

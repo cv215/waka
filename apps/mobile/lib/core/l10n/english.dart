@@ -211,6 +211,7 @@ const english = <String, String>{
   'À faire avant ta première course : après, le code ne peut plus être ajouté.':
       'To do before your first ride: after that, the code can no longer be added.',
   'À mettre avant ta première course': 'To enter before your first ride',
+  'Comment ça marche, en vidéo': 'How it works, on video (in French)',
   'Où mettre le code de mon parrain ?': 'Where do I enter my referrer’s code?',
   'Dans Compte, touche « Code de mon parrain », avant ta première course. Une fois le code enregistré ou la première course payée, cette ligne disparaît : le parrain ne peut plus être ajouté ni changé.':
       'In Account, tap “My referrer’s code” before your first ride. Once the code is saved or the first ride is paid, this line disappears: the referrer can no longer be added or changed.',
@@ -1942,6 +1943,8 @@ const english = <String, String>{
       'Copy my code',
   'Un bonus n’est dû qu’après une réservation payée et terminée par la personne parrainée, selon les règles de Ouimoon ; l’inscription seule ne donne rien.':
       'A bonus is only due after a paid and finished booking by the referred person, under Ouimoon’s rules; signing up alone gives nothing.',
+  'Le parrainage est momentanément indisponible. Réessaie plus tard.':
+      'Referral is temporarily unavailable. Try again later.',
   'Mon parrain':
       'My referrer',
   'Code de mon parrain':

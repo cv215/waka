@@ -128,7 +128,7 @@ void main() {
     await tester.pump();
     expect(opened.single.host, 'wa.me');
     expect(opened.single.queryParameters['text'], 'Rejoins Ouimoon avec mon code de parrainage\u00a0: ${ReferralFixture.own}. '
-        'Mets-le avant ta première course, après ce n’est plus possible.');
+        'Mets-le avant ta première course, après ce n’est plus possible. https://ouimoon.com');
     expect(find.textContaining('avant leur première course'), findsOneWidget);
     expect(find.byType(TextField), findsNothing, reason: 'the code has a page of its own');
     await tester.tap(find.text('Mettre le code de mon parrain'));

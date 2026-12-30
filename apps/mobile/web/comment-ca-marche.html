@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Comment ça marche, en vidéo · Ouimoon</title>
+  <meta name="description" content="Une courte vidéo pour chaque fonction d'Ouimoon : à quoi elle sert et ce que tu y gagnes.">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="canonical" href="https://ouimoon.com/comment-ca-marche.html">
+  <style>
+    :root { --encre: #111111; --papier: #ffffff; --doux: #5c5c5c; --trait: #e0e0e0; }
+    @media (prefers-color-scheme: dark) {
+      :root { --encre: #f2f2f2; --papier: #121212; --doux: #b0b0b0; --trait: #333333; }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--papier);
+      color: var(--encre);
+      font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+    .marque { font-weight: 700; font-size: 20px; letter-spacing: 0.01em; color: var(--encre); text-decoration: none; }
+    h1 { font-size: 28px; line-height: 1.25; margin: 24px 0 8px; }
+    h2 { font-size: 21px; line-height: 1.3; margin: 0 0 6px; }
+    p { margin: 0; overflow-wrap: anywhere; }
+    .intro { color: var(--doux); }
+    section { padding: 28px 0; border-bottom: 1px solid var(--trait); }
+    section:last-of-type { border-bottom: 0; }
+    video {
+      display: block;
+      width: 100%;
+      max-width: 340px;
+      height: auto;
+      aspect-ratio: 9 / 16;
+      margin: 16px auto 0;
+      border-radius: 14px;
+      background: #000000;
+    }
+    @media (max-height: 480px) { video { max-width: 220px; } }
+    .duree { color: var(--doux); font-size: 15px; margin-top: 4px; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="marque" href="/">Ouimoon</a>
+  <h1>Comment ça marche, en vidéo</h1>
+  <p class="intro">Une vidéo par fonction. Rien n'est téléchargé tant que tu n'appuies pas sur lecture.</p>
+
+  <section id="parrainage">
+    <h2>Le parrainage</h2>
+    <p>Partage ton code, gagne un bonus sur les courses de tes proches. Le code se met avant la première course.</p>
+    <p class="duree">1 minute</p>
+    <video controls playsinline preload="none" poster="videos/parrainage.webp" aria-label="Vidéo : le parrainage">
+      <source src="videos/parrainage.mp4" type="video/mp4">
+    </video>
+  </section>
+</main>
+</body>
+</html>

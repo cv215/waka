@@ -97,6 +97,8 @@ class HelpPage extends StatelessWidget {
       body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
         children: [
+          row(Icons.play_circle_outline, tr('Comment ça marche, en vidéo'), () => showLegalPage(context, LegalPage.videos)),
+          const SizedBox(height: 4),
           questions(appVariant == AppVariant.driver ? _driver : _passenger),
           title(tr('Tu n’as pas trouvé ?')),
           Text(tr('Écris-nous : l’assistance lit chaque message.'), style: theme.textTheme.bodyMedium),
