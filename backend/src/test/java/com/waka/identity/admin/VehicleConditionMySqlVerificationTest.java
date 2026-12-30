@@ -261,7 +261,7 @@ class VehicleConditionMySqlVerificationTest {
         conditions.declare(paul.token, client, 3);
         clock.advance(5);
         conditions.declare(amina.token, client, 1);
-        // An examiner's own declaration (were he a driver) is never listed, nor his to decide.
+        // A declaration without an approved file (here the founder's own) is never listed, nor decided.
         UUID own = UUID.randomUUID();
         jdbc.update("INSERT INTO vehicle_condition (gate_hash,id,account_id,level,state,pending_marker,declared_at) VALUES (?,?,?,3,'pending',1,?)",
                 gate, own.toString(), agent.account.toString(), java.time.LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
@@ -282,6 +282,19 @@ class VehicleConditionMySqlVerificationTest {
         assertCode(VehicleConditionException.Code.NOT_FOUND,
                 () -> conditions.decide(agent.token, client, adminToken, UUID.randomUUID(), UUID.randomUUID(), "validate", null), "unknown");
         jdbc.update("DELETE FROM vehicle_condition WHERE gate_hash=? AND id=?", gate, own.toString());
+    }
+
+    /** « Il peut pas me toucher » (30 December 2026): the founder's car is seen and decided by him alone. */
+    @Test void theFoundersCarIsDecidedByHimAlone() {
+        approve(agent, "CE 911 AB");
+        conditions.declare(agent.token, client, 2);
+        admin.grant(agent.token, client, adminToken, stranger.account, AdminFunction.ADMISSION, "STAFFING");
+        char[] strangerToken = openSession(stranger);
+        assertTrue(conditions.queue(stranger.token, client, strangerToken).isEmpty());
+        UUID his = conditions.queue(agent.token, client, adminToken).getFirst().declarationId();
+        assertCode(VehicleConditionException.Code.NOT_FOUND,
+                () -> conditions.decide(stranger.token, client, strangerToken, his, UUID.randomUUID(), "refuse", "LEVEL_TOO_HIGH"), "the founder's");
+        assertEquals("validated", conditions.decide(agent.token, client, adminToken, his, UUID.randomUUID(), "validate", null).state());
     }
 
     @Test void aDriverNoLongerApprovedNeverTakesAPlaceInTheQueue() {

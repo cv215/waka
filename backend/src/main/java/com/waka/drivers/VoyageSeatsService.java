@@ -2,6 +2,7 @@ package com.waka.drivers;
 
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.FounderShield;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
@@ -113,10 +114,12 @@ public final class VoyageSeatsService {
     public List<Item> list(char[] token, String client, char[] adminToken) {
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
             Instant now = micros(session.serverTime());
+            boolean founder = context.allows(AdminFunction.HABILITATIONS);
             var accounts = jdbc.query("SELECT a.account_id FROM driver_application a WHERE a.gate_hash=? AND a.state='approved' "
-                    + "AND (a.serving_marker=1 OR a.open_marker=1) AND a.account_id<>? AND EXISTS (SELECT 1 FROM identity_account acc "
+                    + "AND (a.serving_marker=1 OR a.open_marker=1)" + (founder ? "" : " AND a.account_id<>?" + FounderShield.outside("a.gate_hash", "a.account_id"))
+                    + " AND EXISTS (SELECT 1 FROM identity_account acc "
                     + "WHERE acc.gate_hash=a.gate_hash AND acc.id=a.account_id AND acc.status='ACTIVE') ORDER BY a.updated_at DESC,a.id LIMIT " + SCANNED,
-                    (rs, n) -> UUID.fromString(rs.getString(1)), gate, context.accountId().toString());
+                    (rs, n) -> UUID.fromString(rs.getString(1)), founder ? new Object[] { gate } : new Object[] { gate, context.accountId().toString() });
             List<Item> items = new ArrayList<>();
             for (UUID account : accounts.stream().distinct().toList()) {
                 // A read without locks: showing the page never blocks the drivers it lists (a change locks and checks again).
@@ -139,7 +142,9 @@ public final class VoyageSeatsService {
             String agent = context.accountId().toString();
             var owner = jdbc.queryForList("SELECT account_id FROM driver_application WHERE gate_hash=? AND id=?", String.class,
                     gate, applicationId.toString());
-            if (owner.isEmpty() || owner.getFirst().equals(agent)) return new Out<Item>(VoyageSeatsException.Code.NOT_FOUND);
+            // The founder alone sets his own, as he alone decides his own file (16 and 30 December 2026).
+            if (owner.isEmpty() || (owner.getFirst().equals(agent) && !context.allows(AdminFunction.HABILITATIONS))
+                    || FounderShield.covers(jdbc, gate, owner.getFirst(), context)) return new Out<Item>(VoyageSeatsException.Code.NOT_FOUND);
             UUID account = UUID.fromString(owner.getFirst());
             // The account row first, then the file: the same order as the driver's own operations.
             if (jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE' FOR UPDATE",

@@ -248,6 +248,18 @@ class VoyageSeatsMySqlVerificationTest {
         assertEquals(0, count("SELECT COUNT(*) FROM voyage_vehicle_seats WHERE gate_hash=?"));
     }
 
+    /** « Il peut pas me toucher » (30 December 2026): the seats of the founder's car are set by him alone. */
+    @Test void theFoundersSeatsAreSetByHimAlone() {
+        approve(agent, "CE 911 AB", 16);
+        admin.grant(agent.token, client, adminToken, stranger.account, AdminFunction.ADMISSION, "STAFFING");
+        char[] strangerToken = openSession(stranger);
+        UUID his = UUID.fromString(jdbc.queryForObject("SELECT id FROM driver_application WHERE gate_hash=? AND account_id=?", String.class, gate, agent.account.toString()));
+        assertTrue(seats.list(stranger.token, client, strangerToken).stream().noneMatch(one -> one.applicationId().equals(his)));
+        assertCode(VoyageSeatsException.Code.NOT_FOUND, () -> seats.set(stranger.token, client, strangerToken, his, 6), "the founder's");
+        assertTrue(seats.list(agent.token, client, adminToken).stream().anyMatch(one -> one.applicationId().equals(his)));
+        assertEquals(14, seats.set(agent.token, client, adminToken, his, 14).voyageSeats());
+    }
+
     @Test void aNumberNoLongerFittingTheCarOrAnotherCarIsIgnored() {
         Instant start = clock.instant().plus(Duration.ofDays(2));
         var stops = List.of(new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start),

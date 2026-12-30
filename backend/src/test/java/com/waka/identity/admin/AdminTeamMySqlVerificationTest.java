@@ -100,7 +100,7 @@ class AdminTeamMySqlVerificationTest {
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_invitation WHERE gate_hash=?", String.class, gate));
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=?", String.class, gate));
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-                for (String table : List.of("admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
+                for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                         "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session",
                         "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -403,7 +403,154 @@ class AdminTeamMySqlVerificationTest {
                 String.class, gate, founderAccount.account.toString()));
     }
 
+    /**
+     * Founder, 30 December 2026, about his deputy: « il peut donner des acces à d'autres et en retirer aussi juste qu'il
+     * peut pas me toucher ».
+     */
+    @Test void theDeputyGivesAndTakesBackAccessesButNeverTouchesTheFounder() {
+        byte[] seal = new byte[32]; new SecureRandom().nextBytes(seal);
+        // The posts and the accesses are sealed, as on the real server.
+        com.waka.finance.LedgerGuard.open(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()), gate, seal, clock);
+        Staff founder = staff(signUp(FOUNDER));
+        Staff carine = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF), blaise = member(founder, BLAISE, StaffPost.SUPPLEANT, CHEF);
+        Staff paul = member(founder, PAUL, StaffPost.SERVICE_CLIENT, CHEF), amina = member(founder, AMINA, StaffPost.EXAMINATEUR, MEMBRE);
+        UUID founderId = founder.person.account, carineId = carine.person.account, paulId = paul.person.account;
+
+        // What each one may give: the deputy, the accesses he holds; « Équipe » comes with a post; the others, nothing.
+        assertEquals(Set.of(AdminFunction.ADMISSION, AdminFunction.ASSISTANCE, AdminFunction.PRIVACY, AdminFunction.AUDIT,
+                AdminFunction.STATISTICS, AdminFunction.MEDIA, AdminFunction.PROMOTION_APPROVAL), giveable(carine));
+        assertEquals(AdminFunction.values().length - 1, giveable(founder).size());
+        assertFalse(giveable(founder).contains(AdminFunction.HABILITATIONS));
+        assertEquals(Set.of(), giveable(paul));
+        assertEquals(Set.of(), giveable(amina));
+
+        // The list: everyone but the founder, whose accesses are nobody's business.
+        var seen = admin.grants(carine.person.token, client, carine.adminToken);
+        assertTrue(seen.stream().anyMatch(one -> one.accountId().equals(paulId)));
+        assertTrue(seen.stream().noneMatch(one -> one.accountId().equals(founderId)), "nothing of the founder is listed");
+        assertTrue(admin.grants(founder.person.token, client, founder.adminToken).stream().anyMatch(one -> one.accountId().equals(founderId)));
+
+        // Gives: it opens at once, in the deputy's name, and the journal says by which right.
+        var given = give(carine, paulId, AdminFunction.PRIVACY);
+        assertEquals(carineId.toString(), given.grantedBy());
+        assertTrue(admin.authenticate(paul.person.token, client, paul.adminToken).functions().contains(AdminFunction.PRIVACY));
+        assertTrue(give(carine, paulId, AdminFunction.PRIVACY).idempotentReplay(), "the same access again changes nothing");
+        assertEquals("TEAM", jdbc.queryForObject("SELECT actor_scope FROM audit_event WHERE event_type='ADMIN_GRANT' AND object_ref=? AND actor_ref=?",
+                String.class, given.grantId().toString(), carineId.toString()));
+
+        // Never an access he does not hold, nor « Équipe », nor the super administrator's.
+        assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> give(carine, paulId, AdminFunction.FINANCE));
+        assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> give(carine, amina.person.account, AdminFunction.TEAM));
+        assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> give(carine, paulId, AdminFunction.HABILITATIONS));
+        assertAdmin(AdminException.Code.INVALID_REQUEST, () -> admin.grant(carine.person.token, client, carine.adminToken, paulId,
+                AdminFunction.PRIVACY, "SUPER_ADMIN_ALL"));
+        assertAdmin(AdminException.Code.NOT_FOUND, () -> give(carine, UUID.randomUUID(), AdminFunction.PRIVACY));
+        give(founder, carineId, AdminFunction.FINANCE);
+        assertTrue(giveable(carine).contains(AdminFunction.FINANCE));
+        var finance = give(carine, paulId, AdminFunction.FINANCE);
+
+        // Never oneself, never the other deputy.
+        assertAdmin(AdminException.Code.SELF_GRANT_FORBIDDEN, () -> give(carine, carineId, AdminFunction.PRIVACY));
+        for (UUID own : active(carineId)) assertAdmin(AdminException.Code.SELF_GRANT_FORBIDDEN, () -> take(carine, own));
+        assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> give(carine, blaise.person.account, AdminFunction.FINANCE));
+        for (UUID other : active(blaise.person.account)) assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> take(carine, other));
+
+        // Never the founder: every one of his accesses is refused, and stays.
+        assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> give(carine, founderId, AdminFunction.PRIVACY));
+        List<UUID> his = active(founderId);
+        assertEquals(AdminFunction.values().length, his.size());
+        for (UUID one : his) assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> take(carine, one));
+        assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> team.remove(carine.person.token, client, carine.adminToken, founderId));
+        assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> team.changePost(carine.person.token, client, carine.adminToken, founderId, StaffPost.DESIGNER, MEMBRE));
+        assertEquals(his, active(founderId));
+        assertEquals(AdminFunction.values().length, admin.authenticate(founder.person.token, client, founder.adminToken).functions().size());
+
+        // Takes back: what he gave, and what came with a post.
+        assertEquals(carineId.toString(), take(carine, given.grantId()).revokedBy());
+        for (UUID post : active(amina.person.account)) take(carine, post);
+        assertEquals(Map.of(), grants(amina.person.account));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.authenticate(amina.person.token, client, amina.adminToken));
+
+        // A chief who holds almost everything still gives nothing, even with a post written by hand in the database.
+        for (AdminFunction function : AdminFunction.values()) {
+            if (function != AdminFunction.HABILITATIONS) give(founder, paulId, function);
+        }
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> give(paul, carineId, AdminFunction.PRIVACY));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> take(paul, active(carineId).getFirst()));
+        jdbc.update("UPDATE admin_staff_post SET post='SUPPLEANT',post_level='CHEF' WHERE gate_hash=? AND account_id=?", gate, paulId.toString());
+        assertEquals(Set.of(), giveable(paul), "a post without the server's seal opens nothing");
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.grants(paul.person.token, client, paul.adminToken));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> give(paul, blaise.person.account, AdminFunction.FINANCE));
+
+        // The founder keeps the last word: he takes back what the deputy gave, then « Équipe », and the deputy gives no more.
+        assertNotNull(take(founder, finance.grantId()).revokedAt());
+        UUID team = UUID.fromString(jdbc.queryForObject("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='TEAM' AND revoked_at IS NULL",
+                String.class, gate, carineId.toString()));
+        take(founder, team);
+        assertEquals(Set.of(), giveable(carine));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> give(carine, paulId, AdminFunction.PRIVACY));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.grants(carine.person.token, client, carine.adminToken));
+    }
+
+    /** Independent review, 30 December 2026: an access still open never leaves the founder's page, however many came and went after it. */
+    @Test void anOpenAccessNeverLeavesTheListAndThePowerFollowsThePost() {
+        Staff founder = staff(signUp(FOUNDER));
+        Staff carine = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF), paul = member(founder, PAUL, StaffPost.SERVICE_CLIENT, CHEF);
+        Staff blaise = member(founder, BLAISE, StaffPost.RH, CHEF);
+        UUID paulId = paul.person.account;
+        UUID kept = give(carine, paulId, AdminFunction.PRIVACY).grantId();
+        for (int i = 1; i <= 230; i++) {
+            LocalDateTime at = LocalDateTime.ofInstant(clock.instant().plusSeconds(i), java.time.ZoneOffset.UTC);
+            jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code,revoked_at,revoked_by,revoke_reason) "
+                    + "VALUES (?,?,?,'MEDIA',?,?,'NOUVELLE_MISSION',?,?,'FIN_DE_MISSION')", gate, UUID.randomUUID().toString(), paulId.toString(), at,
+                    carine.person.account.toString(), at, carine.person.account.toString());
+        }
+        for (Staff reader : List.of(founder, carine)) {
+            var seen = admin.grants(reader.person.token, client, reader.adminToken);
+            assertTrue(seen.stream().anyMatch(one -> one.grantId().equals(kept) && one.revokedAt() == null), "still open: always listed");
+            assertEquals(200, seen.size(), "the closed ones give way");
+        }
+
+        // The reasons the server writes itself (a post, a departure) are not typed by hand: the founder would not be told.
+        for (String reserved : List.of("TEAM_REMOVAL", "TEAM_X", "POST_RH", "SUPER_ADMIN_ALL")) {
+            assertAdmin(AdminException.Code.INVALID_REQUEST, () -> admin.revoke(carine.person.token, client, carine.adminToken, kept, reserved));
+        }
+        assertTrue(admin.grants(founder.person.token, client, founder.adminToken).stream().anyMatch(one -> one.grantId().equals(kept) && one.revokedAt() == null));
+
+        // Human resources see the whole team and give nothing.
+        assertEquals(Set.of(), giveable(blaise));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> give(blaise, paulId, AdminFunction.PRIVACY));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> take(blaise, kept));
+        // A super administrator's row without the server's seal opens nothing, but protects the account: a doubt is never decided against him.
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,'HABILITATIONS',?,'main','A_LA_MAIN')",
+                gate, UUID.randomUUID().toString(), paulId.toString(), LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
+        assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> give(carine, paulId, AdminFunction.AUDIT));
+        assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> take(carine, kept));
+
+        // Another post, and the power is gone at once.
+        team.changePost(founder.person.token, client, founder.adminToken, carine.person.account, StaffPost.SERVICE_CLIENT, CHEF);
+        Staff after = new Staff(carine.person, carine.secret, reopen(carine.person, carine.secret));
+        assertEquals(Set.of(), giveable(after));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> give(after, blaise.person.account, AdminFunction.ASSISTANCE));
+    }
+
     // ---- Helpers ----
+
+    private Staff member(Staff founder, String email, StaffPost post, StaffPost.Level level) {
+        team.invite(founder.person.token, client, founder.adminToken, email, post, level);
+        return staff(signUp(email));
+    }
+    private Set<AdminFunction> giveable(Staff who) { return Set.copyOf(admin.giveable(who.person.token, client, who.adminToken)); }
+    private PersistentAdminService.GrantView give(Staff who, UUID to, AdminFunction function) {
+        return admin.grant(who.person.token, client, who.adminToken, to, function, "NOUVELLE_MISSION");
+    }
+    private PersistentAdminService.GrantView take(Staff who, UUID grant) {
+        return admin.revoke(who.person.token, client, who.adminToken, grant, "FIN_DE_MISSION");
+    }
+    private List<UUID> active(UUID account) {
+        return jdbc.query("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL ORDER BY id",
+                (rs, n) -> UUID.fromString(rs.getString(1)), gate, account.toString());
+    }
 
     private Person signUp(String email) {
         UUID signup = emails.startSignup(email, PASSWORD, client);

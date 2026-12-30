@@ -1,6 +1,7 @@
 package com.waka.identity.files;
 
 import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.FounderShield;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.session.PersistentSessionService;
 import java.time.Duration;
@@ -183,7 +184,8 @@ public final class IdentityVideoService {
                 new Outcome<>(jdbc.query("SELECT v.id,v.created_at,v.duration_ms,v.byte_size,v.width,v.height,"
                         + "(SELECT a.id FROM driver_application a WHERE a.gate_hash=v.gate_hash AND a.account_id=v.account_id AND a.state<>'draft' "
                         + "ORDER BY a.submitted_at DESC,a.id LIMIT 1) AS application_id FROM identity_video v "
-                        + "WHERE v.gate_hash=? AND v.state='received' AND v.current_marker=1 AND v.account_id<>? AND v.content_erased_at IS NULL "
+                        + "WHERE v.gate_hash=? AND v.state='received' AND v.current_marker=1 AND v.content_erased_at IS NULL"
+                        + (context.allows(AdminFunction.HABILITATIONS) ? "" : " AND v.account_id<>?" + FounderShield.outside("v.gate_hash", "v.account_id")) + " "
                         + "AND v.erase_after IS NULL AND EXISTS (SELECT 1 FROM identity_account acc WHERE acc.gate_hash=v.gate_hash "
                         + "AND acc.id=v.account_id AND acc.status='ACTIVE') ORDER BY v.created_at,v.id LIMIT 50",
                         (rs, n) -> {
@@ -191,7 +193,7 @@ public final class IdentityVideoService {
                             return new QueueItem(UUID.fromString(rs.getString("id")), application == null ? "client" : "driver",
                                     application == null ? null : UUID.fromString(application), instant(rs.getObject("created_at", LocalDateTime.class)),
                                     rs.getInt("duration_ms"), rs.getInt("byte_size"), rs.getInt("width"), rs.getInt("height"));
-                        }, gate, context.accountId().toString()), null),
+                        }, context.allows(AdminFunction.HABILITATIONS) ? new Object[] { gate } : new Object[] { gate, context.accountId().toString() }), null),
                 code -> new Outcome<List<QueueItem>>(null, adminRefusal(code)));
         if (outcome.refusal != null) throw new FileException(outcome.refusal);
         return outcome.value;
@@ -200,6 +202,12 @@ public final class IdentityVideoService {
     /** ADMISSION: the identity video of one person whose driver file is examined (the latest current one), or null. */
     public record ForFile(UUID videoId, String state, String reasonCode, boolean contentAvailable) { }
 
+    /** Never the examiner's own; the founder's own is his alone, as his file (16 and 30 December 2026). */
+    private boolean readable(Row row, PersistentAdminService.AdminContext context) {
+        return context.allows(AdminFunction.HABILITATIONS)
+                || !row.account.equals(context.accountId()) && !FounderShield.covers(jdbc, gate, row.account.toString(), context);
+    }
+
     /** ADMISSION: watches a video whose content is still kept, never their own; every viewing is in the audit journal. */
     public Content examinationContent(char[] token, String client, char[] adminToken, UUID videoId) {
         if (videoId == null) throw new FileException(FileException.Code.INVALID_REQUEST);
@@ -207,7 +215,7 @@ public final class IdentityVideoService {
             // Content whose erasure is due (a closed account, the 30 days passed) is no longer shown, even before the sweep.
             var rows = jdbc.query("SELECT id,account_id,state,current_marker,container,content_erased_at FROM identity_video WHERE gate_hash=? AND id=? "
                     + "AND (erase_after IS NULL OR erase_after>?)", IdentityVideoService::row, gate, videoId.toString(), sql(session.serverTime()));
-            if (rows.isEmpty() || rows.getFirst().account.equals(context.accountId()) || rows.getFirst().erased != null) {
+            if (rows.isEmpty() || !readable(rows.getFirst(), context) || rows.getFirst().erased != null) {
                 return new Outcome<Row>(null, FileException.Code.NOT_FOUND);
             }
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -252,7 +260,7 @@ public final class IdentityVideoService {
             }
             var rows = jdbc.query("SELECT id,account_id,state,current_marker,container,content_erased_at FROM identity_video WHERE gate_hash=? AND id=? FOR UPDATE",
                     IdentityVideoService::row, gate, videoId.toString());
-            if (rows.isEmpty() || rows.getFirst().account.equals(context.accountId())) return new Outcome<Decision>(null, FileException.Code.NOT_FOUND);
+            if (rows.isEmpty() || !readable(rows.getFirst(), context)) return new Outcome<Decision>(null, FileException.Code.NOT_FOUND);
             Row row = rows.getFirst();
             if (!"received".equals(row.state) || !row.current || row.erased != null) return new Outcome<Decision>(null, FileException.Code.ALREADY_DECIDED);
             String state = "accept".equals(action) ? "accepted" : "refused";

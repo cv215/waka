@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -72,7 +73,7 @@ String messageFor(Object error) {
     'ALREADY_IN_TEAM' => 'Cette adresse fait déjà partie de l’équipe. Pour changer son rôle, utilise « Changer de poste ».',
     'ALREADY_INVITED' => 'Une invitation attend déjà cette adresse. Annule-la d’abord pour en envoyer une autre.',
     'TOO_MANY_INVITATIONS' => 'Trop d’invitations pour aujourd’hui (20 par personne, 2 par adresse). Réessaie demain.',
-    'POST_NOT_ALLOWED' => 'Ton poste ne te permet pas de donner ou de modifier ce rôle.',
+    'POST_NOT_ALLOWED' => 'Ton poste ne te permet pas de donner, de changer ou de retirer ce rôle ou cet accès.',
     'WRONG_CODE' => 'Code incorrect ou plus valable (3 jours, 5 essais). Vérifie les 6 chiffres envoyés par la personne, '
         'ou envoie-lui un nouveau code.',
     'TOO_MANY_REQUESTS' => 'Trop de codes envoyés aujourd’hui (3 par adresse, 20 par agent). Réessaie demain.',
@@ -83,7 +84,7 @@ String messageFor(Object error) {
     'ALREADY_DECIDED' => 'Cette demande a déjà été décidée par quelqu’un d’autre. Actualise la liste.',
     // Founder, 19 December 2026: an agent whose own account is suspended cannot sign in to the administration either.
     'ACCOUNT_SUSPENDED' => 'Ce compte est suspendu. Seul le fondateur peut lever la suspension.',
-    'SUPER_ADMIN_ONLY' => 'Le rôle de super administrateur ne se donne pas depuis l’administration : il reste au fondateur.',
+    'SUPER_ADMIN_ONLY' => 'Le compte et le rôle du fondateur ne se changent pas ici : ils restent à lui seul.',
     _ => error.status == 400 ? 'Demande refusée : vérifie les informations saisies.' : 'Action refusée (${error.status}).',
   };
 }
@@ -132,6 +133,12 @@ class AgentSession extends ChangeNotifier {
   AdminSession? get admin => _admin;
   bool get canExamine => _admin?.functions.contains('ADMISSION') ?? false;
   bool get canManageGrants => _admin?.functions.contains('HABILITATIONS') ?? false;
+  /// Founder, 30 December 2026, about his deputy: « il peut donner des acces à d'autres et en retirer aussi juste qu'il peut
+  /// pas me toucher ». What the server lets this session give: null until it answered. The founder needs no answer.
+  List<String>? _giveable;
+  List<String> get giveable => _admin == null ? const [] : _giveable ?? const [];
+  /// « Accès des agents »: the founder, and the deputy within his limits. The server checks every call again.
+  bool get canGiveAccesses => canManageGrants || giveable.isNotEmpty;
   bool get canReadAudit => _admin?.functions.contains('AUDIT') ?? false;
   bool get canHandlePrivacy => _admin?.functions.contains('PRIVACY') ?? false;
   bool get canAssist => _admin?.functions.contains('ASSISTANCE') ?? false;
@@ -332,9 +339,11 @@ class AgentSession extends ChangeNotifier {
       }
       _client = client;
       _admin = admin;
+      _giveable = null;
       _trusted = true;
       error = null;
       step = AgentStep.ready;
+      unawaited(readGiveable());
     } on Object {
       // 401: no trusted device (the server has erased the cookie). Network failure: the cookie stays for next time.
       _client = null;
@@ -348,11 +357,28 @@ class AgentSession extends ChangeNotifier {
     }
   }
 
+  /// Asks what this session may give. Only somebody who manages a team is asked about; without an answer the page is not in
+  /// the menu yet, and « Équipe » asks again each time it is read.
+  Future<void> readGiveable() async {
+    final client = _client, admin = _admin;
+    if (client == null || admin == null || canManageGrants || !canManageTeam) return;
+    try {
+      final read = await api.giveable(client, clientRef, admin);
+      if (!identical(admin, _admin)) return;
+      _giveable = read;
+      notifyListeners();
+    } on Object {
+      // Nothing changes on the screen: the next reading of « Équipe » asks again.
+    }
+  }
+
   Future<void> openWithAuthenticator(String code) => _run(() async {
     _requireCode(code);
     try {
+      _giveable = null;
       _admin = await api.openAdmin(_client!, clientRef, code);
       step = AgentStep.ready;
+      unawaited(readGiveable());
       if (rememberDevice && api.remembersDevices) {
         try {
           await api.trustDevice(_client!, clientRef, _admin!);
@@ -478,6 +504,7 @@ class AgentSession extends ChangeNotifier {
     _confirmingAddress = false;
     _client = null;
     _admin = null;
+    _giveable = null;
     enrollment = null;
     rememberDevice = false;
     trustFailed = false;

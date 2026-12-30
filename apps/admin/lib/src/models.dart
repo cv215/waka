@@ -490,8 +490,9 @@ class GrantView {
     return GrantView(uuid(m['grantId']), uuid(m['accountId']), m['function'] as String, instant(m['grantedAt']),
         by as String, optionalReason(m['reasonCode'])!, revokedAt, revokedBy, revokeReason);
   }
+  /// Every open access is there, however many (K105): 200 lines in all, more only when the open ones are more.
   static List<GrantView> parseList(Object? value) {
-    if (value is! List || value.length > 200) throw const ResponseShapeError();
+    if (value is! List || value.length > 2000) throw const ResponseShapeError();
     return List.unmodifiable(value.map(GrantView.parse));
   }
 }

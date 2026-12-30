@@ -22,8 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * 06.09 (K19): dated grants and revocations by a HABILITATIONS holder, and A41 audit reading for an
- * AUDIT holder. Naturally idempotent: an identical active grant or an already revoked grant is
+ * 06.09 (K19): dated grants and revocations by a HABILITATIONS holder or, since 30 December 2026 (K105), the deputy
+ * within his limits, and A41 audit reading for an AUDIT holder. Naturally idempotent: an identical active grant or an already revoked grant is
  * returned unchanged (200) instead of creating a second effect.
  */
 @RestController
@@ -41,6 +41,21 @@ public final class AdminGovernanceController {
             String client = MeRequestReader.client(request);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                     .body(AdminAccessController.invoke(() -> service().grants(token, client, adminToken)));
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    public record Giveable(List<AdminFunction> functions) { }
+
+    /** K105: what this session may give; an empty list for whoever does not manage accesses. */
+    @GetMapping(path = "/api/v1/admin/grants/giveable", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Giveable> giveable(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request);
+        char[] adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(new Giveable(AdminAccessController.invoke(() -> service().giveable(token, client, adminToken))));
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 

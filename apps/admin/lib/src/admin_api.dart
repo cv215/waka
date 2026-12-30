@@ -273,9 +273,17 @@ class AdminApi {
     return value;
   }
 
+  /// K105 (founder, 30 December 2026): the accesses this session may give. Empty for whoever does not manage them.
+  Future<List<String>> giveable(ClientSession session, String clientRef, AdminSession admin) async {
+    final functions = exact(await _json('GET', '/api/v1/admin/grants/giveable', 200,
+        session: session, clientRef: clientRef, admin: admin), {'functions'})['functions'];
+    if (functions is! List || functions.any((f) => !adminFunctions.contains(f) || f == 'HABILITATIONS')) throw const ResponseShapeError();
+    return List<String>.unmodifiable(functions);
+  }
+
   Future<List<GrantView>> grants(ClientSession session, String clientRef, AdminSession admin) async =>
       GrantView.parseList(await _json('GET', '/api/v1/admin/grants', 200,
-          session: session, clientRef: clientRef, admin: admin, maxBytes: 131072));
+          session: session, clientRef: clientRef, admin: admin, maxBytes: 1048576));
 
   /// K19: an identical active grant comes back unchanged (200) instead of a second one (201).
   Future<GrantView> grant(ClientSession session, String clientRef, AdminSession admin, String accountId,

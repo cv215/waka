@@ -324,6 +324,25 @@ class IdentityVideoMySqlVerificationTest {
     }
 
     /** Security review of 7 December (point 4): the session and the quota are checked before the server receives the video. */
+    /** « Il peut pas me toucher » (30 December 2026): the founder's video is watched and decided by him alone. */
+    @Test void theFoundersVideoIsHisAlone() throws Exception {
+        Login founder = login(odilePhone);
+        admin.bootstrapFounder(founder.account, Set.of(AdminFunction.ADMISSION, AdminFunction.HABILITATIONS));
+        char[] founderAdmin = openSession(founder);
+        var his = videos.upload(founder.token, client, UUID.randomUUID(), consent, "video/mp4", VideoSamples.mp4());
+        clock.advance(61);
+        Login paul = login(paulPhone);
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,'ADMISSION',NOW(6),'main','A_LA_MAIN')",
+                gate, UUID.randomUUID().toString(), paul.account.toString());
+        char[] paulAdmin = openSession(paul);
+        assertTrue(videos.queue(paul.token, client, paulAdmin).isEmpty());
+        assertFile(FileException.Code.NOT_FOUND, () -> videos.examinationContent(paul.token, client, paulAdmin, his.videoId()));
+        assertFile(FileException.Code.NOT_FOUND, () -> videos.decide(paul.token, client, paulAdmin, his.videoId(), UUID.randomUUID(), "refuse", "FACE_NOT_VISIBLE"));
+        assertEquals("received", videos.status(founder.token, client).state());
+        assertEquals(List.of(his.videoId()), videos.queue(founder.token, client, founderAdmin).stream().map(IdentityVideoService.QueueItem::videoId).toList());
+        assertEquals("accepted", videos.decide(founder.token, client, founderAdmin, his.videoId(), UUID.randomUUID(), "accept", null).state());
+    }
+
     @Test void theSessionAndTheQuotaAreCheckedBeforeTheVideoIsReceived() throws Exception {
         Login paul = login(paulPhone);
         videos.admit(paul.token, client, UUID.randomUUID());

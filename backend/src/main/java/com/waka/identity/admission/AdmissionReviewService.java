@@ -3,6 +3,7 @@ package com.waka.identity.admission;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.FounderShield;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.session.PersistentSessionService;
 import java.nio.charset.StandardCharsets;
@@ -98,7 +99,11 @@ public final class AdmissionReviewService {
             List<Object> args = new ArrayList<>(List.of(gate));
             String from = "";
             // Founder, 16 December 2026 (« fais moi voir mon propre dossier », « Voir et valider, moi seul »).
-            if (ExaminerLevel.of(jdbc, gate, context) != ExaminerLevel.FOUNDER) { from = " AND account_id<>?"; args.add(context.accountId().toString()); }
+            if (ExaminerLevel.of(jdbc, gate, context) != ExaminerLevel.FOUNDER) {
+                // Nor the founder's, his alone (30 December 2026, « juste qu'il peut pas me toucher »).
+                from = " AND account_id<>?" + FounderShield.outside("driver_application.gate_hash", "driver_application.account_id");
+                args.add(context.accountId().toString());
+            }
             if (after != null) { from += " AND (submitted_at>? OR (submitted_at=? AND id>?))"; args.add(after[0]); args.add(after[0]); args.add(after[1]); }
             var rows = jdbc.query("SELECT id,requested_category,version,submitted_at FROM driver_application WHERE gate_hash=? AND state='submitted'"
                     + from + " ORDER BY submitted_at,id LIMIT " + (DriverWithdrawals.PAGE + 1),
@@ -120,6 +125,7 @@ public final class AdmissionReviewService {
             if (examined == null) return new Out<Detail>(null, AdmissionException.Code.NOT_FOUND);
             var level = ExaminerLevel.of(jdbc, gate, context);
             if (examined.submittedAt() == null && level != ExaminerLevel.FOUNDER) return new Out<Detail>(null, AdmissionException.Code.NOT_FOUND);
+            if (FounderShield.covers(jdbc, gate, examined.candidate().toString(), context)) return new Out<Detail>(null, AdmissionException.Code.NOT_FOUND);
             boolean own = examined.candidate().equals(context.accountId());
             if (own && level != ExaminerLevel.FOUNDER) return new Out<Detail>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
             List<PhotoRef> photos = currentPhotos(applicationId).entrySet().stream()
@@ -198,6 +204,7 @@ public final class AdmissionReviewService {
             var examined = applications.examinedLocked(applicationId, now);
             if (examined == null || examined.submittedAt() == null) return new Out<Decision>(null, AdmissionException.Code.NOT_FOUND);
             var level = ExaminerLevel.of(jdbc, gate, context);
+            if (FounderShield.covers(jdbc, gate, examined.candidate().toString(), context)) return new Out<Decision>(null, AdmissionException.Code.NOT_FOUND);
             boolean own = examined.candidate().equals(context.accountId()), incomplete = false;
             if (own && level != ExaminerLevel.FOUNDER) return new Out<Decision>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
             candidate.set(examined.candidate());

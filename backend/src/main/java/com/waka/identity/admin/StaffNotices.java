@@ -422,7 +422,7 @@ public final class StaffNotices {
         var told = new HashSet<>(jdbc.queryForList("SELECT CONCAT(r.notice_id,'|',r.account_id) FROM staff_notice_recipient r JOIN staff_notice n "
                 + "ON n.gate_hash=r.gate_hash AND n.id=r.notice_id WHERE n.gate_hash=? AND n.kind=? AND n.open_marker=1", String.class, gate, kind.name()));
         for (var one : open.entrySet()) for (Member member : team) {
-            if (told.contains(one.getKey() + "|" + member.account()) || !kind.mayHandle(member, one.getValue())) continue;
+            if (told.contains(one.getKey() + "|" + member.account()) || !kind.tells(member, one.getValue(), team)) continue;
             if (!kind.urgent() && muted.computeIfAbsent(member.account(), this::muted).contains(kind.subject)) continue;
             jdbc.update("INSERT IGNORE INTO staff_notice_recipient (gate_hash,notice_id,account_id,push_state) VALUES (?,?,?,'due')", gate, one.getKey(), member.account());
         }
@@ -438,7 +438,7 @@ public final class StaffNotices {
                 if (jdbc.update("INSERT IGNORE INTO staff_notice (gate_hash,id,kind,subject_ref,open_marker,waiting_since,created_at) VALUES (?,?,?,?,1,?,?)",
                         gate, id, kind.name(), one.waiting.ref(), sql(one.since.isAfter(now) ? now : one.since), sql(now)) == 0) return false;
                 for (Member member : team) {
-                    if (!kind.mayHandle(member, one.waiting)) continue;
+                    if (!kind.tells(member, one.waiting, team)) continue;
                     if (!kind.urgent() && muted.computeIfAbsent(member.account(), this::muted).contains(kind.subject)) continue;
                     jdbc.update("INSERT INTO staff_notice_recipient (gate_hash,notice_id,account_id,push_state) VALUES (?,?,?,'due')", gate, id, member.account());
                 }

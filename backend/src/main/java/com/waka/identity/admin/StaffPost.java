@@ -6,6 +6,8 @@ import java.util.Set;
 /**
  * K42 (founder, 4 December 2026): the posts of the Ouimoon team. A post gives a fixed set of functions; a chief also
  * receives TEAM to recruit members of their own service. Who may give which post is decided here, on the server only.
+ * Founder, 30 December 2026: besides the posts, the deputy gives and takes back accesses one by one, those he holds, to
+ * anyone but the founder and himself (PersistentAdminService.Giver); the posts below keep their own rules.
  */
 public enum StaffPost {
     SUPPLEANT("Administrateur suppléant", EnumSet.of(AdminFunction.ADMISSION, AdminFunction.ASSISTANCE, AdminFunction.PRIVACY,

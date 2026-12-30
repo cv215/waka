@@ -186,10 +186,11 @@ class EmailBudgetMySqlVerificationTest {
         assertEquals(0, count("SELECT COUNT(*) FROM email_budget_raise WHERE gate_hash=?", gate), "a refused raise writes nothing");
         assertEquals(1000, budget.usage().perDay());
 
-        // The chief of marketing (who holds TEAM) and the deputy cannot give it, to another member or to themselves.
+        // The chief of marketing (who holds TEAM) gives nothing. The deputy gives accesses since 30 December 2026, but only
+        // those he holds, and never to himself: this one is not his.
         expect(grant(paul, christian.person.account), 403, "ACTION_NOT_ALLOWED");
-        expect(grant(amina, christian.person.account), 403, "ACTION_NOT_ALLOWED");
-        expect(grant(amina, amina.person.account), 403, "ACTION_NOT_ALLOWED");
+        expect(grant(amina, christian.person.account), 403, "POST_NOT_ALLOWED");
+        expect(grant(amina, amina.person.account), 403, "SELF_GRANT_FORBIDDEN");
         assertEquals(0, count("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND admin_function='EMAIL_BUDGET' AND account_id<>?",
                 gate, founder.person.account.toString()));
 
@@ -212,8 +213,7 @@ class EmailBudgetMySqlVerificationTest {
         assertEquals(5000, budget.usage().perDay());
         expect(grant(paul, christian.person.account), 403, "ACTION_NOT_ALLOWED");
 
-        // Only HABILITATIONS withdraws it: not the deputy, not Paul himself; the founder does.
-        expect(revoke(amina, grantId), 403, "ACTION_NOT_ALLOWED");
+        // Paul does not withdraw it himself. The deputy may (K105, 30 December 2026), without being able to give it back.
         expect(revoke(paul, grantId), 403, "ACTION_NOT_ALLOWED");
         assertEquals(1, count("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND id=? AND revoked_at IS NULL", gate, grantId));
         JsonNode withdrawn = json(expect(revoke(founder, grantId), 200, null));

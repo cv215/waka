@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'account_id.dart';
@@ -12,7 +14,7 @@ import 'statistics_page.dart' show grouped;
 /// What each post opens, in the words shown when choosing it (K42, founder, 4 December 2026).
 const postDetails = {
   'SUPPLEANT': 'Remplace le fondateur au quotidien : dossiers des chauffeurs, assistance, données personnelles, journal, '
-      'équipe. Pas l’argent ni les accès du super administrateur.',
+      'équipe. Donne les accès qu’il a et retire ceux des autres, jamais ceux du fondateur. L’argent n’est pas compris.',
   'EXAMINATEUR': 'Examine les dossiers des chauffeurs et décide qui peut conduire.',
   'SERVICE_CLIENT': 'Traite les signalements et les litiges des courses et des voyages.',
   'FINANCES': 'Suit les paiements, les remboursements et les versements aux chauffeurs.',
@@ -79,6 +81,7 @@ class _TeamPageState extends State<TeamPage> {
 
   Future<void> _refresh() async {
     final team = await s.api.team(s.client!, s.clientRef, s.admin!);
+    if (!s.canGiveAccesses) unawaited(s.readGiveable());
     List<GrantView>? grants;
     if (s.canManageGrants) {
       try {

@@ -30,7 +30,7 @@ const functionDetails = {
   'FINANCE': 'Paiements, remboursements et versements aux chauffeurs.',
   'PRIVACY': 'Demandes d’accès et de suppression des données clients.',
   'AUDIT': 'Actions sensibles en lecture seule.',
-  'HABILITATIONS': 'Donner et retirer les accès des agents. Réservé au fondateur.',
+  'HABILITATIONS': 'Tous les accès, les prix et les interrupteurs. Réservé au fondateur.',
   'TEAM': 'Inviter des personnes et gérer les postes de l’équipe, dans les limites de son propre poste.',
   'STATISTICS': 'Consulter les statistiques globales, sans aucune donnée personnelle.',
   'MEDIA': 'Gérer les images et les visuels de Ouimoon.',
@@ -48,7 +48,8 @@ const functionDetails = {
 /// STATISTICS_RESET (13 December 2026). SUPPORT_MAIL (13 December 2026) is given here too, or by the chief of the customer
 /// service to the members of his service from « Boîte assistance ». Founder, 28 December 2026 (« que je peux donner tout les
 /// accès possible »): STATISTICS, MEDIA, PROMOTIONS and PROMOTION_APPROVAL too, without a post. TEAM alone opens nothing: what
-/// it lets a person manage comes from the post, so it is given with the post, on « Équipe ».
+/// it lets a person manage comes from the post, so it is given with the post, on « Équipe ». K105 (30 December 2026): his
+/// deputy gives those he holds himself, and takes back anybody's but the founder's.
 const grantableFunctions = ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'PRIVACY', 'AUDIT', 'EMAIL_BUDGET', 'CONNECTION_ZONES',
   'STATISTICS_RESET', 'SUPPORT_MAIL', 'STATISTICS', 'MEDIA', 'PROMOTIONS', 'PROMOTION_APPROVAL'];
 
@@ -82,6 +83,8 @@ String shortAccount(String id) => id.substring(0, 8);
 
 /// K19, the super administrator's page: give an agent the accesses he chooses, and remove them. The server refuses a
 /// grant to oneself, never gives the super administrator's own access (SUPER_ADMIN_ONLY) and keeps one manager at least.
+/// Founder, 30 December 2026: his deputy opens it too, for the accesses the deputy holds; the founder's own are not even
+/// listed there, and neither the founder nor another deputy can be touched (the server refuses).
 class GrantsPage extends StatefulWidget {
   const GrantsPage({super.key, required this.session});
   final AgentSession session;
@@ -100,10 +103,24 @@ class _GrantsPageState extends State<GrantsPage> {
   String? _message;
   bool _busy = false, _showRevoked = false;
   AgentSession get s => widget.session;
+  bool get _founder => s.canManageGrants;
+  List<String> get _offered => [for (final f in grantableFunctions) if (_founder || s.giveable.contains(f)) f];
+  TeamMember? _member(String account) => _members?.where((m) => m.accountId == account).firstOrNull;
+  /// The deputy never touches another deputy; nobody touches themselves.
+  bool _reachable(String account) => account != s.client!.accountId && (_founder || _member(account)?.post != 'SUPPLEANT');
+
+  /// Two people give accesses now: each line says who did it.
+  String _by(String? account, String owner) {
+    if (account == null || account == owner || !uuidPattern.hasMatch(account)) return '';
+    if (account == s.client!.accountId) return ' · par toi';
+    final member = _member(account);
+    if (member?.superAdmin ?? false) return ' · par le fondateur';
+    return ' · par ${member?.email ?? 'le compte ${shortAccount(account)}…'}';
+  }
 
   String _name(String account) {
-    if (account == s.client!.accountId) return 'Toi · super administrateur';
-    final member = _members?.where((m) => m.accountId == account).firstOrNull;
+    if (account == s.client!.accountId) return 'Toi · ${_founder ? 'super administrateur' : 'administrateur suppléant'}';
+    final member = _member(account);
     if (member?.email != null) return member!.email!;
     return 'Compte ${shortAccount(account)}…';
   }
@@ -134,6 +151,8 @@ class _GrantsPageState extends State<GrantsPage> {
   }
 
   Future<void> _load() => _run(() async {
+    // The deputy's list follows the accesses he holds now, not those of the moment he signed in.
+    await s.readGiveable();
     final grants = await s.api.grants(s.client!, s.clientRef, s.admin!);
     List<TeamMember>? members;
     if (s.canManageTeam) {
@@ -154,11 +173,11 @@ class _GrantsPageState extends State<GrantsPage> {
       setState(() => _message = 'Colle l’identifiant complet du compte de l’agent (36 caractères avec des tirets).');
       return;
     }
-    if (_chosen.isEmpty) {
+    if (!_offered.any(_chosen.contains)) {
       setState(() => _message = 'Coche au moins un accès à donner.');
       return;
     }
-    final functions = [for (final f in grantableFunctions) if (_chosen.contains(f)) f];
+    final functions = [for (final f in _offered) if (_chosen.contains(f)) f];
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       scrollable: true,
       title: const Text('Donner ces accès ?'),
@@ -218,7 +237,7 @@ class _GrantsPageState extends State<GrantsPage> {
   }
 
   Future<void> _revoke(GrantView grant) async {
-    final reason = await showDialog<String>(context: context, builder: (_) => _ReasonDialog(grant: grant));
+    final reason = await showDialog<String>(context: context, builder: (_) => _ReasonDialog(grant: grant, who: _name(grant.accountId)));
     if (reason == null) return;
     await _run(() async {
       await s.api.revoke(s.client!, s.clientRef, s.admin!, grant.grantId, reason);
@@ -237,14 +256,16 @@ class _GrantsPageState extends State<GrantsPage> {
       people.putIfAbsent(g.accountId, () => []).add(g);
     }
     final order = people.keys.toList()..sort((a, b) => a == own ? -1 : b == own ? 1 : 0);
-    final pickable = [for (final m in _members ?? const <TeamMember>[]) if (!m.you && !m.superAdmin) m];
+    final pickable = [for (final m in _members ?? const <TeamMember>[]) if (!m.superAdmin && _reachable(m.accountId)) m];
     final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
     return ListView(padding: EdgeInsets.all(side), children: [
       Row(children: [
         Expanded(child: Text('Accès des agents', style: Theme.of(context).textTheme.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      Text('Super administrateur uniquement. Date et motif inscrits au journal.',
+      Text(_founder ? 'Page ouverte à toi et à ton administrateur suppléant : il donne les accès qu’il a, et retire ceux des autres. '
+              'Tu es prévenu à chaque fois, et tout est inscrit au journal.'
+          : 'Tu donnes les accès que tu as toi-même, et tu retires ceux des autres. Le fondateur est prévenu, et tout est inscrit au journal.',
           style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 12),
       AdminPanel(children: [AccountIdLine(own, label: 'Ton identifiant')]),
@@ -276,7 +297,7 @@ class _GrantsPageState extends State<GrantsPage> {
         Text('2. Accès nécessaires uniquement', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 8),
         AdminColumns(minWidth: 322, gap: 8, children: [
-          for (final f in grantableFunctions)
+          for (final f in _offered)
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
@@ -296,7 +317,9 @@ class _GrantsPageState extends State<GrantsPage> {
           onChanged: (value) => setState(() => _reason = value ?? _reason),
         ),
         const SizedBox(height: 12),
-        Text('« Équipe » vient avec un poste : donne-le depuis la page Équipe. Le rôle de super administrateur reste à toi seul.',
+        Text('« Équipe » vient avec un poste : donne-le depuis la page Équipe. ${_founder
+                ? 'Le rôle de super administrateur reste à toi seul : ton adjoint ne peut ni te donner ni te retirer un accès.'
+                : 'Les accès du fondateur n’apparaissent pas ici : personne ne peut les changer.'}',
             style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 12),
         FilledButton(onPressed: _busy ? null : _grant, child: const Row(mainAxisSize: MainAxisSize.min, children: [
@@ -325,11 +348,11 @@ class _GrantsPageState extends State<GrantsPage> {
                   Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(functionLabels[grant.function]!, style: Theme.of(context).textTheme.titleSmall),
                     Text(grant.active
-                        ? 'Depuis le ${shortDate(grant.grantedAt)} · ${reasonLabel(grant.reasonCode)}'
-                        : 'Retiré le ${shortDate(grant.revokedAt!)} · ${reasonLabel(grant.revokeReason)}',
+                        ? 'Depuis le ${shortDate(grant.grantedAt)} · ${reasonLabel(grant.reasonCode)}${_by(grant.grantedBy, person)}'
+                        : 'Retiré le ${shortDate(grant.revokedAt!)} · ${reasonLabel(grant.revokeReason)}${_by(grant.revokedBy, person)}',
                         style: Theme.of(context).textTheme.bodySmall),
                   ]),
-                  if (grant.active && grant.accountId != own)
+                  if (grant.active && _reachable(grant.accountId))
                     OutlinedButton.icon(onPressed: _busy ? null : () => _revoke(grant),
                         icon: const Icon(Icons.remove_circle_outline), label: const Text('Retirer')),
                 ],
@@ -341,8 +364,9 @@ class _GrantsPageState extends State<GrantsPage> {
 }
 
 class _ReasonDialog extends StatefulWidget {
-  const _ReasonDialog({required this.grant});
+  const _ReasonDialog({required this.grant, required this.who});
   final GrantView grant;
+  final String who;
   @override
   State<_ReasonDialog> createState() => _ReasonDialogState();
 }
@@ -355,8 +379,7 @@ class _ReasonDialogState extends State<_ReasonDialog> {
     scrollable: true,
     title: const Text('Retirer cet accès ?'),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('« ${functionLabels[widget.grant.function]} » pour l’agent ${shortAccount(widget.grant.accountId)}…. '
-          'Il le perd tout de suite.'),
+      Text('« ${functionLabels[widget.grant.function]} »\n${widget.who}\nCet accès se ferme tout de suite.'),
       const SizedBox(height: 12),
       DropdownButtonFormField<String>(
         isExpanded: true,

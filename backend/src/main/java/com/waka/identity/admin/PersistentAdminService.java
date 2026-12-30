@@ -60,6 +60,10 @@ public final class PersistentAdminService {
     static final String SUPER_ADMIN_ALL = "SUPER_ADMIN_ALL";
     /** Prefix of the reason of every grant that comes from a post, so leaving the post removes exactly those. */
     static final String POST_REASON = "POST_";
+    /** The reasons of the accesses that end with a post or with a place in the team. */
+    private static final String TEAM_REASON = "TEAM_";
+    /** The accesses shown on the page; the closed ones give way to the open ones, {@code CLOSED} of them at least stay. */
+    private static final int SHOWN = 200, CLOSED = 20;
     static final int WRONG_CODES_PER_HOUR = 30, WRONG_CODES_PER_DAY = 60;
     private final PersistentSessionService sessions;
     private final JdbcTemplate jdbc;
@@ -680,12 +684,64 @@ public final class PersistentAdminService {
             String objectType, String objectRef, String reasonCode, String outcome) { }
     private static final String REASON = "[A-Z][A-Z0-9_]{2,47}";
 
-    /** All grants, active and revoked, newest first; HABILITATIONS only. */
+    /**
+     * Who gives and takes back accesses. Founder, 30 December 2026, about his deputy: « il peut donner des acces à d'autres
+     * et en retirer aussi juste qu'il peut pas me toucher ». The deputy is recognised by the post the server sealed, and by
+     * TEAM: the founder ends this right by taking « Équipe » back, or by changing the post.
+     */
+    private enum Giver { FOUNDER, DEPUTY, NOBODY }
+    private Giver giver(AdminContext context) {
+        if (context.allows(AdminFunction.HABILITATIONS)) return Giver.FOUNDER;
+        if (!context.allows(AdminFunction.TEAM)) return Giver.NOBODY;
+        return deputy(context.accountId().toString(), true) ? Giver.DEPUTY : Giver.NOBODY;
+    }
+    /** {@code lock}: the one who acts keeps his post until the end; the other is only read, so two deputies never wait for each other. */
+    private boolean deputy(String account, boolean lock) {
+        var posts = jdbc.queryForList("SELECT post FROM admin_staff_post WHERE gate_hash=? AND account_id=?" + (lock ? " FOR UPDATE" : ""),
+                String.class, gate, account);
+        return !posts.isEmpty() && StaffPost.parse(posts.getFirst()) == StaffPost.SUPPLEANT
+                && MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.POST, account);
+    }
+    /** The founder gives every access but his own; the deputy those he holds, and « Équipe » only with a post. */
+    private static List<AdminFunction> giveable(Giver giver, AdminContext context) {
+        return switch (giver) {
+            case NOBODY -> List.of();
+            case FOUNDER -> java.util.Arrays.stream(AdminFunction.values()).filter(one -> one != AdminFunction.HABILITATIONS).toList();
+            case DEPUTY -> context.functions().stream().filter(one -> one != AdminFunction.HABILITATIONS && one != AdminFunction.TEAM).toList();
+        };
+    }
+    /** What the deputy never touches: the founder, then another deputy. Null when he may act; the founder may always. */
+    private AdminException.Code outOfReach(Giver giver, UUID account) {
+        if (giver == Giver.FOUNDER) return null;
+        if (FounderShield.holds(jdbc, gate, account.toString())) return AdminException.Code.SUPER_ADMIN_ONLY;
+        return deputy(account.toString(), false) ? AdminException.Code.POST_NOT_ALLOWED : null;
+    }
+
+    /** The accesses this session may give: none for whoever does not manage them (the page is then not offered). */
+    public List<AdminFunction> giveable(char[] token, String client, char[] adminToken) {
+        return unwrap(withAdmin(token, client, adminToken, null,
+                (session, context) -> new Outcome<>(giveable(giver(context), context), null),
+                code -> new Outcome<List<AdminFunction>>(null, code)));
+    }
+
+    /**
+     * Every open access, newest first, then those closed last ({@value #SHOWN} lines in all, unless the open ones are more); for the founder, and for the deputy without the
+     * founder's own. Independent review, 30 December 2026: an open access never leaves this list, or nobody would think of closing it.
+     */
     public List<GrantView> grants(char[] token, String client, char[] adminToken) {
-        return unwrap(withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS,
-                (session, context) -> new Outcome<>(jdbc.query("SELECT * FROM admin_grant WHERE gate_hash=? ORDER BY granted_at DESC,id LIMIT 200",
-                        (rs, n) -> grantView(rs, false), gate), null),
-                code -> new Outcome<List<GrantView>>(null, code)));
+        return unwrap(withAdmin(token, client, adminToken, null, (session, context) -> {
+            Giver giver = giver(context);
+            if (giver == Giver.NOBODY) return new Outcome<List<GrantView>>(null, AdminException.Code.NOT_AUTHORIZED);
+            String others = giver == Giver.FOUNDER ? "" : " AND account_id NOT IN (SELECT account_id FROM admin_grant WHERE gate_hash=? "
+                    + "AND admin_function='HABILITATIONS' AND revoked_at IS NULL)";
+            Object[] whose = giver == Giver.FOUNDER ? new Object[] { gate } : new Object[] { gate, gate };
+            var all = new java.util.ArrayList<GrantView>();
+            String read = "SELECT * FROM admin_grant WHERE gate_hash=?" + others;
+            all.addAll(jdbc.query(read + " AND revoked_at IS NULL ORDER BY granted_at DESC,id", (rs, n) -> grantView(rs, false), whose));
+            all.addAll(jdbc.query(read + " AND revoked_at IS NOT NULL ORDER BY revoked_at DESC,id LIMIT " + Math.max(CLOSED, SHOWN - all.size()),
+                    (rs, n) -> grantView(rs, false), whose));
+            return new Outcome<>(List.copyOf(all), null);
+        }, code -> new Outcome<List<GrantView>>(null, code)));
     }
 
     /**
@@ -693,15 +749,21 @@ public final class PersistentAdminService {
      * active grant is returned as is, so a repeated command has a single effect. Audited.
      * HABILITATIONS itself is never granted here: it makes the super administrator, who alone gives and removes the
      * other accesses. It comes only from the founder's one-time bootstrap (local maintenance), so a simple agent, or a
-     * stolen administrative session, can never create another super administrator.
+     * stolen administrative session, can never create another super administrator. The deputy gives only what he holds, to
+     * anyone but the founder, another deputy and himself (see {@link Giver}).
      */
     public GrantView grant(char[] token, String client, char[] adminToken, UUID accountId, AdminFunction function, String reasonCode) {
         if (accountId == null || function == null || reasonCode == null || !reasonCode.matches(REASON)) throw invalid();
         // K42: these reasons mark grants that a post change or the super administrator sync manages; never typed by hand.
         if (reasonCode.startsWith(POST_REASON) || reasonCode.equals(SUPER_ADMIN_ALL)) throw invalid();
-        return unwrap(withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        return unwrap(withAdmin(token, client, adminToken, null, (session, context) -> {
+            Giver giver = giver(context);
+            if (giver == Giver.NOBODY) return new Outcome<GrantView>(null, AdminException.Code.NOT_AUTHORIZED);
             if (function == AdminFunction.HABILITATIONS) return new Outcome<GrantView>(null, AdminException.Code.SUPER_ADMIN_ONLY);
             if (context.accountId().equals(accountId)) return new Outcome<GrantView>(null, AdminException.Code.SELF_GRANT_FORBIDDEN);
+            var refusal = outOfReach(giver, accountId);
+            if (refusal != null) return new Outcome<GrantView>(null, refusal);
+            if (!giveable(giver, context).contains(function)) return new Outcome<GrantView>(null, AdminException.Code.POST_NOT_ALLOWED);
             if (!"ACTIVE".equals(accountStatus(accountId))) return new Outcome<GrantView>(null, AdminException.Code.NOT_FOUND);
             var existing = jdbc.query("SELECT * FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function=? AND revoked_at IS NULL FOR UPDATE",
                     (rs, n) -> grantView(rs, true), gate, accountId.toString(), function.name());
@@ -711,7 +773,7 @@ public final class PersistentAdminService {
             UUID id = UUID.randomUUID();
             Instant now = session.serverTime();
             insertGrant(id.toString(), accountId.toString(), function, context.accountId().toString(), reasonCode, now);
-            audit(now, "ADMIN_GRANT", context, id, reasonCode);
+            audit(now, "ADMIN_GRANT", context, giver, id, reasonCode);
             return new Outcome<>(new GrantView(id, accountId, function, now, context.accountId().toString(), reasonCode,
                     null, null, null, false), null);
         }, code -> new Outcome<GrantView>(null, code)));
@@ -719,16 +781,23 @@ public final class PersistentAdminService {
 
     /**
      * Revokes another person's grant, dated and reasoned. Never one's own, and never the last active
-     * HABILITATIONS grant (recovery would otherwise need maintenance). Repeating it changes nothing. Audited.
+     * HABILITATIONS grant (recovery would otherwise need maintenance). Repeating it changes nothing. Audited. The deputy
+     * takes back any access of anyone but the founder, another deputy and himself.
      */
     public GrantView revoke(char[] token, String client, char[] adminToken, UUID grantId, String reasonCode) {
         if (grantId == null || reasonCode == null || !reasonCode.matches(REASON)) throw invalid();
-        return unwrap(withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        // Written by the server itself when a post ends: typed by hand, the founder would not be told of it.
+        if (reasonCode.startsWith(TEAM_REASON) || reasonCode.startsWith(POST_REASON) || reasonCode.equals(SUPER_ADMIN_ALL)) throw invalid();
+        return unwrap(withAdmin(token, client, adminToken, null, (session, context) -> {
+            Giver giver = giver(context);
+            if (giver == Giver.NOBODY) return new Outcome<GrantView>(null, AdminException.Code.NOT_AUTHORIZED);
             var rows = jdbc.query("SELECT * FROM admin_grant WHERE gate_hash=? AND id=? FOR UPDATE",
                     (rs, n) -> grantView(rs, true), gate, grantId.toString());
             if (rows.isEmpty()) return new Outcome<GrantView>(null, AdminException.Code.NOT_FOUND);
             GrantView grant = rows.getFirst();
             if (grant.accountId().equals(context.accountId())) return new Outcome<GrantView>(null, AdminException.Code.SELF_GRANT_FORBIDDEN);
+            var refusal = outOfReach(giver, grant.accountId());
+            if (refusal != null) return new Outcome<GrantView>(null, refusal);
             if (grant.revokedAt() != null) return new Outcome<>(grant, null);
             if (grant.function() == AdminFunction.HABILITATIONS) {
                 Integer holders = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND admin_function='HABILITATIONS' AND revoked_at IS NULL",
@@ -737,7 +806,7 @@ public final class PersistentAdminService {
             }
             Instant now = session.serverTime();
             endGrant(grantId.toString(), context.accountId().toString(), reasonCode, now);
-            audit(now, "ADMIN_REVOKE", context, grantId, reasonCode);
+            audit(now, "ADMIN_REVOKE", context, giver, grantId, reasonCode);
             if (grant.function() == AdminFunction.SUPPORT_MAIL) {
                 revokeSupportMailGivenBy(grant.accountId().toString(), context.accountId().toString(), "GRANTOR_LOST_ACCESS", now,
                         context.adminSessionId().toString());
@@ -784,9 +853,9 @@ public final class PersistentAdminService {
         }, code -> new Outcome<List<AuditView>>(null, code)));
     }
 
-    private void audit(Instant now, String event, AdminContext context, UUID grantId, String reasonCode) {
+    private void audit(Instant now, String event, AdminContext context, Giver giver, UUID grantId, String reasonCode) {
         jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
-                sql(now), event, context.accountId().toString(), "HABILITATIONS", "admin_grant", grantId.toString(), reasonCode,
+                sql(now), event, context.accountId().toString(), giver == Giver.FOUNDER ? "HABILITATIONS" : "TEAM", "admin_grant", grantId.toString(), reasonCode,
                 "APPLIED", context.adminSessionId().toString());
     }
     private static GrantView grantView(ResultSet rs, boolean replay) throws SQLException {

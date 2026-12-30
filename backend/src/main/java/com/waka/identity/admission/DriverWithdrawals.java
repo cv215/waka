@@ -2,6 +2,7 @@ package com.waka.identity.admission;
 
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.FounderShield;
 import com.waka.identity.admin.PersistentAdminService;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -90,6 +91,7 @@ public final class DriverWithdrawals {
             if (files.isEmpty()) return new Out<Withdrawal>(null, AdmissionException.Code.NOT_FOUND);
             String driver = (String) files.getFirst()[0];
             if (driver.equals(agent)) return new Out<Withdrawal>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
+            if (FounderShield.covers(jdbc, gate, driver, context)) return new Out<Withdrawal>(null, AdmissionException.Code.NOT_FOUND);
             if (!"approved".equals(files.getFirst()[1]) || (files.getFirst()[2] == null && files.getFirst()[3] == null)) {
                 return new Out<Withdrawal>(null, AdmissionException.Code.NOT_APPROVED);
             }
@@ -121,9 +123,11 @@ public final class DriverWithdrawals {
             String agent = context.accountId().toString();
             boolean decider = decider(context);
             List<Withdrawal> all = new ArrayList<>();
-            for (String id : jdbc.query("SELECT id FROM driver_withdrawal WHERE gate_hash=? AND state='pending' ORDER BY requested_at,id LIMIT 200",
+            // K105: a request about the founder is for him alone, also when it was asked before he held that right.
+            String others = context.allows(AdminFunction.HABILITATIONS) ? "" : FounderShield.outside("driver_withdrawal.gate_hash", "driver_withdrawal.driver_account_id");
+            for (String id : jdbc.query("SELECT id FROM driver_withdrawal WHERE gate_hash=? AND state='pending'" + others + " ORDER BY requested_at,id LIMIT 200",
                     (rs, n) -> rs.getString(1), gate)) all.add(view(load(id), agent, decider, session.serverTime(), false));
-            for (String id : jdbc.query("SELECT id FROM driver_withdrawal WHERE gate_hash=? AND state<>'pending' ORDER BY decided_at DESC,id LIMIT 20",
+            for (String id : jdbc.query("SELECT id FROM driver_withdrawal WHERE gate_hash=? AND state<>'pending'" + others + " ORDER BY decided_at DESC,id LIMIT 20",
                     (rs, n) -> rs.getString(1), gate)) all.add(view(load(id), agent, decider, session.serverTime(), false));
             return new Out<>(List.copyOf(all), null);
         }, DriverWithdrawals::refusedByAdmin));
@@ -151,6 +155,10 @@ public final class DriverWithdrawals {
             String agent = context.accountId().toString();
             Request request = lockedRequest(withdrawalId.toString());
             if (request == null) return new Out<Withdrawal>(null, AdmissionException.Code.NOT_FOUND);
+            if (FounderShield.covers(jdbc, gate, request.driver, context)) {
+                denied(session.serverTime(), context, request.id, "FOUNDER_PROTECTED");
+                return new Out<Withdrawal>(null, AdmissionException.Code.NOT_FOUND);
+            }
             if (agent.equals(request.requester) || agent.equals(request.driver)) {
                 denied(session.serverTime(), context, request.id, "CONFLICT_OF_INTEREST");
                 return new Out<Withdrawal>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
@@ -196,7 +204,8 @@ public final class DriverWithdrawals {
             List<Object> args = new ArrayList<>(List.of(gate, context.accountId().toString()));
             StringBuilder sql = new StringBuilder("SELECT a.id,a.account_id,a.requested_category,a.submitted_at,"
                     + "EXISTS (SELECT 1 FROM driver_withdrawal w WHERE w.gate_hash=a.gate_hash AND w.driver_account_id=a.account_id AND w.pending_marker=1) "
-                    + "FROM driver_application a WHERE a.gate_hash=? AND a.state='approved' AND (a.open_marker=1 OR a.serving_marker=1) AND a.account_id<>?");
+                    + "FROM driver_application a WHERE a.gate_hash=? AND a.state='approved' AND (a.open_marker=1 OR a.serving_marker=1) AND a.account_id<>?"
+                    + (context.allows(AdminFunction.HABILITATIONS) ? "" : FounderShield.outside("a.gate_hash", "a.account_id")));
             if (account != null) { sql.append(" AND a.account_id=?"); args.add(account.toString()); }
             if (after != null) { sql.append(" AND (a.submitted_at>? OR (a.submitted_at=? AND a.id>?))"); args.add(after[0]); args.add(after[0]); args.add(after[1]); }
             sql.append(" ORDER BY a.submitted_at,a.id LIMIT ").append(PAGE + 1);

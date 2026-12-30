@@ -79,7 +79,7 @@ Future<void> showMyIdentity(BuildContext context, AgentSession session) {
         const SizedBox(height: 12),
         Text(session.canManageGrants
             ? 'Tu es le super administrateur. Les identifiants de tes membres sont dans Équipe, sur chaque personne.'
-            : 'Si le fondateur te le demande pour te donner un accès, copie-le et envoie-le-lui. Ce n’est pas un mot de passe : '
+            : 'Si le fondateur ou son adjoint te le demande pour te donner un accès, copie-le et envoie-le-lui. Ce n’est pas un mot de passe : '
                 'il ne permet pas d’entrer dans ton compte.'),
       ],
     )),

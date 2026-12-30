@@ -2,6 +2,7 @@ package com.waka.identity.admission;
 
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.FounderShield;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.profile.PersistentProfileService;
 import com.waka.identity.session.PersistentSessionService;
@@ -134,7 +135,10 @@ public final class DriverPieces {
             LocalDate today = LocalDate.ofInstant(now, PersistentDriverApplicationService.CAMEROON);
             String reader = context.accountId().toString(), from = "";
             List<Object> args = new ArrayList<>(List.of(gate));
-            if (ExaminerLevel.of(jdbc, gate, context) != ExaminerLevel.FOUNDER) { from = " AND r.account_id<>?"; args.add(reader); }
+            if (ExaminerLevel.of(jdbc, gate, context) != ExaminerLevel.FOUNDER) {
+                from = " AND r.account_id<>?" + FounderShield.outside("r.gate_hash", "r.account_id"); // the founder's are his alone
+                args.add(reader);
+            }
             if (after != null) { from += " AND (r.sent_at>? OR (r.sent_at=? AND r.id>?))"; args.add(after[0]); args.add(after[0]); args.add(after[1]); }
             record Waiting(UUID id, UUID account, UUID application, String category, String code, UUID document, UUID photo, LocalDate validUntil, Instant at) { }
             var rows = jdbc.query("SELECT r.id,r.account_id,r.application_id,a.requested_category,r.piece_code,r.document_id,r.photo_id,d.valid_until,r.sent_at "
@@ -176,6 +180,7 @@ public final class DriverPieces {
             if (replay != null) return replay;
             Row found = piece(id, "");
             if (found == null) return refused(AdmissionException.Code.NOT_FOUND);
+            if (FounderShield.covers(jdbc, gate, found.account.toString(), context)) return refused(AdmissionException.Code.NOT_FOUND);
             boolean own = found.account.equals(context.accountId());
             if (own && ExaminerLevel.of(jdbc, gate, context) != ExaminerLevel.FOUNDER) {
                 denied(now, context, id);

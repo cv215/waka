@@ -69,6 +69,19 @@ class AdminGovernanceControllerTest {
         mvc.perform(grantBody("ADMISSION", "STAFFING")).andExpect(status().isOk());
     }
 
+    /** K105 (30 December 2026): the administration asks what this session may give before it offers the page. */
+    @Test void whatASessionMayGiveIsReadWithBothProofs() throws Exception {
+        var service = mock(PersistentAdminService.class);
+        when(service.giveable(any(), eq(client), any())).thenReturn(List.of(AdminFunction.ADMISSION, AdminFunction.FINANCE)).thenReturn(List.of());
+        MockMvc mvc = mvc(service);
+        mvc.perform(withClient(get("/api/v1/admin/grants/giveable"))).andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+        mvc.perform(admin(get("/api/v1/admin/grants/giveable"))).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().json("{\"functions\":[\"ADMISSION\",\"FINANCE\"]}", org.springframework.test.json.JsonCompareMode.STRICT));
+        mvc.perform(admin(get("/api/v1/admin/grants/giveable"))).andExpect(status().isOk()).andExpect(jsonPath("$.functions.length()").value(0));
+    }
+
     @Test void auditPassesOnlyValidatedFilters() throws Exception {
         var service = mock(PersistentAdminService.class);
         when(service.audit(any(), eq(client), any(), eq("admin_grant"), eq(grantId.toString()), eq(42L), eq(10)))

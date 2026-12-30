@@ -17,6 +17,8 @@ package com.waka.identity.admin;
  * service who holds it gives it to the members of that service only; nobody else hands it on.
  * Founder, 16 December 2026 (« moi ou le chef des finance ou l'admin adjoint »): PROMOTION_APPROVAL, « Accord des offres »,
  * accepts or refuses a launch offer created by someone else, before it starts. Carried by the deputy and the chief of finances.
+ * Founder, 30 December 2026 (K105): wherever a line above says « by the super administrator only », the deputy may also take the
+ * access back from somebody, and give it when he holds it himself; never HABILITATIONS (PersistentAdminService.Giver).
  */
 public enum AdminFunction { ADMISSION, ASSISTANCE, FINANCE, AUDIT, HABILITATIONS, PRIVACY, TEAM, STATISTICS, MEDIA, PROMOTIONS,
     EMAIL_BUDGET, CONNECTION_ZONES, STATISTICS_RESET, SUPPORT_MAIL, PROMOTION_APPROVAL }

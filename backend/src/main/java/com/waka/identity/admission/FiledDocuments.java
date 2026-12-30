@@ -1,6 +1,7 @@
 package com.waka.identity.admission;
 
 import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.FounderShield;
 import com.waka.identity.admin.CameroonCities;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.profile.PersistentProfileService;
@@ -84,7 +85,7 @@ public final class FiledDocuments {
     }
     private static final String DRIVER = "EXISTS (SELECT 1 FROM driver_application f WHERE f.gate_hash=a.gate_hash AND f.account_id=a.id AND f.state<>'draft')";
     /** The papers of a file still being filled in are not sent: only a video examined apart shows before it. */
-    private static final String FILED = " AND (s.kind='video' OR " + DRIVER + ")", NOT_OWN = " AND a.id<>:agent";
+    private static final String FILED = " AND (s.kind='video' OR " + DRIVER + ")", NOT_OWN = " AND a.id<>:agent" + FounderShield.outside("a.gate_hash", "a.id");
 
     private final PersistentAdminService admin;
     private final PersistentDriverApplicationService applications;
@@ -203,7 +204,7 @@ public final class FiledDocuments {
             if (person != null) {
                 Integer readable = jdbc.queryForObject("SELECT COUNT(*) FROM identity_account WHERE gate_hash=? AND id=? AND status IN ('ACTIVE','DISABLED')",
                         Integer.class, gate, person);
-                if (readable == null || readable == 0 || (!founder && person.equals(agent))) return new Out<Allowed>(null, AdmissionException.Code.NOT_FOUND);
+                if (readable == null || readable == 0 || (!founder && (person.equals(agent) || FounderShield.covers(jdbc, gate, person, context)))) return new Out<Allowed>(null, AdmissionException.Code.NOT_FOUND);
                 if (!founder && !DailyReadings.counted(jdbc, gate, agent, "papers", person, DAILY_PEOPLE, session.serverTime())) return new Out<Allowed>(null, AdmissionException.Code.TOO_MANY_REQUESTS);
             }
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",

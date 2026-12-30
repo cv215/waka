@@ -276,14 +276,14 @@ class StaffNoticesMySqlVerificationTest {
         for (Staff other : List.of(deputy, finances, marketing)) assertEquals(Map.of(), withoutTeam(told(other)), "nor told that it was accepted");
     }
 
-    /** « Jamais son propre dossier, sa propre course, son propre argent »; the founder alone examines his own file. */
+    /** « Jamais son propre dossier, sa propre course, son propre argent »; the founder alone is told of his own file and examines it (K105). */
     @Test void nobodyIsToldAboutWhatConcernsHimself() {
         Staff founder = staff(signUp(FOUNDER));
         Staff examiner = member(founder, PAUL, StaffPost.EXAMINATEUR, CHEF), assistance = member(founder, AMINA, StaffPost.SERVICE_CLIENT, MEMBRE);
         Staff finances = member(founder, BRUNO, StaffPost.FINANCES, CHEF);
         UUID paul = examiner.person.account, amina = assistance.person.account, bruno = finances.person.account, boss = founder.person.account;
         UUID driver = signUp(IRENE).account;
-        UUID hisFile = file(paul, "submitted"), bossFile = file(boss, "submitted");
+        UUID hisFile = file(paul, "submitted"), bossFile = file(boss, "submitted"), otherFile = file(signUp(CARINE).account, "submitted");
         UUID seat = seat(voyage(driver, now().plus(Duration.ofDays(2)), 0), amina, "confirmed");
         UUID danger = incident(seat, amina, driver, "safety", "open");
         UUID otherSeat = seat(voyage(amina, now().plus(Duration.ofDays(2)), 0), driver, "confirmed");
@@ -292,13 +292,13 @@ class StaffNoticesMySqlVerificationTest {
         UUID removal = removal(driver, paul);
         notices.run(now());
         assertFalse(told(examiner).containsKey("DRIVER_REMOVAL"), "he asked for it");
-        assertEquals(Map.of("DRIVER_FILE", 1), withoutTeam(told(examiner)), "the founder's file, not his own");
+        assertEquals(Map.of("DRIVER_FILE", 1), withoutTeam(told(examiner)), "somebody else's file: neither his own nor the founder's");
         assertEquals(Map.of(), told(assistance), "neither as a client nor as a driver");
         assertEquals(Map.of(), withoutTeam(told(finances)), "not his own payment");
-        assertEquals(2, told(founder).get("DRIVER_FILE"), "the founder examines his own file too");
+        assertEquals(3, told(founder).get("DRIVER_FILE"), "the founder examines his own file too");
         assertEquals(1, told(founder).get("DANGER"));
         assertEquals(1, told(founder).get("PAYMENT_CASE"));
-        assertEquals(Set.of(hisFile.toString(), bossFile.toString(), danger.toString(), asDriver.toString(), removal.toString()),
+        assertEquals(Set.of(hisFile.toString(), bossFile.toString(), otherFile.toString(), danger.toString(), asDriver.toString(), removal.toString()),
                 new TreeSet<>(jdbc.queryForList("SELECT subject_ref FROM staff_notice WHERE gate_hash=? AND kind IN ('DRIVER_FILE','DANGER','REPORT','DRIVER_REMOVAL')", String.class, gate)));
         // The author of an offer is never asked to accept it, even with the right to accept the others'.
         admin.grant(founder.person.token, client, founder.adminToken, bruno, AdminFunction.PROMOTIONS, "NOUVELLE_MISSION");
@@ -454,7 +454,7 @@ class StaffNoticesMySqlVerificationTest {
         notices.run(now());
         phone(founder, "a"); phone(examiner, "b");
         phones.sent.clear();
-        assertEquals(15, settings(founder).subjects().size(), "the maps allowance since 19 December 2026");
+        assertEquals(16, settings(founder).subjects().size(), "the maps allowance since 19 December 2026, the accesses since the 30th");
         assertEquals(List.of("files", "pieces"), settings(examiner).subjects().stream().map(StaffNotices.SubjectView::code).toList());
         assertAdmin(AdminException.Code.NOT_FOUND, () -> choose(examiner, "refunds", false), "not his work");
         for (String wrong : new String[] { "argent", "FILES", "", "files;" }) assertAdmin(AdminException.Code.INVALID_REQUEST, () -> choose(examiner, wrong, false), wrong);
@@ -724,6 +724,77 @@ class StaffNoticesMySqlVerificationTest {
         assertEquals(3, count("staff_notice_recipient WHERE push_state='sent' AND 1=1"));
     }
 
+    /**
+     * K105, independent review of 30 December 2026: an access opens documents or money, so the founder learns at once of every
+     * one that somebody else gave or took back; never of his own, nor of those of an accepted invitation (told as an arrival).
+     * Second review, the same day: another post, or somebody taken out of the team, moves accesses too, so he learns of it once.
+     */
+    @Test void theFounderAloneIsToldOfEveryAccessSomebodyElseGaveOrTookBack() {
+        Staff founder = staff(signUp(FOUNDER));
+        Staff deputy = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF), paul = member(founder, PAUL, StaffPost.SERVICE_CLIENT, CHEF);
+        phone(founder, "a"); phone(deputy, "b");
+        UUID paulId = paul.person.account;
+        admin.grant(founder.person.token, client, founder.adminToken, paulId, AdminFunction.STATISTICS, "NOUVELLE_MISSION");
+        notices.run(now());
+        assertNull(told(founder).get("ACCESS_CHANGED"), "his own decision, and those that came with a post, are not news to him");
+        UUID given = admin.grant(deputy.person.token, client, deputy.adminToken, paulId, AdminFunction.PRIVACY, "NOUVELLE_MISSION").grantId();
+        notices.run(now());
+        assertEquals(1, told(founder).get("ACCESS_CHANGED"));
+        var line = listed(founder).stream().filter(one -> one.kind().equals("ACCESS_CHANGED")).findFirst().orElseThrow();
+        assertEquals("grants", line.section());
+        assertEquals("Un accès ou un poste a été changé par quelqu’un d’autre que toi", line.text());
+        clock.advance(60);
+        admin.revoke(deputy.person.token, client, deputy.adminToken, given, "FIN_DE_MISSION");
+        notices.run(now());
+        notices.run(now());
+        assertEquals(2, told(founder).get("ACCESS_CHANGED"), "given, then taken back: two things, each told once");
+        // Another post, then out of the team: one line each, whatever the number of accesses; what the founder does himself, none.
+        Staff amina = member(founder, AMINA, StaffPost.SERVICE_CLIENT, MEMBRE);
+        admin.grant(founder.person.token, client, founder.adminToken, amina.person.account, AdminFunction.FINANCE, "NOUVELLE_MISSION");
+        team.changePost(founder.person.token, client, founder.adminToken, amina.person.account, StaffPost.MARKETING, MEMBRE);
+        clock.advance(60);
+        notices.run(now());
+        assertEquals(2, told(founder).get("ACCESS_CHANGED"), "his own decisions");
+        team.changePost(deputy.person.token, client, deputy.adminToken, amina.person.account, StaffPost.SERVICE_CLIENT, MEMBRE);
+        clock.advance(60);
+        notices.run(now());
+        assertEquals(3, told(founder).get("ACCESS_CHANGED"), "another post");
+        team.remove(deputy.person.token, client, deputy.adminToken, amina.person.account);
+        clock.advance(60);
+        notices.run(now());
+        notices.run(now());
+        assertEquals(4, told(founder).get("ACCESS_CHANGED"), "out of the team, with the access the founder had given by hand");
+        assertNull(told(deputy).get("ACCESS_CHANGED"));
+        assertNull(told(paul).get("ACCESS_CHANGED"));
+        // A choice of its own: turning off the arrivals never turns these off.
+        choose(founder, "team", false);
+        admin.grant(deputy.person.token, client, deputy.adminToken, paulId, AdminFunction.PRIVACY, "NOUVELLE_MISSION");
+        clock.advance(60);
+        notices.run(now());
+        assertEquals(5, told(founder).get("ACCESS_CHANGED"));
+    }
+
+    /** « Il peut pas me toucher »: the founder's own driver file waits for him alone, so nobody else is called for it. */
+    @Test void theFoundersOwnDriverFileIsToldToHimAlone() {
+        Staff founder = staff(signUp(FOUNDER));
+        Staff deputy = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF), examiner = member(founder, PAUL, StaffPost.EXAMINATEUR, MEMBRE);
+        UUID driver = founder.person.account;
+        file(driver, "submitted");
+        notices.run(now());
+        assertEquals(1, told(founder).get("DRIVER_FILE"));
+        for (Staff other : List.of(deputy, examiner)) assertNull(told(other).get("DRIVER_FILE"));
+        // Later, his video and his car: the same.
+        jdbc.update("DELETE FROM driver_application WHERE gate_hash=? AND account_id=?", gate, driver.toString());
+        file(driver, "approved");
+        video(driver);
+        condition(driver);
+        notices.run(now());
+        for (String kind : List.of("IDENTITY_VIDEO", "VEHICLE_CONDITION")) {
+            assertEquals(1, told(founder).get(kind), kind);
+            for (Staff other : List.of(deputy, examiner)) assertNull(told(other).get(kind), kind);
+        }
+    }
+
     /** Nothing that names somebody, on a locked phone as in the new tables; and the person's closing takes their lines away. */
     @Test void noTextAndNoTableNamesAnybody() {
         Staff founder = staff(signUp(FOUNDER));
@@ -738,7 +809,7 @@ class StaffNoticesMySqlVerificationTest {
         }
         for (StaffNoticeKind kind : StaffNoticeKind.values()) for (int n : new int[] { 1, 12 }) {
             new PushSender.Message(kind.title(n), n + " " + kind.brief(n), StaffNotices.ORDINARY, Map.of("section", kind.section), null, 60, false);
-            assertTrue(Set.of("applications", "assistance", "supportMail", "finance", "promotions", "privacy", "team", "statistics").contains(kind.section));
+            assertTrue(Set.of("applications", "assistance", "supportMail", "finance", "promotions", "privacy", "team", "grants", "statistics").contains(kind.section));
         }
         assertFalse(PushSender.RINGING.contains(StaffNotices.URGENT), "the apps of the clients and drivers ring for the rides only");
         choose(examiner, "files", false);

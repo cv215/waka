@@ -104,7 +104,8 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canSeeConnectionZones) AdminSection.zones,
     if (s.canManageMedia) AdminSection.media,
     if (s.canManageTeam) AdminSection.team,
-    if (s.canManageGrants) AdminSection.grants,
+    // Founder, 30 December 2026: the deputy too, for the accesses he holds and never the founder's.
+    if (s.canGiveAccesses) AdminSection.grants,
     if (s.canManageEmailBudget) AdminSection.emailBudget,
     // Founder, 6 December 2026: the payment-dispute window is the super administrator's alone.
     if (s.canManageGrants) AdminSection.settings,

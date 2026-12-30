@@ -555,10 +555,15 @@ class DriverPiecesMySqlVerificationTest {
         approveAsFounder(examiner, examinersFile);
         approveAsFounder(founder, foundersFile);
         UUID examinersDocument = send(examiner, examinersFile, "document", "IDENTITY");
-        send(founder, foundersFile, "document", "IDENTITY");
+        UUID foundersDocument = send(founder, foundersFile, "document", "IDENTITY");
         UUID examiners = rowOf(examiner), founders = rowOf(founder);
         // The examiner never sees, reads nor decides his own; the founder has both, his own marked as such.
-        assertEquals(List.of(founders), queue(examiner, examinerToken).stream().map(DriverPieces.QueueItem::pieceId).toList());
+        // « Il peut pas me toucher » (30 December 2026): nor the founder's, which he alone sees and decides.
+        assertEquals(List.of(), queue(examiner, examinerToken).stream().map(DriverPieces.QueueItem::pieceId).toList());
+        assertPieces(AdmissionException.Code.NOT_FOUND, () -> correct(founders, "DOCUMENT_UNREADABLE"));
+        assertPieces(AdmissionException.Code.NOT_FOUND, () -> accept(founders));
+        assertThrows(FileException.class, () -> documents.examinationContent(examiner.token, client, examinerToken, foundersDocument));
+        assertEquals("waiting", state(founders));
         assertPieces(AdmissionException.Code.CONFLICT_OF_INTEREST, () -> accept(examiners));
         assertPieces(AdmissionException.Code.CONFLICT_OF_INTEREST, () -> correct(examiners, "DOCUMENT_UNREADABLE"));
         assertThrows(FileException.class, () -> documents.examinationContent(examiner.token, client, examinerToken, examinersDocument));

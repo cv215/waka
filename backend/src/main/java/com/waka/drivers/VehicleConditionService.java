@@ -2,6 +2,7 @@ package com.waka.drivers;
 
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.FounderShield;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
@@ -134,15 +135,17 @@ public final class VehicleConditionService {
     public List<QueueItem> queue(char[] token, String client, char[] adminToken) {
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
             Instant now = micros(session.serverTime());
+            boolean founder = context.allows(AdminFunction.HABILITATIONS);
             record Waiting(UUID id, UUID account, int level, Instant at) { }
-            var waiting = jdbc.query("SELECT c.id,c.account_id,c.level,c.declared_at FROM vehicle_condition c WHERE c.gate_hash=? AND c.state='pending' "
-                    + "AND c.account_id<>? AND EXISTS (SELECT 1 FROM identity_account acc WHERE acc.gate_hash=c.gate_hash AND acc.id=c.account_id "
+            var waiting = jdbc.query("SELECT c.id,c.account_id,c.level,c.declared_at FROM vehicle_condition c WHERE c.gate_hash=? AND c.state='pending'"
+                    + (founder ? "" : " AND c.account_id<>?" + FounderShield.outside("c.gate_hash", "c.account_id"))
+                    + " AND EXISTS (SELECT 1 FROM identity_account acc WHERE acc.gate_hash=c.gate_hash AND acc.id=c.account_id "
                     + "AND acc.status='ACTIVE') "
                     // Only drivers still approved, in SQL: declarations of drivers no longer approved must not fill the page.
                     + "AND EXISTS (SELECT 1 FROM driver_application a WHERE a.gate_hash=c.gate_hash AND a.account_id=c.account_id "
                     + "AND a.state='approved' AND (a.serving_marker=1 OR a.open_marker=1)) ORDER BY c.declared_at,c.id LIMIT " + LISTED,
                     (rs, n) -> new Waiting(UUID.fromString(rs.getString(1)), UUID.fromString(rs.getString(2)), rs.getInt(3),
-                            instant(rs.getObject(4, LocalDateTime.class))), gate, context.accountId().toString());
+                            instant(rs.getObject(4, LocalDateTime.class))), founder ? new Object[] { gate } : new Object[] { gate, context.accountId().toString() });
             List<QueueItem> items = new ArrayList<>();
             for (Waiting w : waiting) {
                 // A read without locks: refreshing the queue never blocks the drivers it lists (the decision locks and checks again).
@@ -174,7 +177,9 @@ public final class VehicleConditionService {
             Out<Decision> replay = replay(key, id, agent, target, reasonCode);
             if (replay != null) return replay;
             var owner = jdbc.queryForList("SELECT account_id FROM vehicle_condition WHERE gate_hash=? AND id=?", String.class, gate, id);
-            if (owner.isEmpty() || owner.getFirst().equals(agent)) return new Out<Decision>(VehicleConditionException.Code.NOT_FOUND);
+            // The founder alone decides his own, as his own file (16 and 30 December 2026).
+            if (owner.isEmpty() || (owner.getFirst().equals(agent) && !context.allows(AdminFunction.HABILITATIONS))
+                    || FounderShield.covers(jdbc, gate, owner.getFirst(), context)) return new Out<Decision>(VehicleConditionException.Code.NOT_FOUND);
             UUID account = UUID.fromString(owner.getFirst());
             // The same order as the driver's declaration: his account, his file, then the declaration.
             if (jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE' FOR UPDATE",

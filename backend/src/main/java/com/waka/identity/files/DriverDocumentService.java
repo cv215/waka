@@ -1,6 +1,7 @@
 package com.waka.identity.files;
 
 import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.FounderShield;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.admission.DocumentCatalog;
 import com.waka.identity.admission.PersistentDriverApplicationService;
@@ -163,7 +164,8 @@ public final class DriverDocumentService {
                     + "(SELECT 1 FROM driver_application a WHERE a.gate_hash=d.gate_hash AND a.account_id=d.account_id" + (founder ? ")" : " AND a.state<>'draft')"),
                     (rs, n) -> rs.getString(1), gate, documentId.toString());
             // The founder alone reads his own file as an examiner (16 December 2026); the reading is written like any other.
-            if (rows.isEmpty() || (rows.getFirst().equals(context.accountId().toString()) && !founder)) {
+            if (rows.isEmpty() || (rows.getFirst().equals(context.accountId().toString()) && !founder)
+                    || FounderShield.covers(jdbc, gate, rows.getFirst(), context)) {
                 return new Outcome<UUID>(null, FileException.Code.NOT_FOUND);
             }
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",

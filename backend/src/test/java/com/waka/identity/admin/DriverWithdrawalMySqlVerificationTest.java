@@ -326,6 +326,32 @@ class DriverWithdrawalMySqlVerificationTest {
         assertEquals(AdmissionException.Code.CONFLICT_OF_INTEREST, self.code());
     }
 
+    /** « Il peut pas me toucher » (founder, 30 December 2026): nobody withdraws the founder as a driver, nor finds him in the list. */
+    @Test void nobodyWithdrawsTheFounder() {
+        Staff founder = staff(signUp(FOUNDER));
+        team.invite(founder.person.token, client, founder.adminToken, PAUL, StaffPost.EXAMINATEUR, CHEF);
+        team.invite(founder.person.token, client, founder.adminToken, SANDRINE, StaffPost.SUPPLEANT, CHEF);
+        Staff paul = staff(signUp(PAUL)), sandrine = staff(signUp(SANDRINE));
+        UUID foundersFile = application(founder.person.account, "approved", 1, null, "2026-11-20T08:00:00Z");
+        for (Staff who : List.of(paul, sandrine)) {
+            var refused = assertThrows(AdmissionException.class, () -> withdrawals.request(who.person.token, client, who.adminToken, foundersFile,
+                    UUID.randomUUID(), "AUTRE", WHY));
+            assertEquals(AdmissionException.Code.NOT_FOUND, refused.code());
+            assertTrue(withdrawals.approvedDrivers(who.person.token, client, who.adminToken, null, founder.person.account).items().isEmpty());
+        }
+        // Asked about somebody who then holds the founder's right: the request is no longer decided by the others.
+        UUID driver = person("herve.manga@gmail.com");
+        UUID file = application(driver, "approved", 1, null, "2026-11-21T08:00:00Z");
+        var asked = withdrawals.request(paul.person.token, client, paul.adminToken, file, UUID.randomUUID(), "AUTRE", WHY);
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,'HABILITATIONS',?,'main','A_LA_MAIN')",
+                gate, UUID.randomUUID().toString(), driver.toString(), java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
+        var late = assertThrows(AdmissionException.class, () -> withdrawals.decide(sandrine.person.token, client, sandrine.adminToken, asked.withdrawalId(), true, null));
+        assertEquals(AdmissionException.Code.NOT_FOUND, late.code());
+        for (Staff who : List.of(paul, sandrine)) assertTrue(withdrawals.list(who.person.token, client, who.adminToken).isEmpty(), "nor seen in their list");
+        assertEquals(1, withdrawals.list(founder.person.token, client, founder.adminToken).size());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM driver_application WHERE gate_hash=? AND state='approved'", Integer.class, gate));
+    }
+
     /** Security review, 13 December 2026: twenty requests waiting per examiner; a replaced file is not withdrawn. */
     @Test void anExaminerCannotFillTheListAndANewerFileIsNotWithdrawnByAnOldRequest() {
         Staff founder = staff(signUp(FOUNDER));

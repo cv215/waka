@@ -1929,6 +1929,21 @@ class AdmissionReviewMySqlVerificationTest {
         var mine = current.reviews.detail(founder.token, client, founderToken, own);
         assertTrue(mine.own());
         assertEquals("founder", mine.approvalLevel());
+        // « Il peut pas me toucher » (30 December 2026): for any other examiner, even his deputy, the founder's file does not exist.
+        clock.advance(61);
+        Login other = login(thirdPhone);
+        admin.grant(founder.token, client, founderToken, other.account, AdminFunction.ADMISSION, "STAFFING");
+        char[] otherToken = openSession(other);
+        jdbc.update("INSERT INTO admin_staff_post (gate_hash,account_id,post,post_level,assigned_at,assigned_by) VALUES (?,?,'SUPPLEANT','CHEF',NOW(6),?)",
+                gate, other.account.toString(), founder.account.toString());
+        assertTrue(current.reviews.workItems(other.token, client, otherToken).isEmpty());
+        assertAdmission(AdmissionException.Code.NOT_FOUND, () -> current.reviews.detail(other.token, client, otherToken, own));
+        for (String action : List.of("approve", "refuse", "request_correction")) {
+            assertAdmission(AdmissionException.Code.NOT_FOUND, () -> current.reviews.decide(other.token, client, otherToken, own, UUID.randomUUID(),
+                    mine.application().version(), action, "approve".equals(action) ? "APPROVED_WITH_WAIVER" : "refuse".equals(action) ? "VEHICLE_NOT_ELIGIBLE" : "MISSING_ITEMS",
+                    null, List.of(), List.of()));
+        }
+        assertEquals("submitted", jdbc.queryForObject("SELECT state FROM driver_application WHERE gate_hash=? AND id=?", String.class, gate, own.toString()));
         // The reasons that carry an approval without identity or licence belong to the server: never accepted in a request.
         assertThrows(AdmissionException.class, () -> current.reviews.decide(founder.token, client, founderToken, own, UUID.randomUUID(),
                 mine.application().version(), "approve", "APPROVED_WITHOUT_ID_AND_LICENCE", null, List.of(), List.of()));

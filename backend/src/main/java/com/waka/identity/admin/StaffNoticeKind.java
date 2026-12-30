@@ -152,6 +152,24 @@ enum StaffNoticeKind {
                     || member.post != null && member.post.name().equals(waiting.extra));
         }
         @Override boolean news() { return true; }
+    },
+    /**
+     * K105 (30 December 2026): the deputy gives and takes back accesses, a chief gives the mailbox. An access opens documents or
+     * money: the founder learns of each one that he did not decide himself. Another post, or somebody taken out of the team,
+     * moves several accesses at once: one line, read from the journal. Those of an accepted invitation are told as an arrival.
+     */
+    ACCESS_CHANGED(Subject.ACCESS, AdminFunction.HABILITATIONS, "grants", "Un accès ou un poste a été changé par quelqu’un d’autre que toi",
+            "accès ou postes changés par quelqu’un d’autre que toi",
+            "SELECT id AS ref,granted_at AS since,granted_by AS a FROM admin_grant WHERE gate_hash=? AND granted_at>? AND CHAR_LENGTH(granted_by)=36 "
+                    + "AND LEFT(reason_code,5)<>'POST_' UNION ALL SELECT CONCAT(id,'-r'),revoked_at,revoked_by FROM admin_grant WHERE gate_hash=? "
+                    + "AND revoked_at>? AND CHAR_LENGTH(revoked_by)=36 AND LEFT(revoke_reason,5)<>'TEAM_' UNION ALL "
+                    + "SELECT CONVERT(CONCAT('p',e.id) USING ascii) COLLATE ascii_bin,e.occurred_at,CONVERT(e.actor_ref USING ascii) COLLATE ascii_bin "
+                    + "FROM audit_event e WHERE e.occurred_at>? AND e.object_type='identity_account' AND e.event_type IN ('ADMIN_POST_CHANGED','ADMIN_TEAM_REMOVAL') "
+                    + "AND EXISTS (SELECT 1 FROM admin_grant held WHERE held.gate_hash=? AND held.account_id=CONVERT(e.object_ref USING ascii) COLLATE ascii_bin)") {
+        @Override Object[] values(String gate, Instant now) {
+            return new Object[] { gate, sql(now.minus(NEWS)), gate, sql(now.minus(NEWS)), sql(now.minus(NEWS)), gate };
+        }
+        @Override boolean news() { return true; }
     };
 
     /** A piece of news (an answer, an arrival) waits for nobody: it stays in the list this long. */
@@ -164,7 +182,7 @@ enum StaffNoticeKind {
         REPORTS("Signalements", false), DISPUTES("Litiges de paiement", false), VOYAGES("Voyages bloqués ou à régler", false),
         MAIL("E-mails de la boîte assistance", false), PAYMENTS("Paiements et retraits à régler", false),
         REFUNDS("Remboursements à accorder", false), GAPS("Écarts avec SasPay", false), OFFERS("Offres", false),
-        PRIVACY("Données personnelles", false), TEAM("Arrivées dans l’équipe", false), MAPS("Plafond des cartes", false);
+        PRIVACY("Données personnelles", false), TEAM("Arrivées dans l’équipe", false), ACCESS("Accès et postes changés par d’autres", false), MAPS("Plafond des cartes", false);
 
         final String label;
         /** Arrives day and night, with one short sound (« Urgences jour et nuit », « Son pour les urgences »). */
@@ -212,6 +230,16 @@ enum StaffNoticeKind {
     /** Whether this person is told about this one. */
     boolean mayHandle(Member member, Waiting waiting) { return suits(member) && !waiting.concerned.contains(member.account); }
 
+    /**
+     * Who is told about this one, in this team. What concerns the founder as a driver waits for him alone ({@link FounderShield}):
+     * nobody else could open it. The driver is always the first account concerned.
+     */
+    boolean tells(Member member, Waiting waiting, java.util.Collection<Member> team) {
+        if (function == AdminFunction.ADMISSION && !waiting.concerned.isEmpty()
+                && team.stream().anyMatch(one -> one.founder() && one.account.equals(waiting.concerned.getFirst()))) return member.founder();
+        return mayHandle(member, waiting);
+    }
+
     /** « Marketing : son offre accordée ou refusée », and the founder; never the one who decided. */
     boolean toAuthor(Member member, Waiting waiting) {
         return suits(member) && !waiting.concerned.contains(member.account) && (member.founder() || member.account.equals(waiting.extra));
@@ -245,6 +273,7 @@ enum StaffNoticeKind {
             case OFFER_REFUSED -> "offre" + s + " refusée" + s;
             case PRIVACY_REQUEST -> "demande" + s + " sur des données personnelles";
             case TEAM_JOINED -> "arrivée" + s + " dans l’équipe";
+            case ACCESS_CHANGED -> "accès changé" + s;
             case MAPS_NEAR -> "plafond" + s + " de cartes bientôt atteint" + s;
             case MAPS_SPENT -> "plafond" + s + " de cartes atteint" + s;
         };

@@ -2,6 +2,7 @@ package com.waka.identity.admission;
 
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.FounderShield;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.profile.PersistentProfileService;
 import com.waka.identity.session.PersistentSessionService;
@@ -79,7 +80,8 @@ public final class CarPapers {
             for (String account : jdbc.queryForList("SELECT d.account_id FROM driver_document d JOIN identity_account i ON i.gate_hash=d.gate_hash "
                     + "AND i.id=d.account_id AND i.status='ACTIVE' WHERE d.gate_hash=? AND d.vehicle_key<>? AND d.valid_until<? AND " + TO_RENEW
                     + " AND EXISTS (SELECT 1 FROM driver_application a WHERE a.gate_hash=d.gate_hash AND a.account_id=d.account_id AND a.state='approved' "
-                    + "AND (a.serving_marker=1 OR a.open_marker=1)) GROUP BY d.account_id ORDER BY MIN(d.valid_until),d.account_id LIMIT " + READ, String.class,
+                    + "AND (a.serving_marker=1 OR a.open_marker=1))" + (context.allows(AdminFunction.HABILITATIONS) ? "" : FounderShield.outside("d.gate_hash", "d.account_id"))
+                    + " GROUP BY d.account_id ORDER BY MIN(d.valid_until),d.account_id LIMIT " + READ, String.class,
                     gate, PersistentDriverApplicationService.PERSON_KEY, today)) {
                 if (found.size() >= LISTED) break;
                 UUID driver = UUID.fromString(account);
