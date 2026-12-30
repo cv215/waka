@@ -1,0 +1,4 @@
+# Scripts du serveur Linux : toujours en fins de ligne Linux, meme quand le depot est copie sous Windows.
+*.sh text eol=lf
+tools/serveur/Caddyfile.modele text eol=lf
+tools/serveur/waka.service text eol=lf

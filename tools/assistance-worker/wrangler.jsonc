@@ -1,0 +1,12 @@
+{
+  // The assistance mailbox Worker (founder, 13 December 2026). Its two secrets are never in this file:
+  //   SUPPORT_MAIL_SECRET (shared with the server) and FORWARD_TO (the founder's verified mailbox),
+  // both put with tools\installer-worker-assistance.ps1, without being displayed.
+  "name": "ouimoon-assistance",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "SERVER_URL": "https://ouimoon.com/api/v1/support-mail/inbound" },
+  "observability": { "enabled": true }
+}

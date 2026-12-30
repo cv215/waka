@@ -1,0 +1,88 @@
+import 'vehicle_photo_models.dart';
+
+/// Same alphabet as the server: no 0/O or 1/I.
+final referralCodePattern = RegExp(r'^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$');
+
+Map<String, dynamic> _exact(Object? value, Set<String> fields) {
+  if (value is! Map<String, dynamic> || value.length != fields.length || !value.keys.every(fields.contains)) {
+    throw const FormatException();
+  }
+  return value;
+}
+
+DateTime? _instant(Object? value) {
+  if (value == null) return null;
+  if (value is! String || !value.endsWith('Z')) throw const FormatException();
+  return DateTime.parse(value).toUtc();
+}
+
+/// A whole number of francs or of rides: 0 or more, within the same bound as the other amounts of the app.
+int _count(Object? value) => value is int && value >= 0 && value <= 100000000 ? value : throw const FormatException();
+
+/// The hours a bonus waits for a claim before it is acquired: the payment-dispute window of a city ride, 1 to 4.
+int _validationHours(Object? value) => value is int && value >= 1 && value <= 4 ? value : throw const FormatException();
+
+/// The window a server that does not say it applies (the founder's starting value, 6 December 2026).
+const defaultValidationHours = 4;
+
+class ReferralView {
+  const ReferralView(this.code, this.attached, this.attachedAt, {this.bonusesXaf = 0, this.bonusCount = 0, this.pendingXaf = 0,
+      this.nextPayoutAt, this.validationHours = defaultValidationHours});
+  final String code;
+  final bool attached;
+  final DateTime? attachedAt;
+  /// R05/R03: the referral bonuses this account received in all, and the number of rides that paid one. Totals only:
+  /// never who the referred people are, nor where they rode. 0 from a server that does not send them yet.
+  final int bonusesXaf, bonusCount;
+  /// Founder, 6 December 2026: the bonuses of rides of earlier Douala days, not yet paid nor cancelled, as one total (never
+  /// one line per ride, nor a ride of today). 0 from a server that does not send it.
+  final int pendingXaf;
+  /// The next payout, 04:00 Douala (founder, 6 December 2026: a day's bonuses are all paid together the next day at 4 h);
+  /// null from a server that does not send it.
+  final DateTime? nextPayoutAt;
+  /// How many hours after a ride its bonus is acquired when nobody claims ([defaultValidationHours] if not sent).
+  final int validationHours;
+
+  static const _fields = {'referralCode', 'referrerAttached', 'attachedAt'};
+  static const _optional = {'bonusesXaf', 'bonusCount', 'pendingXaf', 'nextPayoutAt', 'validationHours'};
+
+  static ReferralView parse(Object? value) {
+    try {
+      // The totals, the payout time and the window are optional (an older server), each one alone; any other field is
+      // still refused.
+      final m = _exact(value, {..._fields, if (value is Map) ..._optional.where(value.containsKey)});
+      final code = m['referralCode'], attached = m['referrerAttached'], at = _instant(m['attachedAt']);
+      if (code is! String || !referralCodePattern.hasMatch(code) || attached is! bool || attached != (at != null)) {
+        throw const FormatException();
+      }
+      final payout = m.containsKey('nextPayoutAt') ? _instant(m['nextPayoutAt']) : null;
+      if (m.containsKey('nextPayoutAt') && payout == null) throw const FormatException();
+      return ReferralView(code, attached, at,
+          bonusesXaf: m.containsKey('bonusesXaf') ? _count(m['bonusesXaf']) : 0,
+          bonusCount: m.containsKey('bonusCount') ? _count(m['bonusCount']) : 0,
+          pendingXaf: m.containsKey('pendingXaf') ? _count(m['pendingXaf']) : 0,
+          nextPayoutAt: payout,
+          validationHours: m.containsKey('validationHours') ? _validationHours(m['validationHours']) : defaultValidationHours);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
+/// Answer to an attachment; [created] is false when the same attachment was found again.
+class LinkageView {
+  const LinkageView(this.attachedAt, this.created);
+  final DateTime attachedAt;
+  final bool created;
+
+  static LinkageView parse(Object? value) {
+    try {
+      final m = _exact(value, {'attachedAt', 'created'});
+      final at = _instant(m['attachedAt']);
+      if (at == null || m['created'] is! bool) throw const FormatException();
+      return LinkageView(at, m['created'] as bool);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}

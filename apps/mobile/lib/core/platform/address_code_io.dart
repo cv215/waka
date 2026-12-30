@@ -1,0 +1,1 @@
+String? takeCodeFromAddress() => null;

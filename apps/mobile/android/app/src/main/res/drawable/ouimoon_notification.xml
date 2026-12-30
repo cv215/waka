@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Ouimoon loop in one colour, for the phone's status bar (Android tints it itself). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="84" android:viewportHeight="84">
+  <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round"
+      android:pathData="M19.536,27.8C3.12,27.8 3.12,56.312 19.536,56.312C35.952,56.312 48.048,27.8 64.464,27.8C80.88,27.8 80.88,56.312 64.464,56.312C48.048,56.312 35.952,27.8 19.536,27.8"/>
+</vector>

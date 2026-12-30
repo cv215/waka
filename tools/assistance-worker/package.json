@@ -1,0 +1,7 @@
+{
+  "name": "ouimoon-assistance-worker",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/" },
+  "dependencies": { "postal-mime": "2.4.4" }
+}

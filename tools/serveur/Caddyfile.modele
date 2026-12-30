@@ -1,0 +1,90 @@
+# HTTPS automatique (Let's Encrypt). Les noms doivent d'abord pointer vers l'IP du serveur (enregistrements DNS A).
+(securite) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), geolocation=(self), microphone=()"
+		-Server
+	}
+}
+
+# Les reponses d'erreur du frontal (404, 502...) portent les memes en-tetes, sans page par defaut.
+(erreurs) {
+	handle_errors {
+		import securite
+		respond "{err.status_code} {err.status_text}"
+	}
+}
+
+# Fichiers caches (.env, .git...) : jamais servis. Les adresses avec une extension (.zip, .php, .json...) ne
+# retombent pas sur la page de l'application : un fichier absent donne un vrai 404.
+(application) {
+	@caches path /.*
+	handle @caches {
+		error 404
+	}
+	handle {
+		root * {args.0}
+		# Toujours revérifier (réponse 304 si rien n'a changé) : après une mise en ligne, aucun navigateur ne
+		# garde l'ancienne application ni l'ancienne clé de carte (vu le 4/12/2026 : carte refusée par Google).
+		header Cache-Control "no-cache"
+		@page {
+			not file
+			not path_regexp \.[A-Za-z0-9]{1,8}$
+		}
+		rewrite @page /index.html
+		file_server
+	}
+}
+
+# Application (version web pour iPhone et navigateurs) et serveur Ouimoon sous /api.
+__DOMAIN__ {
+	import securite
+	import erreurs
+	# CSP en observation : elle signale sans bloquer. Le script integre de index.html est autorise par son empreinte.
+	# accounts.google.com/gsi : le bouton officiel "Continuer avec Google" (adresses donnees par Google).
+	# api.mapbox.com : la carte des clients (moteur, fonds) ; events.mapbox.com : le comptage des ouvertures par Mapbox.
+	header Content-Security-Policy-Report-Only "default-src 'self' https://accounts.google.com/gsi/; script-src 'self' 'wasm-unsafe-eval' https://maps.googleapis.com https://maps.gstatic.com https://accounts.google.com/gsi/client https://api.mapbox.com/mapbox-gl-js/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style https://api.mapbox.com/mapbox-gl-js/; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com; connect-src 'self' https://*.googleapis.com https://fonts.gstatic.com https://www.gstatic.com https://accounts.google.com/gsi/ https://api.mapbox.com https://events.mapbox.com; frame-src https://accounts.google.com/gsi/; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+	import application /srv/waka/web
+}
+
+# Partie chauffeur (decision du fondateur du 7 decembre 2026) : la meme application web, qui choisit le cote
+# chauffeur selon l'adresse ; meme API sur la meme origine. Ce que peut faire un chauffeur reste decide par le serveur.
+chauffeur.__DOMAIN__ {
+	import securite
+	import erreurs
+	# CSP en observation : elle signale sans bloquer. Le script integre de index.html est autorise par son empreinte.
+	# accounts.google.com/gsi : le bouton officiel "Continuer avec Google" (adresses donnees par Google).
+	header Content-Security-Policy-Report-Only "default-src 'self' https://accounts.google.com/gsi/; script-src 'self' 'wasm-unsafe-eval' https://maps.googleapis.com https://maps.gstatic.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com; connect-src 'self' https://*.googleapis.com https://fonts.gstatic.com https://www.gstatic.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+	import application /srv/waka/web
+}
+
+www.__DOMAIN__ {
+	redir https://__DOMAIN__{uri} permanent
+}
+
+# Administration web (agents seulement) : jamais indexee par les moteurs de recherche.
+admin.__DOMAIN__ {
+	import securite
+	import erreurs
+	header X-Robots-Tag "noindex, nofollow"
+	header Content-Security-Policy-Report-Only "default-src 'self' https://accounts.google.com/gsi/; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://__DOMAIN__ https://fonts.gstatic.com https://www.gstatic.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	encode zstd gzip
+	import application /srv/waka/admin
+}

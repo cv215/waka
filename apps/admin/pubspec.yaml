@@ -1,0 +1,49 @@
+name: waka_admin
+description: "Administration web Ouimoon pour agents habilites"
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Include the glyphs Flutter requests for platform-adaptive controls on the web.
+  cupertino_icons: 1.0.9
+  # Textes automatiques de Flutter en français (compteur de caractères, « Retour », dates) : sans eux, l'administration
+  # affichait « 1000 characters remaining » (simulation de course du 11 décembre 2026). Fourni avec Flutter.
+  flutter_localizations:
+    sdk: flutter
+  # Navigateur : dart:io n'existe pas sur le web. Meme version que dans l'application mobile.
+  http: 1.6.0
+  # Connexion avec Google (fondateur, 3 decembre 2026) : le bouton officiel de Google. Memes versions que l'application.
+  google_sign_in: 7.2.0
+  google_sign_in_web: 1.1.3
+  # QR code de la premiere configuration du second facteur (fondateur, 4 decembre 2026). Pur Dart, licence BSD, sans reseau.
+  qr: 4.0.1
+  # Navigateur : se souvenir du compte qui a fait confiance à cet appareil (pas un secret). Même version que l'application.
+  web: 1.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - web/icons/Icon-192.png
+    - assets/fleet_map.json
+  # Manrope (licence SIL OFL, fichier joint) : la même police que l'application, servie avec le site, sans appel à Google.
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-400.ttf
+          weight: 400
+        - asset: assets/fonts/Manrope-500.ttf
+          weight: 500
+        - asset: assets/fonts/Manrope-600.ttf
+          weight: 600
+        - asset: assets/fonts/Manrope-700.ttf
+          weight: 700
