@@ -83,12 +83,13 @@ const _groups = [
 List<AdminSection> sectionsFor(AgentSession s) {
   final kindsOfWork = [s.canExamine, s.canAssist, s.canFinance, s.canHandlePrivacy].where((held) => held).length;
   final tools = [s.canExamine, s.canAssist, s.canFinance, s.canSeePromotions, s.canHandlePrivacy, s.canSeeStatistics,
-    s.canManageMedia, s.canManageTeam, s.canReadAudit, s.canSeeConnectionZones, s.canUseSupportMail].where((held) => held).length;
+    s.canManageMedia, s.canManageTeam, s.canReadAudit, s.canSeeConnectionZones, s.canUseSupportMail, s.canSwitch, s.canFollowRides,
+    s.canChangeSettings, s.canChangeMaps, s.canReadNotes].where((held) => held).length;
   final held = {
     if (s.canManageGrants || OverviewSection.shownTo(s)) AdminSection.today,
     if (s.canManageGrants || kindsOfWork >= 2 || (s.canManageEmailBudget && tools >= 1)) AdminSection.tasks,
-    // Founder, 21 December 2026 (« une main mise total sur l'app »): his alone.
-    if (s.canManageGrants) AdminSection.controls,
+    // Founder, 21 December 2026 (« une main mise total sur l'app »): his, and whoever he gave it to since K106.
+    if (s.canSwitch) AdminSection.controls,
     if (s.canExamine) AdminSection.applications,
     if (s.canAssist) AdminSection.assistance,
     // Founder, 21 December 2026: the sheets of people, for him and the assistance only.
@@ -100,18 +101,17 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canSeeCommercials) AdminSection.commercials,
     if (s.canHandlePrivacy) AdminSection.privacy,
     if (s.canSeeStatistics) AdminSection.statistics,
-    if (s.canManageGrants) AdminSection.liveRides,
+    if (s.canFollowRides) AdminSection.liveRides,
     if (s.canSeeConnectionZones) AdminSection.zones,
     if (s.canManageMedia) AdminSection.media,
     if (s.canManageTeam) AdminSection.team,
     // Founder, 30 December 2026: the deputy too, for the accesses he holds and never the founder's.
     if (s.canGiveAccesses) AdminSection.grants,
     if (s.canManageEmailBudget) AdminSection.emailBudget,
-    // Founder, 6 December 2026: the payment-dispute window is the super administrator's alone.
-    if (s.canManageGrants) AdminSection.settings,
+    if (s.canChangeSettings) AdminSection.settings,
     // Founder, 20 December 2026 (« Bouton dans l'admin »): the map of the passengers and the drivers' one.
-    if (s.canManageGrants) AdminSection.maps,
-    if (s.canManageGrants) AdminSection.notes,
+    if (s.canChangeMaps) AdminSection.maps,
+    if (s.canReadNotes) AdminSection.notes,
     if (s.canReadAudit) AdminSection.audit,
   };
   // Keep the landing page and the direct tabs independent of how the menu groups its links.

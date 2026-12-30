@@ -153,12 +153,13 @@ class ActivityNotificationsAdminMySqlVerificationTest {
         Staff paul = staff(signUp(PAUL)), amina = staff(signUp(AMINA));
         expect(get(ROUTE), 401, null, "no session");
         expect(change(null, UUID.randomUUID(), body(3, 9, 19, 50)), 401, null, "no session");
-        for (Staff member : List.of(paul, amina)) {
+        for (Staff member : List.of(paul)) {
             expect(as(member, get(ROUTE)), 403, "ACTION_NOT_ALLOWED");
             expect(change(member, UUID.randomUUID(), body(10, 7, 21, 1)), 403, "ACTION_NOT_ALLOWED");
             expect(change(member, UUID.randomUUID(), body(99, 3, 23, 0)), 403, "ACTION_NOT_ALLOWED", "the rights before the range");
         }
         assertEquals(0, count("SELECT COUNT(*) FROM activity_notification_setting WHERE gate_hash=?"), "a refused change writes nothing");
+        expect(as(amina, get(ROUTE)), 200, null, "the deputy has the settings (K106)");
 
         JsonNode first = json(expect(as(founder, get(ROUTE)), 200, null));
         assertEquals(FIELDS, Set.copyOf(first.propertyNames()));

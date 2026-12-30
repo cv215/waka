@@ -668,16 +668,12 @@ class FounderControlsMySqlVerificationTest {
 
     // ---- The rights ----
 
-    /** Points 1 and 8: a member with other functions reads nothing and changes nothing; every change is his, once, audited. */
-    @Test void onlyTheFounderDecides() {
+    /** Points 1 and 8: a member with other functions reads nothing and changes nothing; every change once, audited, under its author. */
+    @Test void onlyTheFounderAndWhoHeGaveItToDecide() {
         founder();
         Login member = login(phone(40));
         admin.grant(agent.token, agent.client, adminToken, member.account, AdminFunction.ASSISTANCE, "FOUNDER_DECISION");
-        byte[] own = decode(admin.enroll(member.token, member.client).secret());
-        admin.confirmEnrollment(member.token, member.client, Totp.code(own, Totp.step(clock.instant()), Totp.DIGITS));
-        clock.advance(30);
-        char[] opened;
-        try (var grant = admin.open(member.token, member.client, Totp.code(own, Totp.step(clock.instant()), Totp.DIGITS))) { opened = grant.token().clone(); }
+        char[] opened = enter(member);
         refused(AdminException.Code.NOT_AUTHORIZED, () -> founder.view(member.token, member.client, opened));
         refused(AdminException.Code.NOT_AUTHORIZED, () -> founder.service(member.token, member.client, opened, UUID.randomUUID(), AppService.RIDES, true));
         refused(AdminException.Code.NOT_AUTHORIZED, () -> founder.subscription(member.token, member.client, opened, UUID.randomUUID(), true, 3000, 7, null));
@@ -700,9 +696,38 @@ class FounderControlsMySqlVerificationTest {
                 "SELECT CONCAT(control,'|',detail,'|',changed_by) FROM founder_control_change WHERE gate_hash=?", String.class, gate));
         assertEquals(List.of("SERVICE_PAUSE_CHANGED|HABILITATIONS|OPEN_TO_PAUSED"), jdbc.queryForList("SELECT CONCAT(event_type,'|',actor_scope,'|',reason_code) "
                 + "FROM audit_event WHERE actor_ref=? AND event_type='SERVICE_PAUSE_CHANGED'", String.class, agent.account.toString()));
+
+        // K106: given by the founder, the switches and the prices open, and nothing else of his.
+        admin.grant(agent.token, agent.client, adminToken, member.account, AdminFunction.CONTROLS, "NOUVELLE_MISSION");
+        assertNotNull(prices.view(member.token, member.client, opened));
+        founder.service(member.token, member.client, opened, UUID.randomUUID(), AppService.RIDES, false);
+        assertFalse(controls.paused(AppService.RIDES));
+        assertEquals(List.of("CONTROLS|PAUSED_TO_OPEN"), jdbc.queryForList("SELECT CONCAT(actor_scope,'|',reason_code) FROM audit_event WHERE actor_ref=? "
+                + "AND event_type='SERVICE_PAUSE_CHANGED'", String.class, member.account.toString()));
+        for (AdminFunction other : List.of(AdminFunction.SETTINGS, AdminFunction.MAPS, AdminFunction.LIVE_RIDES, AdminFunction.FOUNDER_NOTES, AdminFunction.DIRECTION,
+                AdminFunction.HABILITATIONS)) {
+            assertEquals(AdminException.Code.NOT_AUTHORIZED, admin.<AdminException.Code>withAdmin(member.token, member.client, opened, other,
+                    (session, context) -> null, code -> code), other.name());
+        }
     }
 
-    /** Point 7: forty changes a day at most, all together, then a refusal with the time to wait. */
+    /** Independent review of K106: somebody who used up his day never keeps the founder from putting things right. */
+    @Test void theDayOfSomebodyElseNeverStopsTheFounder() {
+        founder();
+        Login deputy = login(phone(20));
+        admin.grant(agent.token, agent.client, adminToken, deputy.account, AdminFunction.CONTROLS, "NOUVELLE_MISSION");
+        char[] his = enter(deputy);
+        for (int n = 0; n < 40; n++) founder.service(deputy.token, deputy.client, his, UUID.randomUUID(), AppService.VIP, n % 2 == 0);
+        refused(AdminException.Code.RATE_LIMITED, () -> founder.service(deputy.token, deputy.client, his, UUID.randomUUID(), AppService.VIP, true));
+        assertEquals(0, founder.view(deputy.token, deputy.client, his).changesLeftToday());
+        assertFalse(controls.paused(AppService.VIP));
+        hold(AppService.VIP, true);
+        assertTrue(controls.paused(AppService.VIP));
+        assertEquals(39, founder.view(agent.token, agent.client, adminToken).changesLeftToday());
+        assertEquals(39, prices.view(agent.token, agent.client, adminToken).changesLeftToday());
+    }
+
+    /** Point 7: forty changes a day at most for one person, all together, then a refusal with the time to wait. */
     @Test void fortyChangesADayAtMost() {
         founder();
         for (int n = 0; n < 40; n++) hold(AppService.VIP, n % 2 == 0);
@@ -919,6 +944,13 @@ class FounderControlsMySqlVerificationTest {
         try (var grant = admin.open(who.token, who.client, Totp.code(secret, Totp.step(clock.instant()), Totp.DIGITS))) {
             return grant.token();
         }
+    }
+    /** A member of the team who opens the administration for the first time. */
+    private char[] enter(Login member) {
+        byte[] own = decode(admin.enroll(member.token, member.client).secret());
+        admin.confirmEnrollment(member.token, member.client, Totp.code(own, Totp.step(clock.instant()), Totp.DIGITS));
+        clock.advance(30);
+        try (var grant = admin.open(member.token, member.client, Totp.code(own, Totp.step(clock.instant()), Totp.DIGITS))) { return grant.token().clone(); }
     }
     private static byte[] decode(String base32) {
         String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

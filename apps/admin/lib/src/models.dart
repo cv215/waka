@@ -90,7 +90,8 @@ class Enrollment {
 /// chief of the customer service to the members of his service. The founder's decision of 16 December 2026 adds
 /// PROMOTION_APPROVAL (« Accord des offres »), held by him, the deputy and the chief of finances.
 const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA',
-    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES', 'STATISTICS_RESET', 'SUPPORT_MAIL', 'PROMOTION_APPROVAL'};
+    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES', 'STATISTICS_RESET', 'SUPPORT_MAIL', 'PROMOTION_APPROVAL',
+    'CONTROLS', 'LIVE_RIDES', 'SETTINGS', 'MAPS', 'FOUNDER_NOTES', 'DIRECTION'};
 
 /// K42 posts, as the server names them, with the words shown to the team.
 const staffPosts = {

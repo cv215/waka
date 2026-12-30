@@ -45,7 +45,7 @@ class AdminFounderNotesControllerTest {
                 .andExpect(jsonPath("$.present").value(true))
                 .andExpect(jsonPath("$.text").value(containsString(SECRET_LINE)))
                 .andExpect(jsonPath("$.updatedAt").exists());
-        verify(service).withAdmin(any(), eq(client), any(), eq(AdminFunction.HABILITATIONS), any(), any());
+        verify(service).withAdmin(any(), eq(client), any(), eq(AdminFunction.FOUNDER_NOTES), any(), any());
     }
 
     @Test void anotherAgentIsRefusedAndSeesNothing() throws Exception {

@@ -27,7 +27,7 @@ import tools.jackson.core.JsonToken;
 import tools.jackson.core.json.JsonFactory;
 
 /**
- * Founder, 13 December 2026: the setting of the notifications that make clients open Ouimoon (HABILITATIONS only) and
+ * Founder, 13 December 2026: the setting of the notifications that make clients open Ouimoon (SETTINGS only, K106) and
  * their counts by kind (STATISTICS). Problem+json errors, never kept by a cache; without the function, 403
  * ACTION_NOT_ALLOWED.
  */

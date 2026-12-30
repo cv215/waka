@@ -100,7 +100,7 @@ class AdminTeamMySqlVerificationTest {
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_invitation WHERE gate_hash=?", String.class, gate));
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=?", String.class, gate));
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-                for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
+                for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "admin_staff_post", "admin_invitation", "admin_trusted_device", "admin_session", "admin_totp", "admin_grant",
                         "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session",
                         "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -417,8 +417,8 @@ class AdminTeamMySqlVerificationTest {
         UUID founderId = founder.person.account, carineId = carine.person.account, paulId = paul.person.account;
 
         // What each one may give: the deputy, the accesses he holds; « Équipe » comes with a post; the others, nothing.
-        assertEquals(Set.of(AdminFunction.ADMISSION, AdminFunction.ASSISTANCE, AdminFunction.PRIVACY, AdminFunction.AUDIT,
-                AdminFunction.STATISTICS, AdminFunction.MEDIA, AdminFunction.PROMOTION_APPROVAL), giveable(carine));
+        take(founder, grantOf(carineId, "FINANCE"));
+        assertEquals(java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS, AdminFunction.TEAM, AdminFunction.FINANCE)), giveable(carine));
         assertEquals(AdminFunction.values().length - 1, giveable(founder).size());
         assertFalse(giveable(founder).contains(AdminFunction.HABILITATIONS));
         assertEquals(Set.of(), giveable(paul));
@@ -492,6 +492,119 @@ class AdminTeamMySqlVerificationTest {
         assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.grants(carine.person.token, client, carine.adminToken));
     }
 
+    /**
+     * Founder, 30 December 2026: « il n'a toujours pas tout les acces […] donnes lui les acces deja ». A deputy named before the
+     * new accesses existed receives them at his next opening, once; what the founder took back stays taken back.
+     */
+    @Test void aDeputyNamedEarlierReceivesTheNewAccessesOnceAndWhatWasTakenBackStaysSo() {
+        byte[] seal = new byte[32]; new SecureRandom().nextBytes(seal);
+        com.waka.finance.LedgerGuard.open(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()), gate, seal, clock);
+        Set<AdminFunction> all = java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS));
+        Staff founder = staff(signUp(FOUNDER));
+        Staff carine = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF), paul = member(founder, PAUL, StaffPost.SERVICE_CLIENT, CHEF);
+        UUID carineId = carine.person.account, paulId = paul.person.account;
+        assertEquals(all, functions(carine), "named today: everything at once");
+
+        // Named before: the rows of the six new accesses do not exist, and the founder had taken « Médiathèque » back.
+        String added = "'CONTROLS','LIVE_RIDES','SETTINGS','MAPS','FOUNDER_NOTES','DIRECTION'";
+        take(founder, grantOf(carineId, "MEDIA"));
+        jdbc.update("DELETE FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function IN (" + added + ")", gate, carineId.toString());
+        Set<AdminFunction> now = java.util.EnumSet.copyOf(all);
+        now.remove(AdminFunction.MEDIA);
+        carine = again(carine);
+        assertEquals(now, functions(carine), "the new ones arrive, the one taken back does not return");
+        assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND account_id=? AND reason_code='POST_SUPPLEANT' AND granted_by=? "
+                + "AND revoked_at IS NULL AND admin_function IN (" + added + ")", Integer.class, gate, carineId.toString(), founder.person.account.toString()),
+                "with the post, in the name of the one who named the deputy");
+        String written = "SELECT COUNT(*) FROM audit_event WHERE event_type='ADMIN_POST_COMPLETED' AND object_ref=?";
+        assertEquals(1, jdbc.queryForObject(written, Integer.class, carineId.toString()));
+
+        // One taken back later stays taken back, at the sign-in and on a trusted device; nothing is written again.
+        take(founder, grantOf(carineId, "CONTROLS"));
+        now.remove(AdminFunction.CONTROLS);
+        carine = again(carine);
+        assertEquals(now, functions(carine));
+        char[] device = admin.trustDevice(carine.person.token, client, carine.adminToken, "Chrome/140");
+        jdbc.update("DELETE FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='MAPS'", gate, carineId.toString());
+        clock.advance(3600);
+        try (var resumed = admin.resume(device, UUID.randomUUID().toString())) {
+            assertEquals(now, Set.copyOf(resumed.admin().context().functions()), "a trusted device too");
+        }
+        assertEquals(2, jdbc.queryForObject(written, Integer.class, carineId.toString()));
+
+        Staff boss = again(founder);
+        // Never the founder's own right, which nobody gives.
+        assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> give(boss, carineId, AdminFunction.HABILITATIONS));
+
+        // A post written by hand in the database completes nothing.
+        jdbc.update("UPDATE admin_staff_post SET post='SUPPLEANT',post_level='CHEF' WHERE gate_hash=? AND account_id=?", gate, paulId.toString());
+        paul = again(paul);
+        assertEquals(Set.of(AdminFunction.ASSISTANCE, AdminFunction.TEAM), functions(paul));
+
+        // « Équipe » taken back: the founder is closing the post, nothing more arrives.
+        take(boss, grantOf(carineId, "TEAM"));
+        jdbc.update("DELETE FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='MAPS'", gate, carineId.toString());
+        carine = again(carine);
+        assertFalse(functions(carine).contains(AdminFunction.MAPS));
+
+        // Another post: what came with this one goes with it.
+        team.changePost(boss.person.token, client, boss.adminToken, carineId, StaffPost.DESIGNER, MEMBRE);
+        assertEquals(Set.of(AdminFunction.MEDIA), functions(again(carine)));
+    }
+
+    /** Independent review of K106, 30 December 2026: what a change of post took away is not what the founder took back. */
+    @Test void aDeputyWhoCameFromAnotherPostMissesNothingAndALineReopenedByHandGivesNothing() {
+        byte[] seal = new byte[32]; new SecureRandom().nextBytes(seal);
+        com.waka.finance.LedgerGuard.open(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()), gate, seal, clock);
+        Staff founder = staff(signUp(FOUNDER));
+        Staff carine = member(founder, CARINE, StaffPost.MARKETING, CHEF), paul = member(founder, PAUL, StaffPost.SERVICE_CLIENT, CHEF);
+        Staff blaise = member(founder, BLAISE, StaffPost.SERVICE_CLIENT, MEMBRE);
+        UUID carineId = carine.person.account, blaiseId = blaise.person.account;
+        Set<AdminFunction> all = java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS));
+
+        // As the former version did: the right of the old post ended at the very instant of the new one.
+        team.changePost(founder.person.token, client, founder.adminToken, carineId, StaffPost.SUPPLEANT, CHEF);
+        assertEquals(1, jdbc.update("UPDATE admin_grant g JOIN admin_staff_post p ON p.gate_hash=g.gate_hash AND p.account_id=g.account_id "
+                + "SET g.revoked_at=p.assigned_at,g.revoked_by=p.assigned_by,g.revoke_reason='TEAM_POST_CHANGE' WHERE g.gate_hash=? AND g.account_id=? "
+                + "AND g.admin_function='PROMOTIONS' AND g.revoked_at IS NULL", gate, carineId.toString()));
+        carine = again(carine);
+        assertEquals(all, functions(carine), "nothing is missing to somebody who came from another post");
+
+        // Taken back by the founder, then reopened by hand in the database: worth nothing, and never made good again.
+        UUID maps = grantOf(carineId, "MAPS");
+        take(founder, maps);
+        jdbc.update("UPDATE admin_grant SET revoked_at=NULL,revoked_by=NULL,revoke_reason=NULL WHERE gate_hash=? AND id=?", gate, maps.toString());
+        assertFalse(functions(again(carine)).contains(AdminFunction.MAPS));
+        assertEquals(List.of(maps), jdbc.query("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='MAPS'",
+                (rs, n) -> UUID.fromString(rs.getString(1)), gate, carineId.toString()), "no new line replaces it");
+
+        // The mailbox lent by a chief ends with the old post, the one of the deputy's post begins at once.
+        Instant lent = clock.instant();
+        new org.springframework.transaction.support.TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource())).executeWithoutResult(tx ->
+                admin.insertGrant(UUID.randomUUID().toString(), blaiseId.toString(), AdminFunction.SUPPORT_MAIL, paul.person.account.toString(),
+                        SupportMailbox.CHIEF_REASON, lent));
+        clock.advance(5);
+        Staff boss = again(founder);
+        team.changePost(boss.person.token, client, boss.adminToken, blaiseId, StaffPost.SUPPLEANT, CHEF);
+        assertEquals("POST_SUPPLEANT", jdbc.queryForObject("SELECT reason_code FROM admin_grant WHERE gate_hash=? AND id=?", String.class, gate,
+                grantOf(blaiseId, "SUPPORT_MAIL").toString()));
+        assertEquals(all, functions(again(blaise)));
+    }
+
+    /** K106: a private notebook opened by somebody else leaves a line; the founder's own readings do not. */
+    @Test void theFoundersNotebookOpenedBySomebodyElseIsInTheJournal() {
+        Staff founder = staff(signUp(FOUNDER));
+        Staff carine = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF);
+        for (Staff reader : List.of(founder, carine)) {
+            admin.withAdmin(reader.person.token, client, reader.adminToken, AdminFunction.FOUNDER_NOTES, (session, context) -> {
+                admin.founderNotesRead(context);
+                return Boolean.TRUE;
+            }, code -> Boolean.FALSE);
+        }
+        assertEquals(List.of(carine.person.account + "|FOUNDER_NOTES"), jdbc.queryForList("SELECT CONCAT(actor_ref,'|',actor_scope) FROM audit_event "
+                + "WHERE event_type='FOUNDER_NOTES_READ' AND actor_ref IN (?,?)", String.class, founder.person.account.toString(), carine.person.account.toString()));
+    }
+
     /** Independent review, 30 December 2026: an access still open never leaves the founder's page, however many came and went after it. */
     @Test void anOpenAccessNeverLeavesTheListAndThePowerFollowsThePost() {
         Staff founder = staff(signUp(FOUNDER));
@@ -546,6 +659,12 @@ class AdminTeamMySqlVerificationTest {
     }
     private PersistentAdminService.GrantView take(Staff who, UUID grant) {
         return admin.revoke(who.person.token, client, who.adminToken, grant, "FIN_DE_MISSION");
+    }
+    private Set<AdminFunction> functions(Staff who) { return Set.copyOf(admin.authenticate(who.person.token, client, who.adminToken).functions()); }
+    private Staff again(Staff who) { return new Staff(who.person, who.secret, reopen(who.person, who.secret)); }
+    private UUID grantOf(UUID account, String function) {
+        return UUID.fromString(jdbc.queryForObject("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function=? AND revoked_at IS NULL",
+                String.class, gate, account.toString(), function));
     }
     private List<UUID> active(UUID account) {
         return jdbc.query("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL ORDER BY id",

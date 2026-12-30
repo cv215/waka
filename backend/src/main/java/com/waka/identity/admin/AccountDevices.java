@@ -23,7 +23,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *   <li>The counts (STATISTICS): the open accounts seen on each kind in the last 30 days, and how many people that makes;
  *   never a name nor an identifier. Each reading is written to the audit journal, at most one every 5 seconds per
  *   administrative session.</li>
- *   <li>One account by its e-mail address, for the super administrator only (HABILITATIONS, which nobody else holds): its
+ *   <li>One account by its e-mail address, with DIRECTION only (the founder, and whoever he gave it to, K106; never his own account to them): its
  *   kinds and their last opening. Each search is written to the audit journal with the account found (never the
  *   address), at most 30 an hour.</li>
  *   <li>The rows go at once when the account is closed (AccountDeletions).</li>
@@ -118,7 +118,7 @@ public final class AccountDevices {
     }
 
     /**
-     * The super administrator only: the kinds of the open account with this address. An address that is not one is
+     * DIRECTION only: the kinds of the open account with this address. An address that is not one is
      * refused (INVALID_REQUEST) and written nowhere; any other search is written to the journal, found or not.
      */
     public Found search(char[] token, String client, char[] adminToken, String email) {
@@ -126,7 +126,7 @@ public final class AccountDevices {
         try { address = EmailAddress.normalize(email); }
         catch (RuntimeException wrong) { throw new AdminException(AdminException.Code.INVALID_REQUEST); }
         String mac = sessions.emailLookupHash(address);
-        Allowed<Found> allowed = admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        Allowed<Found> allowed = admin.withAdmin(token, client, adminToken, AdminFunction.DIRECTION, (session, context) -> {
             Instant now = context.serverTime();
             String actor = context.accountId().toString();
             // Second review, 18 December 2026: one searcher at a time, so that searches sent together from several
@@ -137,8 +137,9 @@ public final class AccountDevices {
             if (recent != null && recent >= SEARCHES_AN_HOUR) return new Allowed<Found>(null, AdminException.Code.RATE_LIMITED, 3600);
             List<String> accounts = jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=? AND status='ACTIVE'",
                     (rs, n) -> rs.getString(1), gate, mac);
-            String account = accounts.size() == 1 ? accounts.getFirst() : null;
-            admin.auditEvent(now, "ACCOUNT_DEVICE_SEARCH", actor, AdminFunction.HABILITATIONS.name(), "identity_account",
+            // Asked about the founder by somebody else: not found, here and in the journal they may read.
+            String account = accounts.size() == 1 && !FounderShield.covers(jdbc, gate, accounts.getFirst(), context) ? accounts.getFirst() : null;
+            admin.auditEvent(now, "ACCOUNT_DEVICE_SEARCH", actor, context.scope(AdminFunction.DIRECTION), "identity_account",
                     account == null ? "NONE" : account, "DEVICE_KIND_ONLY", context.adminSessionId().toString());
             if (account == null) return new Allowed<>(new Found(false, List.of()), null, 0);
             List<Seen> devices = jdbc.query("SELECT kind,seen_at FROM account_device WHERE gate_hash=? AND account_id=? ORDER BY seen_at DESC,kind",

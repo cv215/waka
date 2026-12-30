@@ -151,7 +151,7 @@ class WithdrawalMinimumMySqlVerificationTest {
         team.invite(founder.person.token, client, founder.adminToken, PAUL, StaffPost.FINANCES, CHEF);
         team.invite(founder.person.token, client, founder.adminToken, AMINA, StaffPost.SUPPLEANT, CHEF);
         Staff paul = staff(signUp(PAUL)), amina = staff(signUp(AMINA));
-        for (Staff member : List.of(paul, amina)) {
+        for (Staff member : List.of(paul)) {
             expect(as(member, get(ROUTE)), 403, "ACTION_NOT_ALLOWED");
             expect(change(member, UUID.randomUUID(), "{\"minimumXaf\":500}"), 403, "ACTION_NOT_ALLOWED");
             expect(change(member, UUID.randomUUID(), "{\"minimumXaf\":1}"), 403, "ACTION_NOT_ALLOWED", "the rights before the range");
@@ -190,7 +190,10 @@ class WithdrawalMinimumMySqlVerificationTest {
         expect(as(founder, put("/api/v1/admin/settings/payment-dispute-window").contentType(MediaType.APPLICATION_JSON).content("{\"hours\":2}")
                 .header("Idempotency-Key", UUID.randomUUID().toString())), 200, null);
         assertMinimum(json(expect(as(founder, get(ROUTE)), 200, null)), 1_000, at);
-        expect(as(amina, get(ROUTE)), 403, "ACTION_NOT_ALLOWED");
+        // K106: the deputy has the settings with his post; a chief still has nothing here.
+        assertEquals("Suppléant", json(expect(change(amina, UUID.randomUUID(), "{\"minimumXaf\":1200}"), 200, null)).get("updatedBy").asString());
+        assertEquals(1_200, WithdrawalMinimum.xaf(jdbc, gate));
+        expect(as(paul, get(ROUTE)), 403, "ACTION_NOT_ALLOWED");
     }
 
     @Test void theMinimumIsAWholeNumberOfHundredsFrom500To10000AndNothingElse() throws Exception {

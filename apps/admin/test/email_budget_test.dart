@@ -270,7 +270,7 @@ void main() {
     }
     for (final (answer, expected) in [
       (g.problem(422, 'BUDGET_OUT_OF_RANGE'), 'Choisis un nombre entier d’e-mails par jour, de 1${nb}001 à 10${nb}000.'),
-      (g.problem(403, 'ACTION_NOT_ALLOWED'), 'Ton compte n’a pas l’accès « Budget d’e-mails ». Seul le fondateur peut le donner.'),
+      (g.problem(403, 'ACTION_NOT_ALLOWED'), 'Ton compte n’a pas l’accès « Budget d’e-mails ». Le fondateur ou son adjoint peut le donner.'),
       (g.problem(409, 'IDEMPOTENCY_KEY_REUSED'),
           'Cette hausse ne correspond plus à la tentative précédente. Vérifie le nombre et la durée, puis confirme à nouveau.'),
       (g.json(201, {...budget(raised: raise(3000, '24h')), 'by': 'christian.ndzana@gmail.com'}),

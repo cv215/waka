@@ -266,9 +266,6 @@ public final class AdminTeam {
             for (var grant : postGrants(target)) {
                 if (!wanted.contains(grant.function)) revokeGrant(grant.id, actor.id, "TEAM_POST_CHANGE", now);
             }
-            for (AdminFunction function : wanted) {
-                admin.insertGrantIfMissing(target, function, actor.id, PersistentAdminService.POST_REASON + post.name(), now);
-            }
             // Founder, 13 December 2026: the assistance mailbox given by a chief of the customer service belongs to the members
             // of that service; leaving it (or becoming a chief) ends it. What the super administrator gave stays.
             if (post != StaffPost.SERVICE_CLIENT || level != StaffPost.Level.MEMBRE) {
@@ -276,6 +273,10 @@ public final class AdminTeam {
                         + "AND revoked_at IS NULL AND reason_code=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, target, SupportMailbox.CHIEF_REASON)) {
                     revokeGrant(grant, actor.id, "TEAM_POST_CHANGE", now);
                 }
+            }
+            // After what ends: a post that carries the mailbox gives its own, never the one a chief had lent.
+            for (AdminFunction function : wanted) {
+                admin.insertGrantIfMissing(target, function, actor.id, PersistentAdminService.POST_REASON + post.name(), now);
             }
             // A chief who leaves that post no longer stands behind those he gave the mailbox to.
             if (post != StaffPost.SERVICE_CLIENT || level != StaffPost.Level.CHEF) {
@@ -380,12 +381,12 @@ public final class AdminTeam {
                 (rs, n) -> new Grant(rs.getString(1), AdminFunction.valueOf(rs.getString(2))), gate, account, PersistentAdminService.POST_REASON);
     }
 
-    /** Review 5 (L7): the member's active direct EMAIL_BUDGET grant, for the super administrator only; null otherwise. */
+    /** Review 5 (L7): the member's active EMAIL_BUDGET grant (the deputy's comes with his post, K106), for the super administrator only; null otherwise. */
     private UUID emailBudgetGrant(Actor actor, String account) {
         if (!actor.superAdmin) return null;
         List<String> ids = jdbc.query("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='EMAIL_BUDGET' AND revoked_at IS NULL "
-                + "AND LEFT(reason_code,5)<>? AND reason_code<>? ORDER BY granted_at DESC,id LIMIT 1",
-                (rs, n) -> rs.getString(1), gate, account, PersistentAdminService.POST_REASON, PersistentAdminService.SUPER_ADMIN_ALL);
+                + "AND reason_code<>? ORDER BY granted_at DESC,id LIMIT 1",
+                (rs, n) -> rs.getString(1), gate, account, PersistentAdminService.SUPER_ADMIN_ALL);
         return ids.isEmpty() ? null : UUID.fromString(ids.getFirst());
     }
 

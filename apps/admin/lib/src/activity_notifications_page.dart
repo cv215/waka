@@ -33,7 +33,7 @@ String activitySettingsMessage(Object error) {
     final text = switch (error.code) {
       'SETTING_OUT_OF_RANGE' => 'Choisis de 0 à $activityMaxPerDay notifications par jour, entre ${hourLabel(activityEarliestHour)} '
           'et ${hourLabel(activityLatestHour)}, avec au moins deux heures d’écart.',
-      'ACTION_NOT_ALLOWED' => 'Seul le super administrateur peut voir et changer ce réglage.',
+      'ACTION_NOT_ALLOWED' => 'Ton compte n’a pas l’accès « Réglages ».',
       'IDEMPOTENCY_KEY_REUSED' => 'Ce changement ne correspond plus à la tentative précédente. Vérifie les valeurs, puis confirme à '
           'nouveau.',
       AdminApi.settingChanged => 'Le réglage a changé entre-temps : vérifie les valeurs affichées avant de recommencer.',

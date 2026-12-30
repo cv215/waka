@@ -165,8 +165,8 @@ class EmailBudgetMySqlVerificationTest {
     }
 
     /**
-     * Points 1 and 8: no post gives EMAIL_BUDGET, a chief or the deputy cannot hand it on, only the founder gives and
-     * withdraws it (through the grants, NOUVELLE_MISSION and FIN_DE_MISSION). Withdrawn, the function stops new raises;
+     * Points 1 and 8: of the posts, the deputy's alone gives EMAIL_BUDGET (K106), and a chief cannot hand it on; the founder
+     * gives and withdraws it (through the grants, NOUVELLE_MISSION and FIN_DE_MISSION). Withdrawn, the function stops new raises;
      * the raise in force stays until its end or until a holder ends it (team decision, 6 December 2026).
      */
     @Test void onlyAMemberTheFounderChoseRaisesTheBudgetAndTheRaiseOutlivesTheFunction() throws Exception {
@@ -177,8 +177,10 @@ class EmailBudgetMySqlVerificationTest {
         team.invite(founder.person.token, client, founder.adminToken, AMINA, StaffPost.SUPPLEANT, CHEF);
         team.invite(founder.person.token, client, founder.adminToken, CHRISTIAN, StaffPost.MARKETING, MEMBRE);
         Staff paul = staff(signUp(PAUL)), amina = staff(signUp(AMINA)), christian = staff(signUp(CHRISTIAN));
-        for (Staff member : List.of(paul, amina, christian)) {
-            assertFalse(member.functions.contains(AdminFunction.EMAIL_BUDGET), "no post gives the function");
+        assertTrue(amina.functions.contains(AdminFunction.EMAIL_BUDGET), "the deputy has it with his post (K106)");
+        expect(as(amina, get(ROUTE)), 200, null);
+        for (Staff member : List.of(paul, christian)) {
+            assertFalse(member.functions.contains(AdminFunction.EMAIL_BUDGET), "no other post gives the function");
             expect(as(member, get(ROUTE)), 403, "ACTION_NOT_ALLOWED");
             expect(raise(member, UUID.randomUUID(), WEEK), 403, "ACTION_NOT_ALLOWED");
             expect(as(member, delete(ROUTE + "/raises/current")), 403, "ACTION_NOT_ALLOWED");
@@ -186,13 +188,11 @@ class EmailBudgetMySqlVerificationTest {
         assertEquals(0, count("SELECT COUNT(*) FROM email_budget_raise WHERE gate_hash=?", gate), "a refused raise writes nothing");
         assertEquals(1000, budget.usage().perDay());
 
-        // The chief of marketing (who holds TEAM) gives nothing. The deputy gives accesses since 30 December 2026, but only
-        // those he holds, and never to himself: this one is not his.
+        // The chief of marketing (who holds TEAM) gives nothing. The deputy gives what he holds, never to himself.
         expect(grant(paul, christian.person.account), 403, "ACTION_NOT_ALLOWED");
-        expect(grant(amina, christian.person.account), 403, "POST_NOT_ALLOWED");
         expect(grant(amina, amina.person.account), 403, "SELF_GRANT_FORBIDDEN");
-        assertEquals(0, count("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND admin_function='EMAIL_BUDGET' AND account_id<>?",
-                gate, founder.person.account.toString()));
+        assertEquals(0, count("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND admin_function='EMAIL_BUDGET' AND account_id NOT IN (?,?)",
+                gate, founder.person.account.toString(), amina.person.account.toString()));
 
         // The founder gives it to Paul for a mission: listed with its reason; the same grant again is the same grant.
         JsonNode given = json(expect(grant(founder, paul.person.account), 201, null));
@@ -213,7 +213,7 @@ class EmailBudgetMySqlVerificationTest {
         assertEquals(5000, budget.usage().perDay());
         expect(grant(paul, christian.person.account), 403, "ACTION_NOT_ALLOWED");
 
-        // Paul does not withdraw it himself. The deputy may (K105, 30 December 2026), without being able to give it back.
+        // Paul does not withdraw it himself. The deputy may (K105, 30 December 2026).
         expect(revoke(paul, grantId), 403, "ACTION_NOT_ALLOWED");
         assertEquals(1, count("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND id=? AND revoked_at IS NULL", gate, grantId));
         JsonNode withdrawn = json(expect(revoke(founder, grantId), 200, null));
@@ -524,6 +524,8 @@ class EmailBudgetMySqlVerificationTest {
         // The admin reads the field on every member: always written, null included.
         for (JsonNode each : json(expect(as(founder, get(TEAM)), 200, null)).get("members")) assertTrue(each.has("emailBudgetGrantId"));
         assertTrue(member(founder, paul.person.account).get("emailBudgetGrantId").isNull(), "no grant yet");
+        assertEquals(jdbc.queryForObject("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='EMAIL_BUDGET'", String.class, gate,
+                amina.person.account.toString()), member(founder, amina.person.account).get("emailBudgetGrantId").asString(), "the deputy's comes with his post");
         String grantId = json(expect(grant(founder, paul.person.account), 201, null)).get("grantId").asString();
 
         JsonNode row = member(founder, paul.person.account);

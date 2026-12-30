@@ -26,7 +26,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * ceiling of the first grid (15 %: « 85 % partout », 25 December 2026). The shares depend on the price alone, never on
  * the way it was reached, and the first prices (launch-v10 since 26 December 2026) come back in one touch. Every price stays
  * between half and twice the first one, and no seat goes under the cheapest of them (300 F; first 250 F: « le prix minimal devra monter à
- * 250 meme pour une courte distance »): a slip of the finger never sells a ride for nothing. HABILITATIONS only, with
+ * 250 meme pour une courte distance »): a slip of the finger never sells a ride for nothing. CONTROLS only, with
  * the limits, the history and the audit of {@link FounderControls}.
  */
 public final class FounderPrices {
@@ -61,7 +61,7 @@ public final class FounderPrices {
         return read(token, client, adminToken, session -> {
             Sold sold = sold(false);
             return new PricesView(sold.version, sold.previous, sold.changedAt, trips(fares.findByVersion(sold.version)), FareSchedule.MIN_PERCENT,
-                    FareSchedule.MAX_PERCENT, controls.changesLeft(session.serverTime()));
+                    FareSchedule.MAX_PERCENT, controls.changesLeft(session.serverTime(), session.accountId().toString()));
         });
     }
 
@@ -160,7 +160,7 @@ public final class FounderPrices {
     private <T> T read(char[] token, String client, char[] adminToken,
             java.util.function.Function<com.waka.identity.session.PersistentSessionService.AuthenticatedSession, T> reading) {
         AdminException[] refusal = new AdminException[1];
-        T value = admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        T value = admin.withAdmin(token, client, adminToken, AdminFunction.CONTROLS, (session, context) -> {
             try { return reading.apply(session); }
             catch (AdminException refused) { refusal[0] = refused; return null; }
         }, code -> { refusal[0] = new AdminException(code); return null; });

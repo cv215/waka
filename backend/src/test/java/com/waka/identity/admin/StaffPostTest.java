@@ -9,17 +9,21 @@ import static org.junit.jupiter.api.Assertions.*;
 /** K42: who may give which post, decided on the server only. */
 class StaffPostTest {
 
-    @Test void noPostEverGivesTheSuperAdministratorFunctionAndTheDeputyHasNoMoney() {
+    /**
+     * Founder, 30 December 2026 (« donnes lui les acces deja »): the deputy has every access but the one that makes the founder.
+     * Every other post keeps what it had: neither the founder's own pages nor what he gives person by person.
+     */
+    @Test void theDeputyHasEverythingButTheFoundersOwnRightAndNoOtherPostHasMore() {
+        var personByPerson = java.util.EnumSet.of(AdminFunction.HABILITATIONS, AdminFunction.EMAIL_BUDGET, AdminFunction.CONNECTION_ZONES,
+                AdminFunction.STATISTICS_RESET, AdminFunction.SUPPORT_MAIL, AdminFunction.CONTROLS, AdminFunction.LIVE_RIDES,
+                AdminFunction.SETTINGS, AdminFunction.MAPS, AdminFunction.FOUNDER_NOTES, AdminFunction.DIRECTION);
         for (StaffPost post : values()) {
             for (Level level : Level.values()) {
                 assertFalse(post.functions(level).contains(AdminFunction.HABILITATIONS), post + " " + level);
-                // Founder, 13 December 2026: the reset of the statistics is entrusted by him only, member by member.
-                assertFalse(post.functions(level).contains(AdminFunction.STATISTICS_RESET), post + " " + level);
+                if (post != SUPPLEANT) assertTrue(java.util.Collections.disjoint(post.functions(level), personByPerson), post + " " + level);
             }
         }
-        assertFalse(SUPPLEANT.functions(Level.CHEF).contains(AdminFunction.FINANCE), "founder, 4 December 2026: no money by default");
-        assertTrue(SUPPLEANT.functions(Level.CHEF).containsAll(java.util.EnumSet.of(AdminFunction.ADMISSION, AdminFunction.ASSISTANCE,
-                AdminFunction.PRIVACY, AdminFunction.AUDIT, AdminFunction.TEAM)));
+        assertEquals(java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS)), SUPPLEANT.functions(Level.CHEF));
         assertFalse(SUPPLEANT.accepts(Level.MEMBRE), "a single deputy level");
         assertTrue(SERVICE_CLIENT.functions(Level.CHEF).contains(AdminFunction.TEAM));
         assertFalse(SERVICE_CLIENT.functions(Level.MEMBRE).contains(AdminFunction.TEAM));
@@ -30,6 +34,7 @@ class StaffPostTest {
     @Test void onlyTheDeputyAndTheChiefOfFinancesAcceptTheOffersOfOthers() {
         for (StaffPost post : values()) {
             for (Level level : Level.values()) {
+                if (!post.accepts(level)) continue; // the deputy has a single level
                 boolean expected = level == Level.CHEF && (post == SUPPLEANT || post == FINANCES);
                 assertEquals(expected, post.functions(level).contains(AdminFunction.PROMOTION_APPROVAL), post + " " + level);
             }

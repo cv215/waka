@@ -180,8 +180,7 @@ class PromotionApprovalMySqlVerificationTest {
         assertEquals("Fondateur", own.decidedBy());
         assertTrue(mailbox.sent.isEmpty());
 
-        // A deputy who was also given the offers: his own waits for somebody else.
-        admin.grant(founder.person.token, client, founder.adminToken, deputy.person.account, AdminFunction.PROMOTIONS, "NOUVELLE_MISSION");
+        // The deputy has the offers with his post (K106): his own waits for somebody else.
         var his = create(deputy, 50, 100_000);
         assertEquals("pending", his.state());
         assertFalse(his.mayDecide());

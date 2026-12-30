@@ -67,7 +67,7 @@ class _LiveFleetPageState extends State<LiveFleetPage> with WidgetsBindingObserv
 
   void _rights() {
     if (!mounted) return;
-    if (!_session.canManageGrants || _session.admin == null || _session.client == null) {
+    if (!_session.canFollowRides || _session.admin == null || _session.client == null) {
       setState(() {
         _denied = true;
         _stop();
@@ -89,7 +89,7 @@ class _LiveFleetPageState extends State<LiveFleetPage> with WidgetsBindingObserv
   }
 
   void _activity() {
-    final active = _visible && _front && _session.canManageGrants;
+    final active = _visible && _front && _session.canFollowRides;
     if (_active == active) return;
     _active = active;
     _stop();
@@ -180,7 +180,7 @@ class _LiveFleetPageState extends State<LiveFleetPage> with WidgetsBindingObserv
     if (!_active || _paused || _denied || _busy) return;
     final session = _session;
     final client = session.client, admin = session.admin;
-    if (client == null || admin == null || !session.canManageGrants) return;
+    if (client == null || admin == null || !session.canFollowRides) return;
     _timer?.cancel();
     final delay = _notBefore?.difference(DateTime.now());
     if (delay != null && delay > Duration.zero) {
@@ -190,7 +190,7 @@ class _LiveFleetPageState extends State<LiveFleetPage> with WidgetsBindingObserv
     }
     final epoch = _epoch;
     bool current() =>
-        mounted && epoch == _epoch && session.admin == admin && session.client == client && session.canManageGrants;
+        mounted && epoch == _epoch && session.admin == admin && session.client == client && session.canFollowRides;
     final watch = Stopwatch()..start();
     var next = _period;
     setState(() => _busy = true);
@@ -275,8 +275,8 @@ class _LiveFleetPageState extends State<LiveFleetPage> with WidgetsBindingObserv
 
   @override
   Widget build(BuildContext context) {
-    if (_denied || !_session.canManageGrants) {
-      return const Center(child: Text('Accès réservé au super-administrateur.'));
+    if (_denied || !_session.canFollowRides) {
+      return const Center(child: Text('Ton compte n’a pas l’accès « Suivi des courses ».'));
     }
     if (!_active) return const SizedBox.shrink();
     return Listener(

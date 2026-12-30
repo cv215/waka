@@ -761,7 +761,7 @@ class _AccessDialogState extends State<_AccessDialog> {
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: SingleChildScrollView(child: Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(access == null ? 'Chargement…' : access.superAdmin
-              ? 'Tu gères tous les accès. Seul le chef du service client autorisé peut partager son accès avec ses membres.'
+              ? 'Tu gères tous les accès. Ton adjoint et le chef du service client autorisé peuvent aussi en donner.'
               : 'Tu peux donner l’accès aux membres du service client et retirer tes propres attributions. '
                   'Ils ne peuvent pas le transmettre. Le fondateur peut tout retirer.', style: theme.textTheme.bodySmall),
           const SizedBox(height: 12),

@@ -67,7 +67,7 @@ class DeviceKindsSectionState extends State<DeviceKindsSection> {
       else _Kinds(view: view),
       const AdminHelp(title: 'Comment sont comptés les appareils ?', child: Text(
           'Chaque personne compte pour chaque type d’appareil utilisé pour ouvrir Ouimoon, une seule fois dans le total.')),
-      if (s.canManageGrants) ...[const SizedBox(height: 12), DeviceSearchCard(session: s)],
+      if (s.canDirect) ...[const SizedBox(height: 12), DeviceSearchCard(session: s)],
     ]);
   }
 }
@@ -109,7 +109,7 @@ class _Kinds extends StatelessWidget {
   }
 }
 
-/// HABILITATIONS only (the server checks it again): one account's kinds of device, found by its e-mail address.
+/// DIRECTION only (K106; the server checks it again): one account's kinds of device, found by its e-mail address.
 class DeviceSearchCard extends StatefulWidget {
   const DeviceSearchCard({super.key, required this.session});
   final AgentSession session;
@@ -159,7 +159,7 @@ class _DeviceSearchCardState extends State<DeviceSearchCard> {
       child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Semantics(header: true, child: Text('Retrouver les appareils d’un compte', style: text.titleMedium)),
         const SizedBox(height: 4),
-        Text('Super administrateur · 30 recherches par heure. Recherches journalisées sans l’adresse.', style: text.bodySmall),
+        Text('30 recherches par heure. Recherches journalisées sans l’adresse.', style: text.bodySmall),
         const SizedBox(height: 12),
         TextField(
             key: const Key('device-search-email'),

@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * K77 (founder, 21 December 2026: « une main mise total sur l'app »), HABILITATIONS only. Exact bodies, an Idempotency-Key
+ * K77 (founder, 21 December 2026: « une main mise total sur l'app »), CONTROLS only (K106). Exact bodies, an Idempotency-Key
  * for each change, answers never kept by a cache. 403 ACTION_NOT_ALLOWED without the function (before anything else); 409
  * IDEMPOTENCY_KEY_REUSED; 422 SETTING_OUT_OF_RANGE; 429 RATE_LIMITED with Retry-After beyond 40 changes in 24 hours.
  */

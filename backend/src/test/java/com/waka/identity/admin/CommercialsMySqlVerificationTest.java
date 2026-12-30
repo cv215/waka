@@ -51,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Real opt-in MySQL/V110, founder's decisions of 24 December 2026 (K92): « Comment as-tu connu Ouimoon ? » once, for a new
  * account; a commercial's code before the first sending of the file, once, never corrected; the counts for the founder, the
- * deputy and the chief of finances; the names for the founder and the deputy; the founder alone creates or stops.
+ * deputy and the chief of finances; the names, and who creates or stops, for the founder and the deputy (DIRECTION, K106).
  */
 @EnabledIfEnvironmentVariable(named = "WAKA_VERIFY_MYSQL", matches = "true")
 class CommercialsMySqlVerificationTest {
@@ -112,7 +112,7 @@ class CommercialsMySqlVerificationTest {
         deputy = login("+237600000001");
         finances = login("+237600000002");
         examiner = login("+237600000007");
-        for (AdminFunction function : List.of(AdminFunction.ADMISSION, AdminFunction.PROMOTION_APPROVAL)) grant(deputy, function);
+        for (AdminFunction function : List.of(AdminFunction.ADMISSION, AdminFunction.PROMOTION_APPROVAL, AdminFunction.DIRECTION)) grant(deputy, function);
         for (AdminFunction function : List.of(AdminFunction.FINANCE, AdminFunction.PROMOTION_APPROVAL)) grant(finances, function);
         grant(examiner, AdminFunction.ADMISSION);
         deputyToken = openSession(deputy);
@@ -340,7 +340,7 @@ class CommercialsMySqlVerificationTest {
         var founders = commercials.month(founder.token, client, founderToken, month);
         assertTrue(founders.mayManage() && founders.mayReadDrivers());
         var deputys = commercials.month(deputy.token, client, deputyToken, month);
-        assertTrue(!deputys.mayManage() && deputys.mayReadDrivers());
+        assertTrue(deputys.mayManage() && deputys.mayReadDrivers());
         var chiefs = commercials.month(finances.token, client, financesToken, month);
         assertTrue(!chiefs.mayManage() && !chiefs.mayReadDrivers());
         assertEquals(1, chiefs.commercials().getFirst().registered());
@@ -356,8 +356,8 @@ class CommercialsMySqlVerificationTest {
         assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> commercials.drivers(examiner.token, client, examinerToken, emile.id()));
         assertAdmin(AdminException.Code.NOT_FOUND, () -> commercials.drivers(founder.token, client, founderToken, UUID.randomUUID()));
 
-        for (var who : List.of(deputy, finances, examiner)) {
-            char[] token = who == deputy ? deputyToken : who == finances ? financesToken : examinerToken;
+        for (var who : List.of(finances, examiner)) {
+            char[] token = who == finances ? financesToken : examinerToken;
             assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> commercials.create(who.token, client, token, UUID.randomUUID(), "Rose Nkoulou", "DOUALA"));
             assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> commercials.change(who.token, client, token, emile.id(), false));
         }
@@ -366,6 +366,14 @@ class CommercialsMySqlVerificationTest {
         assertThrows(AdminException.class, () -> commercials.month(founder.token, client, "A".repeat(43).toCharArray(), month));
         assertEquals(1, rows("commercial"));
         assertTrue(view(emile.id()).active());
+
+        // The deputy creates one: the journal says by which access.
+        UUID rose = UUID.randomUUID();
+        commercials.create(deputy.token, client, deputyToken, rose, "Rose Nkoulou", "DOUALA");
+        assertEquals(List.of("DIRECTION"), jdbc.queryForList("SELECT actor_scope FROM audit_event WHERE event_type='COMMERCIAL_CREATED' AND object_ref=?",
+                String.class, rose.toString()));
+        assertEquals(List.of("HABILITATIONS"), jdbc.queryForList("SELECT actor_scope FROM audit_event WHERE event_type='COMMERCIAL_CREATED' AND object_ref=?",
+                String.class, emile.id().toString()));
     }
 
     @Test void creatingAgainCreatesNothingAndWrongNamesAreRefused() {

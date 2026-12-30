@@ -24,7 +24,7 @@ import tools.jackson.core.JsonToken;
 import tools.jackson.core.json.JsonFactory;
 
 /**
- * K49 (founder, 6 December 2026), HABILITATIONS only: the payment-dispute window of a city ride, 1 to 4 whole hours.
+ * K49 (founder, 6 December 2026), SETTINGS only (K106): the payment-dispute window of a city ride, 1 to 4 whole hours.
  * Problem+json errors, never kept by a cache; without the function, 403 ACTION_NOT_ALLOWED. K104 (28 December 2026): the
  * smallest withdrawal, by the same rules.
  */

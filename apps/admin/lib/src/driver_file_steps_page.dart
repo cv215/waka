@@ -45,7 +45,7 @@ String driverFileStepsMessage(Object error) {
   }
   if (error is ApiProblem) {
     final text = switch (error.code) {
-      'ACTION_NOT_ALLOWED' => 'Seul le fondateur peut changer la longueur du dossier.',
+      'ACTION_NOT_ALLOWED' => 'Ton compte n’a pas l’accès « Décisions réservées ».',
       'IDEMPOTENCY_KEY_REUSED' => 'Ce changement ne correspond plus à la tentative précédente. Vérifie la liste, puis enregistre à nouveau.',
       AdminApi.settingChanged => 'La liste a changé entre-temps : vérifie-la avant de recommencer.',
       _ => null,
@@ -162,7 +162,7 @@ class _DriverFileStepsPageState extends State<DriverFileStepsPage> {
         FilledButton(key: const Key('save-file-steps'), onPressed: free && (changed || _pending != null) ? _save : null,
             child: Text(_pending != null && !_busy ? 'Réessayer' : 'Enregistrer')),
         if (changed) TextButton(onPressed: free ? () => _set(view.before) : null, child: const Text('Annuler')),
-      ]) else Text('Seul le fondateur peut changer cette liste.', style: text.bodySmall?.copyWith(color: AdminColors.mute)),
+      ]) else Text('Cette liste se change avec l’accès « Décisions réservées ».', style: text.bodySmall?.copyWith(color: AdminColors.mute)),
       const SizedBox(height: 10),
       Text(at == null ? 'Réglage de départ, jamais changé.' : 'Changé le ${doualaMoment(at)}, heure de Douala, par ${view.updatedBy}.',
           style: text.bodySmall),

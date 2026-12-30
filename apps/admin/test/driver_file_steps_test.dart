@@ -94,6 +94,6 @@ void main() {
     expect(find.text('Réglage de départ, jamais changé.'), findsOneWidget);
     expect(find.byType(SegmentedButton<bool>), findsNothing);
     expect(find.byKey(const Key('save-file-steps')), findsNothing);
-    expect(find.text('Seul le fondateur peut changer cette liste.'), findsOneWidget);
+    expect(find.text('Cette liste se change avec l’accès « Décisions réservées ».'), findsOneWidget);
   });
 }

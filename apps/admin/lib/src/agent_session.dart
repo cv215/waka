@@ -139,6 +139,15 @@ class AgentSession extends ChangeNotifier {
   List<String> get giveable => _admin == null ? const [] : _giveable ?? const [];
   /// « Accès des agents »: the founder, and the deputy within his limits. The server checks every call again.
   bool get canGiveAccesses => canManageGrants || giveable.isNotEmpty;
+  /// Founder, 30 December 2026 (K106, « permet moi de pouvoir donner vraiment tout les acces »): what he alone opened is an
+  /// access he may give; it stays his at every moment, as on the server.
+  bool _founders(String function) => canManageGrants || (_admin?.functions.contains(function) ?? false);
+  bool get canSwitch => _founders('CONTROLS');
+  bool get canFollowRides => _founders('LIVE_RIDES');
+  bool get canChangeSettings => _founders('SETTINGS');
+  bool get canChangeMaps => _founders('MAPS');
+  bool get canReadNotes => _founders('FOUNDER_NOTES');
+  bool get canDirect => _founders('DIRECTION');
   bool get canReadAudit => _admin?.functions.contains('AUDIT') ?? false;
   bool get canHandlePrivacy => _admin?.functions.contains('PRIVACY') ?? false;
   bool get canAssist => _admin?.functions.contains('ASSISTANCE') ?? false;

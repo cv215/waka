@@ -27,7 +27,7 @@ import tools.jackson.core.JsonToken;
 import tools.jackson.core.json.JsonFactory;
 
 /**
- * Founder, 20 December 2026 (« Bouton dans l'admin »), HABILITATIONS only: the map of the passengers and the drivers' one,
+ * Founder, 20 December 2026 (« Bouton dans l'admin »), MAPS only (K106): the map of the passengers and the drivers' one,
  * Google or Ouimoon. Problem+json errors, never kept by a cache; without the function, 403 ACTION_NOT_ALLOWED.
  */
 @RestController
@@ -74,7 +74,7 @@ public final class AdminMapsController {
      * Founder, 20 December 2026 (« permet moi de fermer cette possibilité moi meme depuis mon poste admin »): all of mainland
      * France open or closed. Exactly {@code {"open": true | false}}, 256 bytes at most, and an Idempotency-Key; 200 with the
      * maps as GET gives them (franceOpen, franceChangedAt). 409 IDEMPOTENCY_KEY_REUSED; 429 RATE_LIMITED with Retry-After
-     * beyond 20 changes in 24 hours; 403 without HABILITATIONS; 400 for anything else.
+     * beyond 20 changes in 24 hours; 403 without MAPS; 400 for anything else.
      */
     @PutMapping(path = PATH + "/france", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<MapsAdmin.MapsView> france(HttpServletRequest request) throws IOException {
