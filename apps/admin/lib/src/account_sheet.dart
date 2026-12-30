@@ -217,8 +217,8 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
                 onPressed: _busy ? null : () => _decide(sheet, lift: false),
                 child: _accountCommand(Icons.block, 'Suspendre le compte')),
         ])),
-        // Founder, 25 December 2026: he alone, never shown to the assistance.
-        if (s.canManageGrants) ExaminerSwitch(key: ValueKey('examen-${sheet.accountId}'), session: s, accountId: sheet.accountId),
+        // Founder, 25 December 2026: never shown to the assistance; his, and whoever he gave the reserved decisions to (K106).
+        if (s.canDirect) ExaminerSwitch(key: ValueKey('examen-${sheet.accountId}'), session: s, accountId: sheet.accountId),
         if (sheet.history.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text('Historique', style: theme.textTheme.titleSmall),

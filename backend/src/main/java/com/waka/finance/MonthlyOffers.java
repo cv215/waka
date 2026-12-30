@@ -316,13 +316,13 @@ public class MonthlyOffers {
     }
 
     /**
-     * The founder's answer about the month's budget: accept, refuse, or stop once accepted. Nobody else's, whatever their
-     * functions. The same answer again changes nothing. Figures changed by hand since the calculation can only be refused.
+     * The answer about the month's budget: accept, refuse, or stop once accepted. The founder's, or of whoever he gave
+     * DIRECTION to (K106); nobody else's, whatever their functions. The same answer again changes nothing. Figures changed by hand since the calculation can only be refused.
      */
     public Campaign decide(char[] token, String client, char[] adminToken, UUID id, String decision) {
         if (id == null || decision == null || !DECISIONS.contains(decision)) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         return unwrap(admin.withAdmin(token, client, adminToken, null, (session, context) -> {
-            if (!context.allows(AdminFunction.HABILITATIONS)) return new Out<Campaign>(null, AdminException.Code.SUPER_ADMIN_ONLY);
+            if (!context.allows(AdminFunction.DIRECTION)) return new Out<Campaign>(null, AdminException.Code.SUPER_ADMIN_ONLY);
             Instant now = micros(session.serverTime());
             String offer = id.toString(), actor = context.accountId().toString();
             var rows = jdbc.query("SELECT state,ends_at FROM promotion WHERE gate_hash=? AND id=? AND kind='monthly' FOR UPDATE",
@@ -346,7 +346,7 @@ public class MonthlyOffers {
                 }
                 String event = switch (decision) { case "accept" -> "ACCEPTED"; case "refuse" -> "REFUSED"; default -> "STOPPED"; };
                 jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
-                        sql(now), "MONTHLY_OFFER_" + event, actor, "HABILITATIONS", "promotion", offer, "MONTHLY_OFFER", event, context.adminSessionId().toString());
+                        sql(now), "MONTHLY_OFFER_" + event, actor, context.scope(AdminFunction.DIRECTION), "promotion", offer, "MONTHLY_OFFER", event, context.adminSessionId().toString());
             }
             return new Out<>(campaigns(offer, now, context).getFirst(), null);
         }, code -> new Out<Campaign>(null, code)));
@@ -372,7 +372,7 @@ public class MonthlyOffers {
     }
 
     private List<Campaign> campaigns(String offer, Instant now, PersistentAdminService.AdminContext context) {
-        boolean founder = context.allows(AdminFunction.HABILITATIONS);
+        boolean decides = context.allows(AdminFunction.DIRECTION);
         return jdbc.query("SELECT r.*,p.state,p.spent_xaf,p.ends_at,p.decided_at,(SELECT COUNT(*) FROM promotion_use u WHERE u.gate_hash=r.gate_hash "
                 + "AND u.promotion_id=r.promotion_id AND u.state IN ('reserved','used')) AS uses FROM monthly_offer_run r LEFT JOIN promotion p ON p.gate_hash=r.gate_hash "
                 + "AND p.id=r.promotion_id WHERE r.gate_hash=? AND (? IS NULL OR r.promotion_id=?) ORDER BY r.month_start DESC LIMIT " + MONTHS_SHOWN, (rs, n) -> {
@@ -383,7 +383,7 @@ public class MonthlyOffers {
             return new Campaign(name(month), name(month.minusMonths(1)), id == null ? null : UUID.fromString(id), id == null ? "none" : state, rs.getInt("people"),
                     rs.getInt("offers"), rs.getInt("rides"), rs.getLong("earned_xaf"), rs.getInt("share_percent"), rs.getLong("offered_xaf"), rs.getLong("largest_xaf"),
                     rs.getLong("spent_xaf"), rs.getInt("uses"), ends, instant(rs.getObject("computed_at", LocalDateTime.class)), decided == null ? null : instant(decided),
-                    founder && "pending".equals(state) && ends.isAfter(now));
+                    decides && "pending".equals(state) && ends.isAfter(now));
         }, gate, offer, offer);
     }
 

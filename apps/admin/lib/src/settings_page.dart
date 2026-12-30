@@ -19,7 +19,7 @@ String disputeWindowMessage(Object error) {
   if (error is ApiProblem) {
     final text = switch (error.code) {
       'WINDOW_OUT_OF_RANGE' => 'Choisis un délai en heures entières, de $disputeWindowLowest à $disputeWindowHighest heures.',
-      'ACTION_NOT_ALLOWED' => 'Seul le super administrateur peut voir et changer ce délai.',
+      'ACTION_NOT_ALLOWED' => 'Ton compte n’a pas l’accès « Réglages ».',
       'IDEMPOTENCY_KEY_REUSED' => 'Ce changement ne correspond plus à la tentative précédente. Vérifie le délai choisi, puis '
           'confirme à nouveau.',
       AdminApi.windowChanged => 'Le délai a changé entre-temps : vérifie la valeur affichée avant de recommencer.',
@@ -146,7 +146,8 @@ class _SettingsPageState extends State<SettingsPage> {
           IconButton(tooltip: 'Actualiser', onPressed: _loading || _busy ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
-        Text('Super administrateur uniquement. Changements inscrits au journal.',
+        Text(s.canManageGrants ? 'Changements inscrits au journal. Tu es prévenu si quelqu’un d’autre en fait un.'
+                : 'Changements inscrits au journal. Le fondateur est prévenu.',
             style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 10),
         SizedBox(height: 2, child: _loading || _busy ? const LinearProgressIndicator(minHeight: 2) : null),

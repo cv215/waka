@@ -27,8 +27,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * The founder's private notebook (fees, papers to obtain, decisions waiting), shown to the super administrator
- * (HABILITATIONS) only. The text never ships in the public repository or in the administration bundle: it is a
+ * The founder's private notebook (fees, papers to obtain, decisions waiting), shown to him, and to whoever he
+ * gave FOUNDER_NOTES to (K106). The text never ships in the public repository or in the administration bundle: it is a
  * file installed on the server beside the configuration, read only after the administrative session and the grant
  * are checked. The path comes from the configuration, never from the request.
  */
@@ -54,8 +54,8 @@ public final class AdminFounderNotesController {
         try {
             String client = MeRequestReader.client(request);
             AdminAccessController.invoke(() -> {
-                AdminException.Code refusal = service().withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS,
-                        (session, context) -> null, code -> code);
+                AdminException.Code refusal = service().withAdmin(token, client, adminToken, AdminFunction.FOUNDER_NOTES,
+                        (session, context) -> { service().founderNotesRead(context); return null; }, code -> code);
                 if (refusal != null) throw new AdminException(refusal);
                 return Boolean.TRUE;
             });

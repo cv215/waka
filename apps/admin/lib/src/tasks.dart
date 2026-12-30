@@ -220,7 +220,7 @@ class TaskBoard extends ChangeNotifier {
               pill: waitedShort(p.createdAt, now), urgency: byAge(p.createdAt, now), at: p.createdAt));
         }
       }),
-      if (session.canManageGrants) read('Remise du mois', () async {
+      if (session.canManageGrants || session.canDirect && session.canSeePromotions) read('Remise du mois', () async {
         for (final c in (await api.monthlyOffers(client, ref, admin)).months) {
           if (!c.mayDecide || !c.endsAt.isAfter(now)) continue;
           found.add(AdminTask(key: 'monthly-offer:${c.id}', section: AdminSection.promotions, icon: Icons.event_available_outlined,

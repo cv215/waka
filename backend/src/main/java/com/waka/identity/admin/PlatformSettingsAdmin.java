@@ -13,7 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * K49 (founder, 6 December 2026: « on va passer à 1 h minimum et 4 h maximum », « Réglable de 1 à 4 h »): the time to
- * dispute the payment of a city ride, read and changed by the super administrator (HABILITATIONS) only. Whole hours from
+ * dispute the payment of a city ride, read and changed with SETTINGS only, the founder's and whoever he gave it to (K106). Whole hours from
  * {@value DisputeWindow#MIN_HOURS} to {@value DisputeWindow#MAX_HOURS}, {@value DisputeWindow#DEFAULT_HOURS} until it is
  * changed. Each change is kept with its author and audited; the same Idempotency-Key with the same value is the same
  * change, with another value IDEMPOTENCY_KEY_REUSED. A ride keeps the deadline it got when it ended: a change applies to
@@ -43,18 +43,18 @@ public final class PlatformSettingsAdmin {
     }
 
     public WindowView disputeWindow(char[] token, String client, char[] adminToken) {
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS,
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.SETTINGS,
                 (session, context) -> new Outcome<>(view(), null), code -> new Outcome<WindowView>(null, code)));
     }
 
     /**
      * Sets the window to {@code hours}. {@code hours} null: present but not a whole number. Out of 1 to 4 (or null):
-     * WINDOW_OUT_OF_RANGE, after the rights (a caller without HABILITATIONS always gets NOT_AUTHORIZED first).
+     * WINDOW_OUT_OF_RANGE, after the rights (a caller without SETTINGS always gets NOT_AUTHORIZED first).
      */
     public ChangeOutcome changeDisputeWindow(char[] token, String client, char[] adminToken, UUID key, Long hours) {
         if (key == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         boolean[] replay = new boolean[1];
-        WindowView window = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        WindowView window = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.SETTINGS, (session, context) -> {
             if (hours == null || hours < DisputeWindow.MIN_HOURS || hours > DisputeWindow.MAX_HOURS) {
                 return new Outcome<WindowView>(null, AdminException.Code.WINDOW_OUT_OF_RANGE);
             }
@@ -66,7 +66,7 @@ public final class PlatformSettingsAdmin {
     }
 
     public MinimumView withdrawalMinimum(char[] token, String client, char[] adminToken) {
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS,
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.SETTINGS,
                 (session, context) -> new Outcome<>(minimum(), null), code -> new Outcome<MinimumView>(null, code)));
     }
 
@@ -76,7 +76,7 @@ public final class PlatformSettingsAdmin {
      */
     public MinimumView changeWithdrawalMinimum(char[] token, String client, char[] adminToken, UUID key, Long xaf) {
         if (key == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.SETTINGS, (session, context) -> {
             if (xaf == null || !WithdrawalMinimum.allowed(xaf)) return new Outcome<MinimumView>(null, AdminException.Code.SETTING_OUT_OF_RANGE);
             Written written = write(session.serverTime(), context, key, WithdrawalMinimum.SETTING, xaf.intValue(), "WITHDRAWAL_MINIMUM_" + xaf + "_XAF");
             return written == Written.KEY_REUSED ? new Outcome<MinimumView>(null, AdminException.Code.IDEMPOTENCY_KEY_REUSED) : new Outcome<>(minimum(), null);
@@ -100,7 +100,7 @@ public final class PlatformSettingsAdmin {
                 + "ON DUPLICATE KEY UPDATE int_value=?,updated_at=?,updated_by=?", gate, setting, value, sql(now), actor, value, sql(now), actor);
         jdbc.update("INSERT INTO platform_setting_change (gate_hash,id,name,int_value,changed_at,changed_by,request_mac,payload_mac) VALUES (?,?,?,?,?,?,?,?)",
                 gate, UUID.randomUUID().toString(), setting, value, sql(now), actor, request, payload);
-        admin.auditEvent(now, "PLATFORM_SETTING_CHANGED", actor, AdminFunction.HABILITATIONS.name(), "platform_setting", setting, reason,
+        admin.auditEvent(now, "PLATFORM_SETTING_CHANGED", actor, context.scope(AdminFunction.SETTINGS), "platform_setting", setting, reason,
                 context.adminSessionId().toString());
         return Written.NOW;
     }

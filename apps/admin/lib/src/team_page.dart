@@ -13,8 +13,8 @@ import 'statistics_page.dart' show grouped;
 
 /// What each post opens, in the words shown when choosing it (K42, founder, 4 December 2026).
 const postDetails = {
-  'SUPPLEANT': 'Remplace le fondateur au quotidien : dossiers des chauffeurs, assistance, données personnelles, journal, '
-      'équipe. Donne les accès qu’il a et retire ceux des autres, jamais ceux du fondateur. L’argent n’est pas compris.',
+  'SUPPLEANT': 'Remplace le fondateur au quotidien, avec tous les accès qui se donnent : argent, prix, interrupteurs, réglages et carnet compris. '
+      'Donne et retire les accès des autres, jamais ceux du fondateur.',
   'EXAMINATEUR': 'Examine les dossiers des chauffeurs et décide qui peut conduire.',
   'SERVICE_CLIENT': 'Traite les signalements et les litiges des courses et des voyages.',
   'FINANCES': 'Suit les paiements, les remboursements et les versements aux chauffeurs.',
@@ -241,7 +241,10 @@ class _TeamPageState extends State<TeamPage> {
     await _run(() async {
       await s.api.changePost(s.client!, s.clientRef, s.admin!, member.accountId, post);
       await _refresh();
-      if (mounted) setState(() => _message = 'Nouveau poste : ${post.label}. Les accès de l’ancien poste qui ne servent plus sont retirés.');
+      if (mounted) {
+        setState(() => _message = 'Nouveau poste : ${post.label}. Les accès de l’ancien poste qui ne servent plus sont retirés. '
+            'Ceux donnés un par un restent : ils se retirent dans « Accès des agents ».');
+      }
     });
   }
 
@@ -554,13 +557,13 @@ class MemberCard extends StatelessWidget {
             if (extras.length == 1)
               const AdminNotice('Accès illisibles. Seul le budget d’e-mails est modifiable. Actualise la page ou ouvre « Accès des agents ».')
             else
-              Text('Toi seul les donnes. Confirmation et journal obligatoires.', style: text.bodySmall),
+              Text('Tu les donnes, et ton administrateur suppléant aussi. Confirmation et journal obligatoires.', style: text.bodySmall),
             for (final extra in extras)
               SwitchListTile(
                 key: ValueKey('extra-${extra.function}'),
                 contentPadding: EdgeInsets.zero,
                 title: Text(functionLabels[extra.function]!),
-                subtitle: Text(extra.byPost ? 'Inclus dans son poste' : functionDetails[extra.function]!),
+                subtitle: Text(extra.byPost ? 'Inclus dans son poste. Se retire dans « Accès des agents ».' : functionDetails[extra.function]!),
                 value: extra.held,
                 onChanged: extra.byPost ? null : (on) => act(on
                     ? _Act(_ActKind.give, function: extra.function)

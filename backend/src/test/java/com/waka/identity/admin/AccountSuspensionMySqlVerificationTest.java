@@ -414,6 +414,17 @@ class AccountSuspensionMySqlVerificationTest {
         assertNotNull(quotes.create(paul.token, paul.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE).quoteId());
         assertEquals(List.of("EXAMINER_ACCOUNT_OFF|FOUNDER|HABILITATIONS|" + founder.account, "EXAMINER_ACCOUNT_ON|FOUNDER|HABILITATIONS|" + founder.account),
                 audits(paul.account));
+
+        // K106: whoever the founder gave the reserved decisions to does the same, and the team, him first, does not exist there.
+        admin.grant(founder.token, founder.client, founderAdmin, agent.account, AdminFunction.DIRECTION, "NOUVELLE_MISSION");
+        for (UUID hidden : List.of(founder.account, UUID.randomUUID())) {
+            assertAdmin(AdminException.Code.NOT_FOUND, () -> service.view(agent.token, agent.client, agentAdmin, hidden));
+            assertAdmin(AdminException.Code.NOT_FOUND, () -> service.change(agent.token, agent.client, agentAdmin, hidden, true));
+        }
+        assertEquals("MONEY", service.view(agent.token, agent.client, agentAdmin, aminata.account).blockedBy());
+        assertTrue(service.change(agent.token, agent.client, agentAdmin, paul.account, true).examiner());
+        assertEquals(1, count("SELECT COUNT(*) FROM audit_event WHERE '" + gate + "'=? AND event_type='EXAMINER_ACCOUNT_ON' AND actor_scope='DIRECTION' AND actor_ref='"
+                + agent.account + "'"));
     }
 
     private static <T> T asked(String method, String path, Supplier<T> operation) {

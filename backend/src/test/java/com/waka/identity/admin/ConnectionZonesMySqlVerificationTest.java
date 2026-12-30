@@ -234,7 +234,7 @@ class ConnectionZonesMySqlVerificationTest {
                 () -> zones.view(marie.token, client, marieAdmin)).code());
         for (StaffPost post : StaffPost.values()) {
             for (StaffPost.Level level : StaffPost.Level.values()) {
-                if (post.accepts(level)) assertFalse(post.functions(level).contains(AdminFunction.CONNECTION_ZONES), post + " " + level);
+                if (post.accepts(level)) assertEquals(post == StaffPost.SUPPLEANT, post.functions(level).contains(AdminFunction.CONNECTION_ZONES), post + " " + level);
             }
         }
         assertEquals(AdminException.Code.INVALID_ADMIN_SESSION, assertThrows(AdminException.class,

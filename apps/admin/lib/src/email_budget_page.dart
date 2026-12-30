@@ -55,7 +55,7 @@ String emailBudgetMessage(Object error, {bool raise = false, bool end = false}) 
     final text = switch (error.code) {
       AdminApi.budgetChanged => 'Le budget a changé entre-temps : vérifie la hausse en cours avant de recommencer.',
       'BUDGET_OUT_OF_RANGE' => 'Choisis un nombre entier d’e-mails par jour, de 1\u202f001 à 10\u202f000.',
-      'ACTION_NOT_ALLOWED' => 'Ton compte n’a pas l’accès « Budget d’e-mails ». Seul le fondateur peut le donner.',
+      'ACTION_NOT_ALLOWED' => 'Ton compte n’a pas l’accès « Budget d’e-mails ». Le fondateur ou son adjoint peut le donner.',
       'IDEMPOTENCY_KEY_REUSED' => 'Cette hausse ne correspond plus à la tentative précédente. Vérifie le nombre et la durée, '
           'puis confirme à nouveau.',
       _ => null,

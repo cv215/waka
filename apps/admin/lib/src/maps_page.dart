@@ -34,7 +34,7 @@ String mapsMessage(Object error) {
   if (error is ApiProblem) {
     final text = mapRefusalText(error.code) ?? switch (error.code) {
       'RATE_LIMITED' => '$mapChangesPerDay changements par jour au plus. Réessaie demain.',
-      'ACTION_NOT_ALLOWED' => 'Seul le super administrateur peut voir et changer la carte.',
+      'ACTION_NOT_ALLOWED' => 'Ton compte n’a pas l’accès « Cartes ».',
       'IDEMPOTENCY_KEY_REUSED' => 'Ce changement ne correspond plus à la tentative précédente. Vérifie la carte choisie, puis '
           'confirme à nouveau.',
       AdminApi.mapChanged => 'La carte a changé entre-temps : vérifie le choix affiché avant de recommencer.',

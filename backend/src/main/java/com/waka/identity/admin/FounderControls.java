@@ -20,7 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /**
  * Founder, 21 December 2026: « laisse moi la main pour decider depuis cet espace quand l'activer et à combien et met aussi
  * d'autres fonctionnalité du style dans le mode admin pour que je puisse avoir une main mise total sur l'app », then « Les
- * trois blocs ». The super administrator (HABILITATIONS) only: the services on hold, the private drivers' subscription, the
+ * trois blocs ». CONTROLS, his and whoever he gave it to (K106): the services on hold, the private drivers' subscription, the
  * Android builds asked for and the messages to everyone; the prices are {@link FounderPrices}. {@value #CHANGES_PER_DAY}
  * changes in 24 hours at most, all together; each is kept with its author, never erased, and audited; the same
  * Idempotency-Key with the same request is the same change, with another IDEMPOTENCY_KEY_REUSED; asking for what is already
@@ -77,8 +77,8 @@ public final class FounderControls {
     }
 
     public ControlsView view(char[] token, String client, char[] adminToken) {
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS,
-                (session, context) -> new Outcome<>(view(session.serverTime()), null), code -> new Outcome<ControlsView>(null, code)));
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.CONTROLS,
+                (session, context) -> new Outcome<>(view(session.serverTime(), context.accountId().toString()), null), code -> new Outcome<ControlsView>(null, code)));
     }
 
     // ---- The services ----
@@ -269,7 +269,7 @@ public final class FounderControls {
     /** Rights, repeated request, decision, daily limit, then the change with its line of history and its audit, together. */
     void change(char[] token, String client, char[] adminToken, UUID key, String control, String payload, Work work) {
         if (key == null) throw invalid();
-        unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.CONTROLS, (session, context) -> {
             String actor = context.accountId().toString();
             String request = admin.crypto().requestHash("waka-founder-control-v1", gate, actor, key.toString());
             String asked = admin.crypto().requestHash("waka-founder-control-payload-v1", gate, actor, control, payload);
@@ -283,13 +283,13 @@ public final class FounderControls {
             Step step = work.decide(now, actor);
             if (step.refusal() != null) return new Outcome<Boolean>(null, step.refusal(), step.retryAfter());
             if (step.write() == null) return new Outcome<>(Boolean.TRUE, null);
-            List<Instant> recent = jdbc.query("SELECT changed_at FROM founder_control_change WHERE gate_hash=? AND changed_at>? ORDER BY changed_at DESC LIMIT "
-                    + CHANGES_PER_DAY, (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, sql(now.minus(DAY)));
+            List<Instant> recent = jdbc.query("SELECT changed_at FROM founder_control_change WHERE gate_hash=? AND changed_by=? AND changed_at>? ORDER BY changed_at DESC LIMIT "
+                    + CHANGES_PER_DAY, (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, actor, sql(now.minus(DAY)));
             if (recent.size() >= CHANGES_PER_DAY) return new Outcome<Boolean>(null, AdminException.Code.RATE_LIMITED, wait(now, recent.getLast()));
             step.write().run();
             jdbc.update("INSERT INTO founder_control_change (gate_hash,control,detail,changed_at,changed_by,request_mac,payload_mac) VALUES (?,?,?,?,?,?,?)",
                     gate, control, step.detail(), sql(now), actor, request, asked);
-            admin.auditEvent(now, step.event(), actor, AdminFunction.HABILITATIONS.name(), step.objectType(), step.objectRef(), step.reason(),
+            admin.auditEvent(now, step.event(), actor, context.scope(AdminFunction.CONTROLS), step.objectType(), step.objectRef(), step.reason(),
                     context.adminSessionId().toString());
             return new Outcome<>(Boolean.TRUE, null);
         }, code -> new Outcome<Boolean>(null, code)));
@@ -297,7 +297,7 @@ public final class FounderControls {
         controls.forget();
     }
 
-    private ControlsView view(Instant now) {
+    private ControlsView view(Instant now, String reader) {
         List<ServiceView> services = new ArrayList<>();
         var pauses = jdbc.query("SELECT service,paused,changed_at FROM service_pause WHERE gate_hash=?",
                 (rs, n) -> new ServiceView(rs.getString(1), rs.getBoolean(2), instant(rs.getObject(3, LocalDateTime.class))), gate);
@@ -327,12 +327,14 @@ public final class FounderControls {
                 }, gate);
         var changes = jdbc.query("SELECT control,detail,changed_at FROM founder_control_change WHERE gate_hash=? ORDER BY seq DESC LIMIT 20",
                 (rs, n) -> new ChangeView(rs.getString(1), rs.getString(2), instant(rs.getObject(3, LocalDateTime.class))), gate);
-        return new ControlsView(services, subscription, android, messages, changes, changesLeft(now), Math.max(0, PUSHES_PER_DAY - pushes(now).size()),
+        return new ControlsView(services, subscription, android, messages, changes, changesLeft(now, reader), Math.max(0, PUSHES_PER_DAY - pushes(now).size()),
                 pushConfigured.getAsBoolean());
     }
 
-    int changesLeft(Instant now) {
-        return Math.max(0, CHANGES_PER_DAY - count("SELECT COUNT(*) FROM founder_control_change WHERE gate_hash=? AND changed_at>?", gate, sql(now.minus(DAY))));
+    /** Of one person (K106): somebody who used up his day never keeps the founder from putting things right. */
+    int changesLeft(Instant now, String person) {
+        return Math.max(0, CHANGES_PER_DAY - count("SELECT COUNT(*) FROM founder_control_change WHERE gate_hash=? AND changed_by=? AND changed_at>?", gate, person,
+                sql(now.minus(DAY))));
     }
 
     private int count(String sql, Object... values) {

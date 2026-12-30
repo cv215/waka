@@ -54,7 +54,7 @@ void main() {
     expect(find.text('sous-point'), findsOneWidget);
     expect(find.text('1.'), findsOneWidget);
     expect(find.text('<script>alert(1)</script> [lien](https://exemple.cm)'), findsOneWidget);
-    expect(find.textContaining('Visible seulement par le super administrateur'), findsOneWidget);
+    expect(find.textContaining('Visible par le fondateur et par qui il en a donné l’accès'), findsOneWidget);
     final request = server.requests.lastWhere((r) => r.url.path == '/api/v1/admin/founder-notes');
     expect(request.headers['X-Waka-Admin-Session'], g.adminToken);
   });

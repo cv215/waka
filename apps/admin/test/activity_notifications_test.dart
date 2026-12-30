@@ -148,7 +148,7 @@ void main() {
     final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
     server.on('GET $_path', (_) => g.problem(403, 'ACTION_NOT_ALLOWED'));
     await phone(tester, SingleChildScrollView(child: ActivitySettingsCard(session: s)));
-    expect(find.text('Seul le super administrateur peut voir et changer ce réglage.'), findsOneWidget);
+    expect(find.text('Ton compte n’a pas l’accès « Réglages ».'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Enregistrer'), findsNothing);
     expect(activitySettingsMessage(const ApiProblem(422, 'SETTING_OUT_OF_RANGE')),
         'Choisis de 0 à 10 notifications par jour, entre 7${_nb}h et 21${_nb}h, avec au moins deux heures d’écart.');

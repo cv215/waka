@@ -19,6 +19,18 @@ package com.waka.identity.admin;
  * accepts or refuses a launch offer created by someone else, before it starts. Carried by the deputy and the chief of finances.
  * Founder, 30 December 2026 (K105): wherever a line above says « by the super administrator only », the deputy may also take the
  * access back from somebody, and give it when he holds it himself; never HABILITATIONS (PersistentAdminService.Giver).
+ * Founder, 30 December 2026 (K106: « permet moi de pouvoir donner vraiment tout les acces mais donnes lui les acces deja »):
+ * what he alone opened becomes an access he may give: CONTROLS « Interrupteurs et prix », LIVE_RIDES « Suivi des courses »,
+ * SETTINGS « Réglages », MAPS « Cartes », FOUNDER_NOTES « Carnet du fondateur » and DIRECTION « Décisions réservées » (the
+ * month's discount, the commercials, what a driver gives before sending, the search of a device, the examiner's account).
+ * The deputy's post carries them all. HABILITATIONS is what makes the founder: his accesses, his account and his file stay
+ * out of everybody's reach (« juste qu'il peut pas me toucher »), so it is never given.
  */
 public enum AdminFunction { ADMISSION, ASSISTANCE, FINANCE, AUDIT, HABILITATIONS, PRIVACY, TEAM, STATISTICS, MEDIA, PROMOTIONS,
-    EMAIL_BUDGET, CONNECTION_ZONES, STATISTICS_RESET, SUPPORT_MAIL, PROMOTION_APPROVAL }
+    EMAIL_BUDGET, CONNECTION_ZONES, STATISTICS_RESET, SUPPORT_MAIL, PROMOTION_APPROVAL, CONTROLS, LIVE_RIDES, SETTINGS, MAPS,
+    FOUNDER_NOTES, DIRECTION;
+
+    /** Opened by HABILITATIONS alone before K106: the founder keeps them at every moment, also in a session already open. */
+    private static final java.util.Set<AdminFunction> FOUNDERS = java.util.EnumSet.of(CONTROLS, LIVE_RIDES, SETTINGS, MAPS, FOUNDER_NOTES, DIRECTION);
+    boolean founders() { return FOUNDERS.contains(this); }
+}

@@ -52,7 +52,7 @@ String controlsMessage(Object error) {
     final text = switch (error.code) {
       'RATE_LIMITED' => 'Limite du jour atteinte : $controlChangesPerDay changements et $controlPushesPerDay notifications au plus. '
           '${wait == null ? 'Réessaie demain.' : 'Réessaie dans ${_wait(wait)}.'}',
-      'ACTION_NOT_ALLOWED' => 'Seul le super administrateur peut voir et changer ces réglages.',
+      'ACTION_NOT_ALLOWED' => 'Ton compte n’a pas l’accès « Interrupteurs et prix ».',
       'SETTING_OUT_OF_RANGE' => 'Une valeur sort des limites permises. Corrige-la, puis recommence.',
       'PRICES_CHANGED' => 'Les prix ont changé entre-temps. Regarde les prix affichés avant de recommencer.',
       'PRICES_OUT_OF_RANGE' => 'Ces prix sont trop loin de ceux du 30 décembre 2026 : entre la moitié et le double, et le VIP toujours '

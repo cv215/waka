@@ -224,8 +224,8 @@ class AdminMapsMySqlVerificationTest {
         assertEquals(MapProvider.GOOGLE, choice.of(MapsChoice.Audience.PASSENGERS));
     }
 
-    /** Points 1 and 8: a member without HABILITATIONS reads nothing and changes nothing, whatever the body. */
-    @Test void anotherMemberIsRefused() throws Exception {
+    /** Points 1 and 8: a member without MAPS reads nothing and changes nothing, whatever the body; with it, both (K106). */
+    @Test void anotherMemberIsRefusedUntilTheFounderGivesTheMaps() throws Exception {
         Staff founder = staff(signUp(FOUNDER));
         team.invite(founder.person.token, client, founder.adminToken, CLARISSE, StaffPost.SERVICE_CLIENT, CHEF);
         Staff clarisse = staff(signUp(CLARISSE));
@@ -233,13 +233,35 @@ class AdminMapsMySqlVerificationTest {
         expect(change(clarisse, UUID.randomUUID(), "passengers", TO_OURS), 403, "ACTION_NOT_ALLOWED");
         engine.set(false);
         expect(change(clarisse, UUID.randomUUID(), "drivers", TO_OURS), 403, "ACTION_NOT_ALLOWED", "the rights before the reason");
-        expect(france(clarisse, UUID.randomUUID(), OPEN), 403, "ACTION_NOT_ALLOWED", "all of France: the founder's alone");
+        expect(france(clarisse, UUID.randomUUID(), OPEN), 403, "ACTION_NOT_ALLOWED", "all of France too");
         assertEquals(0, count("SELECT COUNT(*) FROM maps_choice WHERE gate_hash=?"), "nothing written");
         assertEquals(0, count("SELECT COUNT(*) FROM maps_choice_change WHERE gate_hash=?"));
         assertEquals(0, count("SELECT COUNT(*) FROM region_opening WHERE gate_hash=?"));
         assertFalse(opening.open());
         mvc.perform(get(ROUTE).header("X-Waka-Client-Instance", client)).andExpect(result ->
                 assertEquals(401, result.getResponse().getStatus(), "without a session"));
+
+        admin.grant(founder.person.token, client, founder.adminToken, clarisse.person.account, AdminFunction.MAPS, "NOUVELLE_MISSION");
+        expect(as(clarisse, get(ROUTE)), 200, null);
+        expect(france(clarisse, UUID.randomUUID(), OPEN), 200, null);
+        assertEquals(List.of(clarisse.person.account + "|MAPS"), jdbc.queryForList("SELECT CONCAT(actor_ref,'|',actor_scope) FROM audit_event "
+                + "WHERE event_type='FRANCE_OPENING_CHANGED' AND actor_ref=?", String.class, clarisse.person.account.toString()));
+    }
+
+    /** Independent review of K106: somebody who used up his day never keeps the founder from putting the maps right. */
+    @Test void theDayOfSomebodyElseNeverStopsTheFounder() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        team.invite(founder.person.token, client, founder.adminToken, CLARISSE, StaffPost.SUPPLEANT, CHEF);
+        Staff clarisse = staff(signUp(CLARISSE));
+        for (int n = 0; n < 20; n++) {
+            expect(change(clarisse, UUID.randomUUID(), "passengers", n % 2 == 0 ? TO_OURS : TO_GOOGLE), 200, null);
+            expect(france(clarisse, UUID.randomUUID(), n % 2 == 0 ? OPEN : CLOSE), 200, null);
+        }
+        expect(change(clarisse, UUID.randomUUID(), "passengers", TO_OURS), 429, "RATE_LIMITED");
+        expect(france(clarisse, UUID.randomUUID(), OPEN), 429, "RATE_LIMITED");
+        assertEquals(19, json(expect(change(founder, UUID.randomUUID(), "passengers", TO_OURS), 200, null)).get("changesLeftToday").asInt());
+        expect(france(founder, UUID.randomUUID(), OPEN), 200, null);
+        assertTrue(opening.open());
     }
 
     /** Point 7: 20 changes in 24 hours at most; the 21st says when to try again and writes nothing. */

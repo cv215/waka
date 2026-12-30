@@ -17,7 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /**
  * Founder, 13 December 2026 (notifications that make clients open Ouimoon, « 5 notifications minimum par jour »): the
  * setting (how many a day per person, between which hours of Douala, from how many rides a week a town's figure is
- * told) is read and changed by the super administrator (HABILITATIONS) only, each change kept with its author and
+ * told) is read and changed with SETTINGS only (the founder's, and whoever he gave it to, K106), each change kept with its author and
  * audited; the same Idempotency-Key with the same values is the same change, with other values IDEMPOTENCY_KEY_REUSED.
  * The counts by kind (sent, opened, turned off, over 7 and 30 days) are read with the statistics (STATISTICS). Counts
  * only: nobody is named.
@@ -46,20 +46,20 @@ public final class ActivityNotificationsAdmin {
     }
 
     public SettingsView settings(char[] token, String client, char[] adminToken) {
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS,
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.SETTINGS,
                 (session, context) -> new Outcome<>(view(), null), code -> new Outcome<SettingsView>(null, code)));
     }
 
     /**
      * Sets the four values. A value null: present but not a whole number. Out of range (0 to 10 a day; start 7 to 19;
      * end 9 to 21; two hours at least; 1 to 1 000 000 rides): SETTING_OUT_OF_RANGE, after the rights (a caller without
-     * HABILITATIONS always gets NOT_AUTHORIZED first).
+     * SETTINGS always gets NOT_AUTHORIZED first).
      */
     public ChangeOutcome change(char[] token, String client, char[] adminToken, UUID key, Long perDay, Long startHour, Long endHour,
             Long weeklyRidesMin) {
         if (key == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         boolean[] replay = new boolean[1];
-        SettingsView view = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        SettingsView view = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.SETTINGS, (session, context) -> {
             if (!whole(perDay) || !whole(startHour) || !whole(endHour) || !whole(weeklyRidesMin)
                     || !ActivityNotifications.Settings.valid(perDay.intValue(), startHour.intValue(), endHour.intValue(), weeklyRidesMin.intValue())) {
                 return new Outcome<SettingsView>(null, AdminException.Code.SETTING_OUT_OF_RANGE);
@@ -83,7 +83,7 @@ public final class ActivityNotificationsAdmin {
             jdbc.update("INSERT INTO activity_notification_setting_change (gate_hash,id,per_day,start_hour,end_hour,weekly_rides_min,changed_at,"
                     + "changed_by,request_mac,payload_mac) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     gate, UUID.randomUUID().toString(), day, start, end, rides, sql(now), actor, request, payload);
-            admin.auditEvent(now, "ACTIVITY_NOTIFICATIONS_CHANGED", actor, AdminFunction.HABILITATIONS.name(), "activity_notification_setting",
+            admin.auditEvent(now, "ACTIVITY_NOTIFICATIONS_CHANGED", actor, context.scope(AdminFunction.SETTINGS), "activity_notification_setting",
                     "activity", "PER_DAY_" + day + "_HOURS_" + start + "_" + end + "_RIDES_" + rides, context.adminSessionId().toString());
             return new Outcome<>(view(), null);
         }, code -> new Outcome<SettingsView>(null, code)));

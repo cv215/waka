@@ -47,7 +47,7 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
         setState(() => _message = switch (problem is ApiProblem ? problem.code : null) {
           'INVALID_REQUEST' => 'Cette remise ne peut plus être accordée : le mois est fini, ou ses chiffres ont changé depuis le calcul. '
               'Tu peux seulement la refuser.',
-          'SUPER_ADMIN_ONLY' => 'Seul le fondateur décide de la remise du mois.',
+          'SUPER_ADMIN_ONLY' => 'Ton compte n’a pas l’accès « Décisions réservées ».',
           _ => messageFor(problem),
         });
       }
@@ -85,7 +85,7 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
     final text = Theme.of(context).textTheme, view = _view;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const AdminHeading('Remise du mois, sur mesure', icon: Icons.calendar_month_outlined,
-          subtitle: 'Accord du fondateur obligatoire avant l’envoi.'),
+          subtitle: 'Rien ne part sans l’accord du fondateur ou de son adjoint.'),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_message!))),
       const SizedBox(height: 5),
       if (view == null && _busy) LinearProgressIndicator(color: AdminColors.ink),
@@ -143,7 +143,7 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
             OutlinedButton.icon(onPressed: _busy ? null : () => _decide(c, 'refuse'),
                 icon: const Icon(Icons.close), label: const Text('Refuser la remise')),
           ]),
-        ] else if (c.state == 'active' && !over && s.canManageGrants) ...[
+        ] else if (c.state == 'active' && !over && s.canDirect) ...[
           const SizedBox(height: 8),
           OutlinedButton.icon(onPressed: _busy ? null : () => _decide(c, 'stop'),
               icon: const Icon(Icons.stop_circle_outlined), label: const Text('Arrêter la remise')),

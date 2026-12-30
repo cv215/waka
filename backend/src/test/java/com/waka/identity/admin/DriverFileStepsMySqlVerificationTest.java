@@ -179,13 +179,14 @@ class DriverFileStepsMySqlVerificationTest {
         expect(mvc, get(MINE), 401, null);
         expect(mvc, mine(jean).queryParam("account", "autre"), 400, null);
 
-        // The deputy, the chief examiner, an examiner, another post, a driver, a missing administrative session: nothing.
+        // The chief examiner, an examiner, another post, a driver, a missing administrative session: nothing.
         String short6 = "{\"before\":[\"brand\",\"registration\",\"IDENTITY\",\"DRIVING_LICENCE\"]}";
-        for (Staff who : List.of(paul, amina, christian)) {
+        assertTrue(json(expect(mvc, as(christian, get(ROUTE)), 200, null)).get("mayChange").asBoolean(), "the deputy decides it too (K106)");
+        for (Staff who : List.of(paul, amina)) {
             assertFalse(json(expect(mvc, as(who, get(ROUTE)), 200, null)).get("mayChange").asBoolean());
             expect(mvc, put(who, UUID.randomUUID(), short6), 403, "ACTION_NOT_ALLOWED");
         }
-        expect(mvc, put(christian, UUID.randomUUID(), "{\"before\":[\"INCONNUE\"]}"), 403, "ACTION_NOT_ALLOWED", "the right first");
+        expect(mvc, put(paul, UUID.randomUUID(), "{\"before\":[\"INCONNUE\"]}"), 403, "ACTION_NOT_ALLOWED", "the right first");
         expect(mvc, as(bruno, get(ROUTE)), 403, "ACTION_NOT_ALLOWED");
         expect(mvc, put(bruno, UUID.randomUUID(), short6), 403, "ACTION_NOT_ALLOWED");
         expect(mvc, MockMvcRequestBuilders.put(ROUTE).header("Authorization", "Bearer " + new String(jean.token)).header("X-Waka-Client-Instance", client)
@@ -220,7 +221,9 @@ class DriverFileStepsMySqlVerificationTest {
         assertEquals(1, count("driver_file_step_setting_change"));
         assertEquals("{\"beforeSending\":" + normal + "}", body(expect(mvc, mine(jean), 200, null)), "at once, for everyone");
         expect(mvc, put(founder, UUID.randomUUID(), "{\"before\":[\"IDENTITY\",\"DRIVING_LICENCE\"]}"), 200, null);
-        assertEquals(List.of(founder.person.account + ":HABILITATIONS:BEFORE_6", founder.person.account + ":HABILITATIONS:BEFORE_2"),
+        assertEquals("Suppléant", json(expect(mvc, put(christian, UUID.randomUUID(), wanted), 200, null)).get("updatedBy").asString());
+        assertEquals(List.of(founder.person.account + ":HABILITATIONS:BEFORE_6", founder.person.account + ":HABILITATIONS:BEFORE_2",
+                        christian.person.account + ":DIRECTION:BEFORE_6"),
                 jdbc.query("SELECT a.actor_ref,a.actor_scope,a.reason_code FROM audit_event a JOIN driver_file_step_setting_change c ON c.id=a.object_ref "
                         + "WHERE c.gate_hash=? AND a.event_type='DRIVER_FILE_STEPS_CHANGED' ORDER BY a.id", (rs, n) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3), gate));
         // A row written by hand never lifts identity and licence.

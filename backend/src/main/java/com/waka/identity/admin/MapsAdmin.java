@@ -20,7 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /**
  * Founder, 20 December 2026 (« Bouton dans l'admin », « mais pas que le basculement sur le passager hein chauffeur compris
  * aussi », « JE PARLES DE MA MAP MAPLIBRE »): the map of the passengers and the drivers' one, Google or Ouimoon (MapLibre
- * and our engine), read and changed by the super administrator (HABILITATIONS) only. A choice that cannot work is refused
+ * and our engine), read and changed with MAPS only, the founder's and whoever he gave it to (K106). A choice that cannot work is refused
  * with its reason: our engine silent (MAPS_ENGINE_DOWN), our places missing (MAPS_PLACES_MISSING), Google's server key
  * missing (MAPS_GOOGLE_KEY_MISSING). {@value #CHANGES_PER_DAY} changes in 24 hours at most. Each change is kept apart with
  * its author and audited; the same Idempotency-Key with the same public and map is the same change, with another
@@ -82,15 +82,15 @@ public final class MapsAdmin {
     }
 
     public MapsView view(char[] token, String client, char[] adminToken) {
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS,
-                (session, context) -> new Outcome<>(view(means(), session.serverTime()), null), code -> new Outcome<MapsView>(null, code)));
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.MAPS,
+                (session, context) -> new Outcome<>(view(means(), session.serverTime(), context.accountId().toString()), null), code -> new Outcome<MapsView>(null, code)));
     }
 
     /** Puts {@code audience} on {@code provider}; refused with its reason when that map cannot work now. */
     public ChangeOutcome change(char[] token, String client, char[] adminToken, UUID key, MapsChoice.Audience audience, MapProvider provider) {
         if (key == null || audience == null || provider == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         boolean[] replay = new boolean[1];
-        MapsView maps = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        MapsView maps = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.MAPS, (session, context) -> {
             String actor = context.accountId().toString();
             String request = admin.crypto().requestHash("waka-maps-choice-v1", gate, actor, key.toString());
             String payload = admin.crypto().requestHash("waka-maps-choice-payload-v1", gate, actor, audience.wire(), provider.wire());
@@ -100,18 +100,18 @@ public final class MapsAdmin {
             if (!previous.isEmpty()) {
                 if (!AdminCrypto.equal(previous.getFirst(), payload)) return new Outcome<MapsView>(null, AdminException.Code.IDEMPOTENCY_KEY_REUSED);
                 replay[0] = true;
-                return new Outcome<>(view(means(), now), null);
+                return new Outcome<>(view(means(), now, actor), null);
             }
             // One change at a time: the row of this public is locked (or its absence, by the gate's other row).
             List<String[]> rows = jdbc.query("SELECT provider,previous_provider FROM maps_choice WHERE gate_hash=? AND audience=? FOR UPDATE",
                     (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, audience.wire());
             MapProvider current = rows.isEmpty() ? MapProvider.GOOGLE : MapProvider.parse(rows.getFirst()[0]);
             Means means = means();
-            if (current == provider) return new Outcome<>(view(means, now), null);
+            if (current == provider) return new Outcome<>(view(means, now, actor), null);
             AdminException.Code refusal = means.refusal(provider);
             if (refusal != null) return new Outcome<MapsView>(null, refusal);
-            List<Instant> recent = jdbc.query("SELECT changed_at FROM maps_choice_change WHERE gate_hash=? AND changed_at>? ORDER BY changed_at DESC "
-                    + "LIMIT " + CHANGES_PER_DAY, (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, sql(now.minus(DAY)));
+            List<Instant> recent = jdbc.query("SELECT changed_at FROM maps_choice_change WHERE gate_hash=? AND changed_by=? AND changed_at>? ORDER BY changed_at DESC "
+                    + "LIMIT " + CHANGES_PER_DAY, (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, actor, sql(now.minus(DAY)));
             if (recent.size() >= CHANGES_PER_DAY) {
                 long wait = Math.max(1, Duration.between(now, recent.getLast().plus(DAY)).toSeconds());
                 return new Outcome<MapsView>(null, AdminException.Code.RATE_LIMITED, wait);
@@ -121,9 +121,9 @@ public final class MapsAdmin {
                     current.wire(), sql(now), actor, provider.wire(), current.wire(), sql(now), actor);
             jdbc.update("INSERT INTO maps_choice_change (gate_hash,audience,provider,changed_at,changed_by,request_mac,payload_mac) VALUES (?,?,?,?,?,?,?)",
                     gate, audience.wire(), provider.wire(), sql(now), actor, request, payload);
-            admin.auditEvent(now, "MAPS_PROVIDER_CHANGED", actor, AdminFunction.HABILITATIONS.name(), "maps_choice", audience.wire(),
+            admin.auditEvent(now, "MAPS_PROVIDER_CHANGED", actor, context.scope(AdminFunction.MAPS), "maps_choice", audience.wire(),
                     current.name() + "_TO_" + provider.name(), context.adminSessionId().toString());
-            return new Outcome<>(view(means, now), null);
+            return new Outcome<>(view(means, now, actor), null);
         }, code -> new Outcome<MapsView>(null, code)));
         // Every server of this machine reads the new map at its next request; the others within 30 seconds.
         if (!replay[0]) choice.forget();
@@ -134,7 +134,7 @@ public final class MapsAdmin {
     public ChangeOutcome france(char[] token, String client, char[] adminToken, UUID key, boolean open) {
         if (key == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         boolean[] replay = new boolean[1];
-        MapsView maps = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        MapsView maps = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.MAPS, (session, context) -> {
             String actor = context.accountId().toString();
             String request = admin.crypto().requestHash("waka-france-opening-v1", gate, actor, key.toString());
             String payload = admin.crypto().requestHash("waka-france-opening-payload-v1", gate, actor, open ? "open" : "closed");
@@ -144,14 +144,14 @@ public final class MapsAdmin {
             if (!previous.isEmpty()) {
                 if (!AdminCrypto.equal(previous.getFirst(), payload)) return new Outcome<MapsView>(null, AdminException.Code.IDEMPOTENCY_KEY_REUSED);
                 replay[0] = true;
-                return new Outcome<>(view(means(), now), null);
+                return new Outcome<>(view(means(), now, actor), null);
             }
             List<Boolean> rows = jdbc.query("SELECT opened FROM region_opening WHERE gate_hash=? AND region='france' FOR UPDATE",
                     (rs, n) -> rs.getBoolean(1), gate);
             boolean current = !rows.isEmpty() && rows.getFirst();
-            if (current == open) return new Outcome<>(view(means(), now), null);
-            List<Instant> recent = jdbc.query("SELECT changed_at FROM region_opening_change WHERE gate_hash=? AND changed_at>? ORDER BY changed_at DESC "
-                    + "LIMIT " + CHANGES_PER_DAY, (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, sql(now.minus(DAY)));
+            if (current == open) return new Outcome<>(view(means(), now, actor), null);
+            List<Instant> recent = jdbc.query("SELECT changed_at FROM region_opening_change WHERE gate_hash=? AND changed_by=? AND changed_at>? ORDER BY changed_at DESC "
+                    + "LIMIT " + CHANGES_PER_DAY, (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, actor, sql(now.minus(DAY)));
             if (recent.size() >= CHANGES_PER_DAY) {
                 long wait = Math.max(1, Duration.between(now, recent.getLast().plus(DAY)).toSeconds());
                 return new Outcome<MapsView>(null, AdminException.Code.RATE_LIMITED, wait);
@@ -160,9 +160,9 @@ public final class MapsAdmin {
                     + "ON DUPLICATE KEY UPDATE opened=?,changed_at=?,changed_by=?", gate, open, sql(now), actor, open, sql(now), actor);
             jdbc.update("INSERT INTO region_opening_change (gate_hash,region,opened,changed_at,changed_by,request_mac,payload_mac) "
                     + "VALUES (?,'france',?,?,?,?,?)", gate, open, sql(now), actor, request, payload);
-            admin.auditEvent(now, "FRANCE_OPENING_CHANGED", actor, AdminFunction.HABILITATIONS.name(), "region_opening", "france",
+            admin.auditEvent(now, "FRANCE_OPENING_CHANGED", actor, context.scope(AdminFunction.MAPS), "region_opening", "france",
                     open ? "CLOSED_TO_OPEN" : "OPEN_TO_CLOSED", context.adminSessionId().toString());
-            return new Outcome<>(view(means(), now), null);
+            return new Outcome<>(view(means(), now, actor), null);
         }, code -> new Outcome<MapsView>(null, code)));
         // Every server of this machine reads it at its next request; the others within 30 seconds.
         if (!replay[0]) opening.forget();
@@ -173,12 +173,13 @@ public final class MapsAdmin {
         return new Means(router != null && router.oursAnswers(), ourPlaces.getAsInt() > 0, router != null && router.googleConfigured());
     }
 
-    private MapsView view(Means means, Instant now) {
+    /** {@code reader}: the changes left are of one person (K106), so that nobody uses up the founder's day. */
+    private MapsView view(Means means, Instant now, String reader) {
         var rows = jdbc.query("SELECT audience,provider,previous_provider,changed_at FROM maps_choice WHERE gate_hash=?",
                 (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getString(3), instant(rs.getObject(4, LocalDateTime.class)) }, gate);
         Choice passengers = choice(rows, MapsChoice.Audience.PASSENGERS, means), drivers = choice(rows, MapsChoice.Audience.DRIVERS, means);
-        Integer done = jdbc.queryForObject("SELECT COUNT(*) FROM maps_choice_change WHERE gate_hash=? AND changed_at>?", Integer.class, gate,
-                sql(now.minus(DAY)));
+        Integer done = jdbc.queryForObject("SELECT COUNT(*) FROM maps_choice_change WHERE gate_hash=? AND changed_by=? AND changed_at>?", Integer.class, gate,
+                reader, sql(now.minus(DAY)));
         LocalDate day = LocalDate.ofInstant(now, ZoneOffset.UTC);
         List<Object[]> france = jdbc.query("SELECT opened,changed_at FROM region_opening WHERE gate_hash=? AND region='france'",
                 (rs, n) -> new Object[] { rs.getBoolean(1), instant(rs.getObject(2, LocalDateTime.class)) }, gate);

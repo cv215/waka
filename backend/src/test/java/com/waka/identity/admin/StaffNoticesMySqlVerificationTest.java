@@ -124,8 +124,8 @@ class StaffNoticesMySqlVerificationTest {
         List<String> refs = new ArrayList<>(jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=?", String.class, gate));
         for (String table : List.of("admin_invitation", "admin_grant", "promotion", "staff_push_device")) refs.addAll(jdbc.queryForList("SELECT id FROM " + table + " WHERE gate_hash=?", String.class, gate));
         for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-        for (String table : List.of("car_paper_reminder", "maps_allowance", "staff_notice_recipient", "staff_notice", "staff_notice_mute", "staff_push_device", "money_seal", "ledger_alarm", "ledger_checkpoint",
-                "ledger_late_seal", "promotion", "provider_gap", "support_mail_thread", "privacy_request", "payment", "withdrawal", "refund_request", "incident_message", "incident",
+        for (String table : List.of("platform_setting_change", "platform_setting", "car_paper_reminder", "maps_allowance", "staff_notice_recipient", "staff_notice", "staff_notice_mute", "staff_push_device", "money_seal", "ledger_alarm", "ledger_checkpoint",
+                "ledger_late_seal", "monthly_offer_run", "promotion", "provider_gap", "support_mail_thread", "privacy_request", "payment", "withdrawal", "refund_request", "incident_message", "incident",
                 "voyage_reservation", "voyage_live", "voyage_stop", "voyage", "driver_piece_review", "vehicle_photo", "driver_document", "vehicle_condition", "identity_video",
                 "driver_withdrawal", "driver_application", "account_deletion", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                 "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session", "identity_account", "identity_google_token_use",
@@ -172,9 +172,7 @@ class StaffNoticesMySqlVerificationTest {
         assertEquals(1, told(founder).get("DRIVER_FILE"));
         assertEquals(2, told(founder).get("REPORT"), "a behaviour, and a danger the person contests");
         assertEquals(3, told(founder).get("PAYMENT_CASE"), "to check, a payment and a withdrawal without an answer for an hour");
-        assertEquals(Set.of("DANGER", "REPORT", "PAYMENT_DISPUTE", "VOYAGE_BLOCKED", "VOYAGE_SEAT", "OFFER_WAITING", "PRIVACY_REQUEST", "TEAM_JOINED",
-                "DRIVER_REMOVAL", "DRIVER_FILE", "DRIVER_PIECE", "IDENTITY_VIDEO", "VEHICLE_CONDITION", "CAR_PAPER_EXPIRED"), told(deputy).keySet(),
-                "the deputy: files, assistance, personal data, offers and the team, not the money");
+        assertEquals(everything, told(deputy).keySet(), "K106: the deputy hears about everything too, the money and the box included");
 
         // The same round again, or one by a second server: nothing is told twice.
         long lines = count("staff_notice");
@@ -256,24 +254,25 @@ class StaffNoticesMySqlVerificationTest {
         assertEquals(0, calls.usedToday(service, java.time.LocalDate.ofInstant(now(), ZoneOffset.UTC)));
     }
 
-    /** K88 (founder, 22 December 2026): the budget of the month's offers waits for the founder alone, and is no other offer. */
-    @Test void theBudgetOfTheMonthWaitsForTheFounderAlone() {
+    /** K88 (founder, 22 December 2026): the budget of the month's offers waits for who may decide it, the founder and since K106 his deputy, and is no other offer. */
+    @Test void theBudgetOfTheMonthWaitsForTheFounderAndHisDeputyOnly() {
         Staff founder = staff(signUp(FOUNDER));
         Staff deputy = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF), finances = member(founder, BRUNO, StaffPost.FINANCES, CHEF);
         Staff marketing = member(founder, DENIS, StaffPost.MARKETING, CHEF);
-        String month = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,max_uses,budget_xaf,"
-                + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',100,100,2,0,1000,0,?,?,"
-                + "'pending',?,?,?)", gate, month, at(), at().plusDays(30), new UUID(0, 0).toString(), at(), at());
+        String month = month(1).toString();
         notices.run(now());
-        assertEquals(Map.of("MONTHLY_OFFER_WAITING", 1), withoutTeam(told(founder)));
-        for (Staff other : List.of(deputy, finances, marketing)) assertEquals(Map.of(), withoutTeam(told(other)));
+        for (Staff decides : List.of(founder, deputy)) assertEquals(Map.of("MONTHLY_OFFER_WAITING", 1), withoutTeam(told(decides)));
+        for (Staff other : List.of(finances, marketing)) assertEquals(Map.of(), withoutTeam(told(other)));
         jdbc.update("UPDATE promotion SET state='active',decided_by=?,decided_at=?,updated_at=? WHERE gate_hash=? AND id=?", founder.person.account.toString(),
                 at(), at(), gate, month);
         clock.advance(120);
         notices.run(now());
-        assertTrue(listed(founder).stream().filter(notice -> notice.kind().equals("MONTHLY_OFFER_WAITING")).allMatch(StaffNotices.Notice::done));
-        for (Staff other : List.of(deputy, finances, marketing)) assertEquals(Map.of(), withoutTeam(told(other)), "nor told that it was accepted");
+        // Handled for both, and nothing more to read: it is not announced again as an accepted offer.
+        for (Staff decides : List.of(founder, deputy)) {
+            assertEquals(Map.of("MONTHLY_OFFER_WAITING", 1), withoutTeam(told(decides)));
+            assertTrue(listed(decides).stream().filter(notice -> notice.kind().equals("MONTHLY_OFFER_WAITING")).allMatch(StaffNotices.Notice::done));
+        }
+        for (Staff other : List.of(finances, marketing)) assertEquals(Map.of(), withoutTeam(told(other)), "nor told that it was accepted");
     }
 
     /** « Jamais son propre dossier, sa propre course, son propre argent »; the founder alone is told of his own file and examines it (K105). */
@@ -454,7 +453,7 @@ class StaffNoticesMySqlVerificationTest {
         notices.run(now());
         phone(founder, "a"); phone(examiner, "b");
         phones.sent.clear();
-        assertEquals(16, settings(founder).subjects().size(), "the maps allowance since 19 December 2026, the accesses since the 30th");
+        assertEquals(17, settings(founder).subjects().size(), "the maps allowance since 19 December 2026, the accesses and the settings since the 30th");
         assertEquals(List.of("files", "pieces"), settings(examiner).subjects().stream().map(StaffNotices.SubjectView::code).toList());
         assertAdmin(AdminException.Code.NOT_FOUND, () -> choose(examiner, "refunds", false), "not his work");
         for (String wrong : new String[] { "argent", "FILES", "", "files;" }) assertAdmin(AdminException.Code.INVALID_REQUEST, () -> choose(examiner, wrong, false), wrong);
@@ -774,6 +773,53 @@ class StaffNoticesMySqlVerificationTest {
         assertEquals(5, told(founder).get("ACCESS_CHANGED"));
     }
 
+    /** K106: the deputy may change what the founder alone changed; the founder learns of each change, and nobody else does. */
+    @Test void theFounderAloneIsToldWhenSomebodyElseChangesASettingOrAPrice() {
+        Staff founder = staff(signUp(FOUNDER));
+        Staff deputy = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF);
+        phone(founder, "a"); phone(deputy, "b");
+        var settings = new PlatformSettingsAdmin(admin, team);
+        settings.changeWithdrawalMinimum(founder.person.token, client, founder.adminToken, UUID.randomUUID(), 1_000L);
+        clock.advance(60);
+        notices.run(now());
+        assertNull(told(founder).get("CONTROL_CHANGED"), "his own change is not news to him");
+        UUID key = UUID.randomUUID();
+        settings.changeWithdrawalMinimum(deputy.person.token, client, deputy.adminToken, key, 500L);
+        settings.changeWithdrawalMinimum(deputy.person.token, client, deputy.adminToken, key, 500L);
+        clock.advance(60);
+        notices.run(now());
+        notices.run(now());
+        assertEquals(1, told(founder).get("CONTROL_CHANGED"), "told once");
+        var line = listed(founder).stream().filter(one -> one.kind().equals("CONTROL_CHANGED")).findFirst().orElseThrow();
+        assertEquals("audit", line.section());
+        assertEquals("Un réglage ou un prix a été changé par quelqu’un d’autre que toi", line.text());
+        assertNull(told(deputy).get("CONTROL_CHANGED"));
+        // Turning off « Accès et postes » never turns these off.
+        choose(founder, "access", false);
+        settings.changeWithdrawalMinimum(deputy.person.token, client, deputy.adminToken, UUID.randomUUID(), 700L);
+        clock.advance(60);
+        notices.run(now());
+        assertEquals(2, told(founder).get("CONTROL_CHANGED"));
+        // Independent review of K106: the money of the month decided by somebody else is news to him too.
+        var months = new com.waka.finance.MonthlyOffers(sessions, admin, jdbc, manager);
+        months.decide(deputy.person.token, client, deputy.adminToken, month(1), "refuse");
+        months.decide(founder.person.token, client, founder.adminToken, month(2), "refuse");
+        clock.advance(60);
+        notices.run(now());
+        assertEquals(3, told(founder).get("CONTROL_CHANGED"), "the deputy's answer, not his own");
+        assertNull(told(deputy).get("CONTROL_CHANGED"));
+    }
+    /** A budget of the month that waits for an answer. */
+    private UUID month(int number) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,max_uses,budget_xaf,"
+                + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',100,100,2,0,1000,0,?,?,"
+                + "'pending',?,?,?)", gate, id.toString(), at(), at().plusDays(30), new UUID(0, 0).toString(), at(), at());
+        jdbc.update("INSERT INTO monthly_offer_run (gate_hash,month_start,promotion_id,people,offers,rides,earned_xaf,offered_xaf,largest_xaf,share_percent,computed_at) "
+                + "VALUES (?,?,?,5,5,10,10000,1000,200,10,?)", gate, java.sql.Date.valueOf(java.time.LocalDate.of(2026, number, 1)), id.toString(), at());
+        return id;
+    }
+
     /** « Il peut pas me toucher »: the founder's own driver file waits for him alone, so nobody else is called for it. */
     @Test void theFoundersOwnDriverFileIsToldToHimAlone() {
         Staff founder = staff(signUp(FOUNDER));
@@ -809,7 +855,7 @@ class StaffNoticesMySqlVerificationTest {
         }
         for (StaffNoticeKind kind : StaffNoticeKind.values()) for (int n : new int[] { 1, 12 }) {
             new PushSender.Message(kind.title(n), n + " " + kind.brief(n), StaffNotices.ORDINARY, Map.of("section", kind.section), null, 60, false);
-            assertTrue(Set.of("applications", "assistance", "supportMail", "finance", "promotions", "privacy", "team", "grants", "statistics").contains(kind.section));
+            assertTrue(Set.of("applications", "assistance", "supportMail", "finance", "promotions", "privacy", "team", "grants", "statistics", "audit").contains(kind.section));
         }
         assertFalse(PushSender.RINGING.contains(StaffNotices.URGENT), "the apps of the clients and drivers ring for the rides only");
         choose(examiner, "files", false);

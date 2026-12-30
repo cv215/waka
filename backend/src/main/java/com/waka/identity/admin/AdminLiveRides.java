@@ -55,7 +55,7 @@ public final class AdminLiveRides {
 
     public View view(char[] token, String client, char[] adminToken) {
         record Out(View value, AdminException.Code refusal) { }
-        Out result = admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS,
+        Out result = admin.withAdmin(token, client, adminToken, AdminFunction.LIVE_RIDES,
                 (session, context) -> new Out(snapshot(context), null), code -> new Out(null, code));
         if (result.refusal() != null) throw new AdminException(result.refusal());
         return result.value();

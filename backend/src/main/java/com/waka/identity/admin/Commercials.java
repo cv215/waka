@@ -35,7 +35,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *   <li>Apart from the referral: a commercial receives nothing here, no amount is kept nor paid.</li>
  *   <li>« Toi, l'adjoint, les finances » read the counts: exactly those who hold PROMOTION_APPROVAL, which comes with their
  *   post, or which the founder gives alone (K104). The drivers' names are for those who examine the files too (ADMISSION): the founder and the deputy. Only the
- *   founder creates, stops or resumes a commercial (HABILITATIONS).</li>
+ *   founder creates, stops or resumes a commercial (DIRECTION, which he may give, K106).</li>
  * </ul>
  * A driver counts as approved the month of the first approval of any of his files, which never moves. Nothing is taken off
  * by itself: {@code toCheck} says how many of them to look at before paying, because the account is suspended or closed, or
@@ -196,7 +196,7 @@ public final class Commercials {
     public MonthView month(char[] token, String client, char[] adminToken, String month) {
         YearMonth asked = month(month);
         Read read = granted(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTION_APPROVAL, (session, context) ->
-                new Out<>(new Read(context.allows(AdminFunction.HABILITATIONS), context.allows(AdminFunction.ADMISSION),
+                new Out<>(new Read(context.allows(AdminFunction.DIRECTION), context.allows(AdminFunction.ADMISSION),
                         micros(session.serverTime())), null), code -> new Out<Read>(null, code)));
         return sessions.afterwards(() -> new MonthView(asked.toString(), counted(asked, null, read.at), sources(asked), read.manages, read.examines));
     }
@@ -205,7 +205,7 @@ public final class Commercials {
     public CommercialView create(char[] token, String client, char[] adminToken, UUID id, String name, String city) {
         String typed = name == null ? "" : name.strip().replaceAll("\\s+", " ");
         if (id == null || typed.length() > 80 || !NAME.matcher(typed).matches() || city == null || !CITIES.contains(city)) throw invalid();
-        return granted(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        return granted(admin.withAdmin(token, client, adminToken, AdminFunction.DIRECTION, (session, context) -> {
             Instant now = micros(session.serverTime());
             var existing = one(id);
             if (existing != null) {
@@ -219,7 +219,7 @@ public final class Commercials {
             jdbc.update("INSERT INTO commercial (gate_hash,id,key_id,name_cipher,city,code,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,1,?,?,?)",
                     gate, id.toString(), admin.crypto().keyId(), admin.crypto().encrypt(typed.getBytes(StandardCharsets.UTF_8), aad(id.toString())), city, code,
                     context.accountId().toString(), sql(now), sql(now));
-            audit(now, "COMMERCIAL_CREATED", context, AdminFunction.HABILITATIONS, id, "CITY_" + city);
+            audit(now, "COMMERCIAL_CREATED", context, AdminFunction.DIRECTION, id, "CITY_" + city);
             return new Out<>(single(one(id), now), null);
         }, code -> new Out<CommercialView>(null, code)));
     }
@@ -227,13 +227,13 @@ public final class Commercials {
     /** A stopped commercial's code is refused at once; the drivers already counted stay. */
     public CommercialView change(char[] token, String client, char[] adminToken, UUID id, boolean active) {
         if (id == null) throw invalid();
-        return granted(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+        return granted(admin.withAdmin(token, client, adminToken, AdminFunction.DIRECTION, (session, context) -> {
             Instant now = micros(session.serverTime());
             Row row = one(id);
             if (row == null) return new Out<CommercialView>(null, AdminException.Code.NOT_FOUND);
             if (row.active != active) {
                 jdbc.update("UPDATE commercial SET active=?,updated_at=? WHERE gate_hash=? AND id=?", active ? 1 : 0, sql(now), gate, id.toString());
-                audit(now, active ? "COMMERCIAL_RESUMED" : "COMMERCIAL_STOPPED", context, AdminFunction.HABILITATIONS, id, "FOUNDER_CHOICE");
+                audit(now, active ? "COMMERCIAL_RESUMED" : "COMMERCIAL_STOPPED", context, AdminFunction.DIRECTION, id, "FOUNDER_CHOICE");
             }
             return new Out<>(single(one(id), now), null);
         }, code -> new Out<CommercialView>(null, code)));
@@ -355,7 +355,7 @@ public final class Commercials {
     }
     private byte[] aad(String id) { return AdminCrypto.aad("waka-commercial-name-v1", gate, id); }
     private void audit(Instant now, String event, PersistentAdminService.AdminContext context, AdminFunction function, UUID id, String reason) {
-        admin.auditEvent(now, event, context.accountId().toString(), function.name(), "commercial", id.toString(), reason, context.adminSessionId().toString());
+        admin.auditEvent(now, event, context.accountId().toString(), function == AdminFunction.DIRECTION ? context.scope(function) : function.name(), "commercial", id.toString(), reason, context.adminSessionId().toString());
     }
     private static YearMonth month(String value) {
         if (value == null || !value.matches("20[0-9]{2}-(0[1-9]|1[0-2])")) throw invalid();

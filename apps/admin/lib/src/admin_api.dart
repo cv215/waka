@@ -750,7 +750,7 @@ class AdminApi {
       DeviceTotals.parse(await _json('GET', '/api/v1/admin/statistics/devices', 200, session: session, clientRef: clientRef,
           admin: admin));
 
-  /// HABILITATIONS only: the kinds of device of one account, found by its address. The address goes in the body, never
+  /// DIRECTION only (K106): the kinds of device of one account, found by its address. The address goes in the body, never
   /// in the page's address; the server journals each search without it.
   Future<DeviceSearch> searchDevices(ClientSession session, String clientRef, AdminSession admin, String email) async {
     final address = email.trim();
@@ -1132,7 +1132,7 @@ class AdminApi {
   /// Twenty messages in two languages.
   static const _controlsBytes = 98304;
 
-  /// Founder, 13 December 2026: the activity notifications' setting (HABILITATIONS).
+  /// Founder, 13 December 2026: the activity notifications' setting (SETTINGS since K106).
   Future<ActivitySettings> activitySettings(ClientSession session, String clientRef, AdminSession admin) async =>
       ActivitySettings.parse(await _json('GET', _activitySettings, 200, session: session, clientRef: clientRef, admin: admin));
 

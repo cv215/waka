@@ -161,7 +161,7 @@ void main() {
     }
     for (final (answer, expected) in [
       (g.problem(422, 'WINDOW_OUT_OF_RANGE'), 'Choisis un délai en heures entières, de 1 à 4 heures.'),
-      (g.problem(403, 'ACTION_NOT_ALLOWED'), 'Seul le super administrateur peut voir et changer ce délai.'),
+      (g.problem(403, 'ACTION_NOT_ALLOWED'), 'Ton compte n’a pas l’accès « Réglages ».'),
       (g.problem(409, 'IDEMPOTENCY_KEY_REUSED'),
           'Ce changement ne correspond plus à la tentative précédente. Vérifie le délai choisi, puis confirme à nouveau.'),
     ]) {
@@ -192,7 +192,7 @@ void main() {
     final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
     server.on('GET $_path', (_) => g.problem(403, 'ACTION_NOT_ALLOWED'));
     await phone(tester, SettingsPage(session: s));
-    expect(find.text('Seul le super administrateur peut voir et changer ce délai.'), findsOneWidget);
+    expect(find.text('Ton compte n’a pas l’accès « Réglages ».'), findsOneWidget);
     expect(find.byKey(const ValueKey('payment-dispute-window')), findsNothing);
   });
 
