@@ -469,22 +469,22 @@ class ReferralBonusMySqlVerificationTest {
     }
 
     /**
-     * « 3 places derriere et une devant »: whatever the file says (five seats here), the people of a car in town are four at
-     * most, all the groups a driver takes on his way together.
+     * « baisser le nombre de place de partagé à 3 places » (30 December 2026): whatever the file says (five seats here), the
+     * shared seats of a car in town are three at most, all the groups a driver takes on his way together.
      */
-    @Test void aCarInTownNeverCarriesMoreThanFourPeople() {
+    @Test void aCarInTownNeverCarriesMoreThanThreeSharedSeats() {
         Login paul = driver(phone(10), "CE 101-AB", 7, 5), aminata = login(phone(20)), brice = login(phone(21));
         java.util.function.Function<Integer, Boolean> offered = people -> {
             var quote = quotes.create(brice.token, brice.client, UUID.randomUUID(), Mode.SHARED, people, CENTRE, THERE);
             return rides.search(brice.token, brice.client, UUID.randomUUID(), quote.quoteId()).proposalPending();
         };
         rides.presence(paul.token, paul.client, true, CENTRE, THERE);
-        var three = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 3, CENTRE, THERE);
-        rides.search(aminata.token, aminata.client, UUID.randomUUID(), three.quoteId());
+        var two = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 2, CENTRE, THERE);
+        rides.search(aminata.token, aminata.client, UUID.randomUUID(), two.quoteId());
         rides.respond(paul.token, paul.client, rides.proposals(paul.token, paul.client).getFirst().proposalId(), true);
-        assertFalse(offered.apply(2), "three and two make five");
+        assertFalse(offered.apply(2), "two and two make four");
         assertTrue(rides.nearby(paul.token, paul.client).isEmpty(), "nor shown to him");
-        assertTrue(offered.apply(1), "three and one make four");
+        assertTrue(offered.apply(1), "two and one make three");
         rides.respond(paul.token, paul.client, rides.proposals(paul.token, paul.client).getFirst().proposalId(), true);
         assertEquals(2, rides.driverRides(paul.token, paul.client).size());
     }

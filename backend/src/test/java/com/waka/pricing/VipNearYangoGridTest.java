@@ -4,6 +4,7 @@ import com.waka.finance.PaymentService;
 import com.waka.pricing.domain.FareCalculation;
 import com.waka.pricing.domain.FareSchedule;
 import com.waka.pricing.domain.PricingEngine;
+import com.waka.pricing.domain.PricingException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
@@ -67,7 +68,7 @@ class VipNearYangoGridTest {
     /** Whatever he chooses in the administration: 85 % to the driver, never a VIP under 700 F. */
     @Test void aPercentageFromTheAdministrationKeepsTheDriversPart() {
         for (int one = -30; one <= 50; one += 5) {
-            for (var other : List.of(grid.adjusted("prix-1", 0, one, grid), grid.adjusted("prix-1", 0, one, grid).adjusted("prix-2", 0, -20, grid))) {
+            for (var other : List.of(grid.adjusted("prix-1", 0, one, grid), grid.adjusted("prix-1", 0, one, grid).adjusted("prix-2", 0, 20, grid))) {
                 for (var band : other.bands()) {
                     var fare = vip(other, band.lowerMetres());
                     assertEquals(fifteen(fare.priceXaf()), fare.commissionXaf(), one + " % at " + band.id());
@@ -75,6 +76,12 @@ class VipNearYangoGridTest {
                 }
             }
         }
+    }
+
+    /** 30 % then 20 % less would put the whole car under the price of one seat: refused, nothing goes on sale. */
+    @Test void theVipNeverGoesUnderOneSeat() {
+        var lower = grid.adjusted("prix-1", 0, -30, grid);
+        assertThrows(PricingException.class, () -> lower.adjusted("prix-2", 0, -20, grid));
     }
 
     /** Its Éco price, rounded up to 50 F as its pages say: 25 F a minute, at 25 km/h up to 10.3 km, then at 30 km/h. */
