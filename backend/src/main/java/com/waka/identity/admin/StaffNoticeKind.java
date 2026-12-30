@@ -97,6 +97,12 @@ enum StaffNoticeKind {
                     + "WHERE gate_hash=? AND state='pending'"),
     PROVIDER_GAP(Subject.GAPS, AdminFunction.FINANCE, "finance", "Écart avec SasPay à regarder", "écarts avec SasPay à regarder",
             "SELECT id AS ref,found_at AS since FROM provider_gap WHERE gate_hash=? AND closed_at IS NULL"),
+    /**
+     * K108 (founder, 30 December 2026: « une alerte sur les frais saspay ou d'un autre agrégateur de paiement dans le cas où ça
+     * change »): the provider announces or takes other fees than those Ouimoon counts with. The line ends with the answer.
+     */
+    PROVIDER_RATES(Subject.FEES, AdminFunction.CONTROLS, "controls", "Les frais de paiement ont changé : à toi de valider", "changements de frais à valider",
+            "SELECT id AS ref,found_at AS since FROM provider_rates_notice WHERE gate_hash=? AND state='open'"),
     OFFER_WAITING(Subject.OFFERS, AdminFunction.PROMOTION_APPROVAL, "promotions", "Une offre attend ton accord", "offres attendent ton accord",
             "SELECT id AS ref,created_at AS since,created_by AS a FROM promotion WHERE gate_hash=? AND kind<>'monthly' AND state='pending' AND ends_at>?") {
         @Override Object[] values(String gate, Instant now) { return new Object[] { gate, sql(now) }; }
@@ -199,7 +205,7 @@ enum StaffNoticeKind {
         FILES("Dossiers de chauffeurs", false), PIECES("Pièces, vidéos et voitures à examiner", false),
         REPORTS("Signalements", false), DISPUTES("Litiges de paiement", false), VOYAGES("Voyages bloqués ou à régler", false),
         MAIL("E-mails de la boîte assistance", false), PAYMENTS("Paiements et retraits à régler", false),
-        REFUNDS("Remboursements à accorder", false), GAPS("Écarts avec SasPay", false), OFFERS("Offres", false),
+        REFUNDS("Remboursements à accorder", false), GAPS("Écarts avec SasPay", false), FEES("Frais de SasPay", false), OFFERS("Offres", false),
         PRIVACY("Données personnelles", false), TEAM("Arrivées dans l’équipe", false), ACCESS("Accès et postes changés par d’autres", false),
         CONTROLS("Réglages et prix changés par d’autres", false), MAPS("Plafond des cartes", false);
 
@@ -286,6 +292,7 @@ enum StaffNoticeKind {
             case PAYMENT_CASE -> "paiement" + s + " à régler";
             case REFUND -> "remboursement" + s;
             case PROVIDER_GAP -> "écart" + s + " avec SasPay";
+            case PROVIDER_RATES -> "changement" + s + " de frais";
             case OFFER_WAITING -> "offre" + s + " à accorder";
             case MONTHLY_OFFER_WAITING -> "remise" + s + " du mois à accorder";
             case OFFER_ACCEPTED -> "offre" + s + " accordée" + s;

@@ -63,14 +63,24 @@ public interface PaymentProvider {
 
     /**
      * One money movement as the provider lists it. {@code incoming}: from a person to Ouimoon. {@code amountXaf} is what the
-     * payer was charged or what the recipient received; null when it is not whole francs.
+     * payer was charged or what the recipient received; null when it is not whole francs. {@code feeXaf}: what the provider
+     * says it took for it, rounded up; null when it does not say.
      */
-    record Operation(String reference, boolean incoming, State state, Long amountXaf, Instant createdAt) { }
+    record Operation(String reference, boolean incoming, State state, Long amountXaf, Instant createdAt, Long feeXaf) {
+        public Operation(String reference, boolean incoming, State state, Long amountXaf, Instant createdAt) {
+            this(reference, incoming, state, amountXaf, createdAt, null);
+        }
+    }
     /** A page of them; {@code next} is given back to read the following one, null on the last. */
     record Operations(List<Operation> operations, String next) { }
 
     /** What the provider recorded during a period, or null when it does not list it through its API (read-only). */
     default Operations operations(Instant from, Instant to, String next) throws ProviderUnavailable { return null; }
+
+    /** Whether the provider gives its own rates through its API; otherwise they are written by hand in the administration. */
+    default boolean givesRates() { return false; }
+    /** What it takes today on a payment and on a withdrawal (K108; read-only), or null when it does not say it. */
+    default ProviderRates rates() throws ProviderUnavailable { return null; }
 
     /** The provider could not be reached or answered something unusable: the outcome is unknown. */
     final class ProviderUnavailable extends Exception {

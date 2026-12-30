@@ -354,11 +354,13 @@ class ExaminerClient extends LoginClient {
   Future<bool> withdrawalsSoon(LoginSession session, String client) async => false;
   @override
   Future<int> withdrawalMinimum(LoginSession session, String client) async => withdrawMin;
+  @override
+  Future<WithdrawalFees> withdrawalFees(LoginSession session, String client) async => withdrawalPrice;
 
   final _withdrawals = <String, (DateTime, WithdrawalView)>{};
   @override
   Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
-      String phone) async {
+      String phone, {int? feeXaf}) async {
     final before = _withdrawals[key];
     if (before != null) return before.$2;
     if (totalXaf < withdrawMin || totalXaf > withdrawMax) throw const PhotoProblem(PhotoFailure.invalid);

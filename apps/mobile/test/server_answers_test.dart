@@ -93,6 +93,18 @@ void main() {
         _photo(PhotoFailure.withdrawalTooSmall));
   });
 
+  test('frais de retrait (K108) : lus à part, ceux de l’écran partent avec le retrait, et un refus est reconnu', () async {
+    const fee = {'perMille': 37, 'fixedXaf': 100}, networks = {'cm.mtn': fee, 'cm.orange': fee};
+    final (client, seen) = await _serve({
+      '/api/v1/wallet/withdrawal-fees': (200, {'pockets': {'earnings': networks, 'credit': networks}}, _traced),
+      '/api/v1/withdrawals': (409, _problem(409, 'WITHDRAWAL_FEE_CHANGED'), _traced),
+    });
+    expect((await client.withdrawalFees(session, context))['credit']!['cm.orange'], (perMille: 37, fixed: 100));
+    await expectLater(client.withdraw(session, context, randomLoginId(), 'credit', 2000, 'cm.orange', '+237600000000', feeXaf: 328),
+        _photo(PhotoFailure.withdrawalFeeChanged));
+    expect(seen.last, startsWith('POST /api/v1/withdrawals '));
+  });
+
   test('en pause (fondateur, 21 décembre 2026) : un refus « SERVICE_PAUSED » n’est jamais pris pour une adresse déjà prise', () async {
     final (client, _) = await _serve({
       '/api/v1/auth/email-accounts': (409, _problem(409, 'SERVICE_PAUSED'), _traced),

@@ -68,11 +68,21 @@ class Server {
       return json(200, {'withdrawalsPaused': false, 'historyCheckedAt': now(), 'historyLines': 12, 'alarms': [], 'forgedXaf': 0, 'forgedPockets': 0, 'lastAlarm': '0', 'comparable': true,
         'comparedAt': now(), 'comparedOperations': 3, 'comparisonLate': false, 'gaps': [], 'openGaps': 0, 'running': false, 'mayDecide': false});
     }
+    // K108: the fees of the payment provider, as Ouimoon counts them.
+    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/controls/provider-rates') return json(200, sameFees);
     if (answers == null || answers.isEmpty) return problem(404, 'RESOURCE_NOT_FOUND');
     return (answers.length > 1 ? answers.removeAt(0) : answers.first)(request);
   });
   AdminApi api() => AdminApi(Uri.parse('http://localhost:8080'), client: client);
 }
+
+/// Nothing to answer about the provider's fees.
+const sameFees = {'providerName': 'SasPay', 'listed': true, 'readAt': '2026-12-30T15:00:00Z', 'version': 'first', 'appliedAt': null, 'inForce': {
+  'code': '3000+100>2000 3000+100>2000 2700+100 2700+100', 'mtnIn': {'rate': 3000, 'fixedXaf': 100, 'aboveXaf': 2000},
+  'orangeIn': {'rate': 3000, 'fixedXaf': 100, 'aboveXaf': 2000}, 'mtnOut': {'rate': 2700, 'fixedXaf': 100}, 'orangeOut': {'rate': 2700, 'fixedXaf': 100},
+  'usable': true, 'earningsMtn': {'perMille': 37, 'fixedXaf': 100}, 'earningsOrange': {'perMille': 37, 'fixedXaf': 100},
+  'creditMtn': {'perMille': 70, 'fixedXaf': 210}, 'creditOrange': {'perMille': 70, 'fixedXaf': 210}}, 'notice': null,
+  'rides': [{'km': '3', 'seatPriceXaf': 420, 'seatLeftXaf': 12, 'seatNextXaf': null, 'vipPriceXaf': 700, 'vipLeftXaf': 60, 'vipNextXaf': null}], 'changesLeft': 40};
 
 /// A session in the ready state, as after a successful login, with the given functions.
 Future<(Server, AgentSession, String)> ready(List<String> functions) async {

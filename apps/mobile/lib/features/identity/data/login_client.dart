@@ -752,14 +752,18 @@ class LoginClient
       withdrawalMinimumXaf(await _photoSend(session, client, 'GET', '/api/v1/wallet/withdrawal-minimum', 200));
 
   @override
+  Future<WithdrawalFees> withdrawalFees(LoginSession session, String client) async =>
+      withdrawalFeesOf(await _photoSend(session, client, 'GET', '/api/v1/wallet/withdrawal-fees', 200));
+
+  @override
   Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
-      String phone) async {
+      String phone, {int? feeXaf}) async {
     if (!isLoginUuid(key) || !pockets.contains(pocket) || !{'cm.mtn', 'cm.orange'}.contains(method)) {
       throw const PhotoProblem(PhotoFailure.invalid);
     }
     return WithdrawalView.parse(await _photoSend(session, client, 'POST', '/api/v1/withdrawals', 201, alsoExpected: 200, key: key,
         contentType: 'application/json',
-        bytes: utf8.encode(jsonEncode({'pocket': pocket, 'totalXaf': totalXaf, 'method': method, 'phone': phone}))));
+        bytes: utf8.encode(jsonEncode({'pocket': pocket, 'totalXaf': totalXaf, 'feeXaf': ?feeXaf, 'method': method, 'phone': phone}))));
   }
 
   @override
@@ -1185,6 +1189,7 @@ class LoginClient
           (409, 'CREDIT_LIMIT') => PhotoFailure.creditLimit,
           (409, 'WITHDRAWALS_PAUSED') => PhotoFailure.withdrawalsPaused,
           (409, 'WITHDRAWALS_SOON') => PhotoFailure.withdrawalsSoon,
+          (409, 'WITHDRAWAL_FEE_CHANGED') => PhotoFailure.withdrawalFeeChanged,
           (422, 'PHONE_NOT_ACCOUNT') => PhotoFailure.phoneNotAccount,
           (422, 'WITHDRAWAL_TOO_SMALL') => PhotoFailure.withdrawalTooSmall,
           (409, 'TRIAL_NOT_STARTED') => PhotoFailure.notPayable,

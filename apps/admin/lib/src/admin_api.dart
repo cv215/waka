@@ -14,6 +14,7 @@ import 'incident_context.dart';
 import 'models.dart';
 import 'money_controls.dart' show MoneyControls;
 import 'overview_models.dart';
+import 'provider_rates.dart';
 import 'live_fleet.dart';
 import 'people.dart';
 import 'staff_notices.dart' show NoticeSettings, StaffNoticePage;
@@ -1115,15 +1116,29 @@ class AdminApi {
     return preview;
   }
 
+  /// K108: what the payment provider takes, and what waits for an answer.
+  Future<RatesView> providerRates(ClientSession session, String clientRef, AdminSession admin) async =>
+      RatesView.parse(await _json('GET', '$_controls/provider-rates', 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// What these rates would make of the withdrawals and of the rides, without applying them.
+  Future<RatesPreview> previewRates(ClientSession session, String clientRef, AdminSession admin, String code) async {
+    final preview = RatesPreview.parse(await _json('POST', '$_controls/provider-rates/preview', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'rates': code}));
+    if (preview.rates.code != code) throw const ResponseShapeError();
+    return preview;
+  }
+
   /// Sends a change the founder confirmed. Its key stays the same when he sends it again after a lost answer; an answer that
   /// cannot be read leaves the outcome unknown.
-  Future<(ControlsView?, PricesView?)> change(ClientSession session, String clientRef, AdminSession admin, ControlChange change) async {
+  Future<(ControlsView?, PricesView?, RatesView?)> change(ClientSession session, String clientRef, AdminSession admin,
+      ControlChange change) async {
     if (!uuidPattern.hasMatch(change.key)) throw const ApiProblem(400, null);
     final response = await _send(change.method, '$_controls${change.path}', session: session, clientRef: clientRef, admin: admin,
         key: change.key, body: change.body);
     final value = _accepted(response, {200}, maxBytes: _controlsBytes);
     try {
-      return change.prices ? (null, PricesView.parse(value)) : (ControlsView.parse(value), null);
+      return change.prices ? (null, PricesView.parse(value), null) : change.rates ? (null, null, RatesView.parse(value))
+          : (ControlsView.parse(value), null, null);
     } on ResponseShapeError {
       throw const ApiProblem(0, null);
     }

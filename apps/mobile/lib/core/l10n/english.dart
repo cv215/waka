@@ -1764,10 +1764,16 @@ const english = <String, String>{
   'De {withdrawMin} à {withdrawMax} F, frais compris.': 'From {withdrawMin} to {withdrawMax} F, fee included.',
   'Tu reçois {received} F · frais compris : {fee} F':
       'You receive {received} F · fee included: {fee} F',
-  'Frais des gains, sur la somme reçue : 3,7 % + 100 F, par MTN comme par Orange.':
-      'Fees on earnings, on the sum received: 3.7% + 100 F, by MTN or Orange alike.',
-  'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : 7 % + 210 F, par MTN comme par Orange.':
-      'Credit pays your rides with no fee at all. Withdrawing it costs, on the sum received: 7% + 210 F, by MTN or Orange alike.',
+  'Frais des gains, sur la somme reçue : {rate} % + {fixed} F, par MTN comme par Orange.':
+      'Fees on earnings, on the sum received: {rate}% + {fixed} F, by MTN or Orange alike.',
+  'Frais des gains, sur la somme reçue : {rate} % + {fixed} F par {operator}.':
+      'Fees on earnings, on the sum received: {rate}% + {fixed} F by {operator}.',
+  'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : {rate} % + {fixed} F, par MTN comme par Orange.':
+      'Credit pays your rides with no fee at all. Withdrawing it costs, on the sum received: {rate}% + {fixed} F, by MTN or Orange alike.',
+  'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : {rate} % + {fixed} F par {operator}.':
+      'Credit pays your rides with no fee at all. Withdrawing it costs, on the sum received: {rate}% + {fixed} F by {operator}.',
+  'Les frais de retrait viennent de changer. Rien n’est parti : touche « Retirer » pour voir la nouvelle somme.':
+      'The withdrawal fees have just changed. Nothing was sent: tap “Withdraw” to see the new amount.',
   'Mon numéro de retrait':
       'My withdrawal number',
   'Celui enregistré dans Compte > Moyens de connexion.':
@@ -2764,8 +2770,10 @@ const english = <String, String>{
       'Your money',
   'Dans « Mon argent », touche « Retirer vers mon numéro » : jusqu’à 200 000 F par retrait, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »). Le minimum y est affiché.':
       'In “My money”, tap “Withdraw to my number”: up to 200,000 F per withdrawal, fee included, to your withdrawal number (Account, “Sign-in methods”). The minimum is shown there.',
-  'Frais sur les gains : 3,7 % + 100 F, par MTN comme par Orange, affichés avant que tu confirmes. Exemple : retirer 10 000 F coûte 454 F.':
-      'Fees on earnings: 3.7% + 100 F, by MTN or Orange alike, shown before you confirm. Example: withdrawing 10,000 F costs 454 F.',
+  'Frais sur les gains : {rate} % + {fixed} F, par MTN comme par Orange, affichés avant que tu confirmes. Exemple : retirer {total} F coûte {fee} F.':
+      'Fees on earnings: {rate}% + {fixed} F, by MTN or Orange alike, shown before you confirm. Example: withdrawing {total} F costs {fee} F.',
+  'Frais sur les gains : {rate} % + {fixed} F par MTN, {rateOrange} % + {fixedOrange} F par Orange, affichés avant que tu confirmes.':
+      'Fees on earnings: {rate}% + {fixed} F by MTN, {rateOrange}% + {fixedOrange} F by Orange, shown before you confirm.',
   'Changer le point de rendez-vous':
       'Change the meeting point',
   'Tu as proposé un autre point de rendez-vous ({metres} m) : ton chauffeur doit répondre.':

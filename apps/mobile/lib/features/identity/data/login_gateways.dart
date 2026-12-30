@@ -189,9 +189,11 @@ abstract interface class PaymentGateway {
   Future<bool> withdrawalsSoon(LoginSession session, String client);
   /// The smallest sum that can leave a pocket now, set by the founder.
   Future<int> withdrawalMinimum(LoginSession session, String client);
-  /// [totalXaf] leaves the pocket, fee included.
+  /// What a withdrawal costs now, by pocket and network.
+  Future<WithdrawalFees> withdrawalFees(LoginSession session, String client);
+  /// [totalXaf] leaves the pocket, fee included. [feeXaf], the fee read on the screen: never more is taken.
   Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
-      String phone);
+      String phone, {int? feeXaf});
   Future<WithdrawalView> withdrawal(LoginSession session, String client, String withdrawalId);
   Future<SubscriptionPeriodView> buySubscription(LoginSession session, String client, String key);
   void dispose();

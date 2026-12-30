@@ -119,7 +119,7 @@ class ControlLine {
     final m = exact(value, {'control', 'detail', 'changedAt'});
     final detail = m['detail'];
     if (detail is! String || detail.length > 200) throw const ResponseShapeError();
-    return ControlLine(_one(m['control'], const ['service', 'subscription', 'android', 'announcement', 'prices']), detail,
+    return ControlLine(_one(m['control'], const ['service', 'subscription', 'android', 'announcement', 'prices', 'provider_rates']), detail,
         instant(m['changedAt']));
   }
 }
@@ -224,12 +224,12 @@ class PricesPreview {
 }
 
 /// A change confirmed by the founder, kept with its key while its answer is unknown: sent again as it was, never applied
-/// twice. [prices]: the answer is the price list, else the controls.
+/// twice. [prices]: the answer is the price list; [rates]: the provider's rates; else the controls.
 class ControlChange {
-  const ControlChange._(this.key, this.method, this.path, this.body, this.done, this.what, {this.prices = false});
+  const ControlChange._(this.key, this.method, this.path, this.body, this.done, this.what, {this.prices = false, this.rates = false});
   final String key, method, path, done, what;
   final Map<String, Object?> body;
-  final bool prices;
+  final bool prices, rates;
 
   /// The same request asked again keeps the key of [pending].
   ControlChange after(ControlChange? pending) => pending != null && pending.method == method && pending.path == path &&
@@ -262,4 +262,10 @@ class ControlChange {
 
   factory ControlChange.firstPrices(String key, String from, {required String done, required String what}) =>
       ControlChange._(key, 'PUT', '/prices/first', {'from': from}, done, what, prices: true);
+
+  factory ControlChange.applyRates(String key, String from, String rates, {required String done, required String what}) =>
+      ControlChange._(key, 'PUT', '/provider-rates', {'from': from, 'rates': rates}, done, what, rates: true);
+
+  factory ControlChange.keepRates(String key, String notice, {required String done, required String what}) =>
+      ControlChange._(key, 'PUT', '/provider-rates/kept', {'notice': uuid(notice)}, done, what, rates: true);
 }

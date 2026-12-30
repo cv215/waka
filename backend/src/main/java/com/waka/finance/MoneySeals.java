@@ -73,6 +73,8 @@ public final class MoneySeals {
         COMPARISON("provider_check", "id", "TRUE", "provider", "CAST(from_at AS CHAR)", "CAST(to_at AS CHAR)", "state", "operations",
                 "CAST(finished_at AS CHAR)"),
         GAP_CLOSED("provider_gap", "id", "closed_at IS NOT NULL", "closed_by", "close_reason"),
+        /** The provider's rates somebody applied (K108): what a withdrawal costs. */
+        PROVIDER_RATES("provider_rates", "id", "TRUE", "provider", "rates", "applied_by", "CAST(applied_at AS CHAR)"),
         /** The authenticators of an account, counted (see {@link #factorAllowed}); no table of their own. */
         FACTOR(null, null, null), FACTOR_RESET(null, null, null),
         /** What the person who holds the server asked for in its settings, each request good once. */

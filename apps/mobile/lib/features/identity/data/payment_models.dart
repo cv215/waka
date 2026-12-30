@@ -11,11 +11,15 @@ const pockets = {'credit', 'earnings'};
 /// the earnings once the ride or seat it came from is refunded in full; always money leaving, the day only as well.
 const walletKinds = {'deposit', 'service_payment', 'settlement', 'withdrawal', 'withdrawal_reversed', 'referral_bonus',
   'referral_bonus_reversal', 'other'};
+/// By pocket, then by network: thousandths of the sum received, and francs.
+typedef WithdrawalFees = Map<String, Map<String, ({int perMille, int fixed})>>;
+
 /// R14 withdrawal fees, the server's rule shown before confirming (the server's amount always wins).
 /// Founder, 3 December 2026, in thousandths and francs, rounded up once to the franc; SasPay's prices of 30 December,
 /// the same by MTN and by Orange. Earnings: the payout price plus 1 % (3.7 % + 100 F). Credit: 7 % + 210 F, so a deposit
 /// taken back without riding still pays the collection fee and leaves Ouimoon 1 %.
-const withdrawalPrice = {
+/// Founder, 30 December 2026 (K108): these until the server says today's ([withdrawalFeesOf]); they follow the provider's.
+const WithdrawalFees withdrawalPrice = {
   'earnings': {'cm.mtn': (perMille: 37, fixed: 100), 'cm.orange': (perMille: 37, fixed: 100)},
   'credit': {'cm.mtn': (perMille: 70, fixed: 210), 'cm.orange': (perMille: 70, fixed: 210)},
 };
@@ -26,8 +30,8 @@ final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 
 /// What arrives on the number when [total] leaves the pocket (founder, 15 December 2026: the fee is part of the sum
 /// withdrawn). The fee is the rest, to the franc; the prices above apply to the sum received.
-int withdrawalReceived(String pocket, String method, int total) {
-  final price = withdrawalPrice[pocket]![method]!;
+int withdrawalReceived(String pocket, String method, int total, [WithdrawalFees fees = withdrawalPrice]) {
+  final price = fees[pocket]![method]!;
   return (total - price.fixed) * 1000 ~/ (1000 + price.perMille);
 }
 
@@ -177,6 +181,16 @@ bool withdrawalOpeningSoon(Object? value) =>
     _in(_exact(value, const {'state'})['state'], const {'open', 'soon'}) == 'soon';
 
 /// The smallest withdrawal, set by the founder (K104, 28 December 2026): {minimumXaf}, from 500 to 10 000 F.
+/// What a withdrawal costs now (K108): both pockets, both networks, nothing else.
+WithdrawalFees withdrawalFeesOf(Object? value) {
+  final pockets = _exact(_exact(value, const {'pockets'})['pockets'], const {'earnings', 'credit'});
+  int bounded(Object? v, int max) => _amount(v) <= max ? v! as int : _bad();
+  return Map.unmodifiable({for (final MapEntry(key: pocket, value: networks) in pockets.entries) pocket: Map<String, ({int perMille, int fixed})>.unmodifiable({
+    for (final MapEntry(key: method, value: fee) in _exact(networks, const {'cm.mtn', 'cm.orange'}).entries)
+      method: (perMille: bounded(_exact(fee, const {'perMille', 'fixedXaf'})['perMille'], 500), fixed: bounded((fee as Map)['fixedXaf'], 5000)),
+  })});
+}
+
 int withdrawalMinimumXaf(Object? value) {
   final xaf = _amount(_exact(value, const {'minimumXaf'})['minimumXaf']);
   return xaf >= 500 && xaf <= 10000 ? xaf : _bad();

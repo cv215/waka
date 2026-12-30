@@ -156,7 +156,7 @@ class FounderControlsMySqlVerificationTest {
         access = new DriverAccessService(sessions, applications);
         controls = new AppControls(jdbc, gate, clock);
         founder = new FounderControls(admin, controls, () -> true);
-        prices = new FounderPrices(admin, founder, fares);
+        prices = new FounderPrices(admin, founder, fares, "saspay");
         sessions.askingFirst(controls::require);
         quotes.follow(controls::fareVersion, controls::require);
         rides.askingFirst(controls::require);

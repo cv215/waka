@@ -30,6 +30,8 @@ String paymentMessage(PhotoFailure failure, [Duration? retryAfter]) => switch (f
     tr('Les retraits sont suspendus le temps d’une vérification. Ton argent reste sur ton compte : réessaie plus tard.'),
   PhotoFailure.withdrawalsSoon => tr('Les retraits sont en maintenance pour le moment. Ton argent reste sur ton compte.'),
   PhotoFailure.withdrawalTooSmall => tr('Cette somme est sous le minimum de retrait. Rien n’est parti : ton argent est toujours là.'),
+  PhotoFailure.withdrawalFeeChanged =>
+    tr('Les frais de retrait viennent de changer. Rien n’est parti : touche « Retirer » pour voir la nouvelle somme.'),
   PhotoFailure.phoneNotAccount =>
     tr('Un retrait part seulement vers ton numéro de retrait. Ajoute-le ou vérifie-le dans Compte > Moyens de connexion : un code est envoyé à ton adresse e-mail.'),
   PhotoFailure.driverNotAllowed => tr('Seul un chauffeur particulier approuvé peut prendre une période d’abonnement.'),

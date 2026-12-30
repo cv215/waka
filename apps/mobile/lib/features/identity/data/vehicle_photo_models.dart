@@ -70,6 +70,8 @@ enum PhotoFailure {
   withdrawalsSoon,
   /// Founder, 28 December 2026: under the smallest withdrawal he has set.
   withdrawalTooSmall,
+  /// K108: a withdrawal costs more now than what the person has read; nothing left.
+  withdrawalFeeChanged,
   /// Founder, 21 December 2026: he put this service on hold from the administration; nothing is wrong with the request.
   servicePaused,
   /// The subscription is switched off, or its first day has not come: nothing to buy.

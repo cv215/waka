@@ -125,7 +125,7 @@ class StaffNoticesMySqlVerificationTest {
         for (String table : List.of("admin_invitation", "admin_grant", "promotion", "staff_push_device")) refs.addAll(jdbc.queryForList("SELECT id FROM " + table + " WHERE gate_hash=?", String.class, gate));
         for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
         for (String table : List.of("platform_setting_change", "platform_setting", "car_paper_reminder", "maps_allowance", "staff_notice_recipient", "staff_notice", "staff_notice_mute", "staff_push_device", "money_seal", "ledger_alarm", "ledger_checkpoint",
-                "ledger_late_seal", "monthly_offer_run", "promotion", "provider_gap", "support_mail_thread", "privacy_request", "payment", "withdrawal", "refund_request", "incident_message", "incident",
+                "ledger_late_seal", "monthly_offer_run", "promotion", "provider_gap", "provider_rates_notice", "support_mail_thread", "privacy_request", "payment", "withdrawal", "refund_request", "incident_message", "incident",
                 "voyage_reservation", "voyage_live", "voyage_stop", "voyage", "driver_piece_review", "vehicle_photo", "driver_document", "vehicle_condition", "identity_video",
                 "driver_withdrawal", "driver_application", "account_deletion", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                 "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session", "identity_account", "identity_google_token_use",
@@ -167,7 +167,7 @@ class StaffNoticesMySqlVerificationTest {
         var everything = new TreeSet<String>(files);
         everything.addAll(help);
         everything.addAll(money);
-        everything.addAll(Set.of("DRIVER_REMOVAL", "SUPPORT_MAIL", "OFFER_WAITING", "PRIVACY_REQUEST", "TEAM_JOINED"));
+        everything.addAll(Set.of("DRIVER_REMOVAL", "SUPPORT_MAIL", "OFFER_WAITING", "PRIVACY_REQUEST", "TEAM_JOINED", "PROVIDER_RATES"));
         assertEquals(everything, told(founder).keySet(), "the founder hears about everything");
         assertEquals(1, told(founder).get("DRIVER_FILE"));
         assertEquals(2, told(founder).get("REPORT"), "a behaviour, and a danger the person contests");
@@ -801,7 +801,7 @@ class StaffNoticesMySqlVerificationTest {
         notices.run(now());
         assertEquals(2, told(founder).get("CONTROL_CHANGED"));
         // Independent review of K106: the money of the month decided by somebody else is news to him too.
-        var months = new com.waka.finance.MonthlyOffers(sessions, admin, jdbc, manager);
+        var months = new com.waka.finance.MonthlyOffers(sessions, admin, jdbc, manager, "saspay");
         months.decide(deputy.person.token, client, deputy.adminToken, month(1), "refuse");
         months.decide(founder.person.token, client, founder.adminToken, month(2), "refuse");
         clock.advance(60);
@@ -919,6 +919,9 @@ class StaffNoticesMySqlVerificationTest {
                 mac(withdrawal), StaffNoticeKind.sql(now().minus(Duration.ofMinutes(61))));
         jdbc.update("INSERT INTO provider_gap (gate_hash,id,provider,kind,reference,theirs_xaf,occurred_at,found_at) VALUES (?,?,'saspay','UNKNOWN_IN',?,500,?,?)", gate,
                 UUID.randomUUID().toString(), UUID.randomUUID().toString(), at(), at());
+        // K108: the provider takes other fees than those counted here.
+        jdbc.update("INSERT INTO provider_rates_notice (gate_hash,id,provider,source,incoming,method,amount_xaf,expected_xaf,taken_xaf,summary,state,open_marker,found_at) "
+                + "VALUES (?,?,'saspay','payment',0,'cm.orange',10000,370,470,'SasPay prend 470 F au lieu de 370 F.','open',1,?)", gate, UUID.randomUUID().toString(), at());
         UUID request = UUID.randomUUID();
         jdbc.update("INSERT INTO privacy_request (gate_hash,id,account_id,kind,state,open_marker,key_id,received_at,updated_at) VALUES (?,?,?,'access','received',1,'cle',?,?)",
                 gate, request.toString(), third.toString(), at(), at());

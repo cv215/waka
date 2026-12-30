@@ -58,10 +58,10 @@ class _PoorWallet extends PayFixture {
   bool refuse = true;
   final withdrawn = <(String, int, String, String)>[];
   @override
-  Future<WithdrawalView> withdraw(LoginSession s, String c, String key, String pocket, int total, String method, String phone) {
+  Future<WithdrawalView> withdraw(LoginSession s, String c, String key, String pocket, int total, String method, String phone, {int? feeXaf}) {
     withdrawn.add((pocket, total, method, phone));
     if (refuse) throw const PhotoProblem(PhotoFailure.unavailable);
-    return super.withdraw(s, c, key, pocket, total, method, phone);
+    return super.withdraw(s, c, key, pocket, total, method, phone, feeXaf: feeXaf);
   }
 }
 

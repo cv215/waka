@@ -1,6 +1,7 @@
 package com.waka.identity.admin;
 
-import com.waka.finance.PaymentService;
+import com.waka.finance.ProviderRates;
+import com.waka.finance.RatesInForce;
 import com.waka.controls.AppControls;
 import com.waka.pricing.domain.FareBand;
 import com.waka.pricing.domain.FareCalculation;
@@ -45,15 +46,17 @@ public final class FounderPrices {
     private final FounderControls controls;
     private final JdbcFareScheduleRepository fares;
     private final JdbcTemplate jdbc;
-    private final String gate;
+    private final String gate, provider;
     private final PricingEngine engine = new PricingEngine();
 
-    public FounderPrices(PersistentAdminService admin, FounderControls controls, JdbcFareScheduleRepository fares) {
+    /** {@code provider}: the one whose fee is taken off each ride. */
+    public FounderPrices(PersistentAdminService admin, FounderControls controls, JdbcFareScheduleRepository fares, String provider) {
         this.admin = Objects.requireNonNull(admin);
         this.controls = Objects.requireNonNull(controls);
         this.fares = Objects.requireNonNull(fares);
         this.jdbc = admin.jdbc();
         this.gate = admin.gate();
+        this.provider = Objects.requireNonNull(provider);
     }
 
     public PricesView view(char[] token, String client, char[] adminToken) {
@@ -137,17 +140,21 @@ public final class FounderPrices {
     }
     private static boolean within(int price, int known) { return price * 2 >= known && price <= known * 2; }
 
-    private List<TripPrice> trips(FareSchedule grid) {
+    /** The rides of the table at the prices on sale, with what the provider would take at these rates (K108). */
+    List<TripPrice> onSale(ProviderRates rates) { return trips(fares.findByVersion(sold(false).version), rates); }
+
+    private List<TripPrice> trips(FareSchedule grid) { return trips(grid, RatesInForce.of(jdbc, gate, provider)); }
+    private List<TripPrice> trips(FareSchedule grid, ProviderRates rates) {
         return TRIPS.stream().filter(km -> new BigDecimal(km).movePointRight(3).intValueExact() <= grid.lastMetre()).map(km -> {
             BigDecimal metres = new BigDecimal(km).movePointRight(3);
             FareCalculation seat = engine.shared(grid, metres, 1, false, false), vip = engine.vip(grid, metres, false, false);
-            return new TripPrice(km, seat.priceXaf(), seat.driverXaf(), seat.commissionXaf(), left(seat), vip.priceXaf(), vip.driverXaf(),
-                    vip.commissionXaf(), left(vip), Math.round(vip.priceXaf() * 10.0 / seat.priceXaf()) / 10.0);
+            return new TripPrice(km, seat.priceXaf(), seat.driverXaf(), seat.commissionXaf(), left(seat, rates), vip.priceXaf(), vip.driverXaf(),
+                    vip.commissionXaf(), left(vip, rates), Math.round(vip.priceXaf() * 10.0 / seat.priceXaf()) / 10.0);
         }).toList();
     }
     /** What SasPay keeps of the payment is taken from Ouimoon's part. */
-    private static long left(FareCalculation fare) {
-        return fare.commissionXaf() - PaymentService.collectCost(fare.priceXaf());
+    private static long left(FareCalculation fare, ProviderRates rates) {
+        return fare.commissionXaf() - rates.collectCost(fare.priceXaf());
     }
 
     private record Sold(String version, String previous, Instant changedAt) { }
@@ -157,7 +164,7 @@ public final class FounderPrices {
         return rows.isEmpty() ? new Sold(AppControls.DEFAULT_FARES, null, null) : rows.getFirst();
     }
 
-    private <T> T read(char[] token, String client, char[] adminToken,
+    <T> T read(char[] token, String client, char[] adminToken,
             java.util.function.Function<com.waka.identity.session.PersistentSessionService.AuthenticatedSession, T> reading) {
         AdminException[] refusal = new AdminException[1];
         T value = admin.withAdmin(token, client, adminToken, AdminFunction.CONTROLS, (session, context) -> {

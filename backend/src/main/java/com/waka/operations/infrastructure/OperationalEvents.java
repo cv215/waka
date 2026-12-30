@@ -241,6 +241,15 @@ public final class OperationalEvents {
         LOG.info("PROVIDER_COMPARED operations={} gaps={}", operations, gaps);
     }
 
+    /** K108, once an hour: whether the provider's price list was read, whose fee was compared, how many differences opened. */
+    public static void providerRates(boolean listRead, int operations, int opened, boolean told) {
+        LOG.info("PROVIDER_RATES list_read={} operations={} opened={} told={}", listRead, operations, opened, told);
+    }
+
+    public static void providerRatesFailed(String failure) {
+        LOG.warn("PROVIDER_RATES_FAILED failure={}", failure);
+    }
+
     public static void providerComparisonFailed(String failure) {
         LOG.warn("PROVIDER_COMPARISON_FAILED failure={}", failure);
     }

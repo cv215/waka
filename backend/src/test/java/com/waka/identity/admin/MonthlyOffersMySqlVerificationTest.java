@@ -148,7 +148,7 @@ class MonthlyOffersMySqlVerificationTest {
         referrals = new PersistentReferralService(sessions, jdbc, random, clock);
         voyages = new PersistentVoyageService(sessions, jdbc, applications, new ProfileCrypto(keys[15], keys[16], "cle-1", random), clock);
         offers = new PromotionService(sessions, admin, jdbc);
-        monthly = new MonthlyOffers(sessions, admin, jdbc, manager);
+        monthly = new MonthlyOffers(sessions, admin, jdbc, manager, "saspay");
         payoutClock = new MutableClock();
         payouts = new ReferralPayouts(jdbc, manager, gate, payoutClock);
         BufferedImage image = new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB);
@@ -508,7 +508,7 @@ class MonthlyOffersMySqlVerificationTest {
         monthly.agree(aminata.token, aminata.client, true);
         var both = java.util.concurrent.Executors.newFixedThreadPool(2);
         try {
-            var other = new MonthlyOffers(sessions, admin, jdbc, manager);
+            var other = new MonthlyOffers(sessions, admin, jdbc, manager, "saspay");
             var a = both.submit(() -> monthly.prepare(OCTOBER));
             var b = both.submit(() -> other.prepare(OCTOBER));
             assertEquals(1, (a.get().done() ? 1 : 0) + (b.get().done() ? 1 : 0));

@@ -76,6 +76,8 @@ class _WalletPageState extends State<WalletPage> {
   bool _soon = false;
   /// The smallest withdrawal, set by the founder: read beside the wallet, and again when the server refuses a sum under it.
   int _minimum = withdrawMin;
+  /// What a withdrawal costs, which follows the payment provider: read with [_minimum].
+  WithdrawalFees _fees = withdrawalPrice;
   /// The shares of his rides that wait for the client's answer (founder, 16 December 2026): not in his earnings yet.
   List<ArrivalQuestionView> _waiting = const [];
   /// His rides paid by their clients and under way (founder, 29 December 2026: the driver sees the same money as the client).
@@ -140,12 +142,18 @@ class _WalletPageState extends State<WalletPage> {
   }
 
   /// Without an answer (or with a server that does not say it yet), the page keeps what it knew.
-  Future<void> _readMinimum() async {
-    try {
-      final (session, client) = _context();
-      final minimum = await _gateway.withdrawalMinimum(session, client);
-      if (mounted) setState(() => _minimum = minimum);
-    } on PhotoProblem catch (_) {}
+  Future<void> _readTerms() async {
+    Future<void> read<T>(Future<T> Function(LoginSession, String) ask, void Function(T) keep) async {
+      try {
+        final (session, client) = _context();
+        final value = await ask(session, client);
+        if (mounted) setState(() => keep(value));
+      } on PhotoProblem catch (_) {}
+    }
+    await Future.wait([
+      read(_gateway.withdrawalMinimum, (xaf) => _minimum = xaf),
+      read(_gateway.withdrawalFees, (fees) => _fees = fees),
+    ]);
   }
 
   /// The last reading asked for: an older one that arrives late never puts an old balance back.
@@ -155,7 +163,7 @@ class _WalletPageState extends State<WalletPage> {
   Future<void> _load({bool quiet = false}) async {
     final (session, client) = _context();
     final mine = ++_reading;
-    unawaited(_readMinimum());
+    unawaited(_readTerms());
     // Beside the wallet, which never waits for it: without this answer, the page keeps what it knew.
     unawaited(_gateway.withdrawalsSoon(session, client).then((soon) {
       if (mounted) setState(() => _soon = soon);
@@ -214,7 +222,7 @@ class _WalletPageState extends State<WalletPage> {
     if (_soon && !await _inMaintenance(canTry: true)) return;
     if (!mounted) return;
     final request = await showDialog<_WithdrawRequest>(context: context,
-        builder: (_) => _WithdrawDialog(wallet: wallet, minimum: _minimum, before: _refusedWithdrawal));
+        builder: (_) => _WithdrawDialog(wallet: wallet, minimum: _minimum, fees: _fees, before: _refusedWithdrawal));
     if (request == null) return;
     // Kept until it leaves: after a refusal, nothing has to be written again.
     _refusedWithdrawal = request;
@@ -232,12 +240,12 @@ class _WalletPageState extends State<WalletPage> {
       final signature = '${request.pocket}:${request.total}:${request.method}:${request.phone}';
       try {
         final withdrawal = await _gateway.withdraw(session, client, _keys.putIfAbsent(signature, randomLoginId), request.pocket,
-            request.total, request.method, request.phone);
+            request.total, request.method, request.phone, feeXaf: request.fee);
         _told(withdrawal);
         answered = true;
       } on PhotoProblem catch (problem) {
-        // He raised it since the page was read: the window opens again with today's.
-        if (problem.failure == PhotoFailure.withdrawalTooSmall) await _readMinimum();
+        // The minimum or the fees moved since the page was read: the window opens again with today's.
+        if (problem.failure == PhotoFailure.withdrawalTooSmall || problem.failure == PhotoFailure.withdrawalFeeChanged) await _readTerms();
         if (problem.failure != PhotoFailure.withdrawalsSoon) rethrow;
         soon = true;
       }
@@ -432,17 +440,21 @@ class _AmountDialogState extends State<_AmountDialog> {
   );
 }
 
+/// « 3,7 » for 37 thousandths; « 7 » when nothing follows.
+String feeRate(int perMille) => decimalText(perMille / 10, perMille % 10 == 0 ? 0 : 1);
+
 class _WithdrawRequest {
-  const _WithdrawRequest(this.pocket, this.total, this.method, this.phone);
+  const _WithdrawRequest(this.pocket, this.total, this.fee, this.method, this.phone);
   final String pocket, method, phone;
-  /// What leaves the pocket, fee included.
-  final int total;
+  /// What leaves the pocket, and the fee inside it as it was shown.
+  final int total, fee;
 }
 
 class _WithdrawDialog extends StatefulWidget {
-  const _WithdrawDialog({required this.wallet, required this.minimum, this.before});
+  const _WithdrawDialog({required this.wallet, required this.minimum, required this.fees, this.before});
   final WalletView wallet;
   final int minimum;
+  final WithdrawalFees fees;
   /// What was written before a refusal.
   final _WithdrawRequest? before;
   @override
@@ -468,17 +480,28 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
   void dispose() { _amount.dispose(); _phone.dispose(); super.dispose(); }
 
   int get _minimum => widget.minimum;
+  int _received(int total) => withdrawalReceived(_pocket, _method, total, widget.fees);
   int get _available => _pocket == 'earnings' ? widget.wallet.earningsXaf : widget.wallet.creditXaf;
 
   /// The fixed part weighs less on a larger amount: shown with the real fees of the chosen pocket and network.
   String _biggerIsCheaper() {
     String share(int fee, int amount) {
-      final tenths = (fee * 1000 / amount).round();
-      return tenths % 10 == 0 ? '${tenths ~/ 10} %' : '${tenths ~/ 10},${tenths % 10} %';
+      return '${feeRate((fee * 1000 / amount).round())} %';
     }
     final big = _minimum < 10000 ? 10000 : 50000;
-    final small = _minimum - withdrawalReceived(_pocket, _method, _minimum), large = big - withdrawalReceived(_pocket, _method, big);
+    final small = _minimum - _received(_minimum), large = big - _received(big);
     return tr('Plus tu retires d’un coup, moins tu paies en proportion : {withdrawMin} F coûtent {small} F de frais ({v1}), {big} F coûtent {large} F ({v2}). Un seul gros retrait coûte moins cher que plusieurs petits.', {'withdrawMin': _minimum, 'small': small, 'v1': share(small, _minimum), 'big': big, 'large': large, 'v2': share(large, big)});
+  }
+
+  /// The fee of the chosen pocket; the network is named when the two do not cost the same.
+  String _feeRule() {
+    final networks = widget.fees[_pocket]!, fee = networks[_method]!, same = networks['cm.mtn'] == networks['cm.orange'];
+    final values = {'rate': feeRate(fee.perMille), 'fixed': fee.fixed, 'operator': operatorLabels[_method]};
+    return _pocket == 'earnings'
+        ? same ? tr('Frais des gains, sur la somme reçue : {rate} % + {fixed} F, par MTN comme par Orange.', values)
+            : tr('Frais des gains, sur la somme reçue : {rate} % + {fixed} F par {operator}.', values)
+        : same ? tr('Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : {rate} % + {fixed} F, par MTN comme par Orange.', values)
+            : tr('Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : {rate} % + {fixed} F par {operator}.', values);
   }
 
   /// Why this sum cannot leave the pocket, with what to write instead; null when it can.
@@ -501,14 +524,14 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
     if (wrong != null) {
       setState(() { _error = wrong; _asked++; });
     } else {
-      Navigator.of(context).pop(_WithdrawRequest(_pocket, total!, _method, phone!));
+      Navigator.of(context).pop(_WithdrawRequest(_pocket, total!, total - _received(total), _method, phone!));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final total = int.tryParse(_amount.text.trim());
-    final received = total == null || _wrongSum(total) != null ? null : withdrawalReceived(_pocket, _method, total);
+    final received = total == null || _wrongSum(total) != null ? null : _received(total);
     return AlertDialog(
       title: Text(tr('Retirer vers mon numéro')),
       content: DialogBody(notice: _error, asked: _asked, children: [
@@ -523,9 +546,7 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
           Padding(padding: const EdgeInsets.only(top: 8), child: Text(
               tr('Tu reçois {received} F · frais compris : {fee} F', {'received': received, 'fee': total - received}),
               style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
-        Padding(padding: const EdgeInsets.only(top: 4), child: Text(_pocket == 'earnings'
-            ? tr('Frais des gains, sur la somme reçue : 3,7 % + 100 F, par MTN comme par Orange.')
-            : tr('Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : 7 % + 210 F, par MTN comme par Orange.'))),
+        Padding(padding: const EdgeInsets.only(top: 4), child: Text(_feeRule())),
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(_biggerIsCheaper())),
         const SizedBox(height: 8),
         RadioGroup<String>(groupValue: _method, onChanged: (v) => setState(() => _method = v!), child: Column(children: [

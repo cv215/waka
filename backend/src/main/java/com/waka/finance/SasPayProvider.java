@@ -55,7 +55,7 @@ import tools.jackson.databind.JsonNode;
 public final class SasPayProvider implements PaymentProvider {
     public static final URI LIVE = URI.create("https://api.saspay.me/api/v1/");
     public static final URI SANDBOX = URI.create("https://sandbox-api.saspay.me/api/v1/");
-    private static final int MAX_RESPONSE = 262144;
+    private static final int MAX_RESPONSE = 262144, MAX_RATES = 1_048_576;
     private static final String UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
     private static final long SIGNATURE_WINDOW_SECONDS = 300;
     private static final Set<String> WORDS = Set.of("SUCCESS", "FAILED", "CANCELLED", "PENDING");
@@ -329,7 +329,7 @@ public final class SasPayProvider implements PaymentProvider {
             Status status = WORDS.contains(text(row, "status")) ? status(row, !incoming) : new Status(State.PENDING, null, null);
             try {
                 operations.add(new Operation(id, incoming, status.state(), "XAF".equals(status.currency()) ? status.amountXaf() : null,
-                        OffsetDateTime.parse(created).toInstant()));
+                        OffsetDateTime.parse(created).toInstant(), "XAF".equals(status.currency()) ? up(row.path("client_fee")) : null));
             } catch (DateTimeParseException unreadable) { throw new ProviderUnavailable("SASPAY_LIST_SHAPE"); }
         }
         JsonNode next = page.path("next");
@@ -339,6 +339,62 @@ public final class SasPayProvider implements PaymentProvider {
         try { return new Operations(operations, URLDecoder.decode(following.group(1), StandardCharsets.UTF_8)); }
         catch (IllegalArgumentException unreadable) { throw new ProviderUnavailable("SASPAY_LIST_SHAPE"); }
     }
+    @Override public boolean givesRates() { return true; }
+
+    /**
+     * {@code GET pricing/my-rates/} (its documentation, 30 December 2026): the rates of Ouimoon's own account, one row by
+     * country and network, each with its tiers. Only the two networks of Cameroon in francs CFA are read; a tier that cannot be
+     * read makes the whole reading unusable, never a rate guessed by half.
+     */
+    @Override public ProviderRates rates() throws ProviderUnavailable {
+        Reply reply = ProviderHttp.send(http, request("pricing/my-rates/").GET().build(), MAX_RATES, "SASPAY");
+        if (!reply.ok()) throw new ProviderUnavailable("SASPAY_RATES");
+        JsonNode rows = reply.body.isArray() ? reply.body : reply.body.path("data");
+        if (!rows.isArray()) rows = rows.path("results");
+        if (!rows.isArray()) throw new ProviderUnavailable("SASPAY_RATES_SHAPE");
+        JsonNode mtn = null, orange = null;
+        for (JsonNode row : rows) {
+            if (!"CM".equals(text(row, "country_code")) || !"XAF".equals(text(row, "currency"))) continue;
+            String network = text(row, "network_code");
+            if (network("cm.mtn").equals(network)) mtn = row;
+            if (network("cm.orange").equals(network)) orange = row;
+        }
+        if (mtn == null || orange == null) throw new ProviderUnavailable("SASPAY_RATES_MISSING");
+        ProviderRates.In mtnIn = ProviderRates.in(tiers(mtn.path("payin"))), orangeIn = ProviderRates.in(tiers(orange.path("payin")));
+        ProviderRates.Out mtnOut = ProviderRates.out(tiers(mtn.path("payout"))), orangeOut = ProviderRates.out(tiers(orange.path("payout")));
+        if (mtnIn == null || orangeIn == null || mtnOut == null || orangeOut == null) throw new ProviderUnavailable("SASPAY_RATES_SHAPE");
+        return new ProviderRates(mtnIn, orangeIn, mtnOut, orangeOut);
+    }
+    private static java.util.List<ProviderRates.Tier> tiers(JsonNode side) throws ProviderUnavailable {
+        var tiers = new ArrayList<ProviderRates.Tier>();
+        for (JsonNode row : side.path("tiers")) {
+            JsonNode last = row.path("max_amount"), least = row.path("floor_amount");
+            Long min = francs(row.path("min_amount")), max = none(last) ? Long.valueOf(Long.MAX_VALUE / 2) : francs(last), fixed = up(row.path("fixed")),
+                    floor = none(least) ? Long.valueOf(0) : up(least);
+            Integer rate = thousandths(row.path("percent"));
+            JsonNode currency = row.path("currency");
+            if (min == null || max == null || max < min || fixed == null || floor == null || rate == null || fixed > 999_999 || floor > 999_999
+                    || !none(currency) && !"XAF".equals(text(row, "currency"))) throw new ProviderUnavailable("SASPAY_RATES_SHAPE");
+            tiers.add(new ProviderRates.Tier(min, max, rate, fixed.intValue(), floor.intValue()));
+        }
+        return tiers;
+    }
+    private static boolean none(JsonNode node) { return node.isMissingNode() || node.isNull(); }
+    /** "2.700" is 2 700 thousandths of a percent, a finer figure is rounded up; null over 100 % or when it is not a figure. */
+    private static Integer thousandths(JsonNode percent) {
+        String written = percent.isNumber() ? percent.decimalValue().toPlainString() : percent.isString() ? percent.asString() : "";
+        if (!written.matches("[0-9]{1,3}(\\.[0-9]{1,8})?")) return null;
+        var value = new java.math.BigDecimal(written);
+        return value.compareTo(java.math.BigDecimal.valueOf(100)) > 0 ? null : value.movePointRight(3).setScale(0, java.math.RoundingMode.UP).intValueExact();
+    }
+    /** As {@link #francs}, a fraction of a franc counted as a whole one: a cost is never understated. */
+    private static Long up(JsonNode amount) {
+        Long whole = francs(amount);
+        if (whole == null) return null;
+        var value = amount.isNumber() ? amount.decimalValue() : new java.math.BigDecimal(amount.asString());
+        return value.stripTrailingZeros().scale() > 0 ? whole + 1 : whole;
+    }
+
     private static String query(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8); }
     private static String text(JsonNode row, String field) { return row.path(field).isString() ? row.path(field).asString() : null; }
     /** "1450300.00" or a number, zero allowed; the fraction is dropped (francs have none). Anything else: null. */

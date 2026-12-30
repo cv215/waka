@@ -321,6 +321,54 @@ class SasPayProviderTest {
         assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.balance());
     }
 
+    private static String side(String... tiers) {
+        return "{\"available\":true,\"is_custom\":false,\"otp_required\":false,\"otp_instructions\":null,\"tiers\":[" + String.join(",", tiers) + "]}";
+    }
+    private static String tier(String min, String max, String percent, String fixed, String floor) {
+        return "{\"min_amount\":" + min + ",\"max_amount\":" + max + ",\"currency\":\"XAF\",\"percent\":\"" + percent + "\",\"fixed\":\"" + fixed + "\",\"floor_amount\":" + floor
+                + ",\"cap_amount\":null,\"fee_charge_mode\":\"ADD_ON\"}";
+    }
+    private static String network(String code, String payin, String payout) {
+        return "{\"country_code\":\"CM\",\"country_name\":\"Cameroun\",\"currency\":\"XAF\",\"network_code\":\"" + code + "\",\"network_name\":\"x\",\"payin\":" + payin
+                + ",\"payout\":" + payout + "}";
+    }
+
+    /** K108: the rates of its own price list, as its documentation describes it on 30 December 2026. */
+    @Test void theRatesAreThoseOfTheTwoNetworksOfCameroon() throws Exception {
+        String route = "GET /api/v1/pricing/my-rates/";
+        String in = side(tier("\"0.00\"", "\"2000.00\"", "3.000", "0.00", "null"), tier("\"2000.01\"", "\"5000000.00\"", "3.000", "100.00", "null"));
+        String out = side(tier("\"100.00\"", "null", "2.700", "100.00", "null")), dearer = side(tier("\"100.00\"", "null", "3.2004", "49.50", "\"0.00\""));
+        String abroad = network("mtn_cm", side(), side()).replace("\"CM\"", "\"CI\"").replace("XAF", "XOF");
+        String all = "[" + abroad + "," + network("mtn_cm", in, out) + "," + network("orange_cm", in, dearer) + "]";
+        for (String body : new String[] { all, "{\"success\":true,\"data\":" + all + ",\"code\":200}", "{\"data\":{\"results\":" + all + "}}" }) {
+            answers.put(route, body);
+            assertEquals(ProviderRates.parse("3000+100>2000 3000+100>2000 2700+100 3201+50"), provider.rates(), body);
+        }
+        assertTrue(provider.givesRates());
+        assertTrue(seen.getLast().startsWith(route + " auth=Bearer " + KEY + " key=null"), "a plain read");
+
+        for (String bad : new String[] { "{}", "[]", "[" + network("mtn_cm", in, out) + "]", all.replace("orange_cm", "camtel_cm"), all.replace("\"2.700\"", "\"gratuit\""),
+                all.replace("\"2.700\"", "\"-2.7\""), all.replace("\"2.700\"", "\"270\""), all.replace("\"100.00\",\"floor", "\"x\",\"floor"), all.replace(out, side()),
+                all.replace(out, "null"), all.replace("\"min_amount\":\"2000.01\"", "\"min_amount\":\"9000\""), all.replace("\"currency\":\"XAF\",\"percent\":\"2.700", "\"currency\":\"EUR\",\"percent\":\"2.700") }) {
+            answers.put(route, bad);
+            assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.rates(), bad);
+        }
+        answers.put(route, all);
+        codes.put(route, 403);
+        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.rates());
+    }
+
+    /** « client_fee », seen in the list of the same provider: 220 F on 4 000 F. */
+    @Test void eachOperationSaysWhatWasTaken() throws Exception {
+        String route = "GET /api/v1/transactions/", row = "{\"id\":\"" + theirs + "\",\"flow_direction\":\"INBOUND\",\"debited_amount\":\"4000.00\",\"net_amount\":\"3780.00\","
+                + "\"client_fee\":\"220.00\",\"currency\":\"XAF\",\"status\":\"SUCCESS\",\"created_at\":\"2026-11-22T09:58:11Z\"}";
+        String[][] said = { { "\"220.00\"", "220" }, { "219.4", "220" }, { "\"0.00\"", "0" }, { "null", "null" }, { "\"beaucoup\"", "null" }, { "-5", "null" } };
+        for (String[] one : said) {
+            answers.put(route, "{\"next\":null,\"results\":[" + row.replace("\"220.00\"", one[0]) + "]}");
+            assertEquals(one[1], String.valueOf(provider.operations(NOW.minusSeconds(60), NOW, null).operations().getFirst().feeXaf()), one[0]);
+        }
+    }
+
     /** The nightly comparison (founder, 16 December 2026): the whole list, and only the cursor of the next address. */
     @Test void theListGivesEachOperationAndTheCursorOfTheNextPage() throws Exception {
         String route = "GET /api/v1/transactions/";

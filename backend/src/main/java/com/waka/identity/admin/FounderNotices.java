@@ -24,7 +24,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * words only: no name, number or reference. Its own reserve of {@value #PER_DAY} e-mails a day, outside the service's budget.
  */
 public final class FounderNotices {
-    public enum Kind { LEDGER_ALARM, PROVIDER_GAPS, PROVIDER_CHECK_LATE, WITHDRAWALS_REOPENED }
+    public enum Kind { LEDGER_ALARM, PROVIDER_GAPS, PROVIDER_CHECK_LATE, WITHDRAWALS_REOPENED, PROVIDER_RATES }
     static final int PER_DAY = 40;
     private static final String FOUNDER = "founder";
     /** The clocks of two servers may differ by this much; a later date was put by hand. */

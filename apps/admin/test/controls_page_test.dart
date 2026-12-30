@@ -11,6 +11,7 @@ import 'package:waka_admin/src/controls_models.dart';
 import 'package:waka_admin/src/controls_page.dart';
 import 'package:waka_admin/src/controls_words.dart';
 import 'package:waka_admin/src/models.dart';
+import 'package:waka_admin/src/provider_rates.dart';
 import 'package:waka_admin/src/shell.dart' show sectionsFor;
 import 'package:waka_admin/src/tasks.dart';
 
@@ -50,13 +51,39 @@ Map<String, Object?> _prices({String version = 'launch-v11', String? previous, S
     {'version': version, 'previousVersion': previous, 'changedAt': at, 'trips': [_trip('1.5', 250, 700), _trip('4.5', seat, vip)],
       'minPercent': -30, 'maxPercent': 50, 'changesLeftToday': 40};
 
+Map<String, Object?> _in(int rate, int fixed, int above) => {'rate': rate, 'fixedXaf': fixed, 'aboveXaf': above};
+Map<String, Object?> _out(int rate, int fixed) => {'rate': rate, 'fixedXaf': fixed};
+Map<String, Object?> _price(int perMille, int fixed) => {'perMille': perMille, 'fixedXaf': fixed};
+/// The rates of 30 December 2026, then dearer ones on every payment and on Orange's withdrawals.
+final _today3012 = {'code': '3000+100>2000 3000+100>2000 2700+100 2700+100', 'mtnIn': _in(3000, 100, 2000), 'orangeIn': _in(3000, 100, 2000),
+  'mtnOut': _out(2700, 100), 'orangeOut': _out(2700, 100), 'usable': true, 'earningsMtn': _price(37, 100), 'earningsOrange': _price(37, 100),
+  'creditMtn': _price(70, 210), 'creditOrange': _price(70, 210)};
+final _dearer = {'code': '3500+100>2000 3500+100>2000 2700+100 3200+150', 'mtnIn': _in(3500, 100, 2000), 'orangeIn': _in(3500, 100, 2000),
+  'mtnOut': _out(2700, 100), 'orangeOut': _out(3200, 150), 'usable': true, 'earningsMtn': _price(37, 100), 'earningsOrange': _price(42, 150),
+  'creditMtn': _price(75, 220), 'creditOrange': _price(80, 270)};
+final _tooHigh = {..._dearer, 'code': '3500+100>2000 3500+100>2000 2700+100 40000+900', 'orangeOut': _out(40000, 900), 'usable': false,
+  'earningsMtn': null, 'earningsOrange': null, 'creditMtn': null, 'creditOrange': null};
+const _noticeId = '6b1f7c1e-2d3a-4f5b-8c9d-0e1f2a3b4c5d', _applied = '0f1e2d3c-4b5a-4968-8776-655443322110';
+
+Map<String, Object?> _notice({Object? rates, bool payment = false}) => {'id': _noticeId, 'source': payment ? 'payment' : 'list',
+  'rates': payment ? null : rates ?? _dearer, 'incoming': payment ? false : null, 'method': payment ? 'cm.orange' : null,
+  'amountXaf': payment ? 10000 : null, 'expectedXaf': payment ? 370 : null, 'takenXaf': payment ? 470 : null, 'foundAt': '2026-12-21T11:00:00Z'};
+Map<String, Object?> _ride(String km, int seat, int vip, {int? seatNext, int? vipNext}) => {'km': km, 'seatPriceXaf': 400, 'seatLeftXaf': seat,
+  'seatNextXaf': seatNext, 'vipPriceXaf': 900, 'vipLeftXaf': vip, 'vipNextXaf': vipNext};
+Map<String, Object?> _rates({Map<String, Object?>? notice, Map<String, Object?>? inForce, String version = 'first', bool listed = true,
+        String? readAt = '2026-12-21T11:30:00Z', List<Object?>? rides}) =>
+    {'providerName': 'SasPay', 'listed': listed, 'readAt': readAt, 'version': version, 'appliedAt': null, 'inForce': inForce ?? _today3012,
+      'notice': notice, 'rides': rides ?? [_ride('3', 12, 78), _ride('4.5', 30, 90)], 'changesLeft': 40};
+
 Iterable<http.Request> _sent(g.Server server) =>
     server.requests.where((r) => r.url.path.startsWith(_path) && r.method != 'GET');
 
-Future<(g.Server, AgentSession)> _ready(WidgetTester tester, {Map<String, Object?>? controls, Map<String, Object?>? prices}) async {
+Future<(g.Server, AgentSession)> _ready(WidgetTester tester, {Map<String, Object?>? controls, Map<String, Object?>? prices,
+    Map<String, Object?>? rates}) async {
   final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
   server.on('GET $_path', (_) => g.json(200, controls ?? _controls()));
   server.on('GET $_path/prices', (_) => g.json(200, prices ?? _prices()));
+  server.on('GET $_path/provider-rates', (_) => g.json(200, rates ?? _rates()));
   return (server, s);
 }
 
@@ -342,6 +369,144 @@ void main() {
     await _tap(tester, _button('Continuer'));
     expect(find.text('14 jours d’essai pour les prochains chauffeurs et ceux encore en essai.'), findsOneWidget);
     expect(find.textContaining('prévenus par notification'), findsNothing);
+  });
+
+  test('les frais du prestataire : lecture stricte, pourcentages et francs', () {
+    final view = RatesView.parse(_rates(notice: _notice()));
+    expect((view.inForce.mtnIn.words, view.inForce.orangeOut.words), ('3\u202f%, plus 100\u00a0F au-dessus de 2\u202f000\u00a0F', '2,7\u202f% + 100\u00a0F'));
+    expect((rateWords(2705), rateWords(0), rateWords(15000), rateWords(1)), ('2,705\u202f%', '0\u202f%', '15\u202f%', '0,001\u202f%'));
+    expect([for (final typed in ['2,7', '2.7', '3', ' 0,05 ', '2,7000', '-1', '', 'x', '2,']) rateFrom(typed)],
+        [2700, 2700, 3000, 50, null, null, null, null, null]);
+    expect(rateEffects('SasPay', view.inForce, view.notice!.rates!), [
+      'Paiement de 3\u202f000\u00a0F : SasPay prend 205\u00a0F au lieu de 190\u00a0F, soit 15\u00a0F de plus.',
+      'Retrait de 10\u202f000\u00a0F par Orange : SasPay prend 470\u00a0F au lieu de 370\u00a0F, soit 100\u00a0F de plus.']);
+    expect(rateEffects('SasPay', view.notice!.rates!, view.inForce).last, endsWith('soit 100\u00a0F de moins.'));
+    for (final (reason, bad) in <(String, Map<String, Object?>)>[
+      ('un champ inconnu', {..._rates(), 'key': 'x'}),
+      ('un code qui ne dit pas les mêmes frais', _rates(inForce: {..._today3012, 'code': _dearer['code']})),
+      ('des frais comptés qui ne seraient pas applicables', _rates(inForce: _tooHigh)),
+      ('applicables sans prix de retrait', _rates(notice: _notice(rates: {..._dearer, 'earningsMtn': null}))),
+      ('un écart sans son opérateur', _rates(notice: {..._notice(payment: true), 'method': 'cm.camtel'})),
+      ('une version inventée', _rates(version: 'autre')),
+      ('aucune course', _rates(rides: [])),
+    ]) {
+      expect(() => RatesView.parse(bad), throwsA(isA<ResponseShapeError>()), reason: reason);
+    }
+    String words(String detail) => changeWords(ControlLine('provider_rates', detail, _today));
+    expect(words('saspay:${_dearer['code']}'), 'Frais de SasPay : nouveaux frais appliqués');
+    expect(words('saspay:kept'), 'Frais de SasPay : gardés comme avant');
+  });
+
+  testWidgets('rien n’a bougé : les frais, le dernier relevé et ce qui reste par course', (tester) async {
+    final (server, s) = await _ready(tester, rates: _rates(rides: [_ride('3', -4, 78), _ride('4.5', 30, 90)]));
+    await _open(tester, s);
+    expect(find.text('Frais de SasPay'), findsOneWidget);
+    expect(find.text('Relevés chez SasPay le lundi 21 décembre à 12:30, heure de Douala.'), findsOneWidget);
+    expect(find.text('3,7\u202f% + 100\u00a0F'), findsOneWidget, reason: 'une seule ligne pour MTN et Orange');
+    expect(find.text('7\u202f% + 210\u00a0F'), findsOneWidget);
+    expect(find.text('perte 4\u00a0F'), findsOneWidget);
+    expect(find.textContaining('Ouimoon perd de l’argent sur une place à 3\u202fkm.'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Garder les frais actuels'), findsNothing);
+    expect(tester.getTopLeft(find.text('Frais de SasPay')).dy, greaterThan(tester.getTopLeft(find.text('Prix des courses en ville')).dy));
+    expect(_sent(server), isEmpty);
+  });
+
+  testWidgets('SasPay change ses frais : ce que ça coûte d’abord, puis « Appliquer » après confirmation', (tester) async {
+    final (server, s) = await _ready(tester, rates: _rates(notice: _notice(), rides: [_ride('3', 12, 78, seatNext: -3, vipNext: 70)]));
+    server.on('PUT $_path/provider-rates', (_) => g.json(200, _rates(inForce: _dearer, version: _applied)));
+    server.on('GET $_path/provider-rates', (_) => g.json(200, _rates(inForce: _dearer, version: _applied)));
+    await _open(tester, s);
+    expect(find.text('SasPay a changé ses frais'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Frais de SasPay')).dy, lessThan(tester.getTopLeft(find.text('Services')).dy), reason: 'avant tout le reste');
+    expect(find.textContaining('soit 100\u00a0F de plus'), findsOneWidget);
+    expect(find.text('avant 2,7\u202f% + 100\u00a0F'), findsOneWidget);
+    expect(find.text('4,2\u202f% + 150\u00a0F'), findsOneWidget, reason: 'déjà calculé');
+    expect(find.textContaining('Ouimoon perdrait de l’argent sur une place à 3\u202fkm.'), findsOneWidget);
+    await _tap(tester, _button('Appliquer ces frais'));
+    expect(find.textContaining('3,7\u202f% + 100\u00a0F par MTN et 4,2\u202f% + 150\u00a0F par Orange'), findsOneWidget);
+    expect(find.textContaining('les prix des courses ne changent pas'), findsOneWidget);
+    await _tap(tester, find.text('Retour'));
+    expect(_sent(server), isEmpty);
+    await _tap(tester, _button('Appliquer ces frais'));
+    await _tap(tester, _button('Appliquer'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).single.body), {'from': 'first', 'rates': _dearer['code']});
+    expect(find.text('Nouveaux frais appliqués, dès le prochain retrait.'), findsOneWidget);
+    expect(find.text('SasPay a changé ses frais'), findsNothing);
+  });
+
+  testWidgets('garder les frais dit ce que ça coûte ; répondu ailleurs entre-temps, la page se relit', (tester) async {
+    final (server, s) = await _ready(tester, rates: _rates(notice: _notice()));
+    server.on('PUT $_path/provider-rates/kept', (_) => g.problem(409, 'PRICES_CHANGED'));
+    server.on('PUT $_path/provider-rates/kept', (_) => g.json(200, _rates()));
+    await _open(tester, s);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Garder les frais actuels'));
+    expect(find.textContaining('la différence est pour Ouimoon'), findsOneWidget);
+    await _tap(tester, _button('Garder'));
+    await settle(tester);
+    expect(find.text('Ces frais ont changé entre-temps. Regarde ceux affichés avant de recommencer.'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Garder les frais actuels'));
+    await _tap(tester, _button('Garder'));
+    await settle(tester);
+    expect(_sent(server).map((r) => jsonDecode(r.body)), everyElement({'notice': _noticeId}));
+    expect(_sent(server).map((r) => r.headers['Idempotency-Key']).toSet(), hasLength(2), reason: 'un refus clair termine la tentative');
+    expect(find.text('Frais gardés comme avant.'), findsOneWidget);
+  });
+
+  testWidgets('un montant inattendu : les chiffres, et les frais s’écrivent à la main, vus avant d’être appliqués', (tester) async {
+    final (server, s) = await _ready(tester, rates: _rates(notice: _notice(payment: true)));
+    const asked = '3000+100>2000 3000+100>2000 2700+100 3700+100';
+    server.on('POST $_path/provider-rates/preview', (_) => g.json(200, {'rates': {..._today3012, 'code': asked, 'orangeOut': _out(3700, 100),
+      'earningsOrange': _price(47, 100), 'creditOrange': _price(80, 220)}, 'rides': [_ride('3', 12, 78, seatNext: 12, vipNext: 78)]}));
+    server.on('PUT $_path/provider-rates', (_) => g.json(200, _rates(version: _applied)));
+    await _open(tester, s);
+    expect(find.text('SasPay a pris un montant inattendu'), findsOneWidget);
+    expect(find.text('470\u00a0F pris sur un retrait de 10\u202f000\u00a0F par Orange, au lieu de 370\u00a0F.'), findsOneWidget);
+    expect(_button('Appliquer ces frais'), findsNothing, reason: 'rien à appliquer sans les nouveaux frais');
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Écrire d’autres frais'));
+    expect(find.byKey(const ValueKey('rates-orange-out-rate')), findsNothing);
+    await _tap(tester, _switch('rates-same'));
+    Finder field(String key) => find.byKey(ValueKey('rates-$key'));
+    await tester.enterText(field('orange-out-rate'), '16');
+    await tester.pump();
+    expect(find.text('De 0 à 15\u202f%'), findsOneWidget);
+    expect(tester.widget<FilledButton>(_button('Voir ce que ça donne')).onPressed, isNull);
+    await tester.enterText(field('orange-out-rate'), '3,7');
+    await tester.pump();
+    await _tap(tester, _button('Voir ce que ça donne'));
+    await settle(tester);
+    expect(find.text('4,7\u202f% + 100\u00a0F'), findsOneWidget);
+    expect(_sent(server).single.method, 'POST');
+    await _tap(tester, _button('Appliquer ces frais'));
+    await _tap(tester, _button('Appliquer'));
+    await settle(tester);
+    expect([for (final r in _sent(server)) jsonDecode(r.body)], [{'rates': asked}, {'from': 'first', 'rates': asked}]);
+    expect(find.byType(RatesForm), findsNothing);
+  });
+
+  test('l’accueil dit que les frais ont changé, à qui peut répondre seulement', () async {
+    for (final (functions, notice, seen) in [(['HABILITATIONS'], _notice(), true), (['HABILITATIONS'], null, false), (['FINANCE'], _notice(), false)]) {
+      final (server, s, _) = await g.ready(functions);
+      server.on('GET $_path/provider-rates', (_) => g.json(200, _rates(notice: notice)));
+      final board = TaskBoard(s, now: () => _today);
+      await board.load();
+      final found = board.tasks!.where((t) => t.key == 'provider-rates');
+      expect(found, hasLength(seen ? 1 : 0), reason: '$functions');
+      if (seen) expect((found.single.title, found.single.section, found.single.urgency), ('SasPay a changé ses frais', AdminSection.controls, Urgency.urgent));
+      expect(server.requests.where((r) => r.url.path == '$_path/provider-rates'), hasLength(functions.contains('FINANCE') ? 0 : 1));
+    }
+  });
+
+  testWidgets('des frais trop hauts se disent et ne s’appliquent pas ; un relevé en retard se voit', (tester) async {
+    final (_, s) = await _ready(tester, rates: _rates(notice: _notice(rates: _tooHigh)));
+    await _open(tester, s);
+    expect(find.textContaining('dépassent ce que l’application peut appliquer'), findsOneWidget);
+    expect(_button('Appliquer ces frais'), findsNothing);
+    final (_, late) = await _ready(tester, rates: _rates(readAt: '2026-12-21T02:00:00Z'));
+    await _open(tester, late);
+    await tester.pumpWidget(const SizedBox());
+    await _open(tester, late);
+    expect(find.text('SasPay ne donne plus ses frais depuis le lundi 21 décembre à 03:00, heure de Douala.'), findsOneWidget);
   });
 
   testWidgets('un message à tous : texte, public, affichage et notification, puis retiré', (tester) async {

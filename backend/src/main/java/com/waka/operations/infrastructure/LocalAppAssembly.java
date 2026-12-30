@@ -514,8 +514,13 @@ public class LocalAppAssembly {
         return new com.waka.identity.admin.FounderControls(admin, controls, notifications::alertsConfigured);
     }
     @Bean com.waka.identity.admin.FounderPrices founderPrices(PersistentAdminService admin, com.waka.identity.admin.FounderControls controls,
-            JdbcFareScheduleRepository fares) {
-        return new com.waka.identity.admin.FounderPrices(admin, controls, fares);
+            JdbcFareScheduleRepository fares, PaymentProvider paymentProvider) {
+        return new com.waka.identity.admin.FounderPrices(admin, controls, fares, paymentProvider.name());
+    }
+    /** K108 (founder, 30 December 2026): the provider's rates, those that apply and those it announces. */
+    @Bean com.waka.identity.admin.ProviderRatesAdmin providerRatesAdmin(PersistentAdminService admin, com.waka.identity.admin.FounderControls controls,
+            com.waka.identity.admin.FounderPrices prices, PaymentProvider paymentProvider) {
+        return new com.waka.identity.admin.ProviderRatesAdmin(admin, controls, prices, paymentProvider);
     }
     @Bean com.waka.notifications.Announcements announcements(PersistentSessionService sessions, JdbcTemplate jdbc, NotificationService notifications,
             Clock clock) {
@@ -876,8 +881,9 @@ public class LocalAppAssembly {
      * Every 30 seconds; each control has its own hour (see MoneyControls) and its own thread: a provider that answers
      * slowly never delays the reading of the history, and one that fails never stops the other.
      */
-    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService moneyControlRuns(MoneyControls moneyControls) {
-        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2, r -> {
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService moneyControlRuns(MoneyControls moneyControls,
+            com.waka.finance.ProviderRateWatch providerRateWatch) {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(3, r -> {
             Thread thread = new Thread(r, "waka-money-controls");
             thread.setDaemon(true);
             return thread;
@@ -901,7 +907,23 @@ public class LocalAppAssembly {
                 OperationalEvents.providerComparisonFailed(failure.getClass().getSimpleName());
             }
         }, 35, 30, TimeUnit.SECONDS);
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var round = providerRateWatch.run();
+                if (round != null) OperationalEvents.providerRates(round.listRead(), round.operations(), round.opened(), round.told());
+            } catch (PaymentProvider.ProviderUnavailable silent) {
+                OperationalEvents.providerRatesFailed(silent.getMessage()); // tried again in 15 minutes
+            } catch (RuntimeException failure) {
+                OperationalEvents.providerRatesFailed(failure.getClass().getSimpleName());
+            }
+        }, 55, 30, TimeUnit.SECONDS);
         return executor;
+    }
+    /** K108: every hour, whether the provider's fees are still those Ouimoon counts with. */
+    @Bean com.waka.finance.ProviderRateWatch providerRateWatch(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
+            PaymentProvider paymentProvider, EmailAccounts emailAccounts, Clock clock) {
+        return new com.waka.finance.ProviderRateWatch(jdbc, sessions.identityGateHash(), paymentProvider,
+                new com.waka.identity.admin.FounderNotices(admin, emailAccounts, clock), clock);
     }
     /**
      * K61. Founder, 16 December 2026 (« je veux etre notifié par mon compte admin et que les autres membre le soit aussi sur
@@ -944,8 +966,8 @@ public class LocalAppAssembly {
     }
     /** K88 (founder, 22 December 2026): « Mes offres sur mesure », with the person's agreement and the founder's budget. */
     @Bean com.waka.finance.MonthlyOffers monthlyOffers(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
-            DataSourceTransactionManager tx) {
-        return new com.waka.finance.MonthlyOffers(sessions, admin, jdbc, tx);
+            DataSourceTransactionManager tx, PaymentProvider paymentProvider) {
+        return new com.waka.finance.MonthlyOffers(sessions, admin, jdbc, tx, paymentProvider.name());
     }
     /**
      * Every hour: what is over goes, and on the first day of the month the offers are computed, once. Built after the guard of
@@ -1520,6 +1542,9 @@ public class LocalAppAssembly {
             return collect(reference, amountXaf, channel, phone, description);
         }
         @Override public Status transfer(String reference) { return payment(reference); }
+        /** As SasPay's real ones when this was written: the page that shows them can be tried too. */
+        @Override public boolean givesRates() { return true; }
+        @Override public com.waka.finance.ProviderRates rates() { return com.waka.finance.ProviderRates.DEFAULT; }
         @Override public boolean authentic(byte[] body, java.util.function.UnaryOperator<String> header) { return false; }
         @Override public Set<String> references(byte[] body) { return Set.of(); }
     }

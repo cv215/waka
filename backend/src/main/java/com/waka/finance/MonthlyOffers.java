@@ -80,15 +80,17 @@ public class MonthlyOffers {
     private final PersistentAdminService admin;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
-    private final String gate;
+    private final String gate, provider;
 
-    public MonthlyOffers(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, PlatformTransactionManager manager) {
+    /** {@code provider}: the one whose fee is taken off each ride. */
+    public MonthlyOffers(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, PlatformTransactionManager manager, String provider) {
         this.sessions = Objects.requireNonNull(sessions);
         this.admin = Objects.requireNonNull(admin);
         this.jdbc = Objects.requireNonNull(jdbc);
         if (!sessions.usesDataSource(jdbc.getDataSource())) throw new IllegalArgumentException("MONTHLY_OFFER_MISMATCH");
         this.transaction = new TransactionTemplate(Objects.requireNonNull(manager));
         this.gate = sessions.identityGateHash();
+        this.provider = Objects.requireNonNull(provider);
     }
 
     // ---- The passenger ----
@@ -149,8 +151,8 @@ public class MonthlyOffers {
     // ---- The calculation ----
 
     /** What a ride earned Ouimoon: the commission received, less the bonuses, the discount it paid and SasPay's fee on the price. */
-    static long earned(long commissionXaf, long bonusesXaf, long discountXaf, long priceXaf) {
-        return commissionXaf - bonusesXaf - discountXaf - PaymentService.collectCost(priceXaf);
+    static long earned(long commissionXaf, long bonusesXaf, long discountXaf, long priceXaf, ProviderRates rates) {
+        return commissionXaf - bonusesXaf - discountXaf - rates.collectCost(priceXaf);
     }
 
     /**
@@ -266,10 +268,11 @@ public class MonthlyOffers {
                 (rs, n) -> new Ride(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4), rs.getLong(5), rs.getLong(6)), arguments);
         Set<String> genuine = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.RIDE, rides.stream().map(Ride::id).toList());
         Map<String, long[]> sums = new HashMap<>();
+        ProviderRates rates = RatesInForce.of(jdbc, gate, provider);
         for (Ride ride : rides) {
             if (ride.commission <= 0 || !genuine.contains(ride.id)) continue;
             long[] sum = sums.computeIfAbsent(ride.account, one -> new long[3]);
-            sum[0] += earned(ride.commission, ride.bonuses, ride.discount, ride.price);
+            sum[0] += earned(ride.commission, ride.bonuses, ride.discount, ride.price, rates);
             sum[1] += ride.price;
             sum[2]++;
         }

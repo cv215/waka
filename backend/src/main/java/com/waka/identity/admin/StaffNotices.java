@@ -636,7 +636,12 @@ public final class StaffNotices {
         int total = counts.values().stream().mapToInt(Integer::intValue).sum();
         String title, body = "Touche pour ouvrir l’administration.";
         if (counts.isEmpty()) title = "Du travail t’attend";
-        else if (counts.size() == 1) title = counts.keySet().iterator().next().title(total);
+        else if (counts.size() == 1) {
+            title = counts.keySet().iterator().next().title(total);
+            // K108: what changed, in figures, without opening anything.
+            if (counts.containsKey(StaffNoticeKind.PROVIDER_RATES)) body = jdbc.queryForList("SELECT summary FROM provider_rates_notice WHERE gate_hash=? AND state='open' "
+                    + "ORDER BY found_at DESC LIMIT 1", String.class, gate).stream().findFirst().orElse(body);
+        }
         else {
             title = total + " nouveautés dans ton travail";
             var parts = counts.entrySet().stream().map(one -> one.getValue() + " " + one.getKey().brief(one.getValue())).toList();

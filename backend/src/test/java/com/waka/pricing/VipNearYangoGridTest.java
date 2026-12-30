@@ -1,6 +1,6 @@
 package com.waka.pricing;
 
-import com.waka.finance.PaymentService;
+import com.waka.finance.ProviderRates;
 import com.waka.pricing.domain.FareCalculation;
 import com.waka.pricing.domain.FareSchedule;
 import com.waka.pricing.domain.PricingEngine;
@@ -60,7 +60,7 @@ class VipNearYangoGridTest {
         for (int metres = 0; metres <= 60_000; metres += 100) {
             var fare = engine.vip(grid, BigDecimal.valueOf(metres), true, true);
             assertEquals(fifteen(fare.priceXaf()), fare.commissionXaf(), metres + " m");
-            assertTrue(fare.wakaBeforeCostsXaf() - PaymentService.collectCost(fare.priceXaf()) > 0, metres + " m: what is left to Ouimoon");
+            assertTrue(fare.wakaBeforeCostsXaf() - ProviderRates.DEFAULT.collectCost(fare.priceXaf()) > 0, metres + " m: what is left to Ouimoon");
             PricingEngineTest.assertConservation(fare);
         }
     }

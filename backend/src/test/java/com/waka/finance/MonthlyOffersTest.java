@@ -57,9 +57,9 @@ class MonthlyOffersTest {
     }
 
     @Test void whatARideEarnedOuimoon() {
-        assertEquals(59, MonthlyOffers.earned(71, 0, 0, 380), "71 F less 3 % of 380 F, rounded up");
-        assertEquals(52, MonthlyOffers.earned(71, 7, 0, 380));
-        assertEquals(-41, MonthlyOffers.earned(71, 0, 100, 380), "a discount already given is a cost");
-        assertEquals(185, MonthlyOffers.earned(360, 0, 0, 2_500), "above 2 000 F SasPay also takes 100 F: 75 + 100");
+        assertEquals(59, MonthlyOffers.earned(71, 0, 0, 380, ProviderRates.DEFAULT), "71 F less 3 % of 380 F, rounded up");
+        assertEquals(52, MonthlyOffers.earned(71, 7, 0, 380, ProviderRates.DEFAULT));
+        assertEquals(-41, MonthlyOffers.earned(71, 0, 100, 380, ProviderRates.DEFAULT), "a discount already given is a cost");
+        assertEquals(185, MonthlyOffers.earned(360, 0, 0, 2_500, ProviderRates.DEFAULT), "above 2 000 F SasPay also takes 100 F: 75 + 100");
     }
 }

@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -43,25 +44,12 @@ public final class PaymentService {
     /**
      * Founder's rule (30 October 2026): WAKA bears the provider's collection fee, so a client never sees it in
      * their credit; the fee is charged at withdrawal. Founder, 3 December 2026: from the earnings, the operator's
-     * real payout price plus 1 %, so a withdrawal never costs WAKA money (see {@link #withdrawalFee}). From the
-     * credit, the same evening: a deposit taken back without riding must still leave WAKA 1 %, after the collection
-     * already paid on it; hence the higher credit price below. Rule kept on 30 December 2026 (« SasPay + 1 % »).
+     * real payout price plus 1 %, so a withdrawal never costs WAKA money. From the credit, the same evening: a deposit
+     * taken back without riding must still leave WAKA 1 %, after the collection already paid on it; hence its higher price.
+     * Rule kept on 30 December 2026 (« SasPay + 1 % »), and followed when the provider's rates change once somebody has
+     * applied them in the administration (K108, {@link ProviderRates#price}, {@link RatesInForce}).
      */
     public static final int WITHDRAW_MARGIN_PER_MILLE = 10;
-    /**
-     * Credit withdrawal price: 7 % + 210 F. With F the fee and X the amount sent, the money that came in was X + F, so
-     * WAKA keeps F - payout(X) - collection(X + F), at least 1 % of X rounded up for every amount allowed when it came in
-     * one deposit ({@code WithdrawalFeeTest} checks each one).
-     */
-    static final int CREDIT_WITHDRAW_PER_MILLE = 70, CREDIT_WITHDRAW_FIXED_XAF = 210;
-    /**
-     * SasPay prices of WAKA's account, read in its dashboard and with its fee calculator on 30 December 2026, the same by
-     * MTN and by Orange: collection 3 %, plus 100 F above 2 000 F; payout 2.7 % + 100 F, added to the sum sent. (On
-     * 3 December: 3.5 %; MTN 1.5 % + 100 F, Orange 3.2 % + 50 F.) SasPay changes them without a word: to be read again
-     * and changed here. Kept with each payment and withdrawal for reconciliation.
-     */
-    static final int COLLECT_PER_MILLE = 30, COLLECT_FIXED_XAF = 100, COLLECT_FIXED_ABOVE_XAF = 2_000;
-    static final int PAYOUT_PER_MILLE = 27, PAYOUT_FIXED_XAF = 100;
     /**
      * Simulation of 5 December 2026 (B1): a service is paid by one payment at a time. While a payment of the same
      * service still waits for the provider, a new request gets that payment back instead of a second debit, whatever
@@ -282,7 +270,7 @@ public final class PaymentService {
             long wait = prompts.waitSeconds(actor, number, topup, now);
             if (wait == 0) wait = networkWait.getAsLong();
             if (wait > 0) return new Object[] { new TooMany(wait), null };
-            insert(id, actor, purpose, target, method, charged, credited, fee, collectCost(charged), "pending", number, request, now);
+            insert(id, actor, purpose, target, method, charged, credited, fee, rates().collectCost(method, charged), "pending", number, request, now);
             prompts.asked(id, actor, number, now);
             return new Object[] { id, null };
         });
@@ -552,18 +540,30 @@ public final class PaymentService {
      * verified number. Same key, same withdrawal.
      */
     public WithdrawalView withdrawTotal(char[] token, String client, UUID key, String pocketName, int totalXaf, String method, String phone) {
+        return withdrawTotal(token, client, key, pocketName, totalXaf, method, phone, null);
+    }
+
+    /**
+     * {@code seenFeeXaf}: the fee the person read before asking (null from a copy of the app that does not say it). A higher one
+     * since (K108) sends nothing: WITHDRAWAL_FEE_CHANGED.
+     */
+    public WithdrawalView withdrawTotal(char[] token, String client, UUID key, String pocketName, int totalXaf, String method, String phone,
+            Integer seenFeeXaf) {
         checkWithdrawal(key, pocketName, totalXaf, method);
-        int amount = receivedXaf(pocketName, method, totalXaf);
-        return withdraw(token, client, key, pocketName, totalXaf, amount, totalXaf - amount, method, phone);
+        ProviderRates rates = rates();
+        int amount = rates.received(pocketName, method, totalXaf);
+        return withdraw(token, client, key, pocketName, totalXaf, amount, totalXaf - amount, rates.payoutCost(method, amount), seenFeeXaf, method, phone);
     }
 
     /**
      * The same from a copy of the app installed before 15 December 2026: {@code amountXaf} is what the person receives,
-     * and the fee it showed them (see {@link #withdrawalFee}) is taken from the same pocket on top of it.
+     * and the fee it showed them is taken from the same pocket on top of it.
      */
     public WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int amountXaf, String method, String phone) {
         checkWithdrawal(key, pocketName, amountXaf, method);
-        return withdraw(token, client, key, pocketName, amountXaf, amountXaf, withdrawalFee(pocketName, method, amountXaf), method, phone);
+        ProviderRates rates = rates();
+        return withdraw(token, client, key, pocketName, amountXaf, amountXaf, rates.fee(pocketName, method, amountXaf), rates.payoutCost(method, amountXaf), null,
+                method, phone);
     }
 
     private static void checkWithdrawal(UUID key, String pocketName, int xaf, String method) {
@@ -572,7 +572,8 @@ public final class PaymentService {
     }
 
     /** {@code asked}: the sum the person wrote, held to the minimum of the moment. */
-    private WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int asked, int amountXaf, int fee, String method, String phone) {
+    private WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int asked, int amountXaf, int fee, int cost, Integer seenFee,
+            String method, String phone) {
         String number = phone(phone);
         var watched = guard;
         List<Long> forged = new java.util.ArrayList<>();
@@ -584,6 +585,7 @@ public final class PaymentService {
             open.accept(com.waka.controls.AppService.WITHDRAWALS);
             // After the request already answered: a minimum raised since never hides a withdrawal that left.
             if (asked < WithdrawalMinimum.xaf(jdbc, gate)) return new Object[] { null, PaymentException.Code.WITHDRAWAL_TOO_SMALL };
+            if (seenFee != null && fee > seenFee) return new Object[] { null, PaymentException.Code.WITHDRAWAL_FEE_CHANGED };
             if (!sessions.isAccountPhone(session.accountId(), number)
                     || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PHONE, actor)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
             Instant now = micros(session.serverTime());
@@ -601,7 +603,7 @@ public final class PaymentService {
             String id = UUID.randomUUID().toString();
             jdbc.update("INSERT INTO withdrawal (gate_hash,id,account_id,method,pocket,amount_xaf,fee_xaf,expected_provider_cost_xaf,state,provider,"
                     + "phone_cipher,key_id,request_mac,created_at) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)",
-                    gate, id, actor, method, pocketName, amountXaf, fee, payoutCost(method, amountXaf), provider.name(),
+                    gate, id, actor, method, pocketName, amountXaf, fee, cost, provider.name(),
                     crypto.encrypt(number.getBytes(StandardCharsets.US_ASCII), phoneAad("withdrawal", id)), crypto.keyId(), request, sql(now));
             Ledger.post(jdbc, gate, "withdrawal:" + id, now, List.of(
                     new Ledger.Line(pocket, "payout:" + id, amountXaf),
@@ -665,6 +667,21 @@ public final class PaymentService {
     public record WithdrawalMinimumView(int minimumXaf) { }
     public WithdrawalMinimumView withdrawalMinimum(char[] token, String client) {
         return sessions.withAuthenticatedRead(token, client, session -> new WithdrawalMinimumView(WithdrawalMinimum.xaf(jdbc, gate)));
+    }
+
+    /** What a withdrawal costs today (K108), by pocket and by operator. Beside the wallet for the same reason. */
+    public record WithdrawalFeesView(Map<String, Map<String, ProviderRates.Price>> pockets) { }
+    public WithdrawalFeesView withdrawalFees(char[] token, String client) {
+        return sessions.withAuthenticatedRead(token, client, session -> {
+            ProviderRates rates = rates();
+            var pockets = new java.util.TreeMap<String, Map<String, ProviderRates.Price>>();
+            for (String pocket : POCKETS) {
+                var methods = new java.util.TreeMap<String, ProviderRates.Price>();
+                for (String method : CHANNELS) methods.put(method, rates.price(pocket, method));
+                pockets.put(pocket, methods);
+            }
+            return new WithdrawalFeesView(pockets);
+        });
     }
 
     /**
@@ -959,48 +976,8 @@ public final class PaymentService {
     /** Ceiling of thousandths of amount, in whole francs. */
     static int perMilleUp(long amount, int perMille) { return (int) ((amount * perMille + 999) / 1000); }
 
-    /** What the provider keeps of a payment of this amount by Mobile Money, rounded up. */
-    public static int collectCost(long amount) {
-        return perMilleUp(amount, COLLECT_PER_MILLE) + (amount > COLLECT_FIXED_ABOVE_XAF ? COLLECT_FIXED_XAF : 0);
-    }
-
-    /** What the provider charges WAKA to send this amount (rounded up: WAKA's estimate never falls short). */
-    static int payoutCost(String method, long amount) {
-        known(method);
-        return perMilleUp(amount, PAYOUT_PER_MILLE) + PAYOUT_FIXED_XAF;
-    }
-
-    /**
-     * The fee on the amount sent, computed exactly and rounded up once, the same by MTN and by Orange. Earnings: the
-     * payout price plus 1 % (3.7 % + 100 F). Credit: 7 % + 210 F, which also pays back the collection fee of the money
-     * deposited.
-     */
-    static int withdrawalFee(String pocket, String method, long amount) {
-        Price price = price(pocket, method);
-        return perMilleUp(amount, price.perMille) + price.fixedXaf;
-    }
-
-    /**
-     * What the person receives when {@code total} leaves the pocket: the largest amount whose own fee fits in what is
-     * left. The fee is the rest, to the franc (at most 1 F above {@link #withdrawalFee}, from its rounding up).
-     */
-    static int receivedXaf(String pocket, String method, long total) {
-        Price price = price(pocket, method);
-        return (int) ((total - price.fixedXaf) * 1000 / (1000 + price.perMille));
-    }
-
-    private record Price(int perMille, int fixedXaf) { }
-    private static Price price(String pocket, String method) {
-        known(method);
-        return switch (pocket) {
-            case "credit" -> new Price(CREDIT_WITHDRAW_PER_MILLE, CREDIT_WITHDRAW_FIXED_XAF);
-            case "earnings" -> new Price(PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE, PAYOUT_FIXED_XAF);
-            default -> throw new IllegalArgumentException("POCKET");
-        };
-    }
-    private static void known(String method) {
-        if (!"cm.mtn".equals(method) && !"cm.orange".equals(method)) throw new IllegalArgumentException("METHOD");
-    }
+    /** What the provider takes, as Ouimoon counts it today (K108). */
+    private ProviderRates rates() { return RatesInForce.of(jdbc, gate, provider.name()); }
     private static <T> T first(List<T> rows) { return rows.isEmpty() ? null : rows.getFirst(); }
     private Instant now() { return micros(clock.instant()); }
     private static Instant micros(Instant value) { return value.truncatedTo(ChronoUnit.MICROS); }

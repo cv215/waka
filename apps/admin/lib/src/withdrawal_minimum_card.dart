@@ -90,7 +90,7 @@ class _WithdrawalMinimumCardState extends State<WithdrawalMinimumCard> {
           'Passagers et chauffeurs pourront retirer à partir de ${francs(xaf)}, au lieu de ${francs(view.xaf)}, frais compris. '
               'Cela vaut dès maintenant.',
           if (xaf < view.xaf)
-            'Sur un petit retrait, la part fixe des frais pèse plus : environ 100\u00a0F par MTN et 50\u00a0F par Orange.'
+            'Sur un petit retrait, la part fixe des frais pèse plus.'
           else
             'Une personne qui a moins de ${francs(xaf)} ne pourra plus les retirer avant d’atteindre cette somme. Si elle supprime '
                 'son compte, elle y renonce.',

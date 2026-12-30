@@ -117,17 +117,26 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   Future<int> withdrawalMinimum(LoginSession s, String c) async =>
       minimum == null ? throw const PhotoProblem(PhotoFailure.notFound) : withdrawalMinimumXaf({'minimumXaf': minimum});
 
+  /// What a withdrawal costs; null: this server does not say it. [feesMovedTo]: applied before the next withdrawal.
+  WithdrawalFees? fees = withdrawalPrice;
+  WithdrawalFees? feesMovedTo;
+
+  @override
+  Future<WithdrawalFees> withdrawalFees(LoginSession s, String c) async => fees ?? (throw const PhotoProblem(PhotoFailure.notFound));
+
   final withdrawalKeys = <String>[];
 
   @override
-  Future<WithdrawalView> withdraw(LoginSession s, String c, String key, String pocket, int total, String method, String phone) async {
+  Future<WithdrawalView> withdraw(LoginSession s, String c, String key, String pocket, int total, String method, String phone, {int? feeXaf}) async {
     calls.add('withdraw:$pocket:$total:$method:$phone');
     withdrawalKeys.add(key);
     if (withdrawalsPaused) throw const PhotoProblem(PhotoFailure.withdrawalsPaused);
     if (raisedTo != null) minimum = raisedTo;
     if (minimum != null && total < minimum!) throw const PhotoProblem(PhotoFailure.withdrawalTooSmall);
     if (refusedAsSoon) { soon = true; throw const PhotoProblem(PhotoFailure.withdrawalsSoon); }
-    final received = withdrawalReceived(pocket, method, total);
+    if (feesMovedTo != null) fees = feesMovedTo;
+    final received = withdrawalReceived(pocket, method, total, fees ?? withdrawalPrice);
+    if (feeXaf != null && total - received > feeXaf) throw const PhotoProblem(PhotoFailure.withdrawalFeeChanged);
     if (refusesWithdrawals) {
       return WithdrawalView.parse({'withdrawalId': key, 'pocket': pocket, 'method': method, 'amountXaf': received, 'feeXaf': total - received,
         'state': 'failed', 'createdAt': iso(departure), 'settledAt': iso(departure), 'idempotentReplay': false});
@@ -737,6 +746,54 @@ void main() {
     expect(gateway.calls.last, 'withdraw:credit:2000:cm.mtn:+237600000000', reason: 'a pocket of 2 000\u00a0F can be emptied');
     expect(gateway.credit, 0);
     expect(find.textContaining('Retrait de 2 000\u00a0F en cours\u00a0: tu reçois 1 672\u00a0F (328\u00a0F de frais)'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  test('les frais de retrait du serveur (K108) : lecture stricte', () {
+    Map<String, Object?> fee(Object? perMille, Object? fixed) => {'perMille': perMille, 'fixedXaf': fixed};
+    Map<String, Object?> both(Object? a, Object? b) => {'cm.mtn': a, 'cm.orange': b};
+    final read = withdrawalFeesOf({'pockets': {'earnings': both(fee(37, 100), fee(42, 150)), 'credit': both(fee(75, 220), fee(80, 270))}});
+    expect((withdrawalReceived('earnings', 'cm.orange', 10000, read), withdrawalReceived('earnings', 'cm.mtn', 10000, read)), (9452, 9546));
+    for (final bad in <Object?>[null, const <String, Object?>{}, {'pockets': {'earnings': both(fee(37, 100), fee(37, 100))}},
+      {'pockets': {'earnings': both(fee(37, 100), fee(37, 100)), 'credit': both(fee(-1, 210), fee(70, 210))}},
+      {'pockets': {'earnings': both(fee(37, 100), fee(37, 100)), 'credit': both(fee('70', 210), fee(70, 210))}},
+      {'pockets': {'earnings': both(fee(37, 100), fee(37, 100)), 'credit': both(fee(501, 210), fee(70, 210))}},
+      {'pockets': {'earnings': both(fee(37, 100), fee(37, 100)), 'credit': {'cm.mtn': fee(70, 210)}}}]) {
+      expect(() => withdrawalFeesOf(bad), throwsA(isA<PhotoProblem>()), reason: '$bad');
+    }
+  });
+
+  // Founder, 30 December 2026: « Prévenir, je valide », « Les retraits seulement ».
+  testWidgets('retirer : les frais suivent le serveur, par opérateur, et rien ne part au-dessus de ceux qui ont été lus', (tester) async {
+    const dearer = {'earnings': {'cm.mtn': (perMille: 37, fixed: 100), 'cm.orange': (perMille: 42, fixed: 150)},
+      'credit': {'cm.mtn': (perMille: 75, fixed: 220), 'cm.orange': (perMille: 80, fixed: 270)}};
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 10000);
+    gateway.feesMovedTo = dearer;
+    await tester.tap(find.text('Retirer'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
+    await tester.enterText(find.widgetWithText(TextField, 'De 2 000 à 200 000\u00a0F, frais compris.'), '10000');
+    await tester.tap(find.text(operatorLabels['cm.orange']!));
+    await tester.pump();
+    expect(find.text('Tu reçois 9 546\u00a0F · frais compris\u00a0: 454\u00a0F'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
+    await settle(tester);
+    expect(find.text('Les frais de retrait viennent de changer. Rien n’est parti\u00a0: touche «\u00a0Retirer\u00a0» pour voir la nouvelle somme.'), findsOneWidget);
+    expect(gateway.earnings, 10000);
+    await tester.tap(find.text('Retirer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tu reçois 9 452\u00a0F · frais compris\u00a0: 548\u00a0F'), findsOneWidget, reason: 'tout est encore écrit, avec les nouveaux frais');
+    expect(find.text('Frais des gains, sur la somme reçue\u00a0: 4,2 % + 150\u00a0F par Orange Money.'), findsOneWidget);
+    await tester.tap(find.text(operatorLabels['cm.mtn']!));
+    await tester.pump();
+    expect(find.text('Frais des gains, sur la somme reçue\u00a0: 3,7 % + 100\u00a0F par MTN Mobile Money.'), findsOneWidget);
+    await tester.tap(find.text(operatorLabels['cm.orange']!));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
+    await settle(tester);
+    expect(gateway.earnings, 0);
+    expect(find.textContaining('tu reçois 9 452\u00a0F (548\u00a0F de frais)'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -10,6 +12,7 @@ import '../../home/data/connection_zone.dart' show LocationAccess, locationAcces
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/driver_access_models.dart';
 import '../../identity/data/login_client.dart';
+import '../../identity/data/payment_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../../payments/presentation/wallet_page.dart';
@@ -64,6 +67,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
   LoginFlow? get _login => widget.login;
   DriverAccessView? _access;
   bool? _position;
+  WithdrawalFees _fees = withdrawalPrice;
   bool _loaded = false;
   /// The guide the driver picked at the top, if he did.
   String? _chosen;
@@ -93,6 +97,12 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     if (login == null) return;
     await login.refreshApplication();
     final gateway = login.gateway, session = login.session, client = login.clientInstance;
+    if (gateway is PaymentGateway && session != null && client != null) {
+      // Beside the rest: without this answer the guide keeps the fees it knew.
+      unawaited((gateway as PaymentGateway).withdrawalFees(session, client).then((fees) {
+        if (mounted) setState(() => _fees = fees);
+      }, onError: (Object _) {}));
+    }
     if (gateway is DriverAccessGateway && session != null && client != null) {
       try {
         final access = await (gateway as DriverAccessGateway).driverAccess(session, client);
@@ -319,7 +329,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     final theme = Theme.of(context);
     final tracking = login != null && _tracking;
     final next = tracking ? _next : null;
-    final guide = driverGuideFor(_shown);
+    final guide = driverGuideFor(_shown, _fees);
     var number = 0;
     return Scaffold(
       appBar: AppBar(title: Text(tr('Guide du chauffeur'))),
@@ -556,7 +566,19 @@ class GuideStep {
 /// the app). Kept apart so that a test can read each one whole.
 List<GuideChapter> get driverGuide => driverGuideFor('taxi');
 
-List<GuideChapter> driverGuideFor(String category) {
+/// The fee follows the payment provider (K108): the guide says the one in force.
+String _withdrawalFeeLine(Map<String, ({int perMille, int fixed})> fees) {
+  final mtn = fees['cm.mtn']!, orange = fees['cm.orange']!;
+  const example = 10000;
+  if (mtn == orange) {
+    return tr('Frais sur les gains : {rate} % + {fixed} F, par MTN comme par Orange, affichés avant que tu confirmes. Exemple : retirer {total} F coûte {fee} F.',
+        {'rate': feeRate(mtn.perMille), 'fixed': mtn.fixed, 'total': example, 'fee': example - withdrawalReceived('earnings', 'cm.mtn', example, {'earnings': fees})});
+  }
+  return tr('Frais sur les gains : {rate} % + {fixed} F par MTN, {rateOrange} % + {fixedOrange} F par Orange, affichés avant que tu confirmes.',
+      {'rate': feeRate(mtn.perMille), 'fixed': mtn.fixed, 'rateOrange': feeRate(orange.perMille), 'fixedOrange': orange.fixed});
+}
+
+List<GuideChapter> driverGuideFor(String category, [WithdrawalFees fees = withdrawalPrice]) {
   final taxi = category != 'private';
   return <GuideChapter>[
     GuideChapter(tr('Ton inscription'), [
@@ -657,7 +679,7 @@ List<GuideChapter> driverGuideFor(String category) {
       ]),
       GuideStep(GuideStepId.withdraw, Icons.account_balance_wallet_outlined, tr('Retire ton argent'), [
         tr('Dans « Mon argent », touche « Retirer vers mon numéro » : jusqu’à 200 000 F par retrait, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »). Le minimum y est affiché.'),
-        tr('Frais sur les gains : 3,7 % + 100 F, par MTN comme par Orange, affichés avant que tu confirmes. Exemple : retirer 10 000 F coûte 454 F.'),
+        _withdrawalFeeLine(fees['earnings']!),
       ]),
       if (!taxi)
         GuideStep(GuideStepId.privateAccess, Icons.event_available_outlined, tr('Ton accès de particulier'), [

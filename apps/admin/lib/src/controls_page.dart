@@ -7,6 +7,7 @@ import 'controls_forms.dart';
 import 'controls_models.dart';
 import 'controls_words.dart';
 import 'email_budget_page.dart' show doualaMoment;
+import 'provider_rates.dart';
 import 'statistics_page.dart' show grouped;
 
 /// Founder, 21 December 2026: « laisse moi la main pour decider depuis cet espace quand l'activer et à combien et met aussi
@@ -23,6 +24,7 @@ class ControlsPage extends StatefulWidget {
 class _ControlsPageState extends State<ControlsPage> {
   ControlsView? _view;
   PricesView? _prices;
+  RatesView? _rates;
   String? _problem;
   /// What happened, said in the part where the button is: the page is long and its top may be out of sight.
   (String, String)? _said;
@@ -45,9 +47,10 @@ class _ControlsPageState extends State<ControlsPage> {
     setState(() { _loading = true; if (!quiet) { _problem = null; _said = null; } });
     try {
       final read = await Future.wait<Object>([
-        s.api.controls(s.client!, s.clientRef, s.admin!), s.api.prices(s.client!, s.clientRef, s.admin!)]);
+        s.api.controls(s.client!, s.clientRef, s.admin!), s.api.prices(s.client!, s.clientRef, s.admin!),
+        s.api.providerRates(s.client!, s.clientRef, s.admin!)]);
       if (mounted && generation == _generation) {
-        setState(() { _view = read[0] as ControlsView; _prices = read[1] as PricesView; _problem = null; });
+        setState(() { _view = read[0] as ControlsView; _prices = read[1] as PricesView; _rates = read[2] as RatesView; _problem = null; });
       }
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
@@ -80,24 +83,25 @@ class _ControlsPageState extends State<ControlsPage> {
     _generation++;
     setState(() { _busy = true; _loading = false; _said = null; _pending = change; _pendingPart = part; });
     try {
-      final (view, prices) = await s.api.change(s.client!, s.clientRef, s.admin!, change);
+      final (view, prices, rates) = await s.api.change(s.client!, s.clientRef, s.admin!, change);
       if (mounted) {
         setState(() {
           _view = view ?? _view;
           _prices = prices ?? _prices;
+          _rates = rates ?? _rates;
           _pending = null;
           _form = null;
           _said = (part, change.done);
         });
-        // The price list does not carry the history.
-        if (change.prices) await _load(quiet: true);
+        // Neither the price list nor the rates carry the history; new prices change what is left of a ride.
+        if (change.prices || change.rates) await _load(quiet: true);
       }
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
       final uncertain = problem is ApiProblem && problem.uncertain;
       if (mounted) {
         setState(() {
-          _said = (part, controlsMessage(problem));
+          _said = (part, controlsMessage(problem, rates: change.rates));
           // A clear refusal ends this attempt; only an unknown outcome keeps its key for « Réessayer ».
           if (!uncertain) _pending = null;
         });
@@ -251,6 +255,33 @@ class _ControlsPageState extends State<ControlsPage> {
         what: 'versions de ${appName(app)}'));
   }
 
+  // ---- The payment provider ----
+
+  Future<void> _applyRates(ProviderRates rates) async {
+    final view = _rates!;
+    String both(WithdrawalPrice mtn, WithdrawalPrice orange) =>
+        mtn.words == orange.words ? mtn.words : '${mtn.words} par MTN et ${orange.words} par Orange';
+    final ok = await _confirm('Appliquer ces frais ?', [
+      'Retirer ses gains coûtera ${both(rates.earningsMtn!, rates.earningsOrange!)}, dès le prochain retrait.',
+      'Retirer son crédit coûtera ${both(rates.creditMtn!, rates.creditOrange!)}.',
+      'Les retraits déjà demandés et les prix des courses ne changent pas.',
+    ], 'Appliquer');
+    if (!ok || !mounted) return;
+    await _change('rates', ControlChange.applyRates(randomKey(), view.version, rates.code,
+        done: 'Nouveaux frais appliqués, dès le prochain retrait.', what: 'nouveaux frais'));
+  }
+
+  Future<void> _keepRates() async {
+    final view = _rates!, notice = view.notice!, next = notice.rates;
+    final ok = await _confirm('Garder les frais actuels ?', [
+      'Les retraits coûtent la même chose qu’avant. Si ${view.provider} prend plus, la différence est pour Ouimoon.',
+      if (next != null) ...rateEffects(view.provider, view.inForce, next),
+      'Tu seras prévenu au prochain changement de ${view.provider}.',
+    ], 'Garder');
+    if (!ok || !mounted) return;
+    await _change('rates', ControlChange.keepRates(randomKey(), notice.id, done: 'Frais gardés comme avant.', what: 'garder les frais'));
+  }
+
   // ---- The page ----
 
   @override
@@ -258,7 +289,7 @@ class _ControlsPageState extends State<ControlsPage> {
     final text = Theme.of(context).textTheme;
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final side = narrow ? 16.0 : 24.0;
-    final view = _view, prices = _prices;
+    final view = _view, prices = _prices, rates = _rates;
     final held = [for (final service in view?.services ?? const <ServiceControl>[]) if (service.paused) serviceWords[service.service]!.name];
     return RefreshIndicator(onRefresh: _load, color: AdminColors.ink, child: SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -278,8 +309,10 @@ class _ControlsPageState extends State<ControlsPage> {
             child: Semantics(liveRegion: true, child: Text(_problem!))),
         if (view == null && !_loading) Padding(padding: const EdgeInsets.only(top: 8),
             child: Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer')))),
-        if (view != null && prices != null) ...[
+        if (view != null && prices != null && rates != null) ...[
           if (held.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: _Banner('En pause : ${held.join(', ')}')),
+          // A change to decide comes before everything else.
+          if (rates.notice != null) Padding(padding: const EdgeInsets.only(top: 14), child: _providerRates(rates)),
           const SizedBox(height: 14),
           AdminColumns(minWidth: 322, children: [
             _services(view),
@@ -292,6 +325,7 @@ class _ControlsPageState extends State<ControlsPage> {
           const SizedBox(height: 12),
           _priceList(prices),
           const SizedBox(height: 12),
+          if (rates.notice == null) ...[_providerRates(rates), const SizedBox(height: 12)],
           AdminColumns(minWidth: 322, children: [
             _messages(view),
             _history(view),
@@ -307,6 +341,7 @@ class _ControlsPageState extends State<ControlsPage> {
           'subscription' => Icons.event_repeat_outlined,
           'services' => Icons.tune_rounded,
           'prices' => Icons.sell_outlined,
+          'rates' => Icons.percent_rounded,
           'message' => Icons.campaign_outlined,
           _ => Icons.phone_android_outlined,
         }),
@@ -396,6 +431,53 @@ class _ControlsPageState extends State<ControlsPage> {
         if (prices.version != firstPricesVersion && prices.previousVersion != firstPricesVersion) OutlinedButton(
             onPressed: _busy ? null : _firstPrices, child: _label(Icons.history, 'Prix du 30 décembre')),
       ]),
+    ]);
+  }
+
+  /// Founder, 30 December 2026: « Prévenir, je valide ». The difference first, with what it costs him, then his two answers.
+  Widget _providerRates(RatesView rates) {
+    final text = Theme.of(context).textTheme, small = text.bodySmall;
+    final notice = rates.notice, next = notice?.rates, name = rates.provider, form = _form == 'rates';
+    final read = rates.readAt, silent = rates.listed && read != null && _now.difference(read) > const Duration(hours: 6);
+    return _tile('rates', 'Frais de $name', [
+      if (notice != null) ...[
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(color: AdminColors.amberWash, borderRadius: AdminRadii.tile),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.warning_amber_rounded, color: AdminColors.amber),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(next != null ? '$name a changé ses frais' : '$name a pris un montant inattendu',
+                  style: text.titleSmall?.copyWith(color: AdminColors.amber)),
+              const SizedBox(height: 4),
+              for (final line in next != null ? rateEffects(name, rates.inForce, next) : [
+                '${francs(notice.taken)} pris sur un ${notice.incoming ? 'paiement' : 'retrait'} de ${francs(notice.amount)} par '
+                    '${notice.method == 'cm.mtn' ? 'MTN' : 'Orange'}, au lieu de ${francs(notice.expected)}.',
+                'Sa liste de frais ne l’annonce pas : demande-lui pourquoi, ou écris ses nouveaux frais.',
+              ]) Text(line, style: text.bodyMedium),
+              const SizedBox(height: 4),
+              Text('Repéré le ${doualaMoment(notice.foundAt)}, heure de Douala. Rien ne change sans ta réponse.', style: small),
+            ])),
+          ]),
+        ),
+        if (next != null && !next.usable) Padding(padding: const EdgeInsets.only(top: 12), child: Text(
+            'Ces frais dépassent ce que l’application peut appliquer : un petit retrait ne laisserait presque rien. Vois avec $name.',
+            style: text.titleSmall?.copyWith(color: AdminColors.red))),
+      ] else Text(silent ? '$name ne donne plus ses frais depuis le ${doualaMoment(read)}, heure de Douala.'
+          : !rates.listed ? '$name ne publie pas ses frais : ils sont comparés sur chaque paiement.'
+          : read == null ? 'Premier relevé dans l’heure.' : 'Relevés chez $name le ${doualaMoment(read)}, heure de Douala.',
+          style: silent ? text.titleSmall?.copyWith(color: AdminColors.amber) : small),
+      if (!form) ...[
+        if (next == null || next.usable) RatesTable(provider: name, now: rates.inForce, next: next),
+        RidesLeft(rides: rates.rides, provider: name),
+        _buttons([
+          if (next != null && next.usable) FilledButton(onPressed: _busy ? null : () => _applyRates(next),
+              child: _label(Icons.check_rounded, 'Appliquer ces frais')),
+          if (notice != null) OutlinedButton(onPressed: _busy ? null : _keepRates, child: _label(Icons.block_rounded, 'Garder les frais actuels')),
+          OutlinedButton(onPressed: _busy ? null : () => _open('rates'), child: _label(Icons.edit_outlined, 'Écrire d’autres frais')),
+        ]),
+      ] else RatesForm(key: ValueKey('rates-form-${rates.version}'), session: s, view: rates, busy: _busy, onApply: _applyRates, onClose: () => _open(null)),
     ]);
   }
 

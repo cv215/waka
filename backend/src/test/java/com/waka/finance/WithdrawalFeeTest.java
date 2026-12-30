@@ -11,36 +11,38 @@ import static org.junit.jupiter.api.Assertions.*;
  * dashboard and with its fee calculator on 30 December 2026.
  */
 class WithdrawalFeeTest {
+    /** Until somebody applies others (K108). */
+    private static final ProviderRates RATES = ProviderRates.DEFAULT;
     @Test void earningsPayTheOperatorPricePlusOnePercent() {
         for (String method : new String[] { "cm.mtn", "cm.orange" }) {
-            assertEquals(119, PaymentService.withdrawalFee("earnings", method, 500), "3.7 % of 500 = 18.5, up to 19, + 100");
-            assertEquals(285, PaymentService.withdrawalFee("earnings", method, 5000));
-            assertEquals(470, PaymentService.withdrawalFee("earnings", method, 10_000));
-            assertEquals(7_500, PaymentService.withdrawalFee("earnings", method, 200_000));
-            assertEquals(138, PaymentService.withdrawalFee("earnings", method, 1001), "37.037 rounded up once to 38, + 100");
+            assertEquals(119, RATES.fee("earnings", method, 500), "3.7 % of 500 = 18.5, up to 19, + 100");
+            assertEquals(285, RATES.fee("earnings", method, 5000));
+            assertEquals(470, RATES.fee("earnings", method, 10_000));
+            assertEquals(7_500, RATES.fee("earnings", method, 200_000));
+            assertEquals(138, RATES.fee("earnings", method, 1001), "37.037 rounded up once to 38, + 100");
         }
     }
 
     @Test void theCreditAlsoPaysBackTheCollectionFee() {
         for (String method : new String[] { "cm.mtn", "cm.orange" }) {
-            assertEquals(245, PaymentService.withdrawalFee("credit", method, 500), "7 % of 500 = 35, + 210");
-            assertEquals(560, PaymentService.withdrawalFee("credit", method, 5000));
-            assertEquals(14_210, PaymentService.withdrawalFee("credit", method, 200_000));
+            assertEquals(245, RATES.fee("credit", method, 500), "7 % of 500 = 35, + 210");
+            assertEquals(560, RATES.fee("credit", method, 5000));
+            assertEquals(14_210, RATES.fee("credit", method, 200_000));
         }
-        assertThrows(IllegalArgumentException.class, () -> PaymentService.withdrawalFee("credit", "cm.other", 500));
-        assertThrows(IllegalArgumentException.class, () -> PaymentService.withdrawalFee("hold", "cm.mtn", 500));
+        assertThrows(IllegalArgumentException.class, () -> RATES.fee("credit", "cm.other", 500));
+        assertThrows(IllegalArgumentException.class, () -> RATES.fee("hold", "cm.mtn", 500));
     }
 
     /** Founder, 15 December 2026: the sum asked leaves the pocket, fee included. */
     @Test void theFeeIsPartOfTheSumWithdrawn() {
         for (String method : new String[] { "cm.mtn", "cm.orange" }) {
-            assertEquals(1_672, PaymentService.receivedXaf("credit", method, 2_000), "7 % of 1 672 = 117.04, up to 118, + 210 = 328");
-            assertEquals(1_832, PaymentService.receivedXaf("earnings", method, 2_000), "3.7 % of 1 832 = 67.8, up to 68, + 100 = 168");
-            assertEquals(9_546, PaymentService.receivedXaf("earnings", method, 10_000));
-            assertEquals(9_149, PaymentService.receivedXaf("credit", method, 10_000));
+            assertEquals(1_672, RATES.received("credit", method, 2_000), "7 % of 1 672 = 117.04, up to 118, + 210 = 328");
+            assertEquals(1_832, RATES.received("earnings", method, 2_000), "3.7 % of 1 832 = 67.8, up to 68, + 100 = 168");
+            assertEquals(9_546, RATES.received("earnings", method, 10_000));
+            assertEquals(9_149, RATES.received("credit", method, 10_000));
         }
-        assertThrows(IllegalArgumentException.class, () -> PaymentService.receivedXaf("hold", "cm.mtn", 2_000));
-        assertThrows(IllegalArgumentException.class, () -> PaymentService.receivedXaf("credit", "cm.other", 2_000));
+        assertThrows(IllegalArgumentException.class, () -> RATES.received("hold", "cm.mtn", 2_000));
+        assertThrows(IllegalArgumentException.class, () -> RATES.received("credit", "cm.other", 2_000));
     }
 
     /** For every sum allowed: nobody could receive 1 F more, the fee covers its price, and Ouimoon never loses. */
@@ -48,16 +50,16 @@ class WithdrawalFeeTest {
         for (String pocket : new String[] { "credit", "earnings" }) {
             for (String method : new String[] { "cm.mtn", "cm.orange" }) {
                 for (int total = WithdrawalMinimum.LOWEST_XAF; total <= PaymentService.WITHDRAW_MAX; total++) {
-                    int received = PaymentService.receivedXaf(pocket, method, total), fee = total - received;
+                    int received = RATES.received(pocket, method, total), fee = total - received;
                     String which = pocket + " " + method + " " + total;
                     assertTrue(received > 0 && received < total, which);
-                    int rule = PaymentService.withdrawalFee(pocket, method, received);
+                    int rule = RATES.fee(pocket, method, received);
                     assertTrue(fee == rule || fee == rule + 1, which);
-                    assertTrue(received + 1 + PaymentService.withdrawalFee(pocket, method, received + 1) > total, which);
-                    int kept = fee - PaymentService.payoutCost(method, received);
+                    assertTrue(received + 1 + RATES.fee(pocket, method, received + 1) > total, which);
+                    int kept = fee - RATES.payoutCost(method, received);
                     // Earnings: the 1 % is in a fee rounded up once, so it is only checked never to become a loss.
                     if ("earnings".equals(pocket)) { assertTrue(kept > 0, which); continue; }
-                    kept -= PaymentService.collectCost(total);
+                    kept -= RATES.collectCost(total);
                     assertTrue(kept >= PaymentService.perMilleUp(received, PaymentService.WITHDRAW_MARGIN_PER_MILLE), which);
                 }
             }
@@ -66,26 +68,26 @@ class WithdrawalFeeTest {
 
     @Test void providerCostsAreTheSasPayPricesRoundedUp() {
         for (String method : new String[] { "cm.mtn", "cm.orange" }) {
-            assertEquals(114, PaymentService.payoutCost(method, 500), "2.7 % of 500 = 13.5, up to 14, + 100");
-            assertEquals(5_500, PaymentService.payoutCost(method, 200_000));
+            assertEquals(114, RATES.payoutCost(method, 500), "2.7 % of 500 = 13.5, up to 14, + 100");
+            assertEquals(5_500, RATES.payoutCost(method, 200_000));
         }
         // SasPay's own calculator, 30 December 2026: 3 % up to 2 000 F, 3 % + 100 F above.
         int[][] said = { { 500, 15 }, { 1_999, 60 }, { 2_000, 60 }, { 2_001, 161 }, { 5_000, 250 }, { 20_000, 700 }, { 200_000, 6_100 } };
-        for (int[] one : said) assertEquals(one[1], PaymentService.collectCost(one[0]), "collection of " + one[0] + " F");
-        assertEquals(1, PaymentService.collectCost(1));
-        assertEquals(0, PaymentService.collectCost(0));
-        assertThrows(IllegalArgumentException.class, () -> PaymentService.payoutCost("cm.other", 500));
+        for (int[] one : said) assertEquals(one[1], RATES.collectCost(one[0]), "collection of " + one[0] + " F");
+        assertEquals(1, RATES.collectCost(1));
+        assertEquals(0, RATES.collectCost(0));
+        assertThrows(IllegalArgumentException.class, () -> RATES.payoutCost("cm.other", 500));
     }
 
     /** The least that ever arrives on a number: what is left of the lowest minimum the founder may set (K104). */
     private static int smallest(String pocket, String method) {
-        return PaymentService.receivedXaf(pocket, method, WithdrawalMinimum.LOWEST_XAF);
+        return RATES.received(pocket, method, WithdrawalMinimum.LOWEST_XAF);
     }
 
     @Test void aWithdrawalNeverCostsWakaMoney() {
         for (String method : new String[] { "cm.mtn", "cm.orange" }) {
             for (int amount = smallest("earnings", method); amount <= PaymentService.WITHDRAW_MAX; amount++) {
-                int fee = PaymentService.withdrawalFee("earnings", method, amount), cost = PaymentService.payoutCost(method, amount);
+                int fee = RATES.fee("earnings", method, amount), cost = RATES.payoutCost(method, amount);
                 assertTrue(fee >= cost, method + " " + amount);
             }
         }
@@ -95,9 +97,9 @@ class WithdrawalFeeTest {
     @Test void aDepositTakenBackWithoutRidingLeavesWakaOnePercent() {
         for (String method : new String[] { "cm.mtn", "cm.orange" }) {
             for (int amount = smallest("credit", method); amount <= PaymentService.WITHDRAW_MAX; amount++) {
-                int fee = PaymentService.withdrawalFee("credit", method, amount);
-                int kept = fee - PaymentService.payoutCost(method, amount)
-                        - PaymentService.collectCost((long) amount + fee);
+                int fee = RATES.fee("credit", method, amount);
+                int kept = fee - RATES.payoutCost(method, amount)
+                        - RATES.collectCost((long) amount + fee);
                 assertTrue(kept >= PaymentService.perMilleUp(amount, PaymentService.WITHDRAW_MARGIN_PER_MILLE), method + " " + amount);
             }
         }

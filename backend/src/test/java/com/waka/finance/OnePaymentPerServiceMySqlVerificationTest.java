@@ -106,7 +106,7 @@ class OnePaymentPerServiceMySqlVerificationTest {
     @AfterEach void cleanOnlyRandomNamespacesAndRespectForeignKeys() {
         try {
             if (jdbc != null && gate != null) {
-                for (String table : List.of("platform_setting", "ledger_entry", "withdrawal", "payment", "subscription_policy", "subscription_period", "driver_trial",
+                for (String table : List.of("provider_rates", "platform_setting", "ledger_entry", "withdrawal", "payment", "subscription_policy", "subscription_period", "driver_trial",
                         "identity_session", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -705,7 +705,7 @@ class OnePaymentPerServiceMySqlVerificationTest {
         UUID key = UUID.randomUUID();
         var small = payments.withdrawTotal(person.token, client, key, "credit", 600, "cm.orange", "688888888");
         assertEquals("pending", small.state());
-        assertEquals(504, small.amountXaf(), "8 % of 504 = 40.3, up to 41, + 55 = 96");
+        assertEquals(364, small.amountXaf(), "7 % of 364 = 25.5, up to 26, + 210 = 236");
         assertEquals(8_400, Ledger.balance(jdbc, gate, credit));
 
         minimum(founder, 5_000);
@@ -731,6 +731,45 @@ class OnePaymentPerServiceMySqlVerificationTest {
     }
     private static void assertTooSmall(Runnable request) {
         assertEquals(PaymentException.Code.WITHDRAWAL_TOO_SMALL, assertThrows(PaymentException.class, request::run).code());
+    }
+
+    /**
+     * K108 (founder, 30 December 2026, « Les retraits seulement »): once other rates are applied, the next withdrawal costs what they
+     * say; one already asked keeps its fee; and nobody pays more than the fee they have read.
+     */
+    @Test void aWithdrawalFollowsTheRatesAppliedAndNeverCostsMoreThanTheFeeRead() {
+        Login person = login("+2376" + "8".repeat(8));
+        String credit = Ledger.account(person.account.toString());
+        Ledger.post(jdbc, gate, "topup:" + person.account, clock.instant(), List.of(new Ledger.Line("provider:fake", credit, 20_000)));
+        var fees = payments.withdrawalFees(person.token, client).pockets();
+        assertEquals(java.util.Map.of("cm.mtn", new ProviderRates.Price(70, 210), "cm.orange", new ProviderRates.Price(70, 210)), fees.get("credit"));
+        assertEquals(new ProviderRates.Price(37, 100), fees.get("earnings").get("cm.orange"));
+        UUID first = UUID.randomUUID();
+        var before = payments.withdrawTotal(person.token, client, first, "credit", 2_000, "cm.orange", "688888888", 328);
+        assertEquals(328, before.feeXaf());
+
+        RatesInForce.apply(jdbc, gate, "fake", ProviderRates.parse("3000+100>2000 3000+100>2000 2700+100 3700+200"), clock.instant(), person.account.toString());
+        var now = payments.withdrawalFees(person.token, client).pockets();
+        assertEquals(new ProviderRates.Price(70, 210), now.get("credit").get("cm.mtn"), "the other operator did not move");
+        assertEquals(new ProviderRates.Price(47, 200), now.get("earnings").get("cm.orange"));
+        assertEquals(new ProviderRates.Price(80, 320), now.get("credit").get("cm.orange"));
+
+        // The page was opened before the change: nothing leaves, the person reads the new fee first.
+        long pocket = Ledger.balance(jdbc, gate, credit);
+        assertEquals(PaymentException.Code.WITHDRAWAL_FEE_CHANGED, assertThrows(PaymentException.class, () -> payments.withdrawTotal(person.token, client,
+                UUID.randomUUID(), "credit", 2_000, "cm.orange", "688888888", 328)).code());
+        assertEquals(pocket, Ledger.balance(jdbc, gate, credit));
+        // The one asked before keeps its answer, whatever the rates are now.
+        assertEquals(before.withdrawalId(), payments.withdrawTotal(person.token, client, first, "credit", 2_000, "cm.orange", "688888888", 328).withdrawalId());
+        var dearer = payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "688888888", 445);
+        assertEquals(List.of(1_555, 445), List.of(dearer.amountXaf(), dearer.feeXaf()), "8 % of 1 555 = 124.4, up to 125, + 320");
+        assertEquals(258L, jdbc.queryForObject("SELECT expected_provider_cost_xaf FROM withdrawal WHERE gate_hash=? AND id=?", Long.class, gate, dearer.withdrawalId().toString()),
+                "3.7 % of 1 555 = 57.5, up to 58, + 200");
+        // A copy of the app that says nothing of the fee, and one that read a higher one: the server's fee.
+        assertEquals(445, payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "688888888").feeXaf());
+        assertEquals(445, payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "688888888", 900).feeXaf());
+        char[] nobody = "Z".repeat(43).toCharArray();
+        assertThrows(com.waka.identity.session.SessionException.class, () -> payments.withdrawalFees(nobody, client));
     }
 
     /** Six withdrawals of the whole pocket at the same moment: one leaves, the pocket never goes below zero. */

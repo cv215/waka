@@ -265,6 +265,15 @@ class TaskBoard extends ChangeNotifier {
               pill: waitedShort(seat.arrivalAt, now), urgency: byAge(seat.arrivalAt, now), at: seat.arrivalAt));
         }
       }),
+      // K108: the provider moved its fees and nothing follows before his answer.
+      if (session.canSwitch) read('Frais de paiement', () async {
+        final rates = await api.providerRates(client, ref, admin), notice = rates.notice;
+        if (notice == null) return;
+        found.add(AdminTask(key: 'provider-rates', section: AdminSection.controls, icon: Icons.percent_rounded,
+            title: notice.rates == null ? 'Frais inattendus chez ${rates.provider}' : '${rates.provider} a changé ses frais',
+            detail: 'À valider · repéré ${waited(notice.foundAt, now)}',
+            pill: waitedShort(notice.foundAt, now), urgency: Urgency.urgent, at: notice.foundAt));
+      }),
       if (session.canFinance) read('Argent', () async {
         for (final c in await api.financeCases(client, ref, admin)) {
           final age = byAge(c.createdAt, now);

@@ -106,22 +106,31 @@ public final class PaymentController {
         return call(request, (token, client) -> service().withdrawalMinimum(token, client));
     }
 
+    /** {pockets: {credit|earnings: {cm.mtn|cm.orange: {perMille, fixedXaf}}}} (K108): what a withdrawal costs today. */
+    @GetMapping(path = "/api/v1/wallet/withdrawal-fees", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PaymentService.WithdrawalFeesView> withdrawalFees(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        return call(request, (token, client) -> service().withdrawalFees(token, client));
+    }
+
     /**
      * Body {pocket: credit|earnings, totalXaf, method, phone}: only to the account's own verified number; Idempotency-Key.
      * {@code totalXaf} leaves the pocket, fee included (founder, 15 December 2026); the copies of the app installed before
      * send {@code amountXaf} instead, what the person receives. Exactly one of the two; the fee is always the server's.
+     * {@code feeXaf}, with {@code totalXaf} only: the fee the person read. 409 WITHDRAWAL_FEE_CHANGED when it is higher now (K108).
      */
     @PostMapping(path = "/api/v1/withdrawals", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PaymentService.WithdrawalView> withdraw(HttpServletRequest request) throws IOException {
         UUID key = LoginRequestReader.key(request);
-        Map<String, Object> body = read(request, Set.of("pocket", "method", "phone"), Set.of("totalXaf", "amountXaf"));
-        if (body.containsKey("totalXaf") == body.containsKey("amountXaf")) throw LoginRequestReader.invalid();
+        Map<String, Object> body = read(request, Set.of("pocket", "method", "phone"), Set.of("totalXaf", "amountXaf", "feeXaf"));
+        if (body.containsKey("totalXaf") == body.containsKey("amountXaf")
+                || body.containsKey("feeXaf") && !body.containsKey("totalXaf")) throw LoginRequestReader.invalid();
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
             String pocket = (String) body.get("pocket"), method = (String) body.get("method"), phone = (String) body.get("phone");
             var view = invoke(() -> body.containsKey("totalXaf")
-                    ? service().withdrawTotal(token, client, key, pocket, (Integer) body.get("totalXaf"), method, phone)
+                    ? service().withdrawTotal(token, client, key, pocket, (Integer) body.get("totalXaf"), method, phone, (Integer) body.get("feeXaf"))
                     : service().withdraw(token, client, key, pocket, (Integer) body.get("amountXaf"), method, phone));
             return ResponseEntity.status(view.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(view);
         } finally { Arrays.fill(token, '\0'); }
@@ -154,7 +163,7 @@ public final class PaymentController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
-    private static final Set<String> MONEY_FIELDS = Set.of("amountXaf", "totalXaf");
+    private static final Set<String> MONEY_FIELDS = Set.of("amountXaf", "totalXaf", "feeXaf");
 
     /** Exact fields: strings, and sums as plain positive integers of at most seven digits. */
     private static Map<String, Object> read(HttpServletRequest request, Set<String> required, Set<String> optional) throws IOException {
@@ -201,7 +210,7 @@ public final class PaymentController {
             HttpStatus status = switch (error.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
-                case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT, WITHDRAWALS_PAUSED -> HttpStatus.CONFLICT;
+                case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT, WITHDRAWALS_PAUSED, WITHDRAWAL_FEE_CHANGED -> HttpStatus.CONFLICT;
                 case PHONE_NOT_ACCOUNT, WITHDRAWAL_TOO_SMALL -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case NOT_AUTHENTIC -> HttpStatus.UNAUTHORIZED;
                 // WITHDRAWALS_SOON as a 5xx: a page opened before 16 December 2026 does not know the code, and then says « momentanément

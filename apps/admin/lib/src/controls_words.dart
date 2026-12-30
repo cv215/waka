@@ -43,7 +43,7 @@ String audienceWords(String audience) => switch (audience) {
 };
 
 /// The refusals of this page, in the founder's words; anything else as everywhere in the administration.
-String controlsMessage(Object error) {
+String controlsMessage(Object error, {bool rates = false}) {
   if (error is ApiProblem && error.uncertain) {
     return 'Pas de réponse fiable du serveur. Touche « Réessayer » : le changement ne sera pas appliqué deux fois.';
   }
@@ -54,6 +54,7 @@ String controlsMessage(Object error) {
           '${wait == null ? 'Réessaie demain.' : 'Réessaie dans ${_wait(wait)}.'}',
       'ACTION_NOT_ALLOWED' => 'Ton compte n’a pas l’accès « Interrupteurs et prix ».',
       'SETTING_OUT_OF_RANGE' => 'Une valeur sort des limites permises. Corrige-la, puis recommence.',
+      'PRICES_CHANGED' when rates => 'Ces frais ont changé entre-temps. Regarde ceux affichés avant de recommencer.',
       'PRICES_CHANGED' => 'Les prix ont changé entre-temps. Regarde les prix affichés avant de recommencer.',
       'PRICES_OUT_OF_RANGE' => 'Ces prix sont trop loin de ceux du 30 décembre 2026 : entre la moitié et le double, et le VIP toujours '
           'plus cher qu’une place.',
@@ -92,6 +93,9 @@ String changeWords(ControlLine line) {
           : '${appName(parts[0])} sur Android : version ${parts[2]} publiée, version ${parts[1]} au minimum';
     case 'announcement':
       return parts[0] == 'withdrawn' ? 'Message retiré' : 'Message envoyé : ${audienceWords(parts[0]).toLowerCase()}';
+    case 'provider_rates':
+      final name = parts.first == 'saspay' ? 'SasPay' : parts.first;
+      return parts.last == 'kept' ? 'Frais de $name : gardés comme avant' : 'Frais de $name : nouveaux frais appliqués';
     case 'prices':
       final seats = parts.length >= 4 ? int.tryParse(parts[1]) : null, vip = parts.length >= 4 ? int.tryParse(parts[3]) : null;
       return seats != null && vip != null ? 'Prix : places ${percentLabel(seats)}, VIP ${percentLabel(vip)}'

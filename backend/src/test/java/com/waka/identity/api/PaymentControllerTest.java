@@ -45,17 +45,19 @@ class PaymentControllerTest {
 
     @Test void aWithdrawalSaysTheSumThatLeavesThePocketOrTheSumReceivedInTheOlderApps() throws Exception {
         var view = new PaymentService.WithdrawalView(UUID.randomUUID(), "credit", "cm.mtn", 1_779, 221, "pending", Instant.now(), null, false);
-        when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString())).thenReturn(view);
+        when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString(), any())).thenReturn(view);
         when(payments.withdraw(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString())).thenReturn(view);
         send("/api/v1/withdrawals", withdrawal("\"totalXaf\":2000,")).andExpect(status().isCreated()).andExpect(jsonPath("$.feeXaf").value(221));
-        verify(payments).withdrawTotal(any(), eq(client), eq(key), eq("credit"), eq(2_000), eq("cm.mtn"), eq("677777777"));
+        verify(payments).withdrawTotal(any(), eq(client), eq(key), eq("credit"), eq(2_000), eq("cm.mtn"), eq("677777777"), isNull());
+        send("/api/v1/withdrawals", withdrawal("\"totalXaf\":2000,\"feeXaf\":221,")).andExpect(status().isCreated());
+        verify(payments).withdrawTotal(any(), eq(client), eq(key), eq("credit"), eq(2_000), eq("cm.mtn"), eq("677777777"), eq(221));
         send("/api/v1/withdrawals", withdrawal("\"amountXaf\":2500,")).andExpect(status().isCreated());
         verify(payments).withdraw(any(), eq(client), eq(key), eq("credit"), eq(2_500), eq("cm.mtn"), eq("677777777"));
         verifyNoMoreInteractions(payments);
     }
 
     @Test void theWithdrawalsThatOpenSoonAreSaidWithTheirOwnCodeAndReadBesideTheWallet() throws Exception {
-        when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString()))
+        when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString(), any()))
                 .thenThrow(new PaymentException(PaymentException.Code.WITHDRAWALS_SOON));
         when(payments.withdraw(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString()))
                 .thenThrow(new PaymentException(PaymentException.Code.WITHDRAWALS_SOON));
@@ -77,10 +79,29 @@ class PaymentControllerTest {
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().json("{\"minimumXaf\":1000}", org.springframework.test.json.JsonCompareMode.STRICT));
         mvc.perform(get("/api/v1/wallet/withdrawal-minimum").header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
-        when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString()))
+        when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString(), any()))
                 .thenThrow(new PaymentException(PaymentException.Code.WITHDRAWAL_TOO_SMALL));
         send("/api/v1/withdrawals", withdrawal("\"totalXaf\":900,")).andExpect(status().isUnprocessableContent())
                 .andExpect(content().contentType("application/problem+json")).andExpect(jsonPath("$.code").value("WITHDRAWAL_TOO_SMALL"));
+    }
+
+    /** K108 (30 December 2026): what a withdrawal costs today, and the refusal when it costs more than the person has read. */
+    @Test void theFeesAreReadBesideTheWalletAndAHigherOneIsNeverTakenUnread() throws Exception {
+        var price = new com.waka.finance.ProviderRates.Price(37, 100);
+        when(payments.withdrawalFees(any(), eq(client))).thenReturn(new PaymentService.WithdrawalFeesView(java.util.Map.of("earnings", java.util.Map.of("cm.mtn", price))));
+        mvc.perform(get("/api/v1/wallet/withdrawal-fees").header("Authorization", bearer).header("X-Waka-Client-Instance", client))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().json("{\"pockets\":{\"earnings\":{\"cm.mtn\":{\"perMille\":37,\"fixedXaf\":100}}}}", org.springframework.test.json.JsonCompareMode.STRICT));
+        mvc.perform(get("/api/v1/wallet/withdrawal-fees").header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
+        when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString(), any()))
+                .thenThrow(new PaymentException(PaymentException.Code.WITHDRAWAL_FEE_CHANGED));
+        send("/api/v1/withdrawals", withdrawal("\"totalXaf\":2000,\"feeXaf\":100,")).andExpect(status().isConflict())
+                .andExpect(content().contentType("application/problem+json")).andExpect(jsonPath("$.code").value("WITHDRAWAL_FEE_CHANGED"));
+        reset(payments);
+        for (String wrong : new String[] { "\"amountXaf\":2000,\"feeXaf\":100,", "\"totalXaf\":2000,\"feeXaf\":-1,", "\"totalXaf\":2000,\"feeXaf\":0,", "\"totalXaf\":2000,\"feeXaf\":\"100\"," }) {
+            send("/api/v1/withdrawals", withdrawal(wrong)).andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(payments);
     }
 
     /** Founder, 16 December 2026: what he paid and nobody has received yet, beside the wallet, whose older apps accept no new field. */
