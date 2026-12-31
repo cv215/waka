@@ -8,11 +8,11 @@ class ChatPicture {
   String get type => bytes.length > 1 && bytes[0] == 0xFF && bytes[1] == 0xD8 ? 'image/jpeg' : 'image/png';
 }
 
-/// What came out of the device's chooser: the pictures ready to leave, and how many could not be read.
+/// What came out of the device's chooser: the pictures ready to leave, how many could not be read, and how many were too many.
 class ChosenPictures {
-  const ChosenPictures(this.pictures, {this.unreadable = 0});
+  const ChosenPictures(this.pictures, {this.unreadable = 0, this.tooMany = 0});
   final List<ChatPicture> pictures;
-  final int unreadable;
+  final int unreadable, tooMany;
 }
 
 /// Opens the device's picture chooser (the camera too, on a phone). [reading] is called once something was chosen: an older

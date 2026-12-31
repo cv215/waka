@@ -142,7 +142,7 @@ void main() {
     await openChat(tester);
     await tester.tap(find.byKey(ValueKey('chat-row-$amina')));
     await n.settle(tester);
-    expect(find.textContaining('Vous êtes deux à lire ici : Amina (Marketing (responsable)) et toi.'), findsOneWidget);
+    expect(find.textContaining('Vous êtes deux à lire ici : Amina et toi.'), findsOneWidget);
     expect(tester.widget<IconButton>(find.byKey(const Key('chat-send'))).onPressed, isNull);
     await tester.enterText(find.byKey(const Key('chat-text')), '  Merci Amina  ');
     await tester.pump();
@@ -482,6 +482,179 @@ void main() {
     await n.settle(tester);
     expect(find.text('Message 43'), findsOneWidget);
     await leave(tester);
+  });
+
+  testWidgets('en lisant un peu plus haut, ce qui arrive est annoncé, et n’est dit lu qu’une fois vu', (tester) async {
+    final (all, s, _) = await ready(tester);
+    all.said[team] = [for (var i = 1; i <= 40; i++) message(i)];
+    await n.show(tester, s);
+    await openChat(tester);
+    await tester.tap(find.byKey(ValueKey('chat-row-$team')));
+    await n.settle(tester);
+    final before = all.sent('$team/reads').length;
+    // Only a little: no arrow for so short a way.
+    await tester.drag(find.byType(CustomScrollView).last, const Offset(0, 170));
+    await n.settle(tester);
+    expect(find.byIcon(Icons.arrow_downward), findsNothing);
+    all.said[team]!.add(message(41));
+    await tester.pump(const Duration(seconds: 5));
+    await n.settle(tester);
+    expect(find.text('1 nouveau message'), findsOneWidget);
+    expect(all.sent('$team/reads').length, before, reason: 'pas encore vu : le téléphone peut encore prévenir');
+    all.said[team]!.add(message(42));
+    await tester.pump(const Duration(seconds: 5));
+    await n.settle(tester);
+    await tester.tap(find.text('2 nouveaux messages'));
+    await n.settle(tester);
+    expect(find.text('Message 42'), findsOneWidget);
+    expect(find.textContaining(RegExp('nouveaux? message')), findsNothing);
+    expect(jsonDecode(all.sent('$team/reads').last.body), {'upTo': '42'});
+    expect(all.sent('$team/reads').length, before + 1);
+    await leave(tester);
+  });
+
+  testWidgets('sur un téléphone, une panne de la liste se dit aussi dans la conversation', (tester) async {
+    final (all, s, _) = await ready(tester);
+    await n.show(tester, s);
+    await openChat(tester);
+    all.server.routes['GET $root'] = [(_) => throw http.ClientException('coupé')];
+    await tester.tap(find.byKey(ValueKey('chat-row-$team')));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+    await tester.pump();
+    expect(find.text('Réessayer'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'jamais un rond qui tourne sans rien dire');
+    all.server.routes['GET $root'] = [(_) => g.json(200, home(all.conversations))];
+    await tester.tap(find.text('Réessayer'));
+    await n.settle(tester);
+    expect(find.text('Réessayer'), findsNothing);
+    expect(find.text('Bonjour à tous'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('une image restée longtemps sans réponse le dit au lieu de recommencer seule', (tester) async {
+    final (all, s, _) = await ready(tester);
+    final picture = (await tester.runAsync(() => dot()))!;
+    var clock = DateTime.now(), asked = 0;
+    final chat = TeamChat(s, now: () => clock)..visible(true)..openConversation(team);
+    await n.settle(tester);
+    all.server.routes['POST $root/$team/pictures'] = [(_) { asked++; clock = clock.add(const Duration(minutes: 1)); throw http.ClientException('coupé'); }];
+    final one = chat.thread(team)..pictures.add(ChatPicture('a.png', picture));
+    // The list is cut too: nothing says that the server is back.
+    all.server.routes['GET $root'] = [(_) => throw http.ClientException('coupé')];
+    all.server.routes['GET $root/$team/messages'] = [(_) => throw http.ClientException('coupé')];
+    chat.send(team);
+    await n.settle(tester);
+    expect(asked, 1);
+    expect(one.outgoing.single.problem, contains('rien ne partira en double'));
+    chat.dispose();
+  });
+
+  testWidgets('arrivé sans que la réponse revienne : la ligne rouge s’en va seule, et rien ne part en double', (tester) async {
+    final (all, s, _) = await ready(tester);
+    var clock = DateTime.now();
+    final chat = TeamChat(s, now: () => clock)..visible(true)..openConversation(team);
+    await n.settle(tester);
+    final route = all.server.routes['POST $root/$team/messages']!.first;
+    Map<String, Object?>? arrived;
+    var answers = false;
+    all.server.routes['POST $root/$team/messages'] = [(request) async {
+      if (arrived == null) { arrived = jsonDecode((await route(request)).body) as Map<String, Object?>; } else if (answers) { return g.json(201, {...arrived!, 'idempotentReplay': true}); }
+      throw http.ClientException('coupé');
+    }];
+    final list = all.server.routes['GET $root']!;
+    all.server.routes['GET $root'] = [(_) => throw http.ClientException('coupé')];
+    final one = chat.thread(team)..draft.text = 'Je suis en route';
+    chat.send(team);
+    for (var i = 0; i < 3; i++) { await n.settle(tester); await tester.pump(const Duration(seconds: 2)); }
+    expect(one.outgoing.single.failed, isTrue);
+    answers = true;
+    all.server.routes['GET $root'] = list;
+    final asked = all.sent('$team/messages').length;
+    await chat.refresh(byPerson: true);
+    await n.settle(tester);
+    expect(all.sent('$team/messages'), hasLength(asked), reason: 'pas tout de suite : le serveur souffle');
+    clock = clock.add(const Duration(seconds: 16));
+    await chat.refresh(byPerson: true);
+    await n.settle(tester);
+    expect(one.outgoing, isEmpty);
+    expect(one.messages.where((m) => m.text == 'Je suis en route'), hasLength(1));
+    expect(all.sent('$team/messages').map((r) => r.headers['Idempotency-Key']).toSet(), hasLength(1));
+    chat.dispose();
+  });
+
+  testWidgets('envoyé pendant une lecture : le message d’un autre, pas encore là, n’est pas dit lu', (tester) async {
+    final (all, s, _) = await ready(tester);
+    final chat = TeamChat(s)..visible(true)..openConversation(team);
+    await n.settle(tester);
+    all.conversations = [group(), ...all.conversations.skip(1)];
+    final one = chat.thread(team);
+    expect(one.reported, 2);
+    // Another one's message 100 is on the server; the answers to the reads are still those of before.
+    all.server.routes['GET $root/$team/messages'] = [(_) => n.empty()];
+    one.draft.text = 'Bonjour';
+    chat.send(team);
+    await n.settle(tester);
+    expect(one.messages.last.seq, 101);
+    expect(one.reported, 2);
+    all.said[team]!.insert(2, message(100, text: 'Et l’affiche ?'));
+    all.server.routes['GET $root/$team/messages'] = [(_) => g.json(200, page(all.said[team]!))];
+    await chat.refresh(byPerson: true);
+    await n.settle(tester);
+    expect(one.messages.map((m) => m.seq), [1, 2, 100, 101]);
+    expect(jsonDecode(all.sent('$team/reads').last.body), {'upTo': '101'});
+    chat.dispose();
+  });
+
+  testWidgets('la liste : un message retiré n’accuse personne, et des images pas encore parties sont un brouillon', (tester) async {
+    final (all, s, _) = await ready(tester);
+    final picture = (await tester.runAsync(() => dot()))!;
+    all.conversations = [group(latest: last(null, kind: 'removed')), direct(amina, 'Amina', 'Marketing (responsable)')];
+    final chat = TeamChat(s)..visible(true);
+    chat.thread(amina).pictures.addAll([ChatPicture('a.png', picture), ChatPicture('b.png', picture)]);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TeamChatPage(chat: chat))));
+    chat.refresh();
+    await n.settle(tester);
+    expect(find.text('Message retiré'), findsOneWidget);
+    expect(find.text('Brouillon : 2 images'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    chat.dispose();
+  });
+
+  testWidgets('trop d’images d’un coup : le nombre laissé de côté est dit', (tester) async {
+    final (_, s, _) = await ready(tester);
+    final picture = (await tester.runAsync(() => dot()))!, chat = TeamChat(s)..visible(true)..openConversation(team);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TeamChatPage(chat: chat, picker: (most, reading) async =>
+        ChosenPictures([for (var i = 0; i < most; i++) ChatPicture('$i.png', picture)], tooMany: 4)))));
+    await n.settle(tester);
+    await tester.tap(find.byTooltip('Envoyer une image'));
+    await n.settle(tester);
+    expect(find.text('10 images au plus à la fois : les 4 dernières n’ont pas été prises.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    chat.dispose();
+  });
+
+  testWidgets('téléphone couché, clavier ouvert : le texte et « Envoyer » restent entiers', (tester) async {
+    for (final size in const [Size(844, 390), Size(932, 430), Size(800, 360)]) {
+      final (_, s, _) = await ready(tester);
+      await n.show(tester, s, size: size);
+      await openChat(tester);
+      await tester.tap(find.byKey(ValueKey('chat-row-$team')));
+      await n.settle(tester);
+      await tester.enterText(find.byKey(const Key('chat-text')), 'Un texte\nsur\nplusieurs\nlignes');
+      final room = 160.0;
+      tester.view.viewInsets = FakeViewPadding(bottom: size.height - room);
+      await n.settle(tester);
+      expect(tester.takeException(), isNull, reason: '$size');
+      final send = tester.getRect(find.byKey(const Key('chat-send'))), field = tester.getRect(find.byKey(const Key('chat-text')));
+      expect(send.top >= 0 && send.bottom <= room, isTrue, reason: '$size : $send');
+      expect(field.top >= 0 && field.bottom <= room, isTrue, reason: '$size : $field');
+      expect((tester.widget<TextField>(find.byKey(const Key('chat-text')))).controller!.text, contains('plusieurs'));
+      tester.view.resetViewInsets();
+      await n.settle(tester);
+      expect(find.text('Toute l’équipe'), findsWidgets, reason: 'la barre revient avec la place');
+      await leave(tester);
+    }
   });
 
   testWidgets('trop de lignes : la raison est écrite, le bouton reste fermé', (tester) async {

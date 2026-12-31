@@ -114,10 +114,12 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme, last = one.last, unread = one.unread > 0, selected = chat.open == one.id;
     final draft = chat.thread(one.id).draft.text.trim();
-    final failed = chat.thread(one.id).outgoing.any((m) => m.failed);
+    final failed = chat.thread(one.id).outgoing.any((m) => m.failed), pictures = chat.thread(one.id).pictures.length;
+    final begun = draft.isNotEmpty ? draft : pictures == 0 ? '' : pictures == 1 ? '1 image' : '$pictures images';
     final said = last == null ? null : switch (last.kind) { 'photo' => 'Photo', 'removed' => 'Message retiré', _ => last.text ?? '' };
-    final who = last == null ? '' : last.mine ? 'Toi : ' : one.direct ? '' : '${last.by} : ';
-    final (words, color) = failed ? ('Un message n’est pas parti', AdminColors.red) : draft.isNotEmpty && !selected ? ('Brouillon : $draft', AdminColors.amber)
+    // Who took it back is written in the conversation: here a name would read as if that person had done it.
+    final who = last == null || last.kind == 'removed' ? '' : last.mine ? 'Toi : ' : one.direct ? '' : '${last.by} : ';
+    final (words, color) = failed ? ('Un message n’est pas parti', AdminColors.red) : begun.isNotEmpty && !selected ? ('Brouillon : $begun', AdminColors.amber)
         : said == null ? (one.direct ? one.post ?? 'Aucun message' : '${one.people.length} personnes', AdminColors.mute) : ('$who$said', unread ? AdminColors.ink : AdminColors.mute);
     return Padding(padding: const EdgeInsets.only(bottom: 2), child: Semantics(selected: selected, button: true, child: Material(
       color: selected ? AdminColors.chip : Colors.transparent, borderRadius: AdminRadii.tile,
@@ -135,7 +137,7 @@ class _Row extends StatelessWidget {
             if (one.direct && one.post != null && said != null) Text(one.post!, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall),
             const SizedBox(height: 2),
             Row(children: [
-              if (last?.kind == 'photo' && !failed && draft.isEmpty) Padding(padding: const EdgeInsets.only(right: 4),
+              if (last?.kind == 'photo' && !failed && (begun.isEmpty || selected)) Padding(padding: const EdgeInsets.only(right: 4),
                   child: Icon(Icons.photo_outlined, size: 16, color: color)),
               Expanded(child: Text(words, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: text.bodyMedium?.copyWith(color: color, fontWeight: unread ? FontWeight.w600 : null))),
@@ -206,7 +208,7 @@ class _ConversationState extends State<_Conversation> {
   /// The list grows on both sides of this place: older messages above it, new ones below. So nothing moves under somebody
   /// reading above when a message arrives. Everything up to [_anchor] is above; it follows the last message at the bottom.
   final _middle = GlobalKey();
-  int _anchor = 0;
+  int _anchor = 0, _leavingBefore = 0;
   bool _low = true;
   ChatConversation get one => widget.conversation;
   TeamChat get chat => widget.chat;
@@ -218,6 +220,7 @@ class _ConversationState extends State<_Conversation> {
   void initState() {
     super.initState();
     _scroll.addListener(_moved);
+    thread.atEnd = true;
     // Straight to writing on a computer; a phone keeps its keyboard down until one touches the field.
     if (_keyboard) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _writing.requestFocus(); });
   }
@@ -232,9 +235,10 @@ class _ConversationState extends State<_Conversation> {
   void _moved() {
     final position = _scroll.position, up = position.pixels - position.minScrollExtent;
     if (position.pixels > position.maxScrollExtent - 300 && !thread.olderFailed) chat.older(one.id);
-    final away = up > 400;
-    _low = up < 60;
-    if (away != _away) setState(() => _away = away);
+    final away = up > 400, low = up < 60;
+    if (away == _away && low == _low) return;
+    setState(() { _away = away; _low = low; });
+    chat.atEnd(one.id, low);
   }
 
   /// On a computer, Enter sends and Shift + Enter goes to the next line.
@@ -267,6 +271,7 @@ class _ConversationState extends State<_Conversation> {
       _away = false;
       _anchor = thread.lastSeq;
     });
+    chat.atEnd(one.id, true);
   }
 
   Future<void> _pick() async {
@@ -277,9 +282,12 @@ class _ConversationState extends State<_Conversation> {
     try {
       final chosen = await widget.picker(room, () { if (mounted) setState(() => _picking = true); });
       thread.pictures.addAll(chosen.pictures.take(room));
-      if (chosen.unreadable > 0) {
-        _said = chosen.unreadable == 1 ? 'Une image n’a pas pu être lue. Choisis une photo JPEG ou PNG.' : '${chosen.unreadable} images n’ont pas pu être lues. Choisis des photos JPEG ou PNG.';
-      }
+      final said = [
+        if (chosen.tooMany > 0) '$chatPicturesAtOnce images au plus à la fois : ${chosen.tooMany == 1 ? 'la dernière n’a pas été prise' : 'les ${chosen.tooMany} dernières n’ont pas été prises'}.',
+        if (chosen.unreadable > 0) chosen.unreadable == 1 ? 'Une image n’a pas pu être lue. Choisis une photo JPEG ou PNG.'
+            : '${chosen.unreadable} images n’ont pas pu être lues. Choisis des photos JPEG ou PNG.',
+      ];
+      if (said.isNotEmpty) _said = said.join(' ');
     } on Object catch (_) {
       _said = 'L’image n’a pas pu être lue. Réessaie.';
     } finally {
@@ -328,9 +336,12 @@ class _ConversationState extends State<_Conversation> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Material(color: AdminColors.paper, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 58), child: Row(children: [
+    final text = Theme.of(context).textTheme, fresh = _low ? 0 : thread.messages.where((m) => !m.mine && m.seq > _anchor).length;
+    // On a phone the list is not on the screen: what is wrong with it stops the conversation too, and is said here.
+    final problem = thread.problem ?? (widget.onBack != null || !thread.loaded ? chat.problem : null);
+    // A phone lying down with its keyboard up: only what is needed to write stays.
+    return LayoutBuilder(builder: (context, box) { final tight = box.maxHeight < 230; return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (tight) const SizedBox.shrink() else Material(color: AdminColors.paper, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 58), child: Row(children: [
         if (widget.onBack != null) IconButton(tooltip: 'Toutes les conversations', onPressed: widget.onBack, icon: const Icon(Icons.arrow_back))
         else const SizedBox(width: 16),
         Expanded(child: InkWell(onTap: one.direct ? null : _people, borderRadius: AdminRadii.control, child: Padding(padding: const EdgeInsets.symmetric(vertical: 8),
@@ -346,24 +357,27 @@ class _ConversationState extends State<_Conversation> {
         const SizedBox(width: 12),
       ]))),
       const Divider(height: 1),
-      if (thread.problem != null) _Problem(thread.problem!, onRetry: () => chat.refresh(byPerson: true)),
+      if (problem != null && !tight) _Problem(problem, onRetry: () => chat.refresh(byPerson: true)) else const SizedBox.shrink(),
       Expanded(child: Stack(children: [
-        Positioned.fill(child: _messages(context)),
-        if (_away) Positioned(right: 14, bottom: 12, child: FloatingActionButton.small(heroTag: null, tooltip: 'Aller au dernier message', elevation: 2,
+        Positioned.fill(child: _messages(context, problem)),
+        if (fresh > 0) Positioned(right: 14, bottom: 12, child: Semantics(liveRegion: true, child: FloatingActionButton.extended(key: const Key('chat-fresh'), heroTag: null, elevation: 2,
+            extendedPadding: const EdgeInsets.symmetric(horizontal: 14), backgroundColor: AdminColors.ink, foregroundColor: AdminColors.paper, onPressed: _toLast,
+            icon: const Icon(Icons.arrow_downward, size: 20), label: Text(fresh == 1 ? '1 nouveau message' : '$fresh nouveaux messages'))))
+        else if (_away) Positioned(right: 14, bottom: 12, child: FloatingActionButton.small(heroTag: null, tooltip: 'Aller au dernier message', elevation: 2,
             backgroundColor: AdminColors.ink, foregroundColor: AdminColors.paper, onPressed: _toLast, child: const Icon(Icons.arrow_downward))),
       ])),
-      _composer(context),
-    ]);
+      _composer(context, tight),
+    ]); });
   }
 
-  Widget _messages(BuildContext context) {
+  Widget _messages(BuildContext context, String? problem) {
     final all = thread.messages, outgoing = thread.outgoing;
     if (!thread.loaded && all.isEmpty && outgoing.isEmpty) {
-      return thread.problem == null ? const Center(child: CircularProgressIndicator()) : const SizedBox.shrink();
+      return problem == null ? const Center(child: CircularProgressIndicator()) : const SizedBox.shrink();
     }
     if (all.isEmpty && outgoing.isEmpty) {
       return _Quiet(icon: one.direct ? Icons.lock_outline : Icons.forum_outlined, title: 'Aucun message pour l’instant',
-          text: one.direct ? 'Vous êtes deux à lire ici : ${one.post == null ? one.title : '${one.title} (${one.post})'} et toi.'
+          text: one.direct ? 'Vous êtes deux à lire ici : ${one.title} et toi.'
               : one.people.length == 2 ? 'Écris le premier : une autre personne le lira.' : 'Écris le premier : ${one.people.length - 1} autres personnes le liront.');
     }
     return LayoutBuilder(builder: (context, box) {
@@ -371,7 +385,15 @@ class _ConversationState extends State<_Conversation> {
       if (_low && !(_scroll.hasClients && _scroll.position.isScrollingNotifier.value)) {
         _anchor = all.lastOrNull?.seq ?? 0;
         if (_scroll.hasClients && _scroll.position.pixels < 0) _scroll.position.correctPixels(0);
+      } else {
+        // What the person sent before going up to read takes the place it had while leaving: nothing moves.
+        for (var gone = _leavingBefore - outgoing.length; gone > 0; gone--) {
+          final next = all.where((m) => m.seq > _anchor).firstOrNull;
+          if (next == null || !next.mine) break;
+          _anchor = next.seq;
+        }
       }
+      _leavingBefore = outgoing.length;
       final above = all.where((m) => m.seq <= _anchor).length, still = _anchor == (all.lastOrNull?.seq ?? 0);
       Widget row(int at) {
         final message = all[at], before = at == 0 ? null : all[at - 1];
@@ -476,7 +498,7 @@ class _ConversationState extends State<_Conversation> {
       ]))));
   }
 
-  Widget _composer(BuildContext context) {
+  Widget _composer(BuildContext context, bool tight) {
     final text = Theme.of(context).textTheme, written = chatClean(thread.draft.text), length = written.trim().length, left = chatMaxText - length;
     return DecoratedBox(decoration: BoxDecoration(color: AdminColors.paper, border: Border(top: BorderSide(color: AdminColors.line))), child: SafeArea(top: false, child: Padding(
       padding: const EdgeInsets.fromLTRB(6, 8, 8, 8), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -497,7 +519,7 @@ class _ConversationState extends State<_Conversation> {
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           IconButton(key: const Key('chat-picture'), tooltip: 'Envoyer une image', constraints: const BoxConstraints(minWidth: 48, minHeight: 48), onPressed: _picking ? null : _pick,
               icon: _picking ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add_photo_alternate_outlined)),
-          Expanded(child: TextField(key: const Key('chat-text'), controller: thread.draft, focusNode: _writing, minLines: 1, maxLines: 5, textCapitalization: TextCapitalization.sentences,
+          Expanded(child: TextField(key: const Key('chat-text'), controller: thread.draft, focusNode: _writing, minLines: 1, maxLines: tight ? 2 : 5, textCapitalization: TextCapitalization.sentences,
             keyboardType: TextInputType.multiline, textInputAction: TextInputAction.newline, onChanged: (_) => setState(() => _said = null),
             decoration: InputDecoration(hintText: MediaQuery.sizeOf(context).width < 330 ? 'Message' : one.direct ? 'Écrire à ${one.title}' : 'Écrire au groupe', hintMaxLines: 1, isDense: true, filled: true, fillColor: AdminColors.wash,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),

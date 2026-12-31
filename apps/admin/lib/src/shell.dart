@@ -438,9 +438,12 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
 
   // Wide screens use the full width for the current page. Less frequent tools
   // are in the same grouped menu as on the phone.
+  /// A phone lying down, its keyboard up, somebody writing a message: the bar leaves its place to the text.
+  bool get _writing => _section == AdminSection.messages && MediaQuery.viewInsetsOf(context).bottom > 0 && MediaQuery.sizeOf(context).height < 500;
+
   Widget _wide() => Scaffold(
     body: SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _TopBar(session: s, bell: _bell, onBell: _openNotices, chat: _chat, onChat: () => _go(AdminSection.messages), inChat: _section == AdminSection.messages,
+      if (_writing) const SizedBox.shrink() else _TopBar(session: s, bell: _bell, onBell: _openNotices, chat: _chat, onChat: () => _go(AdminSection.messages), inChat: _section == AdminSection.messages,
           onDevices: s.api.remembersDevices ? _devices : null, navigation: _DesktopNav(sections: _sections, current: _section, board: _board,
               onGo: _go, openMenu: () => _more(_sections))),
       Expanded(child: _pages()),

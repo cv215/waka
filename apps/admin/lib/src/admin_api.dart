@@ -1316,7 +1316,9 @@ class AdminApi {
     request.bodyBytes = picture.bytes;
     final http.Response response;
     try {
-      response = await Future(() async => http.Response.fromStream(await _client.send(request))).timeout(_uploadTimeout);
+      // A few hundred kilobytes: 8 KB a second is a very slow connection already.
+      response = await Future(() async => http.Response.fromStream(await _client.send(request)))
+          .timeout(Duration(seconds: (45 + picture.bytes.length ~/ 8192).clamp(45, 180)));
     } on Exception {
       throw const ApiProblem(0, null);
     }

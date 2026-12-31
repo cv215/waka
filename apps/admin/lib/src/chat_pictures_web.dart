@@ -20,9 +20,11 @@ Future<ChosenPictures> pickPictures(int most, void Function() reading) async {
   input.style.display = 'none';
   web.document.body?.append(input);
   final chosen = Completer<List<web.File>>();
+  var tooMany = 0;
   final listening = [
     web.EventStreamProviders.changeEvent.forTarget(input).listen((_) {
       final files = input.files;
+      tooMany = max(0, (files?.length ?? 0) - most);
       if (!chosen.isCompleted) chosen.complete([for (var i = 0; i < (files?.length ?? 0) && i < most; i++) files!.item(i)!]);
     }),
     web.EventStreamProviders.cancelEvent.forTarget(input).listen((_) { if (!chosen.isCompleted) chosen.complete(const []); }),
@@ -37,7 +39,7 @@ Future<ChosenPictures> pickPictures(int most, void Function() reading) async {
       final bytes = await _smaller(file) ?? await _asItIs(file);
       if (bytes == null) { unreadable++; } else { pictures.add(ChatPicture(file.name, bytes)); }
     }
-    return ChosenPictures(pictures, unreadable: unreadable);
+    return ChosenPictures(pictures, unreadable: unreadable, tooMany: tooMany);
   } finally {
     for (final subscription in listening) { await subscription.cancel(); }
     input.remove();
