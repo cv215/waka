@@ -347,6 +347,38 @@ class StaffNoticesMySqlVerificationTest {
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM staff_notice WHERE gate_hash=? AND ended_at IS NOT NULL", Integer.class, gate));
     }
 
+    /** Second review of 31 December 2026: words written after the answer to a danger wait again, without the alarm of a new one. */
+    @Test void whatFollowsTheAnswerToADangerIsOrdinaryWork() {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID driver = signUp(IRENE).account, passenger = signUp(HENRI).account;
+        UUID danger = incident(seat(voyage(driver, now().plus(Duration.ofDays(2)), 0), passenger, "confirmed"), passenger, driver, "safety", "open");
+        said(danger, passenger, "client", "report", 1);
+        said(danger, passenger, "client", "reply", 2);
+        notices.run(now());
+        assertEquals(Set.of("DANGER"), withoutArrivals(founder), "nobody answered yet: a danger");
+        said(danger, UUID.randomUUID(), "assistance", "decision", 3);
+        jdbc.update("UPDATE incident SET state='decided' WHERE gate_hash=? AND id=?", gate, danger.toString());
+        clock.advance(60);
+        assertEquals(1, notices.run(now()).ended());
+        said(danger, passenger, "client", "reply", 4);
+        jdbc.update("UPDATE incident SET state='open' WHERE gate_hash=? AND id=?", gate, danger.toString());
+        clock.advance(60);
+        notices.run(now());
+        assertEquals(Map.of("DANGER", 1, "REPORT", 1), withoutTeam(told(founder)));
+        // Help asked again (« Urgence ») is a danger again, whatever was answered before.
+        said(danger, passenger, "client", "contest", 5);
+        clock.advance(60);
+        notices.run(now());
+        assertEquals(Map.of("DANGER", 2, "REPORT", 1), withoutTeam(told(founder)));
+    }
+    private void said(UUID incident, UUID author, String role, String kind, int position) {
+        UUID id = UUID.randomUUID();
+        boolean decision = kind.equals("decision");
+        jdbc.update("INSERT INTO incident_message (gate_hash,id,incident_id,author_account_id,author_role,kind,decision,reason_code,key_id,text_cipher,request_mac,payload_mac,created_at,position) "
+                + "VALUES (?,?,?,?,?,?,?,?,'cle-locale',?,?,?,?,?)", gate, id.toString(), incident.toString(), author.toString(), role, kind, decision ? "no_action" : null,
+                decision ? "NOTHING_FOUND" : null, decision ? null : new byte[40], mac(id), "e".repeat(64), at(), position);
+    }
+
     /** « de 7 h à 21 h », « regroupé en une seule le matin », and not one each time something arrives. */
     @Test void ordinaryWorkIsSilentGroupedAndNeverAtNight() {
         Staff founder = staff(signUp(FOUNDER));

@@ -186,6 +186,41 @@ class EmergencyAlertMySqlVerificationTest {
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM staff_notice WHERE gate_hash=? AND kind='DANGER'", Integer.class, gate));
     }
 
+    /**
+     * Third review of 31 December 2026: « Urgence », an answer, a reply (open again, ordinary work), then « Urgence » once
+     * more. The alert was found open, so nothing was written and nobody was told of the new danger.
+     */
+    @Test void urgencyPressedAgainAfterAReplyRingsLikeTheFirstTime() {
+        Staff assistance = assistance();
+        Person marie = signUp(MARIE), paul = signUp(PAUL);
+        UUID ride = ride(marie.account, paul.account, "confirmed", null);
+        UUID alert = alerts.alert(marie.token, client, UUID.randomUUID(), "ride", ride, "117", null).alertId();
+        notices.run(now());
+        for (int round = 1; round <= 2; round++) {
+            clock.advance(60);
+            long version = incidents.queue(assistance.person.token, client, assistance.adminToken).getFirst().version();
+            incidents.decide(assistance.person.token, client, assistance.adminToken, UUID.randomUUID(), alert, version, "no_action", "CLIENT_JOINTE", null);
+            clock.advance(60);
+            notices.run(now());
+            incidents.message(marie.token, client, UUID.randomUUID(), alert, "reply", "Merci, ça va mieux.");
+            clock.advance(60);
+            notices.run(now());
+            assertEquals(round, dangers(), "a reply is ordinary work");
+            clock.advance(5);
+            alerts.alert(marie.token, client, UUID.randomUUID(), "ride", ride, "113", null);
+            var opened = incidents.queue(assistance.person.token, client, assistance.adminToken).getFirst();
+            assertEquals("open", opened.state());
+            assertEquals("contest", opened.messages().getLast().kind(), "the new danger is written");
+            notices.run(now());
+            assertEquals(round + 1, dangers(), "and it rings again");
+            // Pressed once more meanwhile: the same danger, told once.
+            alerts.alert(marie.token, client, UUID.randomUUID(), "ride", ride, "113", null);
+            notices.run(now());
+            assertEquals(round + 1, dangers());
+        }
+    }
+    private int dangers() { return jdbc.queryForObject("SELECT COUNT(*) FROM staff_notice WHERE gate_hash=? AND kind='DANGER'", Integer.class, gate); }
+
     @Test void onlyAPaidTripAndUntilADayAfterItsEnd() {
         Person marie = signUp(MARIE), paul = signUp(PAUL);
         for (String state : List.of("awaiting_payment", "expired")) {

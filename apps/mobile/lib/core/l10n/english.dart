@@ -1495,14 +1495,19 @@ const english = <String, String>{
   'Prénom ou surnom': 'First name or nickname',
   'Ce surnom n’est pas accepté : pas de gros mots, de numéro, d’e-mail ni de lien.': 'This nickname is not accepted: no swear words, phone number, e-mail or link.',
   'Trop de changements aujourd’hui. Réessaie demain.': 'Too many changes today. Try again tomorrow.',
-  'Seule l’assistance Ouimoon lit ce que tu écris. L’autre personne voit seulement le sujet de ton signalement.':
-      'Only Ouimoon support reads what you write. The other person only sees the subject of your report.',
+  'Seule l’assistance Ouimoon lit ce que tu écris. L’autre personne voit le sujet de ton signalement et les réponses de l’assistance, jamais tes mots.':
+      'Only Ouimoon support reads what you write. The other person sees the subject of your report and support’s replies, never your words.',
   'Le client a écrit à l’assistance.':
       'The passenger wrote to support.',
   'Le chauffeur a écrit à l’assistance.':
       'The driver wrote to support.',
   'Le client conteste la décision.':
       'The passenger disputes the decision.',
+  'Objet oublié : réponds à l’assistance': 'Item left behind: reply to support',
+  'Objet trouvé : réponds à l’assistance': 'Item found: reply to support',
+  'L’assistance t’a répondu': 'Support has replied to you',
+  'L’assistance a pris une décision': 'Support has made a decision',
+  'Signalé le {moment}': 'Reported on {moment}',
   'Le chauffeur conteste la décision.':
       'The driver disputes the decision.',
   'En danger maintenant ? Appelle la police ({policeNumber}), la gendarmerie ({gendarmerieNumber}) ou les pompiers ({fireBrigadeNumber}).':

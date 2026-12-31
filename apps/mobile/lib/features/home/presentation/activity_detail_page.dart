@@ -17,6 +17,8 @@ String activityMoment(DateTime at) {
   return momentText(at);
 }
 
+String reportedOn(DateTime at) => tr('Signalé le {moment}', {'moment': activityMoment(at)});
+
 /// « Yaoundé – Douala », or « Voyage entre villes » when the server did not name the places.
 String voyageTitle(ReservationView t) =>
     t.fromPlace == null || t.toPlace == null ? tr('Voyage entre villes') : '${t.fromPlace} – ${t.toPlace}';
@@ -24,7 +26,7 @@ String voyageTitle(ReservationView t) =>
 /// One past ride or trip of Activité, as its detail shows it.
 class ActivityItem {
   const ActivityItem({required this.kind, required this.reservationId, required this.title, required this.at,
-      required this.priceXaf, required this.outcome, this.disputeUntil, this.reportFrom, this.driven = false, this.travelled = true, this.note});
+      this.priceXaf, this.outcome = '', this.disputeUntil, this.reportFrom, this.driven = false, this.travelled = true, this.note});
 
   /// A city ride of the client. Its payment is contested until the deadline the server froze at its end (founder,
   /// 6 December 2026: 1 to 4 hours). A server that does not send that deadline yet keeps the old rule, 48 hours after the
@@ -50,11 +52,15 @@ class ActivityItem {
       disputeUntil: {'boarded', 'no_show'}.contains(t.state) ? t.boardingAt.add(disputeWindow) : null,
       reportFrom: t.paid ? t.boardingAt : null, travelled: t.state != 'no_show' && !t.state.startsWith('cancelled'));
 
+  /// A trip that left the list: all that is known is its report (31 December 2026).
+  factory ActivityItem.followUp(IncidentView i) => ActivityItem(kind: i.reservationKind ?? 'voyage', reservationId: i.reservationId,
+      title: incidentCategories[i.category]!, at: i.messages.first.at, driven: i.viewerRole == 'driver');
+
   /// 'ride' or 'voyage'.
   final String kind, reservationId, title, outcome;
   final DateTime at;
-  /// What the client pays, or the driver's share when [driven].
-  final int priceXaf;
+  /// What the client pays, or the driver's share when [driven]; null when only the report is known.
+  final int? priceXaf;
   final bool driven;
   /// Nobody on board: nothing can have been left in the car.
   final bool travelled;
@@ -139,6 +145,7 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
           for (final i in all)
             if (i.reservationId == item.reservationId && (i.reservationKind == null || i.reservationKind == item.kind)) i,
         ]);
+        await markAnswersRead(_followUp!);
       }
     } on PhotoProblem {
       // The follow-up only completes the page; Voyages > Incidents keeps every incident.
@@ -248,10 +255,12 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
         Text(item.title, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
-        Text(activityMoment(item.at), style: muted),
+        Text(item.priceXaf == null ? reportedOn(item.at) : activityMoment(item.at), style: muted),
         const SizedBox(height: 12),
-        _row(item.driven ? tr('Ta part') : tr('Prix'), francs(item.priceXaf)),
-        _row(tr('État'), item.outcome),
+        if (item.priceXaf case final price?) ...[
+          _row(item.driven ? tr('Ta part') : tr('Prix'), francs(price)),
+          _row(tr('État'), item.outcome),
+        ],
         if (item.note case final note?) Padding(padding: const EdgeInsets.only(top: 6), child: Text(note, style: muted)),
         const SizedBox(height: 16),
         if (_asked && canDispute) ...[

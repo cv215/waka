@@ -171,7 +171,7 @@ public final class RideChatService {
             jdbc.update("INSERT INTO ride_message (gate_hash,id,reservation_id,sender_role,kind,key_id,text_cipher,request_mac,payload_mac,"
                     + "created_at,erase_after) VALUES (?,?,?,?,'text',?,?,?,?,?,?)",
                     gate, messageId.toString(), id, ride.role(actor), crypto.keyId(), cipher, request, payload, sql(now), sql(now.plus(KEPT)));
-            signals.rideOnceKept(jdbc, gate, id);
+            wake(ride, id, actor);
             return new Outcome<>(new MessageView(messageId, ride.role(actor), "text", clean, now, true, false), null);
         }));
         tell(tell.get());
@@ -223,7 +223,7 @@ public final class RideChatService {
                 jdbc.update("INSERT INTO ride_message (gate_hash,id,reservation_id,sender_role,kind,key_id,photo_file_id,request_mac,payload_mac,"
                         + "created_at,erase_after) VALUES (?,?,?,?,'photo',?,?,?,?,?,?)",
                         gate, messageId.toString(), id, ride.role(actor), store.keyId(), fileId.toString(), request, payload, sql(now), sql(now.plus(KEPT)));
-                signals.rideOnceKept(jdbc, gate, id);
+                wake(ride, id, actor);
                 return new Outcome<>(new MessageView(messageId, ride.role(actor), "photo", null, now, true, false), null);
             }));
             kept = !sent.idempotentReplay();
@@ -258,7 +258,7 @@ public final class RideChatService {
             if (!now.equals(rings.next(now, ride.endedAt.plus(AFTER_RIDE)))) return new Outcome<RingView>(null, FileException.Code.TOO_MANY_ATTEMPTS);
             jdbc.update("INSERT INTO ride_ring (gate_hash,id,reservation_id,request_mac,created_at,erase_after) VALUES (?,?,?,?,?,?)",
                     gate, UUID.randomUUID().toString(), id, request, sql(now), sql(now.plus(KEPT)));
-            signals.rideOnceKept(jdbc, gate, id);
+            wake(ride, id, actor);
             var told = alerts;
             UUID driver = UUID.fromString(ride.driver);
             if (told != null && !ride.hushed("client")) tell.set(() -> told.clientRings(driver));
@@ -300,6 +300,12 @@ public final class RideChatService {
             }
             return new Outcome<List<AfterRide>>(List.copyOf(all), null);
         }));
+    }
+
+    /** Both screens have something new to read; only the sender's, once out of the car, when the other one asked for help. */
+    private void wake(Ride ride, String id, String actor) {
+        if (!OPEN_STATES.contains(ride.state) && ride.hushed(ride.role(actor))) signals.changedOnceKept(UUID.fromString(actor), ScreenSignals.Part.RIDES);
+        else signals.rideOnceKept(jdbc, gate, id);
     }
 
     private Rings rings(String rideId) {
@@ -364,9 +370,11 @@ public final class RideChatService {
     /**
      * How many messages the other party sent on the ride {@code r} being read: the screens show that something new arrived.
      * Read with the ride itself; its only value is the viewer's account, the client's or the driver's.
+     * None once out of the car for whoever reported a danger: they no longer read them.
      */
     public static final String FROM_OTHER = "(SELECT COUNT(*) FROM ride_message m WHERE m.gate_hash=r.gate_hash AND m.reservation_id=r.id "
-            + "AND m.sender_role<>IF(r.client_account_id=?,'client','driver'))";
+            + "AND m.sender_role<>IF(r.client_account_id=?,'client','driver') AND (r.state IN ('confirmed','driver_arrived','boarded') OR NOT EXISTS (SELECT 1 FROM incident i "
+            + "WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id AND i.category='safety' AND i.reporter_role<>m.sender_role)))";
 
     // ---- For RideChatReview (ASSISTANCE, inside its own administrative transaction) ----
 

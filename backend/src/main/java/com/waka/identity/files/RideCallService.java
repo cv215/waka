@@ -69,14 +69,18 @@ public final class RideCallService {
             return CALL_STATES.contains(state)
                     || "finished".equals(state) && endedAt != null && now.isBefore(endedAt.plus(RideChatService.AFTER_RIDE));
         }
-        /** As the messages ({@link RideChatService}): gone from the two phones once the thirty minutes are over. */
-        boolean readable(Instant now) {
-            return RideChatService.OPEN_STATES.contains(state) || endedAt != null && now.isBefore(endedAt.plus(RideChatService.AFTER_RIDE));
+        /** As the messages ({@link RideChatService}): gone once the thirty minutes are over, and at once for whoever reported a danger. */
+        boolean readable(Instant now, String role) {
+            return RideChatService.OPEN_STATES.contains(state) || endedAt != null && now.isBefore(endedAt.plus(RideChatService.AFTER_RIDE))
+                    && (danger == null || !danger.contains(role));
         }
         /** The other one reported a danger: this person, in the same car or just out of it, must not learn it from a refusal. */
         boolean hushed(String role, Instant now) { return danger != null && !danger.contains(role) && callable(now); }
         /** A call begun in time may finish; not after a danger, nor on a ride that was cancelled. */
-        boolean goesOn() { return danger == null && (CALL_STATES.contains(state) || "finished".equals(state)); }
+        boolean goesOn() { return danger == null && begun(); }
+        /** The same, for a call that rings already: past the thirty minutes too, it rings to its end. */
+        boolean hushedMeanwhile(String role) { return danger != null && !danger.contains(role) && begun(); }
+        private boolean begun() { return CALL_STATES.contains(state) || "finished".equals(state); }
     }
     private static final String RIDE = "SELECT r.client_account_id,r.driver_account_id,r.state,r.ended_at,(SELECT GROUP_CONCAT(DISTINCT i.reporter_role) FROM incident i "
             + "WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id AND (i.emergency=1 OR i.category='safety')) FROM ride_reservation r WHERE r.gate_hash=? AND r.id=?";
@@ -283,7 +287,7 @@ public final class RideCallService {
             String actor = session.accountId().toString();
             Ride ride = ride(rideId.toString(), actor);
             if (ride == null) return new Outcome<List<PastCall>>(null, CallException.Code.NOT_FOUND);
-            if (!ride.readable(now())) return new Outcome<List<PastCall>>(List.of(), null);
+            if (!ride.readable(now(), ride.role(actor))) return new Outcome<List<PastCall>>(List.of(), null);
             return new Outcome<>(kept(rideId.toString()).stream().filter(k -> !k.unheard() || k.call().by().equals(ride.role(actor))).map(Kept::call).toList(), null);
         }));
     }
@@ -295,7 +299,7 @@ public final class RideCallService {
     }
     private record Kept(PastCall call, boolean unheard) { }
     private List<Kept> kept(String rideId) {
-        return jdbc.query("SELECT c.created_at,c.caller_role,c.outcome,c.answered_at,c.ended_at,c.outcome IN ('missed','cancelled') AND EXISTS (SELECT 1 FROM incident i "
+        return jdbc.query("SELECT c.created_at,c.caller_role,c.outcome,c.answered_at,c.ended_at,c.outcome IN ('missed','cancelled','lost') AND c.answered_at IS NULL AND EXISTS (SELECT 1 FROM incident i "
                 + "WHERE i.gate_hash=c.gate_hash AND i.ride_reservation_id=c.reservation_id AND i.reporter_role<>c.caller_role AND (i.emergency=1 OR i.category='safety') "
                 + "AND i.created_at<c.ended_at) FROM ride_call c WHERE c.gate_hash=? AND c.reservation_id=? AND c.ended_at IS NOT NULL ORDER BY c.created_at,c.id",
                 (rs, n) -> {
@@ -346,7 +350,7 @@ public final class RideCallService {
             if (!ride.isEmpty() && ride.getFirst().goesOn()) continue;
             synchronized (calls) {
                 if (live.over() || live.hushed) continue;
-                if ("ringing".equals(live.state) && !ride.isEmpty() && ride.getFirst().hushed(live.callerRole, now())) {
+                if ("ringing".equals(live.state) && !ride.isEmpty() && ride.getFirst().hushedMeanwhile(live.callerRole)) {
                     live.hushed = true;
                     busy.remove(live.callee, live);
                     hushed.add(live);

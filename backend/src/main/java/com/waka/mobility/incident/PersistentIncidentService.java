@@ -56,8 +56,13 @@ public final class PersistentIncidentService {
      * assistance only; the other party of the reservation never sees it, its messages or its decision.
      */
     public static final Set<String> CONFIDENTIAL = Set.of("cash_request", "safety");
-    /** SQL: the incident is the caller's own, or of a category the other party may see. Binds the caller once. */
-    private static final String VISIBLE = " AND (reporter_account_id=? OR category NOT IN ('cash_request','safety'))";
+    /**
+     * SQL: the incident is the caller's own, or of a category the other party may see, and not something lost or found by the
+     * very person the caller reported for a danger on that trip ({@link #hidden}). Binds the caller twice.
+     */
+    private static final String VISIBLE = " AND (reporter_account_id=? OR category NOT IN ('cash_request','safety') AND NOT (category='lost_item' AND EXISTS ("
+            + "SELECT 1 FROM incident d WHERE d.gate_hash=incident.gate_hash AND d.reporter_account_id=? AND d.category='safety' "
+            + "AND (d.ride_reservation_id=incident.ride_reservation_id OR d.voyage_reservation_id=incident.voyage_reservation_id))))";
     public static final Set<String> DECISIONS = Set.of("no_action", "refund_review", "driver_warning", "account_review");
     public static final Set<String> RESERVATION_KINDS = Set.of("voyage", "ride");
     public static final Set<String> FAULTS = Set.of("driver", "none");
@@ -117,6 +122,8 @@ public final class PersistentIncidentService {
      * 6 December 2026, « Alertes, puis toi »): for a payment dispute, 24 hours after its creation, when it must be decided;
      * null for any other kind. Always written. {@code decisionFinal} (review 8, M-1): true once the incident is closed by
      * a final decision (its state is then decided); absent otherwise, so the answers read before stay the same.
+     * {@code unseenByOther}: for ASSISTANCE only, true when the other party neither reads this report nor hears of it, because
+     * they reported a danger on that trip; absent otherwise.
      */
     public record IncidentView(UUID incidentId, UUID reservationId, String category, String state, long version,
             String viewerRole, Instant createdAt, List<Message> messages, boolean idempotentReplay, String reservationKind,
@@ -124,7 +131,8 @@ public final class PersistentIncidentService {
             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean existing,
             @JsonInclude(JsonInclude.Include.NON_NULL) Long paidXaf,
             @JsonInclude(JsonInclude.Include.NON_NULL) Long alreadyRefundedXaf,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean decisionFinal) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean decisionFinal,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean unseenByOther) {
         @Override public String toString() { return "IncidentView[REDACTED]"; }
     }
     /**
@@ -195,8 +203,8 @@ public final class PersistentIncidentService {
     }
 
     /**
-     * A23: one incident per reservation, reporter and class (a payment dispute, or a problem report of any other
-     * category, since 6 December 2026); a new report of that class with another key finds the existing one
+     * A23: one incident per reservation, reporter and class (a payment dispute, a danger, something lost, or a problem of
+     * any other category: V52, V128); a new report of that class with another key finds the existing one
      * ({@code existing}). {@code acknowledged}: required (true) for a payment dispute, ignored otherwise. A payment dispute
      * is refused once a payment dispute of the reservation is closed by a final decision (PAYMENT_DECISION_FINAL, founder,
      * 6 December 2026), whoever asks; the reporter's own dispute is still found.
@@ -248,7 +256,8 @@ public final class PersistentIncidentService {
                     actor, role, reservation.client, reservation.driver, category, request, payload, sql(now), sql(now));
             addMessage(id, actor, role, "report", null, null, body, request, payload, null, now);
             boolean toDriver = "client".equals(role);
-            if ("lost_item".equals(category)) lost.set(() -> answers.lostItem(UUID.fromString(toDriver ? reservation.driver : reservation.client), toDriver));
+            String other = toDriver ? reservation.driver : reservation.client;
+            if ("lost_item".equals(category) && !toldDanger(reservationKind, reservation.id, other)) lost.set(() -> answers.lostItem(UUID.fromString(other), toDriver));
             return new Out<>(partyView(row(id), actor, false, false), null);
         }));
         // Founder, 31 December 2026: the two no longer reach each other, so the report itself reaches the other one, at once.
@@ -330,13 +339,15 @@ public final class PersistentIncidentService {
             + "WHERE m.gate_hash=i.gate_hash AND m.incident_id=i.id AND m.kind='decision'))";
 
     /**
-     * The same person asks for help again. Still open: the version moves, so an agent about to decide reads it again. Already
-     * answered, even for good: a new danger is not closed by an old answer, the alert is open again and rings again. False,
-     * and nothing written, once {@link #MAX_DECISIONS} answers were given.
+     * The same person asks for help again. Still waiting for its answer: the version moves, so an agent about to decide reads it
+     * again. Already answered, even for good, or open again by a mere reply since: a new danger is not closed by an old answer,
+     * the alert is open and rings again. False, and nothing written, once {@link #MAX_DECISIONS} answers were given.
      */
     boolean alertAgainLocked(UUID incidentId, String actor, String body, Instant now) {
         Row incident = lockedRow(incidentId);
-        if ("open".equals(incident.state)) {
+        String last = jdbc.queryForObject("SELECT kind FROM incident_message WHERE gate_hash=? AND incident_id=? AND kind<>'reply' "
+                + "ORDER BY position DESC,created_at DESC,id LIMIT 1", String.class, gate, incident.id);
+        if ("open".equals(incident.state) && !"decision".equals(last)) {
             jdbc.update("UPDATE incident SET version=version+1,updated_at=? WHERE gate_hash=? AND id=?", sql(now), gate, incident.id);
             return true;
         }
@@ -347,9 +358,13 @@ public final class PersistentIncidentService {
         addMessage(incident.id, actor, actor.equals(incident.client) ? "client" : "driver", "contest", null, null, body, again, again, null, now);
         jdbc.update("UPDATE incident SET state='open',decision_final=0,version=version+1,updated_at=? WHERE gate_hash=? AND id=?", sql(now), gate, incident.id);
         // The team was told of the first one: its line ends here, so that the next round rings again even within the same minute.
-        jdbc.update("UPDATE staff_notice SET open_marker=NULL,ended_at=GREATEST(created_at,?) WHERE gate_hash=? AND kind='DANGER' AND subject_ref=? "
-                + "AND open_marker=1", sql(now), gate, incident.id);
+        endNotice("DANGER", incident.id, now);
         return true;
+    }
+    /** What the team was told of this incident is over: what follows is told anew at the next round. */
+    private void endNotice(String kind, String incident, Instant now) {
+        jdbc.update("UPDATE staff_notice SET open_marker=NULL,ended_at=GREATEST(created_at,?) WHERE gate_hash=? AND kind=? AND subject_ref=? AND open_marker=1",
+                sql(now), gate, kind, incident);
     }
 
     /** The caller's incidents as client or driver, newest first. */
@@ -357,7 +372,7 @@ public final class PersistentIncidentService {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             return new Out<>(jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?)" + VISIBLE
-                    + " ORDER BY updated_at DESC,id LIMIT 50", (rs, n) -> rs.getString(1), gate, actor, actor, actor).stream().map(id -> partyView(row(id), actor, false, false)).toList(), null);
+                    + " ORDER BY updated_at DESC,id LIMIT 50", (rs, n) -> rs.getString(1), gate, actor, actor, actor, actor).stream().map(id -> partyView(row(id), actor, false, false)).toList(), null);
         }));
     }
 
@@ -368,6 +383,10 @@ public final class PersistentIncidentService {
      * a decision each time, so it is already bounded, and a party must always be able to contest a decision that is not
      * final. Review 8, M-1: once an incident is closed by a final decision, a reply or a contest is refused
      * (DECISION_FINAL); the party may write to the support by e-mail.
+     *
+     * <p>Founder, 31 December 2026: the assistance is the only way left between the two, so a reply written after its answer
+     * brings the incident back to it (open), and a reply that follows somebody else's words tells the team again. A payment
+     * dispute stays as it is: its state holds money, and only a contest asks for another decision.
      */
     public IncidentView message(char[] token, String client, UUID key, UUID incidentId, String kind, String text) {
         String body = text(text);
@@ -398,9 +417,12 @@ public final class PersistentIncidentService {
             // Review 7, H1 and review 8, L-1: a reply within its author's share of the text; a contest is never refused.
             if (!"contest".equals(kind) && overBudget(incident.id, role, body)) return new Out<IncidentView>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
             Instant now = micros(session.serverTime());
+            boolean payment = "payment".equals(incident.category);
+            if (!payment && !actor.equals(jdbc.queryForObject("SELECT author_account_id FROM incident_message WHERE gate_hash=? AND incident_id=? "
+                    + "ORDER BY position DESC,created_at DESC,id LIMIT 1", String.class, gate, incident.id))) endNotice("REPORT", incident.id, now);
             addMessage(incident.id, actor, role, kind, null, null, body, request, payload, null, now);
             jdbc.update("UPDATE incident SET state=?,version=version+1,updated_at=? WHERE gate_hash=? AND id=?",
-                    "contest".equals(kind) ? "contested" : incident.state, sql(now), gate, incident.id);
+                    "contest".equals(kind) ? "contested" : payment ? incident.state : "contested".equals(incident.state) ? "contested" : "open", sql(now), gate, incident.id);
             return new Out<>(partyView(row(incident.id), actor, false, false), null);
         }));
     }
@@ -459,6 +481,7 @@ public final class PersistentIncidentService {
         }
         if (SUPERSEDED.equals(reasonCode)) throw new IncidentException(IncidentException.Code.REASON_RESERVED);
         var kept = new java.util.concurrent.atomic.AtomicReference<Row>();
+        var alone = new java.util.concurrent.atomic.AtomicBoolean();
         IncidentView view = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
             String agent = context.accountId().toString();
             String request = crypto.requestMac(agent, "incident-decision-v1", key.toString());
@@ -546,15 +569,14 @@ public final class PersistentIncidentService {
                 if ("payment".equals(incident.category)) closeOtherPayments(incident, agent, reasonCode, adminSession, now);
             }
             kept.set(incident);
+            alone.set(hidden(incident, other(incident)));
             return new Out<>(adminView(row(incident.id), false), null);
         }, code -> new Out<IncidentView>(null, refused(code))));
         // K86: outside the transaction, and never for the same decision sent again.
         Row decided = kept.get();
         if (decided != null) {
             tell(() -> answers.reportAnswered(UUID.fromString(decided.reporter)));
-            if (!CONFIDENTIAL.contains(decided.category)) {
-                tell(() -> answers.reportDecided(UUID.fromString(decided.reporter.equals(decided.client) ? decided.driver : decided.client)));
-            }
+            if (!alone.get()) tell(() -> answers.reportDecided(UUID.fromString(other(decided))));
         }
         return view;
     }
@@ -923,22 +945,32 @@ public final class PersistentIncidentService {
         var ids = jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, id.toString());
         return ids.isEmpty() ? null : row(ids.getFirst());
     }
-    /** True when the caller is the other party of a confidential report (founder, 12 December 2026). */
-    private static boolean hidden(Row r, String actor) {
-        return CONFIDENTIAL.contains(r.category) && !actor.equals(r.reporter);
+    /**
+     * True when the caller is the other party of a confidential report (founder, 12 December 2026), or reported the author for
+     * a danger on that trip: « Objet trouvé ? » would be one more way to reach the person who asked for help (31 December 2026).
+     * A complaint about them stays readable: they must be able to answer it.
+     */
+    private boolean hidden(Row r, String actor) {
+        return !actor.equals(r.reporter) && (CONFIDENTIAL.contains(r.category) || "lost_item".equals(r.category) && toldDanger(r.kind, r.reservation, actor));
     }
+    private boolean toldDanger(String kind, String reservation, String account) {
+        Integer dangers = jdbc.queryForObject("SELECT COUNT(*) FROM incident WHERE gate_hash=? AND " + column(kind) + "=? AND reporter_account_id=? AND category='safety'",
+                Integer.class, gate, reservation, account);
+        return dangers != null && dangers > 0;
+    }
+    private static String other(Row r) { return r.reporter.equals(r.client) ? r.driver : r.client; }
     /** A party sees roles only (client, driver, assistance, finance), never account identifiers, and the messages meant for them. */
     private IncidentView partyView(Row r, String viewer, boolean replay, boolean existing) {
         String role = viewer.equals(r.client) ? "client" : "driver";
         return new IncidentView(UUID.fromString(r.id), UUID.fromString(r.reservation), r.category, r.state, r.version, role,
-                r.createdAt, messages(r, role), replay, r.kind, decisionDue(r), existing, null, null, finalFlag(r));
+                r.createdAt, messages(r, role), replay, r.kind, decisionDue(r), existing, null, null, finalFlag(r), null);
     }
     /** ASSISTANCE reads every message, and what the client paid and got back, which bound a refund. */
     private IncidentView adminView(Row r, boolean replay) {
         Amounts amounts = amounts(reservation(r.kind, r.reservation, false));
         return new IncidentView(UUID.fromString(r.id), UUID.fromString(r.reservation), r.category, r.state, r.version, "assistance",
                 r.createdAt, messages(r, null), replay, r.kind, decisionDue(r), null, amounts.paidXaf, Math.min(amounts.refundedXaf, amounts.paidXaf),
-                finalFlag(r));
+                finalFlag(r), "lost_item".equals(r.category) && hidden(r, other(r)) ? Boolean.TRUE : null);
     }
     /** Review 8, M-1: written only when true. */
     private static Boolean finalFlag(Row r) { return r.decisionFinal ? Boolean.TRUE : null; }
@@ -1063,7 +1095,9 @@ public final class PersistentIncidentService {
                 sql(now), "INCIDENT_CLOSED_FINAL", agent, "ASSISTANCE", "incident", incident, reasonCode, outcome, adminSession);
     }
     /** The class of an incident, one per reservation and reporter (V52): a payment dispute, or any other problem. */
-    static String reportClass(String category) { return "payment".equals(category) ? "payment" : "other"; }
+    static String reportClass(String category) {
+        return switch (category) { case "payment" -> "payment"; case "safety" -> "danger"; case "lost_item" -> "lost"; default -> "other"; };
+    }
     private void audit(Instant now, String event, String agent, String scope, String refund, String reason, String outcome, String adminSession) {
         jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
                 sql(now), event, agent, scope, "refund_request", refund, reason, outcome, adminSession);

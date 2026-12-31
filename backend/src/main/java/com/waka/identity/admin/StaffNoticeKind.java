@@ -24,7 +24,7 @@ import java.util.Set;
 enum StaffNoticeKind {
     DANGER(Subject.DANGER, AdminFunction.ASSISTANCE, "assistance", "Danger signalé", "dangers signalés",
             "SELECT id AS ref,updated_at AS since,client_account_id AS a,driver_account_id AS b FROM incident "
-                    + "WHERE gate_hash=? AND state='open' AND category='safety'"),
+                    + "WHERE gate_hash=? AND state='open' AND category='safety' AND NOT " + StaffNoticeKind.ANSWERED),
     WITHDRAWALS_STOPPED(Subject.WITHDRAWALS, AdminFunction.FINANCE, "finance", "Retraits d’argent arrêtés", "arrêts des retraits d’argent", null),
     DRIVER_FILE(Subject.FILES, AdminFunction.ADMISSION, "applications", "Nouveau dossier de chauffeur à examiner",
             "dossiers de chauffeur à examiner",
@@ -70,7 +70,7 @@ enum StaffNoticeKind {
     },
     REPORT(Subject.REPORTS, AdminFunction.ASSISTANCE, "assistance", "Nouveau signalement à traiter", "signalements à traiter",
             "SELECT id AS ref,updated_at AS since,client_account_id AS a,driver_account_id AS b FROM incident "
-                    + "WHERE gate_hash=? AND category<>'payment' AND (state='contested' OR state='open' AND category<>'safety')"),
+                    + "WHERE gate_hash=? AND category<>'payment' AND (state='contested' OR state='open' AND (category<>'safety' OR " + StaffNoticeKind.ANSWERED + "))"),
     PAYMENT_DISPUTE(Subject.DISPUTES, AdminFunction.ASSISTANCE, "assistance", "Litige de paiement à traiter", "litiges de paiement à traiter",
             "SELECT id AS ref,updated_at AS since,client_account_id AS a,driver_account_id AS b FROM incident "
                     + "WHERE gate_hash=? AND category='payment' AND state IN ('open','contested')"),
@@ -235,6 +235,13 @@ enum StaffNoticeKind {
     /** The page of the administration that handles it, under the name the administration gives it. */
     final String section;
     final String one, many, waiting;
+
+    /**
+     * SQL, of a line of {@code incident}: the assistance answered, and only a reply came since (31 December 2026). Open again, it
+     * is ordinary work: « Urgence » pressed again is written as a contest, and is a danger as the first time.
+     */
+    static final String ANSWERED = "COALESCE((SELECT m.kind FROM incident_message m WHERE m.gate_hash=incident.gate_hash AND m.incident_id=incident.id "
+            + "AND m.kind<>'reply' ORDER BY m.position DESC,m.created_at DESC,m.id LIMIT 1),'report')='decision'";
 
     StaffNoticeKind(Subject subject, AdminFunction function, String section, String one, String many, String waiting) {
         this.subject = subject;

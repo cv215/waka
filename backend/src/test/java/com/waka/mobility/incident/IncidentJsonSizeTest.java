@@ -152,7 +152,8 @@ class IncidentJsonSizeTest {
         boolean assistance = audience == null;
         return new PersistentIncidentService.IncidentView(ID, ID, "payment", closed ? "decided" : "contested", Long.MAX_VALUE, role, AT,
                 List.copyOf(messages), false, "voyage", AT.plus(Duration.ofHours(24)), assistance ? null : false,
-                assistance ? Long.MAX_VALUE : null, assistance ? Long.MAX_VALUE : null, closed ? Boolean.TRUE : null);
+                assistance ? Long.MAX_VALUE : null, assistance ? Long.MAX_VALUE : null, closed ? Boolean.TRUE : null,
+                null /* « lost_item » only: the smaller ones */);
     }
 
     private static int size(MockMvc mvc, MockHttpServletRequestBuilder request, int expected) throws Exception {

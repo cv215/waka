@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'language_choice.dart';
 import 'waka_theme.dart';
 
-/// How it went: [told] is only information.
-enum Outcome { good, waiting, bad, told }
+/// How it went: [told] is only information; [toRead] waits for this person.
+enum Outcome { good, waiting, bad, told, toRead }
 
 /// Review of 28 December 2026: « Paiement confirmé » and « Paiement refusé » looked alike. A sign says it before the words
 /// are read, by its shape first and by its colour.
@@ -26,6 +26,7 @@ class OutcomeLine extends StatelessWidget {
       Outcome.waiting => (Icons.hourglass_top_rounded, scheme.onSurface),
       Outcome.bad => (Icons.cancel, scheme.error),
       Outcome.told => (Icons.info_outline, scheme.onSurfaceVariant),
+      Outcome.toRead => (Icons.mark_chat_unread_outlined, scheme.primary),
     };
     final height = MediaQuery.textScalerOf(context).scale(line);
     return Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

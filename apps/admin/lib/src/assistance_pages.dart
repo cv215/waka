@@ -541,6 +541,8 @@ class _AssistancePageState extends State<AssistancePage> {
               child: Text(m.$2 == 'decision' ? '${who(m.$1)} · décision : ${incidentDecisionLabels[m.$3]}${m.$4 == null ? '' : ' · ${m.$4}'}'
                   : '${who(m.$1)} : ${m.$4 ?? ''}', style: theme.textTheme.bodyMedium),
             ),
+          if (i.unseenByOther) const AdminNotice('L’autre personne a signalé un danger sur ce trajet : elle ne voit pas ce signalement et n’en est pas prévenue. '
+              'Pour la joindre, réponds dans le sien. Ne le dis pas à l’auteur de ce signalement.', icon: Icons.visibility_off_outlined),
           if (!i.decisionFinal || i.reservationKind == 'ride') const Divider(height: 1),
           if (i.state != 'decided') TextButton(style: _actionStyle(primary: true),
               onPressed: _busy ? null : () => _decide(i), child: _command(Icons.gavel_outlined, 'Décider')),
@@ -619,8 +621,13 @@ class _DecisionDialog extends StatefulWidget {
 class _DecisionDialogState extends State<_DecisionDialog> {
   // The audience depends on the report. The chosen decision may still change,
   // so none of these lines announces an outcome or asks for a reply in a closed thread.
-  bool get _confidential => const {'safety', 'cash_request'}.contains(widget.incident.category);
+  bool get _confidential => const {'safety', 'cash_request'}.contains(widget.incident.category) || widget.incident.unseenByOther;
   List<ReplyOption> get _phrases {
+    // Its author must not learn that a danger was reported: no sentence says who reads what.
+    if (widget.incident.unseenByOther) {
+      return const [ReplyOption('contact', 'Contacter l’assistance',
+          'Pour toute précision, écris à $supportMailbox en indiquant la date du trajet.')];
+    }
     if (_confidential) {
       return const [
         ReplyOption('visibility', 'Confidentialité',
@@ -637,7 +644,7 @@ class _DecisionDialogState extends State<_DecisionDialog> {
             'Pour vérifier le paiement, comparez le montant de la réservation avec celui du reçu.')
       else if (widget.incident.category == 'lost_item')
         const ReplyOption('return', 'Restituer un objet',
-            'Si l’objet est retrouvé, privilégiez un lieu public pour le rendre.')
+            'Si l’objet est retrouvé, l’assistance organise son retour : le transport est à la charge du client.')
       else if (widget.incident.category == 'vehicle')
         const ReplyOption('plate', 'Vérifier le véhicule',
             'Avant de monter, vérifiez que le véhicule correspond aux informations de la réservation.')

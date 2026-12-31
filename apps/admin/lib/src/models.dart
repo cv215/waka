@@ -755,8 +755,11 @@ const refundFaultLabels = {'driver': 'Le chauffeur', 'none': 'Personne (panne, e
 /// An incident as ASSISTANCE sees it (K30): roles and texts, never the parties' identities.
 class AdminIncident {
   const AdminIncident(this.incidentId, this.category, this.state, this.version, this.messages, this.createdAt,
-      {this.reservationKind = 'voyage', this.paidXaf, this.alreadyRefundedXaf, this.decisionDueAt, this.decisionFinal = false});
+      {this.reservationKind = 'voyage', this.paidXaf, this.alreadyRefundedXaf, this.decisionDueAt, this.decisionFinal = false, this.unseenByOther = false});
   final String incidentId, category, state;
+  /// Founder, 31 December 2026: the other person reported a danger on that trip, so they neither read this report nor hear
+  /// of it. The server writes it only when true.
+  final bool unseenByOther;
   /// Review 8, M-1 (founder, 6 December 2026): closed by a final decision, the agent's or the twentieth; no contest,
   /// reply or decision follows. The server writes it only when true, on a decided incident.
   final bool decisionFinal;
@@ -798,7 +801,8 @@ class AdminIncident {
     final m = exact(value, {'incidentId', 'reservationId', 'category', 'state', 'version', 'viewerRole', 'createdAt', 'messages',
       'idempotentReplay', if (has('reservationKind')) 'reservationKind', if (has('paidXaf')) 'paidXaf',
       if (has('alreadyRefundedXaf')) 'alreadyRefundedXaf', if (has('decisionDueAt')) 'decisionDueAt',
-      if (has('decisionFinal')) 'decisionFinal'});
+      if (has('decisionFinal')) 'decisionFinal', if (has('unseenByOther')) 'unseenByOther'});
+    if (has('unseenByOther') && m['unseenByOther'] != true) throw const ResponseShapeError();
     // Review 8, M-1: only ever true, and only on a decided incident.
     if (has('decisionFinal') && (m['decisionFinal'] != true || m['state'] != 'decided')) throw const ResponseShapeError();
     final messages = m['messages'], kind = has('reservationKind') ? m['reservationKind'] : 'voyage';
@@ -829,7 +833,7 @@ class AdminIncident {
           return (x['authorRole'] as String, x['kind'] as String, x['decision'] as String?, x['text'] as String?);
         })), createdAt,
         reservationKind: kind as String, paidXaf: paid as int?, alreadyRefundedXaf: refunded as int?, decisionDueAt: due,
-        decisionFinal: has('decisionFinal'));
+        decisionFinal: has('decisionFinal'), unseenByOther: has('unseenByOther'));
   }
   static List<AdminIncident> parseList(Object? value) {
     if (value is! List || value.length > 100) throw const ResponseShapeError();

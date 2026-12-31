@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:url_launcher_platform_interface/link.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
@@ -300,7 +302,7 @@ void main() {
     final view = await client.reportIncident(fixture.grant(), _context, randomLoginId(), _rideId, 'lost_item', _lostBag,
         reservationKind: 'ride');
     expect(view.existing, isTrue);
-    expect(reportSentText(view, 'lost_item'), reportCompletedText);
+    expect(reportSentText(view, 'vehicle'), reportCompletedText);
     expect(reportSentText(IncidentView.parse({..._incident('lost_item'), 'existing': true}), 'lost_item'), reportCompletedText,
         reason: 'the same type, yet completed: never a plain success');
     expect(reportSentText(IncidentView.parse(_incident('lost_item')), 'lost_item'), 'Signalement envoyé à l’assistance Ouimoon.');
@@ -717,8 +719,10 @@ void main() {
   });
 
   test('V52 : les mots suivent la classe de l’incident rendu, y compris d’un serveur plus ancien', () => _realHttp(() async {
-    expect(incidentClass('payment'), 'payment');
-    for (final category in incidentCategories.keys.where((c) => c != 'payment')) {
+    // V128 (31 December 2026): a lost item and a danger each keep their own place beside the other problems.
+    const apart = {'payment', 'lost_item', 'safety'};
+    expect({for (final c in apart) incidentClass(c)}, hasLength(3));
+    for (final category in incidentCategories.keys.where((c) => !apart.contains(c))) {
       expect(incidentClass(category), 'other', reason: category);
     }
     IncidentView view(String category, {bool? existing}) =>
@@ -779,6 +783,69 @@ void main() {
     expect(incidentLine(decision, category: 'payment'), 'Assistance Ouimoon – décision\u00a0: Sans suite · Prix conforme au trajet.');
     expect(incidentLine(decision, category: 'lost_item'), 'Assistance Ouimoon\u00a0: Prix conforme au trajet.');
     expect(incidentLine(decision), 'Assistance Ouimoon – décision\u00a0: Sans suite · Prix conforme au trajet.');
+  });
+
+  /// The review of 31 December 2026: the phone said « ouvre Activité », and fifteen rides looked alike.
+  testWidgets('Activité : un signe dit sur quelle course répondre, et disparaît une fois la réponse écrite', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({}); // the phone's own store, played here
+    Map<String, Object?> on(String ride, String category, List<(String, String, Duration)> lines, {String state = 'open', String viewer = 'client'}) => {
+      ..._incident(category, messages: [for (final (kind, role, ago) in lines) {..._message(kind, role, role == viewer ? 'Mes mots' : 'Réponse'),
+        'decision': kind == 'decision' ? 'no_action' : null, 'at': DateTime.now().toUtc().subtract(ago).toIso8601String()}]),
+      'incidentId': ride.replaceRange(0, 1, 'e'), 'reservationId': ride, 'state': state, 'viewerRole': viewer};
+    String ride(String letter) => '${letter}1111111-2222-4333-8444-555555555555';
+    const recent = Duration(hours: 1), old = Duration(days: 3);
+    final (login, server) = await _openActivity(tester, (s) {
+      s.past = [for (final (i, l) in 'abcdf9'.split('').indexed) _past(ride(l), 400 + i, 'finished', Duration(hours: i + 1))];
+      s.incidents.addAll([
+        on(ride('a'), 'lost_item', [('report', 'driver', recent)]),
+        on(ride('b'), 'lost_item', [('report', 'client', old), ('decision', 'assistance', recent)], state: 'decided'),
+        on(ride('c'), 'behaviour', [('report', 'client', old), ('decision', 'assistance', old)], state: 'decided'),
+        on(ride('d'), 'lost_item', [('report', 'client', recent)]),
+        on(ride('f'), 'behaviour', [('report', 'driver', recent)]),
+        on(ride('9'), 'behaviour', [('report', 'driver', recent), ('decision', 'assistance', recent)], state: 'decided'),
+      ]);
+    });
+    Finder on1(int price, String sign) => find.descendant(of: find.ancestor(of: find.textContaining('$price\u00a0F · Terminée'), matching: find.byType(ListTile)), matching: find.text(sign));
+    expect(on1(400, 'Objet trouvé\u00a0: réponds à l’assistance'), findsOneWidget);
+    expect(on1(401, 'L’assistance t’a répondu'), findsOneWidget);
+    expect(find.text('L’assistance t’a répondu'), findsOneWidget, reason: 'an old answer, or none, asks nothing');
+    expect(on1(405, 'L’assistance a pris une décision'), findsOneWidget, reason: 'nobody answers somebody who wrote nothing');
+    expect(find.textContaining('réponds à l’assistance'), findsOneWidget);
+    // Answered from the ride itself: back on the list, nothing is asked any more.
+    await _openLine(tester, '400\u00a0F · Terminée');
+    server.incidents[0] = on(ride('a'), 'lost_item', [('report', 'driver', recent), ('reply', 'client', Duration.zero)]);
+    await _back(tester);
+    expect(find.textContaining('réponds à l’assistance'), findsNothing);
+    // An answer that was read asks nothing any more; the next one does.
+    await _openLine(tester, '401\u00a0F · Terminée');
+    await _back(tester);
+    expect(find.text('L’assistance t’a répondu'), findsNothing);
+    server.incidents[1] = {...server.incidents[1], 'version': 9};
+    unawaited(tester.state<RefreshIndicatorState>(find.byType(RefreshIndicator)).show());
+    await settle(tester);
+    expect(find.text('L’assistance t’a répondu'), findsOneWidget);
+    await _close(tester, login);
+  });
+
+  /// The third review of 31 December 2026: something is reported for thirty days, and the list keeps twenty or thirty rides.
+  testWidgets('Activité : une réponse attendue sur une course sortie de la liste reste en haut, avec son suivi', (tester) async {
+    final (login, server) = await _openActivity(tester, (s) => s.incidents.add({..._incident('lost_item', messages: [
+      {..._message('report', 'driver', '[texte réservé à l’assistance]'), 'at': DateTime.now().toUtc().subtract(const Duration(hours: 1)).toIso8601String()}])}));
+    expect(find.textContaining('Signalé le '), findsOneWidget);
+    await _tapText(tester, 'Objet trouvé\u00a0: réponds à l’assistance');
+    expect(find.text('Prix'), findsNothing, reason: 'nothing is known of that ride any more');
+    expect(find.text('Signaler un problème'), findsNothing);
+    expect(find.text('Le chauffeur a écrit à l’assistance.'), findsOneWidget);
+    await _tapText(tester, 'Répondre');
+    await tester.enterText(find.byType(TextField), 'Oui, c’est mon sac.');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
+    await settle(tester);
+    expect(find.text('Réponse envoyée.'), findsOneWidget);
+    await _back(tester);
+    expect(find.textContaining('réponds à l’assistance'), findsNothing);
+    expect(server.incidents, hasLength(1));
+    await _close(tester, login);
   });
 
   testWidgets('Activité : au-delà de 20 messages sur un signalement, la limite est dite dans son suivi', (tester) async {

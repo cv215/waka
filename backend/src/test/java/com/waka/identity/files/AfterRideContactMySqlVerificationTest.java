@@ -323,6 +323,39 @@ class AfterRideContactMySqlVerificationTest {
         assertEquals(1, chat.messages(aminata.token, aminata.client, going).size());
     }
 
+    /** Second review of 31 December 2026: not even their number, nor a screen that wakes up for them. */
+    @Test void noCountOfMessagesReachesTheOneWhoReportedADangerNorAnybodyOnceItIsOver() {
+        var signals = new com.waka.notifications.ScreenSignals();
+        chat.useSignals(signals);
+        UUID ride = ride("boarded");
+        assertEquals(Set.of("aminata", "paul"), woken(signals, () -> send(aminata, ride, "Je suis là")));
+        report(paul, ride, "safety", 0);
+        assertEquals(Set.of("aminata", "paul"), woken(signals, () -> send(aminata, ride, "Où es-tu ?")));
+        assertEquals(2, rides.ride(paul.token, paul.client, ride).messagesFromOther(), "during the ride both still find each other");
+        end(ride);
+        assertEquals(Set.of("aminata"), woken(signals, () -> send(aminata, ride, "Tu es là ?")), "her own phones only");
+        assertEquals(Set.of("aminata"), woken(signals, () -> ring(aminata, ride)));
+        assertEquals(0, rides.ride(paul.token, paul.client, ride).messagesFromOther());
+        UUID quiet = ride("finished");
+        send(aminata, quiet, "J'ai oublié mon sac");
+        assertEquals(1, rides.ride(paul.token, paul.client, quiet).messagesFromOther());
+        clock.advance(Duration.ofMinutes(30));
+        assertEquals(0, rides.ride(paul.token, paul.client, quiet).messagesFromOther());
+    }
+    /** Whose screens this makes read again. */
+    private Set<String> woken(com.waka.notifications.ScreenSignals signals, Runnable action) {
+        var marks = new HashMap<String, String>();
+        var people = Map.of("aminata", aminata, "paul", paul);
+        people.forEach((name, who) -> signals.listen(who.account, null, news -> marks.put(name, news.next()), news -> { }));
+        action.run();
+        var woken = new HashSet<String>();
+        people.forEach((name, who) -> {
+            var line = signals.listen(who.account, marks.get(name), news -> { if (!news.parts().isEmpty()) woken.add(name); }, news -> { });
+            if (line != null) line.leave();
+        });
+        return woken;
+    }
+
     /** A phone that refuses a notification never undoes a message or a ring. */
     @Test void aNotificationThatFailsUndoesNothing() {
         UUID ride = ride("finished");

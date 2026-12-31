@@ -177,7 +177,7 @@ class IncidentRefundMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request",
+                for (String table : List.of("staff_notice", "driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request",
                         "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference",
                         "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment",
                         "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence",
@@ -870,8 +870,8 @@ class IncidentRefundMySqlVerificationTest {
         assertEquals(Boolean.FALSE, replay.existing());
         assertEquals(IncidentException.Code.IDEMPOTENCY_KEY_REUSED,
                 refusal(() -> incidents.report(aminata.token, aminata.client, key, "ride", ride, "delay", "J'ai oublié mon sac.", null)));
-        IncidentView again = report(aminata, "ride", ride, "delay", "Le chauffeur est arrivé avec vingt minutes de retard.", null);
-        assertEquals(first.incidentId(), again.incidentId(), "one incident per reservation and reporter");
+        IncidentView again = report(aminata, "ride", ride, "lost_item", "Mon sac est noir, avec une fermeture dorée.", null);
+        assertEquals(first.incidentId(), again.incidentId(), "one lost item per reservation and reporter");
         assertEquals(Boolean.TRUE, again.existing());
         assertTrue(again.idempotentReplay());
 
@@ -911,7 +911,7 @@ class IncidentRefundMySqlVerificationTest {
         IncidentView disputeAgain = report(aminata, "ride", ride, "payment", DISPUTE + " Je le redis.", true);
         assertEquals(dispute.incidentId(), disputeAgain.incidentId());
         assertEquals(Boolean.TRUE, disputeAgain.existing());
-        assertEquals(first.incidentId(), report(aminata, "ride", ride, "other", "Toujours ce sac oublié.", null).incidentId());
+        assertEquals(first.incidentId(), report(aminata, "ride", ride, "lost_item", "Toujours ce sac oublié.", null).incidentId());
         assertEquals(2, count("SELECT COUNT(*) FROM incident WHERE gate_hash=? AND ride_reservation_id='" + ride + "' AND reporter_role='client'"));
         var cancelledUnpaid = rides.pastRides(aminata.token, aminata.client).stream().filter(p -> p.state().equals("cancelled_by_client"))
                 .findFirst().orElseThrow();
@@ -1839,6 +1839,106 @@ class IncidentRefundMySqlVerificationTest {
         report(aminata, "ride", other, "safety", "Il conduisait trop vite.", null);
         report(jean, "ride", other, "behaviour", "Porte claquée.", null);
         assertEquals(List.of(), told, "a danger least of all");
+    }
+
+    /** Second review of 31 December 2026: a bag, a danger or another problem never hides one another, whatever came first. */
+    @Test void aLostItemADangerAndAnotherProblemEachReachTheAssistance() {
+        Login jean = driver(phone(11), "CE 643-AB");
+        Login aminata = login(phone(21));
+        fund(aminata, 30_000);
+        for (List<String> order : List.of(List.of("lost_item", "safety", "behaviour"), List.of("behaviour", "lost_item", "safety"), List.of("safety", "behaviour", "lost_item"))) {
+            UUID ride = finished(aminata, jean, Mode.VIP, 1);
+            Set<UUID> sent = new java.util.HashSet<>();
+            for (String category : order) {
+                IncidentView one = report(aminata, "ride", ride, category, "Voici ce qui s'est passé.", null);
+                assertEquals(Boolean.FALSE, one.existing(), category + " in " + order);
+                assertEquals(category, one.category());
+                sent.add(one.incidentId());
+            }
+            assertEquals(3, sent.size());
+            for (String category : List.of("lost_item", "safety")) assertEquals(Boolean.TRUE, report(aminata, "ride", ride, category, "Encore.", null).existing(), category);
+            assertEquals("behaviour", report(aminata, "ride", ride, "vehicle", "Encore.", null).category(), "any other problem is one report");
+        }
+    }
+
+    /**
+     * Second review of 31 December 2026: « Objet trouvé ? » sent by the one who was reported rang the phone of the one who
+     * asked for help. The assistance alone receives it, and nothing tells its author.
+     */
+    @Test void afterADangerNothingLostOrFoundReachesTheOneWhoReportedIt() {
+        var told = toldFrom(incidents);
+        Login jean = driver(phone(11), "CE 644-AB");
+        Login aminata = login(phone(21));
+        fund(aminata, 100_000);
+        for (boolean byClient : new boolean[] {true, false}) for (boolean before : new boolean[] {true, false}) {
+            Login hurt = byClient ? aminata : jean, other = byClient ? jean : aminata;
+            UUID plain = finished(aminata, jean, Mode.VIP, 1), ride = finished(aminata, jean, Mode.VIP, 1);
+            IncidentView usual = report(other, "ride", plain, "lost_item", "Un sac noir.", null);
+            assertNull(queued(usual.incidentId()).unseenByOther(), "without a danger, the other one reads it");
+            if (!before) report(hurt, "ride", ride, "safety", "Il conduisait trop vite.", null);
+            told.clear();
+            IncidentView found = report(other, "ride", ride, "lost_item", "Un sac noir.", null);
+            if (before) {
+                assertEquals(1, told.size());
+                report(hurt, "ride", ride, "safety", "Il conduisait trop vite.", null);
+                told.clear();
+            }
+            assertEquals(List.of(), told, "her phone stays silent");
+            assertEquals(List.of(usual.state(), usual.version(), usual.messages().size(), usual.existing()),
+                    List.of(found.state(), found.version(), found.messages().size(), found.existing()), "and nothing tells the one who sent it");
+            assertNull(found.unseenByOther());
+            var hers = incidents.mine(hurt.token, hurt.client).stream().filter(v -> v.reservationId().equals(ride)).toList();
+            assertEquals(List.of("safety"), hers.stream().map(IncidentView::category).toList());
+            assertEquals(IncidentException.Code.NOT_FOUND, refusal(() -> reply(hurt, found.incidentId(), "Laisse-moi.")));
+            assertEquals(Boolean.TRUE, queued(found.incidentId()).unseenByOther(), "the assistance knows where to write to her");
+            told.clear();
+            noAction(found);
+            assertEquals(List.of("answered " + other.account), told, "the answer goes to its author alone");
+            // She must still be able to defend herself against a complaint about her.
+            report(other, "ride", ride, "behaviour", "Porte claquée.", null);
+            assertEquals(Set.of("safety", "behaviour"), incidents.mine(hurt.token, hurt.client).stream().filter(v -> v.reservationId().equals(ride))
+                    .map(IncidentView::category).collect(java.util.stream.Collectors.toSet()));
+        }
+    }
+
+    /**
+     * Second review of 31 December 2026: the assistance is the only way left, so what is written to it after its answer comes
+     * back to it. A payment dispute does not move: there, « Contester » asks for another decision.
+     */
+    @Test void whatIsWrittenAfterADecisionComesBackToTheAssistance() {
+        Login jean = driver(phone(11), "CE 645-AB");
+        Login aminata = login(phone(21));
+        fund(aminata, 30_000);
+        UUID ride = finished(aminata, jean, Mode.VIP, 1);
+        IncidentView bag = report(aminata, "ride", ride, "lost_item", "Un sac noir.", null);
+        listed(bag);
+        reply(aminata, bag.incidentId(), "Avec une fermeture dorée.");
+        assertTrue(waits(bag), "she completes her own words: the team has them on its list already");
+        reply(jean, bag.incidentId(), "Je l'ai.");
+        assertFalse(waits(bag), "his answer is news: the team is told again");
+        noAction(bag);
+        assertEquals("decided", queued(bag.incidentId()).state());
+        listed(bag);
+        assertEquals("open", reply(aminata, bag.incidentId(), "Demain matin me convient.").state());
+        assertFalse(waits(bag));
+        assertEquals(IncidentException.Code.NOT_DECIDED, refusal(() -> incidents.message(aminata.token, aminata.client, UUID.randomUUID(), bag.incidentId(), "contest", "Non.")));
+        noAction(bag);
+        assertEquals("open", reply(jean, bag.incidentId(), "Je passe à neuf heures.").state(), "either of them");
+        closeFinally(bag);
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> reply(aminata, bag.incidentId(), "Merci.")));
+
+        IncidentView dispute = report(aminata, "ride", finished(aminata, jean, Mode.VIP, 1), "payment", DISPUTE, true);
+        noAction(dispute);
+        assertEquals("decided", reply(aminata, dispute.incidentId(), "Je ne suis pas d'accord.").state(), "money moves only on a decision or a contest");
+    }
+    /** The team was told of this report, as {@code StaffNotices} writes it. */
+    private void listed(IncidentView incident) {
+        jdbc.update("INSERT INTO staff_notice (gate_hash,id,kind,subject_ref,open_marker,waiting_since,created_at) VALUES (?,?,'REPORT',?,1,?,?)", gate, UUID.randomUUID().toString(),
+                incident.incidentId().toString(), sql(clock.instant()), sql(clock.instant()));
+    }
+    /** That line still stands: nothing new would ring. */
+    private boolean waits(IncidentView incident) {
+        return count("SELECT COUNT(*) FROM staff_notice WHERE gate_hash=? AND kind='REPORT' AND open_marker=1 AND subject_ref='" + incident.incidentId() + "'") == 1;
     }
 
     @Test void aPersonIsToldWhenTheAssistanceAnswersAndWhenTheirMoneyMoves() {

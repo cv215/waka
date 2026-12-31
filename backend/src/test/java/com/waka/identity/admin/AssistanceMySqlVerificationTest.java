@@ -189,8 +189,8 @@ class AssistanceMySqlVerificationTest {
         var reported = incidents.report(rider.token, client, key, reservation, "behaviour", "Le chauffeur roulait trop vite.");
         assertEquals("open", reported.state());
         assertEquals("client", reported.viewerRole());
-        assertEquals(reported.incidentId(), incidents.report(rider.token, client, UUID.randomUUID(), reservation, "safety", "Encore").incidentId(),
-                "one incident per reservation and reporter");
+        assertEquals(reported.incidentId(), incidents.report(rider.token, client, UUID.randomUUID(), reservation, "vehicle", "Encore").incidentId(),
+                "one problem per reservation and reporter");
         assertEquals(com.waka.mobility.incident.IncidentException.Code.IDEMPOTENCY_KEY_REUSED,
                 code.apply(() -> incidents.report(rider.token, client, key, reservation, "behaviour", "Autre texte")));
         assertEquals(com.waka.mobility.incident.IncidentException.Code.NOT_FOUND,
