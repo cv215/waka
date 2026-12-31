@@ -155,7 +155,7 @@ class _ActivityTabState extends State<ActivityTab> {
         }()),
       for (final r in _driven)
         (r.createdAt, () {
-          final who = r.clientFirstName;
+          final who = r.nameAt(now);
           final title = who == null ? tr('Course en ville') : tr('Course avec {who}', {'who': who}), outcome = _drivenOutcome(r);
           return ListTile(
             contentPadding: EdgeInsets.zero,

@@ -1,6 +1,7 @@
 package com.waka.identity.files;
 
 import java.text.Normalizer;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -34,6 +35,26 @@ public final class ContactFilter {
         // Letters that are often typed for digits in a number: « O » for 0, « l » or « I » for 1.
         String digits = SEPARATORS.matcher(plain).replaceAll("").replace('o', '0').replace('l', '1').replace('i', '1');
         return PHONE.matcher(onlyDigitRuns(digits)).find() || EMAIL.matcher(plain).find() || LINK.matcher(plain).find();
+    }
+
+    /** What the other person reads in place of a phone number, a link or an e-mail address. */
+    public static final String HIDDEN = "[coordonnées masquées]";
+
+    private static final Pattern EMAILS = Pattern.compile("[\\p{L}0-9._%+-]+\\s*(@|\\(at\\)|\\[at\\]|\\barobase\\b)\\s*[\\p{L}0-9-]+(\\.[\\p{L}0-9-]+)*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LINKS = Pattern.compile("(https?:|www\\s*\\.|\\b(wa|t)\\s*\\.\\s*me\\b)\\S*"
+            + "|\\b[\\p{L}0-9-]{2,}\\s*\\.\\s*(" + SPACED + ")\\b(/\\S*)?|\\b[\\p{L}0-9-]{2,}(\\.[\\p{L}0-9-]+)*\\.(" + JOINED + ")\\b(/\\S*)?", Pattern.CASE_INSENSITIVE);
+    /** Eight digits or more, whatever separates them; a lone « O », « l » or « I » among them counts as one. */
+    private static final Pattern NUMBERS = Pattern.compile("\\+?[0-9](?:[^\\p{L}\\p{Nd}]*(?:[0-9]|(?<!\\p{L})[OolLiI](?!\\p{L}))){7,}");
+
+    /**
+     * Founder, 31 December 2026 (« les deux parties ne peuvent plus se contacter »): the text as the other person reads it,
+     * its phone numbers, links and e-mail addresses replaced. A trick these patterns do not isolate hides the whole text.
+     */
+    public static String hidden(String text) {
+        if (!containsContact(text)) return text;
+        String shown = INVISIBLE.matcher(asciiDigits(Normalizer.normalize(text, Normalizer.Form.NFKC))).replaceAll("");
+        for (Pattern contact : List.of(EMAILS, LINKS, NUMBERS)) shown = contact.matcher(shown).replaceAll(HIDDEN);
+        return containsContact(shown) ? HIDDEN : shown;
     }
 
     /** Every decimal digit of any script (Arabic-Indic, Devanagari, ...) as its ASCII digit. */

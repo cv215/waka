@@ -151,6 +151,21 @@ class RideCallMySqlVerificationTest {
         assertEquals(1, told.size(), "nobody missed anything");
     }
 
+    /** Founder, 31 December 2026: thirty minutes after the ride, the calls leave the two phones; the assistance keeps them. */
+    @Test void thePastCallsLeaveThePhonesWithTheContact() {
+        UUID ride = ride("confirmed");
+        var call = place(aminata, ride);
+        calls.end(aminata.token, aminata.client, call.callId());
+        jdbc.update("UPDATE ride_reservation SET state='finished',ended_at=? WHERE gate_hash=? AND id=?",
+                LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), gate, ride.toString());
+        clock.advance(Duration.ofMinutes(30).minusSeconds(1));
+        for (Login one : List.of(aminata, paul)) assertEquals(1, calls.past(one.token, one.client, ride).size());
+        clock.advance(Duration.ofSeconds(1));
+        for (Login one : List.of(aminata, paul)) assertEquals(List.of(), calls.past(one.token, one.client, ride));
+        refused(CallException.Code.NOT_FOUND, () -> calls.past(brice.token, brice.client, ride));
+        assertEquals(1, calls.reviewCalls(ride.toString()).size());
+    }
+
     @Test void onlyTheTwoOfTheRideAndOnlyOncePaid() {
         UUID ride = ride("confirmed");
         refused(CallException.Code.NOT_FOUND, () -> place(brice, ride));

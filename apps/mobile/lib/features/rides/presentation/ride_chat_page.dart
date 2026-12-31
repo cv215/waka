@@ -150,7 +150,10 @@ class _RideChatPageState extends State<RideChatPage> {
     if (!mounted) return;
     if (_open != null) _ended = true;
     _after.seen(widget.rideId);
-    setState(() {});
+    setState(() {
+      // Founder, 31 December 2026: nothing of the other person stays once the contact is over.
+      if (_over) { _messages = const []; _calls = const []; _photos.clear(); }
+    });
   }
 
   Future<Reading> _refresh() async {
@@ -158,7 +161,7 @@ class _RideChatPageState extends State<RideChatPage> {
       final (session, client) = _context();
       final list = await _gateway.rideMessages(session, client, widget.rideId);
       final calls = await _pastCalls(session, client);
-      if (!mounted) return Reading.answered;
+      if (!mounted || _over) return Reading.answered;
       final grew = list.length != _messages.length || calls.length != _calls.length, answered = list.skip(_messages.length).any((m) => !m.mine);
       setState(() { _messages = list; _calls = calls; _read = true; _unread = false; });
       widget.onSeen?.call(list.where((m) => !m.mine).length);
@@ -401,7 +404,7 @@ class _RideChatPageState extends State<RideChatPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final other = widget.otherName ?? (_client ? tr('Ton chauffeur') : tr('Ton client'));
+    final other = (_over ? null : widget.otherName) ?? (_client ? tr('Ton chauffeur') : tr('Ton client'));
     final open = _open, after = _ended || open != null, typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       appBar: AppBar(title: Text(other), actions: [CallButton(login: widget.login, rideId: widget.rideId, drives: !_client, bar: true)]),
@@ -414,9 +417,9 @@ class _RideChatPageState extends State<RideChatPage> {
               child: open == null ? _privacy(theme) : _afterCard(theme, open, typing)),
         )),
         Expanded(child: _messages.isEmpty && _calls.isEmpty
-            ? !_read && !_unread ? const Center(child: CircularProgressIndicator()) : Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(
-                !_read ? tr('Messages pas encore lus : nouvel essai dans un instant…')
-                    : _over ? tr('Aucun message.')
+            ? !_over && !_read && !_unread ? const Center(child: CircularProgressIndicator()) : Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(
+                _over ? tr('Les messages ne sont plus affichés. L’assistance peut les relire pendant 90 jours, en cas de litige.')
+                    : !_read ? tr('Messages pas encore lus : nouvel essai dans un instant…')
                     : after ? _client ? tr('Dis à ton chauffeur ce que tu as oublié, et où.') : tr('Écris à ton client ce que tu as trouvé dans ta voiture.')
                     : _client ? tr('Écris à ton chauffeur, ou envoie une photo de l’endroit où tu es.')
                     : tr('Écris à ton client, ou envoie une photo de l’endroit où tu es.'),
@@ -427,7 +430,7 @@ class _RideChatPageState extends State<RideChatPage> {
           Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 4, ouimoonEdge, 0), child: Semantics(liveRegion: true,
               child: Text(_message!, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error)))),
         if (_over) Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 12, ouimoonEdge, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(tr('Vous ne pouvez plus vous écrire : le contact direct dure 30 minutes au plus après la course.'), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+          Text(tr('Vous ne pouvez plus vous joindre : le contact direct dure 30 minutes au plus après la course.'), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
           _assistance(main: true),
         ])),
         if (!_over) SizedBox(height: 52, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge - 4),

@@ -1763,7 +1763,7 @@ Fondateur, 22 décembre 2026 : « Qu'il n'y ait pas de fonctionnalité inutile s
   "createdAt": "2026-12-22T08:00:00Z", "endedAt": "2026-12-22T08:25:00Z", "clientFirstName": "Marie", "paid": true, "shareHeld": false}]
 ```
 
-  `driverXaf` : sa part, moins ce qu'un remboursement accepté lui a repris ; 0 si la course n'est pas allée au bout. Jamais le prix du client, son remboursement, ses points de départ et d'arrivée ni son compte. `clientFirstName` : le prénom ou le surnom choisi, comme pendant la course ; `null` sans nom, ou si le compte est fermé. `paid` : le client avait payé, donc un problème se signale (`POST /api/v1/incidents`, règles inchangées : 404 pour la course d'un autre, 30 jours après la fin). `shareHeld` : la part attend la réponse du client (« Es-tu bien arrivé ? ») ou l'assistance.
+  `driverXaf` : sa part, moins ce qu'un remboursement accepté lui a repris ; 0 si la course n'est pas allée au bout. Jamais le prix du client, son remboursement, ses points de départ et d'arrivée ni son compte. `clientFirstName` : le prénom ou le surnom choisi, comme pendant la course ; `null` sans nom, ou si le compte est fermé, et 30 minutes après la course (K113). `paid` : le client avait payé, donc un problème se signale (`POST /api/v1/incidents`, règles inchangées : 404 pour la course d'un autre, 30 jours après la fin). `shareHeld` : la part attend la réponse du client (« Es-tu bien arrivé ? ») ou l'assistance.
 - **L'identité vérifiée du client.** `GET /api/v1/driver/rides?identite=1` ajoute `"clientIdentityVerified": true` aux courses payées et en cours dont le client a une vidéo d'identité acceptée. Le champ est absent dans tous les autres cas (pas de vidéo, en attente, refusée, course non payée) : l'application n'affiche jamais « non vérifiée ». Sans `identite=1`, la réponse est celle d'avant ; toute autre requête : 400. Rien de la vidéo ni de la carte n'est transmis.
 - **Les villes d'une réservation.** `GET /api/v1/me/voyage-reservations?villes=1` ajoute `fromPlace` et `toPlace` (les deux arrêts du tronçon réservé). Sans `villes=1`, la réponse est celle d'avant ; toute autre requête : 400.
 - **Ordre de mise en ligne.** Le serveur d'abord : une application qui demande `identite=1` ou `villes=1` à un serveur plus ancien reçoit 400.
@@ -2324,3 +2324,17 @@ Fondateur, 30 décembre 2026 : « est-ce qu'on peut mettre l'appel dans le chat 
 **Ordre de mise en ligne.** Le relais, puis le serveur, puis le site et l'administration. Une application plus ancienne ne montre aucun bouton ; appelée, elle reçoit la notification mais ne peut pas décrocher, et l'appel finit « sans réponse ».
 
 Preuves : `CallRelayTest`, `RideCallMySqlVerificationTest` (droits, limites, danger, deux téléphones, silence, effacement), `RideCallControllerTest`, `DriverAlertsTest`, `AdminRideChatControllerTest`, `AdmissionReviewMySqlVerificationTest` (lecture par l'assistance, journal), `push_sw.test.mjs` ; `voice_call_test.dart` (application), `assistance_test.dart` (administration).
+
+### K113 - Contact fermé pour de bon 30 minutes après la course (31 décembre 2026)
+
+Fondateur : « les deux parties ne peuvent plus se contacter […] 30 minutes après la course », « Faut pas garder les contacts des gens ou bien garder les pseudos des gens », « elle peut juste contacter le service client qui va contacter le chauffeur », sans frais (« elle ne paye même pas les frais »), « il n'y ait pas de garantie », « elle va devoir payer le transport ». Les appels, les messages et les sonneries s'arrêtaient déjà à 30 minutes (K110, K112). Ce contrat retire ce qui restait.
+
+- **Les noms.** `GET /api/v1/driver/past-rides` (K84) ne donne `clientFirstName` que pour une course faite (`finished`) finie depuis moins de 30 minutes ; ensuite `null`, comme pour une course annulée ou sans client. Le client, lui, ne voyait déjà plus son chauffeur une fois la course finie.
+- **Les messages et les appels passés.** `GET /api/v1/rides/{id}/messages` et `GET /api/v1/rides/{id}/calls` répondent une liste vide aux deux personnes 30 minutes après la fin de la course, quelle que soit cette fin ; la photo d'un message répond 404. Un danger signalé entre-temps ne vide rien d'un coup : l'autre personne l'apprendrait. L'assistance lit toujours tout pendant 90 jours, par un signalement seulement (K31, K112).
+- **Le suivi d'un signalement.** Les deux personnes y lisent leurs textes. Un numéro de téléphone, un lien ou une adresse e-mail écrit par l'une est remplacé pour l'autre par `[coordonnées masquées]` ; si la forme employée ne se laisse pas isoler, tout le texte est remplacé. L'auteur et l'assistance lisent le texte entier. Ce que l'équipe écrit n'est jamais touché. Une longue référence de paiement est masquée aussi pour l'autre personne.
+- **Dans l'application.** La page des messages se vide, sans nom, et propose « Demander à l'assistance ». « Aide » explique les 30 minutes, puis l'assistance.
+
+**Ordre de mise en ligne.** Le serveur et le site ensemble ; une application plus ancienne lit une liste vide et un prénom absent sans rien changer. Aucune migration.
+
+Preuves : `ContactFilterTest`, `AfterRideContactMySqlVerificationTest`, `RideCallMySqlVerificationTest`, `DrivenRidesMySqlVerificationTest`, `AssistanceMySqlVerificationTest`, et dans l'application `after_ride_test.dart` et `fonctions_utiles_test.dart`.
+

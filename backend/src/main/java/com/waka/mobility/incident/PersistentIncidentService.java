@@ -6,6 +6,7 @@ import com.waka.finance.PromotionService;
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.PersistentAdminService;
+import com.waka.identity.files.ContactFilter;
 import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.PersistentSessionService;
 import com.waka.referrals.ReferralBonuses;
@@ -935,6 +936,7 @@ public final class PersistentIncidentService {
     private static Instant decisionDue(Row r) {
         return "payment".equals(r.category) ? DisputeWindow.decisionDue(r.createdAt) : null;
     }
+    /** {@code audience}: a party, who reads the words of the other one without any way to reach them ({@link ContactFilter}); null for the assistance. */
     private List<Message> messages(Row r, String audience) {
         List<Message> messages = new ArrayList<>(jdbc.query("SELECT id,author_role,kind,decision,reason_code,key_id,text_cipher,created_at,audience FROM incident_message "
                 + "WHERE gate_hash=? AND incident_id=? ORDER BY position,created_at,id", (rs, n) -> {
@@ -946,7 +948,9 @@ public final class PersistentIncidentService {
                         if (!crypto.keyId().equals(rs.getString("key_id"))) throw new IncidentException(IncidentException.Code.SERVICE_UNAVAILABLE);
                         text = new String(crypto.decrypt(cipher, aad(r.id, rs.getString("id"), rs.getString("key_id"))), StandardCharsets.UTF_8);
                     }
-                    return new Message(rs.getString("kind"), rs.getString("author_role"), rs.getString("decision"), rs.getString("reason_code"),
+                    String author = rs.getString("author_role");
+                    if (audience != null && !audience.equals(author) && Set.of("client", "driver").contains(author)) text = ContactFilter.hidden(text);
+                    return new Message(rs.getString("kind"), author, rs.getString("decision"), rs.getString("reason_code"),
                             text, rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));
                 }, gate, r.id));
         messages.removeIf(Objects::isNull);

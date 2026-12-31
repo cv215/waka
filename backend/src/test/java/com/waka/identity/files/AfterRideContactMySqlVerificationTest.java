@@ -114,15 +114,24 @@ class AfterRideContactMySqlVerificationTest {
         clock.advance(Duration.ofMinutes(30).minusSeconds(1));
         assertEquals("client", send(aminata, ride, "J'ai oublié mon sac").by());
         assertEquals("driver", send(paul, ride, "Je l'ai trouvé").by());
-        assertEquals("photo", chat.sendPhoto(paul.token, paul.client, ride, UUID.randomUUID(), "image/jpeg", jpeg()).kind());
+        var photo = chat.sendPhoto(paul.token, paul.client, ride, UUID.randomUUID(), "image/jpeg", jpeg());
+        assertEquals("photo", photo.kind());
+        for (Login one : List.of(aminata, paul)) {
+            assertEquals(3, chat.messages(one.token, one.client, ride).size());
+            assertTrue(chat.photo(one.token, one.client, ride, photo.messageId()).jpeg().length > 0);
+        }
         refused(FileException.Code.CONTACT_BLOCKED, () -> send(aminata, ride, "Appelle-moi au 677 12 34 56"));
         refused(FileException.Code.NOT_FOUND, () -> send(brice, ride, "Bonjour"));
         clock.advance(Duration.ofSeconds(1));
         for (Login one : List.of(aminata, paul)) {
             refused(FileException.Code.NOT_EDITABLE, () -> send(one, ride, "Tu es là ?"));
             refused(FileException.Code.NOT_EDITABLE, () -> chat.sendPhoto(one.token, one.client, ride, UUID.randomUUID(), "image/jpeg", jpeg()));
-            assertEquals(3, chat.messages(one.token, one.client, ride).size(), "what was written stays readable");
+            assertEquals(List.of(), chat.messages(one.token, one.client, ride), "nothing of the other person is kept on the screens (founder, 31 December 2026)");
+            refused(FileException.Code.NOT_FOUND, () -> chat.photo(one.token, one.client, ride, photo.messageId()));
         }
+        refused(FileException.Code.NOT_FOUND, () -> chat.messages(brice.token, brice.client, ride));
+        assertEquals(3, chat.reviewMessages(ride.toString()).size(), "the assistance still reads them, for a dispute");
+        assertNotNull(chat.reviewPhotoFile(ride.toString(), photo.messageId().toString()));
         refused(FileException.Code.NOT_EDITABLE, () -> ring(aminata, ride));
     }
 

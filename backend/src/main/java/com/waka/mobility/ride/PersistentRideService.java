@@ -1396,7 +1396,8 @@ public final class PersistentRideService {
     /**
      * A city ride this account drove, for his history (founder, 22 December 2026, K84): what he earned with it, never the
      * client's price nor what the client got back. {@code clientFirstName}: the first name or nickname the client chose, as
-     * during the ride, or null (none, or an account closed since). {@code paid}: the client had paid, so a problem may be
+     * during the ride, for the 30 minutes the two may still reach each other; then null (founder, 31 December 2026: « Faut pas
+     * garder [...] les pseudos des gens »), as for a ride nobody made or an account closed since. {@code paid}: the client had paid, so a problem may be
      * reported. {@code shareHeld}: its money still waits for « Es-tu bien arrivé ? » or for the assistance.
      */
     public record DrivenRide(UUID reservationId, String mode, int seats, long driverXaf, String state, Instant createdAt,
@@ -1412,6 +1413,7 @@ public final class PersistentRideService {
      */
     public List<DrivenRide> drivenRides(char[] token, String client) {
         return readRides(token, client, session -> {
+            Instant contact = micros(session.serverTime()).minus(com.waka.identity.files.RideChatService.AFTER_RIDE);
             var rows = jdbc.query("SELECT r.id,r.mode,r.seats,r.state,r.created_at,r.ended_at,r.client_account_id,"
                     + "a.status IN ('ACTIVE','DISABLED'),r.state IN ('finished','client_absent') OR r.refund_xaf IS NOT NULL,"
                     + "COALESCE(r.arrival_held,0)=1,CASE WHEN r.state='finished' THEN " + SHARE_LEFT + " ELSE 0 END "
@@ -1420,9 +1422,10 @@ public final class PersistentRideService {
                     + "ORDER BY r.created_at DESC,r.id LIMIT " + DRIVEN_RIDES,
                     (rs, n) -> {
                         LocalDateTime ended = rs.getObject(6, LocalDateTime.class);
+                        boolean named = rs.getBoolean(8) && "finished".equals(rs.getString(4)) && ended != null && instant(ended).isAfter(contact);
                         return new Object[] { UUID.fromString(rs.getString(1)), rs.getString(2), rs.getInt(3), rs.getString(4),
                                 instant(rs.getObject(5, LocalDateTime.class)), ended == null ? null : instant(ended),
-                                rs.getBoolean(8) ? UUID.fromString(rs.getString(7)) : null, rs.getBoolean(9), rs.getBoolean(10), rs.getLong(11) };
+                                named ? UUID.fromString(rs.getString(7)) : null, rs.getBoolean(9), rs.getBoolean(10), rs.getLong(11) };
                     }, gate, session.accountId().toString());
             // Each client's name is read once, however many rides they took with this driver.
             Map<UUID, String> called = new java.util.HashMap<>();

@@ -374,10 +374,10 @@ void main() {
       final server = await signedIn(tester, _Drove.new, (login) => HomeShell(login: login, driver: const Text('conduite'), hub: const Text('dossier'),
           voyages: const Text('voyages')), before: (s) {
         s.driven = [
-          drove('finished', share: 279, ago: const Duration(hours: 2)),
-          drove('finished', share: 512, who: 'Awa', held: true, ago: const Duration(hours: 4)),
+          drove('finished', share: 279, ago: const Duration(minutes: 45)),
+          drove('finished', share: 512, who: 'Awa', held: true, ago: const Duration(minutes: 51)),
           drove('client_absent', who: null, ago: const Duration(hours: 6)),
-          drove('cancelled_by_driver', who: 'Mina', paid: false, ago: const Duration(hours: 8)),
+          drove('cancelled_by_driver', who: 'Mina', paid: false, ago: const Duration(minutes: 30)),
           drove('finished', who: 'Rose', ago: const Duration(hours: 9)),
         ];
         // The rides he took himself as a client belong to the other application.
@@ -395,7 +395,8 @@ void main() {
       expect([sign('ta part 279\u00a0F · Terminée'), sign('Terminée, part en attente'), sign('aucun gain · Client absent')],
           [Outcome.good, Outcome.waiting, Outcome.bad], reason: 'told before it is read');
       expect(sign('aucun gain · Part reprise'), Outcome.bad, reason: 'the assistance gave the client his money back');
-      expect(find.text('Course en ville'), findsOneWidget, reason: 'no name any more');
+      expect(find.text('Course avec Marie'), findsOneWidget, reason: 'over for 25 minutes: the two may still reach each other');
+      expect(find.text('Course en ville'), findsNWidgets(4), reason: 'thirty minutes later, or when nobody travelled, no name is kept (founder, 31 December 2026)');
 
       await tester.tap(find.text('Course avec Marie'));
       await settle(tester);
@@ -414,12 +415,12 @@ void main() {
       await tester.pageBack();
       await settle(tester);
 
-      await tester.tap(find.text('Course avec Awa'));
+      await tester.tap(find.textContaining('Terminée, part en attente'));
       await settle(tester);
       expect(find.textContaining('Ta part attend la réponse de ton client'), findsOneWidget);
       await tester.pageBack();
       await settle(tester);
-      await tester.tap(find.text('Course avec Mina'));
+      await tester.tap(find.textContaining('Annulée').first);
       await settle(tester);
       expect(find.text('Signaler un problème'), findsNothing, reason: 'never paid: the server refuses it');
     });

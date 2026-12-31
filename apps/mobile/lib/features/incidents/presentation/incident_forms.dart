@@ -281,7 +281,7 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
           // Founder, 12 December 2026 (« Assistance seule »): cash and safety reports never reach the other person.
           Text(_category == 'cash_request' || _category == 'safety'
               ? tr('Seule l’assistance Ouimoon lit ce signalement : l’autre personne ne le verra pas.')
-              : tr('L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.'), style: muted),
+              : tr('L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom, ni un numéro que tu écris.'), style: muted),
           const SizedBox(height: 12),
           if (!widget.lost) Wrap(spacing: 8, runSpacing: 4, children: [
             for (final c in widget.categories)
@@ -428,6 +428,9 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
   }
 }
 
+/// What the server writes in place of a phone number, a link or an address the other person typed (K113).
+const _hiddenContact = '[coordonnées masquées]';
+
 /// One line of an incident's follow-up: who wrote it (a role, never a name) and what. Messages of the server (a refund
 /// granted or refused, an amount taken from the earnings) are shown as they come.
 ///
@@ -441,14 +444,15 @@ String incidentLine(IncidentMessage m, {String? category}) {
     _ => 'Ouimoon',
   };
   final decision = incidentDecisions[m.decision];
+  final text = m.text?.replaceAll(_hiddenContact, tr(_hiddenContact));
   if (m.kind == 'decision' && m.decision == 'no_action' && category != null && category != 'payment' && m.text != null) {
-    return tr('{who} : {text}', {'who': who, 'text': m.text!});
+    return tr('{who} : {text}', {'who': who, 'text': text!});
   }
   if (m.kind == 'decision' && decision != null) {
     final line = tr('{who} – décision : {decision}', {'who': who, 'decision': decision});
-    return m.text == null ? line : '$line · ${m.text}';
+    return text == null ? line : '$line · $text';
   }
-  return tr('{who} : {text}', {'who': who, 'text': m.text ?? ''});
+  return tr('{who} : {text}', {'who': who, 'text': text ?? ''});
 }
 
 /// When the person will have an answer to a payment dispute still waiting for its first decision (founder, 6 December

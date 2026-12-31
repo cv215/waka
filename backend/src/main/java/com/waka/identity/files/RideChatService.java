@@ -75,6 +75,11 @@ public final class RideChatService {
         /** Over, with somebody on board: something may have been left in the car. */
         boolean after(Instant now) { return "finished".equals(state) && !danger && endedAt != null && now.isBefore(endedAt.plus(AFTER_RIDE)); }
         boolean open(Instant now) { return OPEN_STATES.contains(state) || after(now); }
+        /**
+         * Founder, 31 December 2026: nothing of the other person stays on the two phones once the contact is over. A danger
+         * reported meanwhile hides nothing at once: the other one would learn of it.
+         */
+        boolean readable(Instant now) { return OPEN_STATES.contains(state) || endedAt != null && now.isBefore(endedAt.plus(AFTER_RIDE)); }
     }
     /** A danger reported on the ride {@code r}, by the button « Urgence » or in words. */
     private static final String DANGER = "EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id "
@@ -113,13 +118,17 @@ public final class RideChatService {
         this.gate = sessions.identityGateHash();
     }
 
-    /** The ride's messages, oldest first (the last {@link #LISTED}); anyone but its two parties gets NOT_FOUND. */
+    /**
+     * The ride's messages, oldest first (the last {@link #LISTED}), none any more {@link #AFTER_RIDE} after its end; anyone but
+     * its two parties gets NOT_FOUND.
+     */
     public List<MessageView> messages(char[] token, String client, UUID rideId) {
         if (rideId == null) throw invalid();
         return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             String actor = session.accountId().toString();
             Ride ride = ride(rideId.toString(), actor, false);
             if (ride == null) return new Outcome<List<MessageView>>(null, FileException.Code.NOT_FOUND);
+            if (!ride.readable(micros(session.serverTime()))) return new Outcome<List<MessageView>>(List.of(), null);
             var rows = jdbc.query("SELECT id,sender_role,kind,key_id,text_cipher,created_at FROM ride_message WHERE gate_hash=? "
                     + "AND reservation_id=? ORDER BY seq DESC LIMIT " + LISTED,
                     (rs, n) -> view(rideId.toString(), rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
@@ -317,12 +326,13 @@ public final class RideChatService {
         try { alert.run(); } catch (RuntimeException ignored) { /* the other party still finds it inside Ouimoon */ }
     }
 
-    /** The photo of a message, for the ride's two parties only. */
+    /** The photo of a message, for the ride's two parties only, as long as they read their messages. */
     public Photo photo(char[] token, String client, UUID rideId, UUID messageId) {
         if (rideId == null || messageId == null) throw invalid();
         String fileId = unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             String actor = session.accountId().toString();
-            if (ride(rideId.toString(), actor, false) == null) return new Outcome<String>(null, FileException.Code.NOT_FOUND);
+            Ride ride = ride(rideId.toString(), actor, false);
+            if (ride == null || !ride.readable(micros(session.serverTime()))) return new Outcome<String>(null, FileException.Code.NOT_FOUND);
             var files = jdbc.queryForList("SELECT photo_file_id FROM ride_message WHERE gate_hash=? AND id=? AND reservation_id=? AND kind='photo'",
                     String.class, gate, messageId.toString(), rideId.toString());
             return files.isEmpty() ? new Outcome<String>(null, FileException.Code.NOT_FOUND) : new Outcome<>(files.getFirst(), null);

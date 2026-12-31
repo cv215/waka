@@ -215,6 +215,17 @@ class AssistanceMySqlVerificationTest {
         var contested = incidents.message(rider.token, client, UUID.randomUUID(), reported.incidentId(), "contest", "Un simple rappel ne suffit pas.");
         assertEquals("contested", contested.state(), "a contest reopens the examination");
         assertTrue(contested.messages().stream().noneMatch(m -> m.text() != null && m.text().contains(driver.account.toString())));
+
+        // Founder, 31 December 2026: the two can no longer reach each other. A number left for the assistance reaches it alone.
+        String asked = "Rappelez-moi au 6 90 12 34 56, ou aminata@exemple.cm : le sac est noir.";
+        incidents.message(rider.token, client, UUID.randomUUID(), reported.incidentId(), "reply", asked);
+        assertEquals(asked, incidents.mine(rider.token, client).getFirst().messages().getLast().text(), "its author reads it whole");
+        assertEquals(asked, incidents.queue(founder.token, client, adminToken).getFirst().messages().getLast().text(), "the assistance too");
+        assertEquals("Rappelez-moi au [coordonnées masquées], ou [coordonnées masquées] : le sac est noir.",
+                incidents.mine(driver.token, client).getFirst().messages().getLast().text());
+        String told = "Écris au support : +237 690 12 34 56.";
+        incidents.decide(founder.token, client, adminToken, UUID.randomUUID(), reported.incidentId(), 5, "driver_warning", "SPEEDING_REPORTED", told);
+        assertEquals(told, incidents.mine(driver.token, client).getFirst().messages().getLast().text(), "what the team writes is never touched");
     }
 
     /** A locked voyage in synthetic test data; its file row is never decrypted by the services under test. */

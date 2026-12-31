@@ -164,7 +164,7 @@ void main() {
     final (login, server) = await _login(tester, AfterClient.new);
     server.closed = true;
     await _after(tester, login, server);
-    expect(find.textContaining('Vous ne pouvez plus vous écrire'), findsOneWidget);
+    expect(find.textContaining('Vous ne pouvez plus vous joindre'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('Faire sonner son téléphone'), findsNothing);
     await tester.tap(find.text('Demander à l’assistance'));
@@ -378,7 +378,8 @@ void main() {
   testWidgets('messages ouverts pendant la course : ils deviennent ceux d’après, puis se ferment avec l’assistance', (tester) async {
     final (login, server) = await _login(tester, AfterClient.new);
     server.closed = true;
-    await tester.pumpWidget(MaterialApp(home: RideChatPage(login: login, ride: CityRideView.parse({...server.rideJson(), 'reservationId': _ride}), pollEvery: null)));
+    await tester.pumpWidget(MaterialApp(home: RideChatPage(login: login, ride: CityRideView.parse({...server.rideJson(), 'reservationId': _ride,
+      'driver': {'firstName': 'Paul', 'vehicle': 'Toyota Yaris', 'color': 'Grise', 'plate': 'LT 123 AB', 'vehicleCondition': null, 'taxi': false}}), pollEvery: null)));
     await settle(tester);
     expect(find.text('J’arrive'), findsOneWidget);
     server.closed = false;
@@ -386,11 +387,20 @@ void main() {
     await settle(tester);
     expect(find.text('Faire sonner son téléphone'), findsOneWidget);
     expect(find.text('J’ai oublié quelque chose'), findsOneWidget);
+    await tester.tap(find.text('J’ai oublié quelque chose'));
+    await settle(tester);
+    expect(find.text('J’ai oublié quelque chose'), findsNWidgets(2), reason: 'the ready-made one, and the message sent');
+    expect(find.text('Paul'), findsOneWidget);
     server.closed = true;
     await AfterRides.of(login).read();
     await settle(tester);
+    // Founder, 31 December 2026: neither the name nor the messages stay once the contact is over.
+    expect(find.text('Paul'), findsNothing);
+    expect(find.text('Ton chauffeur'), findsOneWidget);
+    expect(find.text('J’ai oublié quelque chose'), findsNothing);
+    expect(find.textContaining('Les messages ne sont plus affichés'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
-    expect(find.textContaining('Vous ne pouvez plus vous écrire'), findsOneWidget);
+    expect(find.textContaining('Vous ne pouvez plus vous joindre'), findsOneWidget);
     expect(find.text('Demander à l’assistance'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });

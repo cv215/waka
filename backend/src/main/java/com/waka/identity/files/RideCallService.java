@@ -68,6 +68,10 @@ public final class RideCallService {
             return danger == null && (CALL_STATES.contains(state)
                     || "finished".equals(state) && endedAt != null && now.isBefore(endedAt.plus(RideChatService.AFTER_RIDE)));
         }
+        /** As the messages ({@link RideChatService}): gone from the two phones once the thirty minutes are over. */
+        boolean readable(Instant now) {
+            return RideChatService.OPEN_STATES.contains(state) || endedAt != null && now.isBefore(endedAt.plus(RideChatService.AFTER_RIDE));
+        }
         /** The other one reported a danger during the ride: this person is in the car and must not learn it from a refusal. */
         boolean hushed(String role) { return danger != null && !danger.contains(role) && CALL_STATES.contains(state); }
         /** A call begun in time may finish; not after a danger, nor on a ride that was cancelled. */
@@ -278,6 +282,7 @@ public final class RideCallService {
             String actor = session.accountId().toString();
             Ride ride = ride(rideId.toString(), actor);
             if (ride == null) return new Outcome<List<PastCall>>(null, CallException.Code.NOT_FOUND);
+            if (!ride.readable(now())) return new Outcome<List<PastCall>>(List.of(), null);
             return new Outcome<>(kept(rideId.toString()).stream().filter(k -> !k.unheard() || k.call().by().equals(ride.role(actor))).map(Kept::call).toList(), null);
         }));
     }
