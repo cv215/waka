@@ -25,6 +25,18 @@ enum StaffNoticeKind {
     DANGER(Subject.DANGER, AdminFunction.ASSISTANCE, "assistance", "Danger signalé", "dangers signalés",
             "SELECT id AS ref,updated_at AS since,client_account_id AS a,driver_account_id AS b FROM incident "
                     + "WHERE gate_hash=? AND state='open' AND category='safety' AND NOT " + StaffNoticeKind.ANSWERED),
+    /**
+     * K116 (31 December 2026): the return of something forgotten that waits for the assistance: its driver has not answered for
+     * fifteen minutes, it went wrong, or the object is not handed over two hours after the payment.
+     */
+    RETURN_WAITING(Subject.REPORTS, AdminFunction.ASSISTANCE, "assistance", "Retour d’un objet oublié à suivre", "retours d’objets oubliés à suivre",
+            "SELECT id AS ref,changed_at AS since,client_account_id AS a,driver_account_id AS b FROM lost_item_return WHERE gate_hash=? AND (state='disputed' "
+                    + "OR state='asked' AND asked_at<=? OR state IN ('paid','on_way','arrived') AND paid_at<=?)") {
+        @Override Object[] values(String gate, Instant now) {
+            return new Object[] { gate, sql(now.minus(com.waka.mobility.incident.LostItemReturns.ANSWER_WITHIN)),
+                    sql(now.minus(com.waka.mobility.incident.LostItemReturns.HANDOVER_WITHIN)) };
+        }
+    },
     WITHDRAWALS_STOPPED(Subject.WITHDRAWALS, AdminFunction.FINANCE, "finance", "Retraits d’argent arrêtés", "arrêts des retraits d’argent", null),
     DRIVER_FILE(Subject.FILES, AdminFunction.ADMISSION, "applications", "Nouveau dossier de chauffeur à examiner",
             "dossiers de chauffeur à examiner",
@@ -286,6 +298,7 @@ enum StaffNoticeKind {
         String s = count > 1 ? "s" : "";
         return switch (this) {
             case DANGER -> "danger" + s;
+            case RETURN_WAITING -> "retour" + s + " d’objet";
             case WITHDRAWALS_STOPPED -> "arrêt" + s + " des retraits";
             case DRIVER_FILE -> "dossier" + s + " de chauffeur";
             case DRIVER_PIECE -> "pièce" + s + " à examiner";

@@ -58,7 +58,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * whole service too, so that many new accounts cannot flood the drivers.
  */
 public final class DriverAlerts implements ClientAlerts, com.waka.identity.files.RideChatService.AfterRideAlerts,
-        com.waka.identity.files.RideCallService.CallAlerts {
+        com.waka.identity.files.RideCallService.CallAlerts, com.waka.mobility.incident.LostItemReturns.ReturnAlerts {
     public static final ZoneId DOUALA = ZoneId.of("Africa/Douala");
     public static final Duration AREA_KEPT = Duration.ofHours(12), DRIVER_SPACING = Duration.ofMinutes(10);
     public static final double NEARBY_KM = 3.0;
@@ -73,7 +73,8 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     static final int CANDIDATES = 60;
     /** Alerts worth a few seconds only: on their own threads, never behind the calls to the drivers around. */
     private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived", "driver_found", "ride_paid", "ride_cancelled",
-            "client_ring", "ride_call", PushSender.CALL_AGAIN, "missed_call");
+            "client_ring", "ride_call", PushSender.CALL_AGAIN, "missed_call", "return_paid", "return_coming");
+    private static final String RETURN_KIND = "lost_item_return";
     /** A cell is 0.01 degree: about 1.1 km in Cameroon. */
     static final int CELLS_PER_DEGREE = 100;
 
@@ -241,6 +242,63 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     }
     static PushSender.Alert afterRideMessageAlert(boolean toDriver) {
         return new PushSender.Alert(toDriver ? "Message de ton client" : "Message de ton chauffeur", "Ouvre Ouimoon pour lire et répondre.", "ride_message", 1800);
+    }
+
+    // K116 (founder, 31 December 2026): the paid return of something forgotten. No sound of its own, no place, no name; never that a
+    // danger was reported. What is read in « Activité » lasts a day, what happens now half an hour.
+    @Override public void returnAsked(UUID driver, boolean again) { send(driver, returnAskedAlert(again)); }
+    static PushSender.Alert returnAskedAlert(boolean again) {
+        return again ? new PushSender.Alert("As-tu toujours l’objet de ton client ?", "Réponds dans Ouimoon : il veut payer ton retour.", RETURN_KIND, 86_400)
+                : new PushSender.Alert("Un objet oublié dans ta voiture ?", "Regarde bien, puis réponds dans Ouimoon : si tu l’as, le client paie ton retour.", RETURN_KIND, 86_400);
+    }
+    @Override public void returnAnswered(UUID client, boolean found) { send(client, returnAnsweredAlert(found)); }
+    static PushSender.Alert returnAnsweredAlert(boolean found) {
+        return found ? new PushSender.Alert("Ton chauffeur a ton objet", "Choisis où le récupérer et vois le prix du retour dans Ouimoon.", RETURN_KIND, 86_400)
+                : new PushSender.Alert("Ton chauffeur n’a pas trouvé ton objet", "Il a regardé dans sa voiture. L’assistance peut encore t’aider : ouvre Ouimoon.", RETURN_KIND, 86_400);
+    }
+    @Override public void returnPaid(UUID driver, long driverXaf, boolean afterCurrentRide) { send(driver, returnPaidAlert(driverXaf, afterCurrentRide)); }
+    static PushSender.Alert returnPaidAlert(long driverXaf, boolean afterCurrentRide) {
+        return new PushSender.Alert("Ton client a payé ton retour", "Tu gagnes " + money(driverXaf) + " dès qu’il te donne son code. "
+                + (afterCurrentRide ? "Pars juste après ta course en cours." : "Tu peux partir maintenant."), "return_paid", 1800);
+    }
+    @Override public void returnOnWay(UUID client) { send(client, returnOnWayAlert()); }
+    static PushSender.Alert returnOnWayAlert() {
+        return new PushSender.Alert("Ton chauffeur revient avec ton objet", "Suis sa voiture dans Ouimoon. Donne ton code seulement quand tu as ton objet en main.", "return_coming", 1800);
+    }
+    @Override public void returnArrived(UUID client) { send(client, returnArrivedAlert()); }
+    static PushSender.Alert returnArrivedAlert() {
+        return new PushSender.Alert("Ton chauffeur est là avec ton objet", "Il t’attend 10 minutes. Donne ton code seulement quand tu as ton objet en main.", "return_coming", 600);
+    }
+    @Override public void returnHandedOver(UUID client, UUID driver, long driverXaf) {
+        send(client, returnReceivedAlert());
+        send(driver, returnEarnedAlert(driverXaf));
+    }
+    static PushSender.Alert returnReceivedAlert() {
+        return new PushSender.Alert("Tu as récupéré ton objet", "Ton code a été donné, ton chauffeur est payé. Un problème ? Écris à l’assistance dans Ouimoon.", RETURN_KIND, 86_400);
+    }
+    static PushSender.Alert returnEarnedAlert(long driverXaf) {
+        return new PushSender.Alert("Objet remis, merci", "Tes " + money(driverXaf) + " sont dans tes gains.", RETURN_KIND, 86_400);
+    }
+    @Override public void returnRefunded(UUID client, long refundXaf) { send(client, returnRefundedAlert(refundXaf)); }
+    static PushSender.Alert returnRefundedAlert(long refundXaf) {
+        return new PushSender.Alert("Ton chauffeur ne peut pas revenir", "Tes " + money(refundXaf) + " sont revenus sur ton crédit Ouimoon. L’assistance peut t’aider.", RETURN_KIND, 86_400);
+    }
+    @Override public void returnGivenUp(UUID driver) { send(driver, returnGivenUpAlert()); }
+    static PushSender.Alert returnGivenUpAlert() {
+        return new PushSender.Alert("Ton client a annulé ton retour", "Tu peux reprendre des courses. Garde son objet : l’assistance peut t’appeler.", "return_paid", 1800);
+    }
+    @Override public void returnWithAssistance(UUID to, boolean toDriver) { send(to, returnWithAssistanceAlert(toDriver)); }
+    static PushSender.Alert returnWithAssistanceAlert(boolean toDriver) {
+        return toDriver ? new PushSender.Alert("L’assistance s’occupe de ton retour", "L’argent reste gardé jusqu’à sa décision. Tu peux reprendre des courses.", RETURN_KIND, 86_400)
+                : new PushSender.Alert("L’assistance s’occupe de ton objet", "Ton argent reste gardé par Ouimoon jusqu’à sa décision.", RETURN_KIND, 86_400);
+    }
+    @Override public void returnDecidedForDriver(UUID client, UUID driver, long driverXaf) {
+        send(client, new PushSender.Alert("Le retour de ton objet", "L’assistance a décidé : ton chauffeur est payé. Ouvre Ouimoon pour en parler avec elle.", RETURN_KIND, 86_400));
+        send(driver, new PushSender.Alert("Ton retour est payé", "L’assistance a décidé : tes " + money(driverXaf) + " sont dans tes gains.", RETURN_KIND, 86_400));
+    }
+    @Override public void returnDecidedForClient(UUID client, UUID driver, long refundXaf) {
+        send(client, new PushSender.Alert("Tu es remboursé", "L’assistance a décidé : " + money(refundXaf) + " sont revenus sur ton crédit Ouimoon.", RETURN_KIND, 86_400));
+        send(driver, new PushSender.Alert("Le retour de l’objet", "L’assistance a décidé : ton client est remboursé. Ouvre Ouimoon pour en parler avec elle.", RETURN_KIND, 86_400));
     }
 
     /** Founder, 31 December 2026: a voice call inside Ouimoon. Worth showing for as long as it rings, then never. */

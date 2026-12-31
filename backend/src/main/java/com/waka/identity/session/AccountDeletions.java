@@ -130,7 +130,9 @@ public final class AccountDeletions {
                 // Its money still waits for « Es-tu bien arrivé ? » or for the assistance (16 December 2026).
                 + "AND (state IN ('awaiting_payment','confirmed','driver_arrived','boarded') OR arrival_held=1)", account, account) > 0
                 || count("SELECT COUNT(*) FROM ride_search WHERE gate_hash=? AND client_account_id=? AND state='searching' AND expires_at>?",
-                        account, sql(now)) > 0) {
+                        account, sql(now)) > 0
+                // K116: money is kept for the return of something forgotten, on either side.
+                || count(com.waka.mobility.incident.LostItemReturns.MONEY_KEPT, account, account) > 0) {
             blocker = Blocker.RIDE_IN_PROGRESS;
         } else if (count("SELECT COUNT(*) FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
                 + "WHERE r.gate_hash=? AND r.client_account_id=? AND (r.state='confirmed' OR r.state='boarded' AND r.ended_at IS NULL "
@@ -185,6 +187,8 @@ public final class AccountDeletions {
         jdbc.update("DELETE FROM connection_city WHERE gate_hash=? AND account_id=?", gate, account);
         // Founder, 18 December 2026 (« Oui, le type seulement »): the kinds of device the person opened Ouimoon on.
         jdbc.update("DELETE FROM account_device WHERE gate_hash=? AND account_id=?", gate, account);
+        // K116: the returns nobody paid are over, with where the driver was and where the client wanted the object.
+        com.waka.mobility.incident.LostItemReturns.closeAccountLocked(jdbc, gate, account, sql(at));
         // K82 (21 December 2026): where the person was when asking for help; the alert itself stays with the assistance.
         jdbc.update("UPDATE emergency_alert a JOIN incident i ON i.gate_hash=a.gate_hash AND i.id=a.incident_id SET a.position_cipher=NULL,a.key_id=NULL,"
                 + "a.position_at=NULL,a.position_erased_at=? WHERE a.gate_hash=? AND i.reporter_account_id=? AND a.position_cipher IS NOT NULL", sql(at), gate, account);

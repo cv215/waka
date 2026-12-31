@@ -37,6 +37,8 @@ public final class MoneySeals {
         RIDE("ride_reservation", "id", "TRUE", "client_account_id", "driver_account_id", "price_xaf", "commission_xaf", "driver_xaf", "discount_xaf"),
         SEAT("voyage_reservation", "id", "TRUE", "voyage_id", "client_account_id", "seats", "total_xaf"),
         VOYAGE("voyage", "id", "TRUE", "driver_account_id"),
+        /** The paid return of something forgotten (K116): sealed at each price the server wrote. */
+        RETURN("lost_item_return", "id", "price_xaf IS NOT NULL", "client_account_id", "driver_account_id", "price_xaf", "commission_xaf", "driver_xaf"),
         BONUS("referral_bonus", "id", "TRUE", "ride_id", "beneficiary_account_id", "amount_xaf"),
         REFERRER("referral_link", "account_id", "TRUE", "referrer_account_id"),
         /** An offer as it was asked for: what the second person reads is what they accept. */

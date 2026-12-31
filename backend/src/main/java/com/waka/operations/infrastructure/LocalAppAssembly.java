@@ -762,6 +762,23 @@ public class LocalAppAssembly {
         incidents.useHeldRides(rides::settleHeldLocked);
         return incidents;
     }
+    /** K116 (founder, 31 December 2026): the paid return of something forgotten, opened by the client's own report. */
+    @Bean com.waka.mobility.incident.LostItemReturns lostItemReturns(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
+            com.waka.mobility.quote.PersistentQuoteService quotes, PersistentRideService rides, PersistentIncidentService incidents) {
+        return new com.waka.mobility.incident.LostItemReturns(sessions, admin, jdbc, quotes, rides, incidents, profileCrypto("lost-item-return"), random);
+    }
+    /** Every hour: where a driver said he was a day ago, and the returns nobody paid in thirty days. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService lostItemReturnSweep(com.waka.mobility.incident.LostItemReturns lostItemReturns, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-lost-item-returns");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try { lostItemReturns.sweep(clock.instant()); } catch (RuntimeException failure) { /* the next hour tries again */ }
+        }, 11, 60, TimeUnit.MINUTES);
+        return executor;
+    }
     /** K82 (21 December 2026): the « Urgence » button also tells the team; the positions received are erased after 30 days. */
     @Bean com.waka.mobility.incident.EmergencyAlerts emergencyAlerts(PersistentSessionService sessions, PersistentIncidentService incidents,
             JdbcTemplate jdbc, Clock clock) {
@@ -1171,7 +1188,8 @@ public class LocalAppAssembly {
             PersistentVoyageService voyages, PaymentService payments, com.waka.mobility.voyage.VoyageLiveService voyageLive,
             AdmissionReviewService reviews, com.waka.identity.admission.DriverPieces pieces, com.waka.identity.files.IdentityVideoService videos,
             PersistentIncidentService incidents, com.waka.mobility.voyage.VoyageMeetingService voyageMeetings,
-            EmailAccounts emailAccounts, com.waka.identity.files.RideChatService chat, com.waka.identity.files.RideCallService calls) {
+            EmailAccounts emailAccounts, com.waka.identity.files.RideChatService chat, com.waka.identity.files.RideCallService calls,
+            com.waka.mobility.incident.LostItemReturns lostItemReturns) {
         DriverAlerts alerts = new DriverAlerts(sessions, jdbc, tx, applications, notifications, key("driver-alerts:mac"),
                 alertThreads("waka-driver-alerts", 500), alertThreads("waka-ride-alerts", 100));
         rides.useAlerts(alerts);
@@ -1196,7 +1214,9 @@ public class LocalAppAssembly {
         payments.useServicePaid((purpose, id) -> {
             if ("ride".equals(purpose)) rides.paid(id);
             else if ("voyage".equals(purpose)) voyages.paid(id);
+            else if ("return".equals(purpose)) lostItemReturns.paid(id);
         });
+        lostItemReturns.useAlerts(alerts);
         return alerts;
     }
     /** Every minute: the rides nobody ended, two hours later (founder, 15 December 2026). Built after the alerts, which it uses. */
@@ -1444,8 +1464,10 @@ public class LocalAppAssembly {
     }
     /** Founder, 15 December 2026: the open screens are told that something changed, instead of asking every few seconds. */
     @Bean com.waka.notifications.ScreenSignals screenSignals(PersistentRideService rides, PaymentService payments,
-            com.waka.identity.files.RideChatService chat, com.waka.identity.files.RideCallService calls) {
+            com.waka.identity.files.RideChatService chat, com.waka.identity.files.RideCallService calls,
+            com.waka.mobility.incident.LostItemReturns lostItemReturns) {
         var signals = new com.waka.notifications.ScreenSignals();
+        lostItemReturns.useSignals(signals);
         rides.useSignals(signals);
         payments.useSignals(signals);
         chat.useSignals(signals);

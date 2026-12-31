@@ -258,6 +258,11 @@ public final class PersistentIncidentService {
             boolean toDriver = "client".equals(role);
             String other = toDriver ? reservation.driver : reservation.client;
             if ("lost_item".equals(category) && !toldDanger(reservationKind, reservation.id, other)) lost.set(() -> answers.lostItem(UUID.fromString(other), toDriver));
+            // K116: something left in the car of a finished city ride may come back at once; a danger between the two ends it.
+            if ("lost_item".equals(category) && toDriver && "ride".equals(reservationKind) && "finished".equals(reservation.state)) {
+                returns.declaredLocked(id, reservationKind, reservation.id, reservation.client, reservation.driver, now);
+            }
+            if ("safety".equals(category)) returns.dangerLocked(reservationKind, reservation.id, now);
             return new Out<>(partyView(row(id), actor, false, false), null);
         }));
         // Founder, 31 December 2026: the two no longer reach each other, so the report itself reaches the other one, at once.
@@ -283,6 +288,16 @@ public final class PersistentIncidentService {
     }
     private volatile AnswerAlerts answers = new AnswerAlerts() { };
     public void useAnswerAlerts(AnswerAlerts alerts) { answers = Objects.requireNonNull(alerts); }
+
+    /** The paid return of something forgotten (K116, {@link LostItemReturns}), inside the transaction that keeps the report. */
+    interface Returns {
+        /** The client left something in the car of this trip: its driver is asked whether he found it. */
+        default void declaredLocked(String incident, String kind, String reservation, String client, String driver, Instant now) { }
+        /** One of the two reported a danger on this trip: nobody comes back to the other. */
+        default void dangerLocked(String kind, String reservation, Instant now) { }
+    }
+    private volatile Returns returns = new Returns() { };
+    void useReturns(Returns returns) { this.returns = Objects.requireNonNull(returns); }
 
     /** Shares out, inside the caller's transaction, the money of a ride that waited for its client's answer. */
     @FunctionalInterface public interface HeldRides { void settleHeldLocked(String rideId, Instant now); }
@@ -327,6 +342,7 @@ public final class PersistentIncidentService {
                 + "VALUES (?,?,?,?,?,?,?,?,?,'safety',1,'open',1,1,?,?,?,?)", gate, id, kind, "voyage".equals(kind) ? reservation : null,
                 "ride".equals(kind) ? reservation : null, actor, role, client, driver, request, payload, sql(now), sql(now));
         addMessage(id, actor, role, "report", null, null, body, request, payload, null, now);
+        returns.dangerLocked(kind, reservation, now);
         return id;
     }
 
