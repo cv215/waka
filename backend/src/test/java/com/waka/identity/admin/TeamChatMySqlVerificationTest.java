@@ -531,8 +531,8 @@ class TeamChatMySqlVerificationTest {
 
     // ---- Shortcuts ----
 
-    /** The names and the team are kept in memory for a few seconds. */
-    private void fresh() { clock.advance(6); }
+    /** The team is kept in memory for fifteen seconds. */
+    private void fresh() { clock.advance(16); }
     private TeamChat chatWithoutMemory() { clock.advance(400); return chat; }
     private TeamChat.Home home(Staff who) { return chat.home(who.person.token, client, who.adminToken); }
     private List<String> list(Staff who) {
