@@ -40,8 +40,8 @@ public final class AccountDeletions {
      * account open until it is settled, however long: the assistance may still give him the money back (15 December 2026).
      */
     static final Duration VOYAGE_SETTLING = Duration.ofDays(2), PAYMENT_WAITING = Duration.ofDays(1);
-    /** K61: what the team's notices keep of one person, each line with its account. */
-    private static final List<String> STAFF_NOTICES = List.of("staff_notice_recipient", "staff_notice_mute", "staff_push_device");
+    /** K61 and K114: what the team's notices and messages keep of one person, each line with its account. */
+    private static final List<String> STAFF_NOTICES = List.of("staff_notice_recipient", "staff_notice_mute", "staff_push_device", "team_message_reader", "team_message_told");
 
     public enum Blocker {
         /** A member of the team: the founder removes their functions first. */

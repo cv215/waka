@@ -954,6 +954,41 @@ public class LocalAppAssembly {
         }, 45, 30, TimeUnit.SECONDS);
         return executor;
     }
+    /**
+     * K114. Founder, 31 December 2026: the messages of the team. The pictures have their own subfolder and keys, so that
+     * their hourly sweep only ever sees pictures of the team.
+     */
+    @Bean com.waka.identity.admin.TeamChat teamChat(PersistentAdminService admin, com.waka.identity.admin.StaffNotices staffNotices,
+            PersistentProfileService profiles, Clock clock) throws IOException {
+        var pictures = new com.waka.identity.files.TeamChatFiles(new PrivateFileStore(Files.createDirectories(dir.resolve("fichiers-prives").resolve("messages-equipe")),
+                key("team-chat-files:enc"), key("team-chat-files:mac"), "local-1", random));
+        var chat = new com.waka.identity.admin.TeamChat(admin, staffNotices, pictures, profileCrypto("team-chat"), key("team-chat:id"), clock);
+        chat.useNames(profiles::callNameLocked);
+        return chat;
+    }
+    /** Every ten seconds, the phones of those who have not read; once an hour, what is older than a year. On its own thread. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService teamChatRounds(com.waka.identity.admin.TeamChat teamChat, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-team-chat");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                teamChat.tellPhones();
+            } catch (RuntimeException failure) {
+                OperationalEvents.teamChatFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 40, 10, TimeUnit.SECONDS);
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                teamChat.sweep(clock.instant(), 500);
+            } catch (RuntimeException failure) {
+                OperationalEvents.teamChatFailed(failure.getClass().getSimpleName()); // the next hour tries again
+            }
+        }, 41, 60, TimeUnit.MINUTES);
+        return executor;
+    }
     @Bean FinanceAdminService finance(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
             PaymentProvider paymentProvider) {
         return new FinanceAdminService(sessions, admin, jdbc, paymentProvider);

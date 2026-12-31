@@ -44,15 +44,18 @@ public final class PhotoSanitizer {
     private static final byte[] PNG = { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
     private PhotoSanitizer() { }
 
-    public static Sanitized sanitize(byte[] input, String declaredType) {
+    public static Sanitized sanitize(byte[] input, String declaredType) { return sanitize(input, declaredType, MIN_WIDTH, MIN_HEIGHT); }
+
+    /** A picture that is not a document to read may be smaller (K114). */
+    static Sanitized sanitize(byte[] input, String declaredType, int minWidth, int minHeight) {
         boolean acquired;
         try { acquired = CONVERSIONS.tryAcquire(10, TimeUnit.SECONDS); }
         catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); acquired = false; }
         if (!acquired) throw new FileException(FileException.Code.SERVICE_UNAVAILABLE);
-        try { return convert(input, declaredType); } finally { CONVERSIONS.release(); }
+        try { return convert(input, declaredType, minWidth, minHeight); } finally { CONVERSIONS.release(); }
     }
 
-    private static Sanitized convert(byte[] input, String declaredType) {
+    private static Sanitized convert(byte[] input, String declaredType, int minWidth, int minHeight) {
         if (input == null || input.length == 0 || input.length > MAX_BYTES) throw invalid();
         String format;
         if ("image/jpeg".equals(declaredType) && startsWith(input, JPEG)) format = "jpeg";
@@ -69,7 +72,7 @@ public final class PhotoSanitizer {
                 if (reader.getNumImages(true) != 1) throw invalid();
                 // Header dimensions are checked before any pixel is allocated.
                 int width = reader.getWidth(0), height = reader.getHeight(0);
-                if (width < MIN_WIDTH || height < MIN_HEIGHT || width > MAX_SIDE || height > MAX_SIDE
+                if (width < minWidth || height < minHeight || width > MAX_SIDE || height > MAX_SIDE
                         || (long) width * height > MAX_PIXELS) throw invalid();
                 decoded = reader.read(0);
             } finally { reader.dispose(); }

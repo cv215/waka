@@ -159,6 +159,11 @@ public final class OperationalEvents {
         LOG.info("STAFF_NOTICES_FAILED failed={} failure={}", failed, failure);
     }
 
+    /** K114: telling the phones of the team, or the hourly erasing. The class of the failure only. */
+    public static void teamChatFailed(String failureClass) {
+        LOG.info("TEAM_CHAT_FAILED failure={}", failureClass);
+    }
+
     public static void voyageSettlementFailed(String failureClass) {
         LOG.info("VOYAGE_SETTLEMENT_FAILED failure={}", failureClass);
     }

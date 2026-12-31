@@ -207,7 +207,9 @@ enum StaffNoticeKind {
         MAIL("E-mails de la boîte assistance", false), PAYMENTS("Paiements et retraits à régler", false),
         REFUNDS("Remboursements à accorder", false), GAPS("Écarts avec SasPay", false), FEES("Frais de SasPay", false), OFFERS("Offres", false),
         PRIVACY("Données personnelles", false), TEAM("Arrivées dans l’équipe", false), ACCESS("Accès et postes changés par d’autres", false),
-        CONTROLS("Réglages et prix changés par d’autres", false), MAPS("Plafond des cartes", false);
+        CONTROLS("Réglages et prix changés par d’autres", false), MAPS("Plafond des cartes", false),
+        /** K114: everybody of the team; told by {@link TeamChat}, never a line of the bell. */
+        MESSAGES("Messages de l’équipe", false);
 
         final String label;
         /** Arrives day and night, with one short sound (« Urgences jour et nuit », « Son pour les urgences »). */

@@ -215,7 +215,7 @@ public final class StaffNotices {
                 jdbc.update("INSERT IGNORE INTO staff_notice_mute (gate_hash,account_id,subject,muted_at) VALUES (?,?,?,?)", gate, account, chosen.code(), sql(now));
                 // What was already told of it leaves the bell's number, and no phone is notified of it later.
                 var kinds = Arrays.stream(StaffNoticeKind.values()).filter(kind -> kind.subject == chosen).map(Enum::name).toList();
-                jdbc.update("UPDATE staff_notice_recipient r JOIN staff_notice n ON n.gate_hash=r.gate_hash AND n.id=r.notice_id SET r.read_at=? "
+                if (!kinds.isEmpty()) jdbc.update("UPDATE staff_notice_recipient r JOIN staff_notice n ON n.gate_hash=r.gate_hash AND n.id=r.notice_id SET r.read_at=? "
                         + "WHERE r.gate_hash=? AND r.account_id=? AND r.read_at IS NULL AND n.kind IN (" + marks(kinds.size()) + ")",
                         values(List.of(sql(now), gate, account), kinds));
             }
@@ -298,6 +298,7 @@ public final class StaffNotices {
     private static Set<Subject> subjects(Member me) {
         var subjects = EnumSet.noneOf(Subject.class);
         for (StaffNoticeKind kind : StaffNoticeKind.values()) if (kind.suits(me)) subjects.add(kind.subject);
+        subjects.add(Subject.MESSAGES);
         return subjects;
     }
     private static List<String> kinds(Member me) {
@@ -533,7 +534,7 @@ public final class StaffNotices {
             }
         }
         ZonedDateTime local = now.atZone(DOUALA);
-        if (local.getHour() < DAY_STARTS || local.getHour() >= DAY_ENDS) return new int[] { sent, failed };
+        if (!daytime(local)) return new int[] { sent, failed };
         for (var entry : people.entrySet()) {
             var ordinary = entry.getValue().dues.stream().filter(due -> !due.kind.urgent()).toList();
             if (ordinary.isEmpty() || justNotified(entry.getKey(), now)) continue;
@@ -657,11 +658,37 @@ public final class StaffNotices {
         }
         var sections = new HashSet<String>();
         counts.keySet().forEach(kind -> sections.add(kind.section));
-        // Never at night, even for a phone that comes back on then: the push service drops it at 21:00.
-        long left = Duration.between(local, local.toLocalDate().atTime(DAY_ENDS, 0).atZone(DOUALA)).getSeconds();
         return new PushSender.Message(title, body, ORDINARY, Map.of("about", "work", "section", sections.size() == 1 ? sections.iterator().next() : "notices"),
-                null, (int) Math.max(60, Math.min(86_400, left)), false);
+                null, untilTheEvening(local), false);
     }
+
+    // ---- The messages of the team (K114) ----
+
+    /** NOBODY: no phone, or the person turned these off. OUTAGE: worth trying again later. */
+    enum Reach { NOBODY, ARRIVED, OUTAGE }
+    boolean notifiesPhones() { return push != null; }
+
+    /** « 3 nouveaux messages de l’équipe » on the phones of one person: neither who wrote, nor what. Silent, as the ordinary work. */
+    Reach messages(String account, int count, ZonedDateTime local) {
+        List<Device> phones = push == null ? List.of() : devicesOf(account);
+        if (phones.isEmpty() || muted(account).contains(Subject.MESSAGES)) return Reach.NOBODY;
+        var message = new PushSender.Message(count <= 1 ? "Nouveau message de l’équipe" : count + " nouveaux messages de l’équipe", "Touche pour lire et répondre.",
+                ORDINARY, Map.of("about", "message", "section", "messages"), null, untilTheEvening(local), false);
+        boolean arrived = false, outage = false;
+        for (Device phone : phones) {
+            PushSender.Result result = deliver(phone, message, clock.instant());
+            arrived |= result == PushSender.Result.SENT;
+            outage |= result == PushSender.Result.FAILED;
+        }
+        return arrived ? Reach.ARRIVED : outage ? Reach.OUTAGE : Reach.NOBODY;
+    }
+
+    /** Never at night, even for a phone that comes back on then: the push service drops it at 21:00. */
+    private static int untilTheEvening(ZonedDateTime local) {
+        long left = Duration.between(local, local.toLocalDate().atTime(DAY_ENDS, 0).atZone(DOUALA)).getSeconds();
+        return (int) Math.max(60, Math.min(86_400, left));
+    }
+    static boolean daytime(ZonedDateTime local) { return local.getHour() >= DAY_STARTS && local.getHour() < DAY_ENDS; }
 
     // ---- Once an hour ----
 
