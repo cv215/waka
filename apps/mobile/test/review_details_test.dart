@@ -66,6 +66,7 @@ void main() {
   test('une date de cette année se dit sans l’année, une autre avec', () {
     expect(momentText(DateTime(2026, 12, 9, 0, 33)), '9 déc. à 00:33');
     expect(momentText(DateTime(2025, 12, 9, 14, 5)), '9 déc. 2025 à 14:05');
+    expect(momentText(DateTime(2027, 1, 1, 9)), '1er janv. 2027 à 09:00');
     appLanguage.value = AppLanguage.en;
     expect(momentText(DateTime(2026, 12, 9, 0, 33)), '9 Dec at 00:33');
   });

@@ -2393,8 +2393,10 @@ const english = <String, String>{
       'No incidents.',
   'Annuler cette réservation ?':
       'Cancel this booking?',
-  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h. Une fois la voiture partie, tu ne peux plus annuler. Si le chauffeur n’a pas démarré 1 h après l’heure prévue, tout t’est rendu.':
-      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h. Once the car has left, you can no longer cancel. If the driver has not started 1 h after the planned time, you get everything back.',
+  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h.':
+      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h.',
+  'Si le chauffeur n’a pas démarré 1 h après l’heure prévue, tout t’est rendu.':
+      'If the driver has not started 1 h after the planned time, you get everything back.',
   'Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».':
       'The trip has started: this booking can no longer be cancelled. If there is a problem, tap “Report”.',
   'Garder':
@@ -2446,8 +2448,6 @@ const english = <String, String>{
       'No more seats on this journey.',
   'Total : {v1} F ({price} F la place).':
       'Total: {v1} F ({price} F per seat).',
-  'Annulation gratuite jusqu’à 12 h avant le départ.':
-      'Free cancellation up to 12 h before departure.',
   'Réserver · {v1} F':
       'Book · {v1} F',
   'Les chauffeurs qui font ce trajet reçoivent ta demande. Ils fixent eux-mêmes le prix quand ils publient leur voyage.':
@@ -3422,7 +3422,6 @@ const english = <String, String>{
   'Attendre': 'Wait',
   'Arrivée à {place} vers {at}': 'Arriving in {place} around {at}',
   'Arrivée à {place} vers {at} (prévu {planned})': 'Arriving in {place} around {at} (planned {planned})',
-  '{place} : arrivée {at}, reprise {leaves}': '{place}: arrives {at}, leaves {leaves}',
   'Choisis les lieux dans la liste et l’heure du départ : Ouimoon calcule l’arrivée à chaque arrêt et la reprise de la route, avec une marge de sécurité.':
       'Choose the places from the list and the departure time: Ouimoon works out the arrival at each stop and when the trip goes on, with a safety margin.',
   'Utiliser {address} ?': 'Use {address}?',
@@ -3895,4 +3894,68 @@ const english = <String, String>{
       'Call not answered',
   'L’appel passe par internet : gratuit, et jamais enregistré.':
       'The call goes over the internet: free, and never recorded.',
+  'Comment ton voyage va se passer':
+      'How your trip will go',
+  'Les heures sur la route sont estimées.':
+      'Times on the road are estimates.',
+  'Tu réserves et tu paies':
+      'You book and pay',
+  'Tes places sont gardées 3 minutes, le temps de payer. Ton argent est mis en sécurité chez Ouimoon.':
+      'Your seats are held for 3 minutes while you pay. Your money is kept safe at Ouimoon.',
+  'Tu vois ensuite ton code, la plaque et le rendez-vous, et tu suis la voiture en direct.':
+      'You then see your code, the plate and the meeting place, and follow the car live.',
+  'Tu peux demander au chauffeur de passer te chercher : il accepte ou non.':
+      'You can ask the driver to pick you up at your place: they may accept or not.',
+  'La voiture arrive vers {hour}.':
+      'The car arrives around {hour}.',
+  'Donne ton code au chauffeur quand tu montes : il reçoit alors une première part.':
+      'Give the driver your code when you get in: they then receive a first share.',
+  'Sois à l’heure : 10 min après, il peut te déclarer absent, et 30 % du prix sont retenus.':
+      'Be on time: 10 min later, you can be marked absent, and 30% of the price is kept.',
+  'Pauses en route':
+      'Breaks on the way',
+  '{breaks} : environ {time} en tout.':
+      '{breaks}: about {time} in all.',
+  'Environ {time} sur ton trajet.':
+      'About {time} on your part of the road.',
+  'Tu peux descendre te détendre ou manger. Le chauffeur choisit où et quand.':
+      'You can get out to relax or eat. The driver chooses where and when.',
+  'Tu peux descendre te détendre. Le chauffeur choisit où et quand.':
+      'You can get out to relax. The driver chooses where and when.',
+  'Arrêt de {time} : tu peux descendre un moment.':
+      '{time} stop: you can get out for a while.',
+  'La voiture repart à {hour}, sois là avant.':
+      'The car leaves again at {hour}: be back before then.',
+  'Des passagers peuvent monter ou descendre.':
+      'Passengers may get on or off.',
+  'Dis dans l’application que tu es bien arrivé : ton chauffeur reçoit alors le reste.':
+      'Say in the app that you have arrived: your driver then receives the rest.',
+  'Un problème ? Signale-le tout de suite : l’assistance décide. Sans nouvelle de toi, il est payé 4 h après.':
+      'A problem? Report it right away: support decides. If we do not hear from you, they are paid 4 h later.',
+  'Tout t’est rendu':
+      'You get everything back',
+  '15 % retenus':
+      '15% kept',
+  '30 % retenus':
+      '30% kept',
+  'Jusqu’au {when}':
+      'Until {when}',
+  'Ensuite':
+      'After that',
+  'Dès maintenant':
+      'From now on',
+  'Si tu changes d’avis':
+      'If you change your mind',
+  'Une fois la voiture partie, tu ne peux plus annuler.':
+      'Once the car has left, you can no longer cancel.',
+  'L’argent rendu va dans ton crédit Ouimoon.':
+      'Money given back goes to your Ouimoon credit.',
+  'Une fois la voiture arrivée dans ta ville, ou l’heure passée, tu ne peux plus annuler.':
+      'Once the car is in your town, or the time has passed, you can no longer cancel.',
+  'Si ton chauffeur annule avant le départ, tout t’est rendu.':
+      'If your driver cancels before departure, you get everything back.',
+  'S’il n’est pas parti 1 h après l’heure prévue, annule : tout t’est rendu.':
+      'If they have not left 1 h after the planned time, cancel: you get everything back.',
+  'Annulation gratuite jusqu’au {when}.':
+      'Free cancellation until {when}.',
 };

@@ -48,7 +48,7 @@ class RoadCard extends StatelessWidget {
               ? tr('+ {time} de pauses prévues par le chauffeur ({breaks})', {'time': roadTimeText(time.breaks), 'breaks': breaks})
               : tr('+ environ {time} de pauses prévues par le chauffeur', {'time': roadTimeText(time.breaks)}), style: soft)
         else
-          // Said under « Edéa : arrivée 10 h 25, reprise 10 h 40 », « pas de pause » read as a mistake.
+          // With a stopover told just below, « pas de pause » read as a mistake.
           Text(arrival != null && to - from > 1 ? tr('Les arrêts en route sont compris dans l’heure d’arrivée.')
               : tr('Le chauffeur n’a pas annoncé de pause.'), style: soft),
         Text(tr('Arrivée estimée vers {hour}', {'hour': _hour(arrival ?? plan.stops[from].plannedAt.add(time.total))}), style: theme.textTheme.bodyLarge),

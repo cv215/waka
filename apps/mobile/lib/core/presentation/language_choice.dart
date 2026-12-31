@@ -101,9 +101,9 @@ final _apart = RegExp(r'(?<=\d) (?=F(?![A-Za-zÀ-ÿ’]))| (?=[?!:;»])|(?<=«) 
 /// The clock [momentText] reads; the tests stop it, so that they do not change with the year.
 DateTime Function() momentClock = DateTime.now;
 
-/// « 29 déc. à 00:33 »; another year than this one is said (« 29 déc. 2025 à 00:33 »).
+/// « 29 déc. à 00:33 », « 1er janv. à 09:00 »; another year than this one is said (« 29 déc. 2025 à 00:33 »).
 String momentText(DateTime at) {
-  final l = at.toLocal(), day = {'day': l.day, 'month': monthName(l.month, short: true), 'time': clockTime(l)};
+  final l = at.toLocal(), day = {'day': l.day == 1 ? tr('1er') : l.day, 'month': monthName(l.month, short: true), 'time': clockTime(l)};
   return l.year == momentClock().year ? tr('{day} {month} à {time}', day)
       : tr('{day} {month} {year} à {time}', {...day, 'year': l.year});
 }

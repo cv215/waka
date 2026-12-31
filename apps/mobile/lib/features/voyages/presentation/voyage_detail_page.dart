@@ -39,8 +39,17 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
     final v = widget.voyage, pair = '$_from-$_to', theme = Theme.of(context);
     final free = v.availableSeats[pair] ?? 0, price = v.prices[pair];
     if (_seats > free && free > 0) _seats = free;
+    final book = FilledButton(onPressed: free == 0 ? null : () => Navigator.pop(context, (_from, _to, _seats)),
+        child: Text(free == 0 ? tr('Complet') : tr('Réserver · {v1} F', {'v1': price! * _seats})));
+    // In sight while he reads how the trip will go; on a phone lying down it would hide half of the page.
+    final fixed = MediaQuery.sizeOf(context).height >= 480;
+    final freeUntil = v.stops[_from].plannedAt.subtract(const Duration(hours: 12));
     return Scaffold(
       appBar: AppBar(title: Text('${v.stops[_from].place} – ${v.stops[_to].place}')),
+      bottomNavigationBar: !fixed ? null : Material(color: theme.scaffoldBackgroundColor, child: DecoratedBox(
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: theme.colorScheme.outlineVariant))),
+          child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              child: SizedBox(width: double.infinity, child: book))))),
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
         Text(tr('{v1} · départ {v2} · arrivée vers {v3} · trajet {v4}', {'v1': _dayLabel(v.stops[_from].plannedAt.toLocal()), 'v2': _hour(v.stops[_from].plannedAt), 'v3': _hour(v.arrivesAt(_to)), 'v4': tripTime(v.stops[_from].plannedAt, v.arrivesAt(_to))}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
@@ -49,12 +58,6 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
           if (v.driverFirstName != null || v.vehicle != null)
             Text([?v.driverFirstName, ?v.vehicle].join(' · '), style: theme.textTheme.titleMedium),
           Text(tr('Arrêts : {v1}', {'v1': _route(v)}), style: theme.textTheme.bodyMedium),
-          // Founder, 22 December 2026: at each stopover, when the car arrives and when it takes the road again.
-          if (v.times case final times?)
-            for (var i = 1; i < v.stops.length - 1; i++)
-              if (times[i].waitMinutes > 0)
-                Text(tr('{place} : arrivée {at}, reprise {leaves}', {'place': v.stops[i].place, 'at': voyageHour(times[i].arrivesAt),
-                  'leaves': voyageHour(v.stops[i].plannedAt)}), style: theme.textTheme.bodyMedium),
         ]))),
         if (_plan case final plan?)
           RoadCard(plan: plan, from: _from, to: _to, mapBuilder: widget.mapBuilder, arrival: v.times == null ? null : v.arrivesAt(_to)),
@@ -79,11 +82,14 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
           IconButton(tooltip: tr('Plus'), onPressed: _seats >= free || _seats >= maxRequestSeats ? null : () => setState(() => _seats++), icon: const Icon(Icons.add_circle_outline)),
         ]),
         Text(free == 0 ? tr('Plus de place sur ce trajet.') : tr('Total : {v1} F ({price} F la place).', {'v1': price! * _seats, 'price': price})),
-        const SizedBox(height: 4),
-        Text(tr('Annulation gratuite jusqu’à 12 h avant le départ.'), style: theme.textTheme.bodySmall),
-        const SizedBox(height: 20),
-        FilledButton(onPressed: free == 0 ? null : () => Navigator.pop(context, (_from, _to, _seats)),
-            child: Text(free == 0 ? tr('Complet') : tr('Réserver · {v1} F', {'v1': price! * _seats}))),
+        // Never « free » for a departure less than 12 h away.
+        if (!DateTime.now().isAfter(freeUntil)) ...[
+          const SizedBox(height: 4),
+          Text(tr('Annulation gratuite jusqu’au {when}.', {'when': momentText(freeUntil)}), style: theme.textTheme.bodySmall),
+        ],
+        const SizedBox(height: 28),
+        VoyageJourney(voyage: v, from: _from, to: _to, plan: _plan),
+        if (!fixed) ...[const SizedBox(height: 20), book],
       ])),
     );
   }

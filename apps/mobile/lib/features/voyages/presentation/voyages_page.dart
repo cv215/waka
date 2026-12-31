@@ -46,6 +46,7 @@ import '../../referrals/presentation/sponsor_code.dart';
 
 // The pages opened from the trips screen, one file each.
 part 'voyage_detail_page.dart';
+part 'voyage_journey.dart';
 part 'voyage_request_page.dart';
 part 'publish_voyage_page.dart';
 part 'passengers_page.dart';
@@ -984,7 +985,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Future<void> _confirmCancel(ReservationView r) async {
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: Text(tr('Annuler cette réservation ?')),
-      content: Text(tr('Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h. Une fois la voiture partie, tu ne peux plus annuler. Si le chauffeur n’a pas démarré 1 h après l’heure prévue, tout t’est rendu.')),
+      content: Text([tr('Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h.'), cancelEnds(r.fromIndex),
+        tr('Si le chauffeur n’a pas démarré 1 h après l’heure prévue, tout t’est rendu.')].join(' ')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Garder'))),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Annuler la réservation'))),

@@ -361,7 +361,7 @@ void main() {
     final (login, gateway) = await show(tester);
     await tester.tap(find.text('Yaoundé – Edéa – Douala'));
     await tester.pumpAndSettle();
-    expect(find.textContaining(', reprise '), findsNothing, reason: 'a voyage of before: the driver typed his times');
+    expect(find.textContaining('La voiture repart à '), findsNothing, reason: 'a voyage of before: the driver typed his times');
     await tester.pageBack();
     await tester.pumpAndSettle();
     gateway.withTimes = true;
@@ -370,7 +370,9 @@ void main() {
     await tester.tap(find.text('Yaoundé – Edéa – Douala'));
     await tester.pumpAndSettle();
     final reached = departure.add(const Duration(hours: 2, minutes: 30)), leaves = departure.add(const Duration(hours: 3));
-    expect(find.text('Edéa\u00a0: arrivée ${voyageHour(reached)}, reprise ${voyageHour(leaves)}'), findsOneWidget);
+    String clock(DateTime at) => at.toLocal().toString().substring(11, 16);
+    expect(find.textContaining('${clock(reached)}  Edéa'), findsOneWidget);
+    expect(find.text('La voiture repart à ${clock(leaves)}, sois là avant.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
