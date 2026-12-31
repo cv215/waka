@@ -251,9 +251,9 @@ class IncidentContextMySqlVerificationTest {
         jdbc.update("UPDATE ride_reservation SET arrival_asked_at=?,arrival_answer=?,arrival_answered_at=? WHERE gate_hash=? AND id=?", sql(end), answer, sql(end.plusSeconds(60)),
                 gate, ride.toString());
         if (answer.equals("yes")) return;
-        jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,ride_reservation_id,reporter_account_id,reporter_role,client_account_id,driver_account_id,category,state,version,"
-                + "created_at,updated_at) VALUES (?,?,'ride',?,?,'client',?,?,'payment',?,1,?,?)", gate, incident.toString(), ride.toString(), rider.account.toString(),
-                rider.account.toString(), driver.account.toString(), decided == null ? "open" : "decided", sql(end), sql(end));
+        jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,ride_reservation_id,reporter_account_id,reporter_role,client_account_id,driver_account_id,category,state,open_marker,version,request_mac,payload_mac,"
+                + "created_at,updated_at) VALUES (?,?,'ride',?,?,'client',?,?,'payment',?,1,1,?,?,?,?)", gate, incident.toString(), ride.toString(), rider.account.toString(),
+                rider.account.toString(), driver.account.toString(), decided == null ? "open" : "decided", mac(), mac(), sql(end), sql(end));
         if (decided != null) decision(incident, founder.person.account, decided, 1);
     }
     private void decision(UUID incident, UUID agent, String decision, int position) {

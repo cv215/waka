@@ -272,9 +272,9 @@ class AfterRideContactMySqlVerificationTest {
     @Test void aDangerReportedClosesTheContactAtOnce() {
         for (String[] kind : new String[][] {{"safety", "0"}, {"safety", "1"}}) {
             UUID ride = ride("finished");
-            report(ride, "behaviour", 0);
+            report(paul, ride, "behaviour", 0);
             assertEquals("client", send(aminata, ride, "J'ai oublié mon sac").by(), "an ordinary report changes nothing");
-            report(ride, kind[0], Integer.parseInt(kind[1]));
+            report(aminata, ride, kind[0], Integer.parseInt(kind[1]));
             for (Login one : List.of(aminata, paul)) {
                 refused(FileException.Code.NOT_EDITABLE, () -> send(one, ride, "Réponds-moi"));
                 assertEquals(List.of(), chat.afterRides(one.token, one.client));
@@ -283,7 +283,7 @@ class AfterRideContactMySqlVerificationTest {
             assertEquals(1, chat.messages(paul.token, paul.client, ride).size());
         }
         UUID going = ride("boarded");
-        report(going, "safety", 0);
+        report(aminata, going, "safety", 0);
         assertEquals("driver", send(paul, going, "Je suis là").by(), "during the ride both still find each other");
     }
 
@@ -329,11 +329,14 @@ class AfterRideContactMySqlVerificationTest {
                 sql(clock.instant()), "a".repeat(64), new byte[40], sql(clock.instant()), active ? null : sql(clock.instant()));
         return id;
     }
-    private void report(UUID ride, String category, int emergency) {
+    private void report(Login by, UUID ride, String category, int emergency) {
         jdbc.update("DELETE FROM incident WHERE gate_hash=? AND ride_reservation_id=?", gate, ride.toString());
         jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,ride_reservation_id,reporter_account_id,reporter_role,client_account_id,driver_account_id,category,emergency,"
-                + "state,version,created_at,updated_at) VALUES (?,?,'ride',?,?,'client',?,?,?,?,'open',1,?,?)", gate, UUID.randomUUID().toString(), ride.toString(), aminata.account.toString(),
-                aminata.account.toString(), paul.account.toString(), category, emergency, sql(clock.instant()), sql(clock.instant()));
+                + "state,open_marker,version,request_mac,payload_mac,created_at,updated_at) VALUES (?,?,'ride',?,?,?,?,?,?,?,'open',1,1,?,?,?,?)", gate, UUID.randomUUID().toString(), ride.toString(), by.account.toString(), by == paul ? "driver" : "client",
+                aminata.account.toString(), paul.account.toString(), category, emergency, mac(), mac(), sql(clock.instant()), sql(clock.instant()));
+    }
+    private static String mac() {
+        return UUID.randomUUID().toString().replace("-", "").repeat(2);
     }
     private void end(UUID ride) {
         jdbc.update("UPDATE ride_reservation SET state='finished',active_marker=NULL,ended_at=? WHERE gate_hash=? AND id=?", sql(clock.instant()), gate, ride.toString());
