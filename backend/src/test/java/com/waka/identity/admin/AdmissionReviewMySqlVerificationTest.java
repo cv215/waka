@@ -910,7 +910,8 @@ class AdmissionReviewMySqlVerificationTest {
                 new com.waka.identity.profile.ProfileCrypto(e5, m5, "test-key", random), clock);
         var report = incidents.report(rider.token, client, UUID.randomUUID(), "ride", rid, "behaviour",
                 "Le chauffeur m'a demandé de payer en espèces.", null);
-        var review = new com.waka.identity.files.RideChatReview(admin, jdbc, chat);
+        var review = new com.waka.identity.files.RideChatReview(admin, jdbc, chat, new com.waka.identity.files.RideCallService(sessions, jdbc,
+                new PrivateFileStore(java.nio.file.Files.createDirectories(storage.resolve("appels")), e3, m3, "test-key", random), null, clock));
         java.util.function.Function<Runnable, AdminException.Code> reviewRefused = action -> {
             try { action.run(); return null; } catch (AdminException e) { return e.code(); }
         };
@@ -932,12 +933,24 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type IN ('RIDE_CHAT_READ','RIDE_CHAT_PHOTO_READ') "
                 + "AND outcome='READ' AND actor_ref=? AND object_ref=?", Integer.class, agent.account.toString(), report.incidentId().toString()),
                 "the list and the photo, each written to the journal");
+        // The voice calls of that ride (founder, 31 December 2026), by the same door: who, when, how long.
+        jdbc.update("INSERT INTO ride_call (gate_hash,id,reservation_id,caller_role,request_mac,created_at,answered_at,ended_at,outcome,erase_after) "
+                + "VALUES (?,?,?,'driver',?,'2026-01-01 10:00:00','2026-01-01 10:00:09','2026-01-01 10:00:51','hung_up','2099-01-01')",
+                gate, UUID.randomUUID().toString(), rid.toString(), "a".repeat(64));
+        var heard = review.calls(agent.token, client, adminToken, report.incidentId());
+        assertEquals(1, heard.size());
+        assertEquals("driver hung_up 42", heard.getFirst().by() + " " + heard.getFirst().outcome() + " " + heard.getFirst().seconds());
+        assertEquals(AdminException.Code.NOT_FOUND, reviewRefused.apply(() -> review.calls(agent.token, client, adminToken, UUID.randomUUID())));
+        assertEquals("DENIED 1,READ 1", jdbc.queryForObject("SELECT GROUP_CONCAT(t ORDER BY t) FROM (SELECT CONCAT(outcome,' ',COUNT(*)) t FROM audit_event "
+                + "WHERE event_type='RIDE_CALLS_READ' AND actor_ref=? GROUP BY outcome) x", String.class, agent.account.toString()));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type IN ('RIDE_CHAT_READ','RIDE_CHAT_PHOTO_READ') "
                 + "AND outcome='DENIED' AND actor_ref=?", Integer.class, agent.account.toString()),
                 "a refused attempt is written too: numbers tried one by one show in the journal");
         jdbc.update("UPDATE incident SET state='decided', decision_final=1 WHERE gate_hash=? AND id=?", gate, report.incidentId().toString());
         assertEquals(AdminException.Code.NOT_FOUND, reviewRefused.apply(() -> review.messages(agent.token, client, adminToken,
                 report.incidentId())), "a report closed for good no longer opens the messages");
+        assertEquals(AdminException.Code.NOT_FOUND, reviewRefused.apply(() -> review.calls(agent.token, client, adminToken,
+                report.incidentId())), "nor the calls");
 
         assertEquals(0, chat.sweep(clock.instant(), 500));
         assertEquals(13, chat.sweep(clock.instant().plus(java.time.Duration.ofDays(91)), 500), "erased after 90 days");

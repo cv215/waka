@@ -31,8 +31,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * everything. The old re-reading stays as a net on the phone, so a signal forgotten here delays a screen, never a ride.
  */
 public final class ScreenSignals {
-    /** {@code RIDES}: the account's searches, rides and their messages. {@code PROPOSALS}: the proposals made to a driver. */
-    public enum Part { RIDES, PROPOSALS }
+    /**
+     * {@code RIDES}: the account's searches, rides and their messages. {@code PROPOSALS}: the proposals made to a driver.
+     * {@code CALLS} (31 December 2026): a voice call rings, moves on or ends; apart, so that a car on its way costs no reading of it.
+     */
+    public enum Part { RIDES, PROPOSALS, CALLS }
     /** What the phone hears: the mark to come back with, and the parts of its screen to read again (none: nothing changed). */
     public record News(String next, Set<Part> parts) { }
     /** The places are all taken; the phone goes on reading its screens by itself. */

@@ -169,7 +169,7 @@ public final class RideCallService {
         }
         Live live = placed.get();
         if (live != null) {
-            signals.changed(live.callee, ScreenSignals.Part.RIDES);
+            signals.changed(live.callee, ScreenSignals.Part.CALLS);
             var told = alerts;
             if (told != null) {
                 try { told.calls(live.callee, "client".equals(live.callerRole)); } catch (RuntimeException unheard) { /* it still rings inside Ouimoon */ }
@@ -313,7 +313,7 @@ public final class RideCallService {
             view = live.view(mine, null);
         }
         if (ended) told(live);
-        else if (changed) { signals.changed(live.caller, ScreenSignals.Part.RIDES); signals.changed(live.callee, ScreenSignals.Part.RIDES); }
+        else if (changed) { signals.changed(live.caller, ScreenSignals.Part.CALLS); signals.changed(live.callee, ScreenSignals.Part.CALLS); }
         if (refusal != null) throw new CallException(refusal);
         return view;
     }
@@ -342,8 +342,8 @@ public final class RideCallService {
             jdbc.update("UPDATE ride_call SET answered_at=?,ended_at=?,outcome=? WHERE gate_hash=? AND id=? AND ended_at IS NULL",
                     live.talkingAt == null ? null : sql(live.talkingAt), sql(live.endedAt), live.reason, gate, live.id.toString());
         } catch (RuntimeException unwritten) { /* closed by the next sweep */ }
-        signals.changed(live.caller, ScreenSignals.Part.RIDES);
-        signals.changed(live.callee, ScreenSignals.Part.RIDES);
+        signals.changed(live.caller, ScreenSignals.Part.CALLS);
+        signals.changed(live.callee, ScreenSignals.Part.CALLS);
         var told = alerts;
         if (told == null || !"cancelled".equals(live.reason) && !"missed".equals(live.reason)) return;
         // It takes the place of the ringing notification: the phone of the person called falls silent.

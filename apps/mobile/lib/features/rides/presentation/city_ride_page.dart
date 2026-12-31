@@ -6,6 +6,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../../calls/presentation/call_button.dart';
+import '../../calls/application/voice_calls.dart';
 import '../../../core/config/local_api_configuration.dart';
 import '../../../core/presentation/ask_before.dart';
 import '../../../core/platform/browser_location.dart';
@@ -508,6 +510,7 @@ class _CityRidePageState extends State<CityRidePage> {
 
   @override
   void dispose() {
+    _calls.rides(this, const {});
     _maps.removeListener(_mapChanged);
     _mapHeld.dispose();
     newVersion.busy(this, false);
@@ -1115,9 +1118,15 @@ class _CityRidePageState extends State<CityRidePage> {
     if (mounted) setState(() {});
   }
 
-  Widget _chatButton(CityRideView ride) => Padding(padding: const EdgeInsets.only(top: 6), child: OutlinedButton.icon(
-      onPressed: () => _openChat(ride), icon: const Icon(Icons.chat_bubble_outline),
-      label: Text(rideChatLabel(ride.messagesFromOther - (_seenChat[ride.reservationId] ?? 0)))));
+  Widget _chatButton(CityRideView ride) => ContactRow(login: widget.login, ride: ride, seen: _seenChat[ride.reservationId] ?? 0, onChat: () => _openChat(ride));
+
+  /// Founder, 31 December 2026: paid and under way, the two may also call each other.
+  late final _calls = VoiceCalls.of(widget.login);
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _calls.rides(this, callableRides([_ride]));
+  }
 
   /// Founder, 9 December 2026: the client proposes another meeting point, or answers the driver's.
   MeetingPointGateway? get _meeting => widget.login.gateway is MeetingPointGateway ? widget.login.gateway as MeetingPointGateway : null;

@@ -41,7 +41,7 @@ class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, SponsorInvitationGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, AfterRideGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
+        ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, AfterRideGateway, CallGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
         DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway, VoyageArrivalGateway, AccountEmailGateway,
         EmergencyAlertGateway, DriverRefusalGateway, DriverFileStepsGateway, DrivenRidesGateway, MonthlyOfferGateway, WelcomeGateway,
@@ -566,6 +566,47 @@ class LoginClient
   Future<RingView> ringDriver(LoginSession session, String client, String rideId, String key) async {
     if (!isLoginUuid(rideId) || !isLoginUuid(key)) throw const PhotoProblem(PhotoFailure.invalid);
     return RingView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/rings', 201, extra: {'Idempotency-Key': key}));
+  }
+
+  @override
+  Future<CallNowView> callNow(LoginSession session, String client) async {
+    try {
+      return CallNowView.parse(await _photoSend(session, client, 'GET', '/api/v1/me/call', 200));
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.notFound) return const CallNowView(false, null); // a server without this
+      rethrow;
+    }
+  }
+
+  @override
+  Future<VoiceCallView> placeCall(LoginSession session, String client, String rideId, String key) async {
+    if (!isLoginUuid(rideId) || !isLoginUuid(key)) throw const PhotoProblem(PhotoFailure.invalid);
+    return VoiceCallView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/calls', 201, extra: {'Idempotency-Key': key}));
+  }
+
+  @override
+  Future<VoiceCallView> readCall(LoginSession session, String client, String callId) => _callStep(session, client, 'GET', callId, '');
+  @override
+  Future<VoiceCallView> answerCall(LoginSession session, String client, String callId) => _callStep(session, client, 'POST', callId, '/answers');
+  @override
+  Future<VoiceCallView> endCall(LoginSession session, String client, String callId) => _callStep(session, client, 'POST', callId, '/ends');
+
+  Future<VoiceCallView> _callStep(LoginSession session, String client, String method, String callId, String step) async {
+    if (!isLoginUuid(callId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return VoiceCallView.parse(await _photoSend(session, client, method, '/api/v1/calls/$callId$step', 200));
+  }
+
+  @override
+  Future<VoiceCallView> describeCall(LoginSession session, String client, String callId, String description) async {
+    if (!isLoginUuid(callId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return VoiceCallView.parse(await _photoSend(session, client, 'POST', '/api/v1/calls/$callId/descriptions', 200,
+        contentType: 'application/json', bytes: _json({'description': description})));
+  }
+
+  @override
+  Future<List<PastCallView>> pastCalls(LoginSession session, String client, String rideId) async {
+    if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return PastCallView.parseList(await _photoSend(session, client, 'GET', '/api/v1/rides/$rideId/calls', 200));
   }
 
   @override

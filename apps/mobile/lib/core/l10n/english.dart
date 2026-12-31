@@ -3806,4 +3806,78 @@ const english = <String, String>{
   'Tes offres apparaîtront ici': 'Your offers will appear here',
   'Pas assez pour ce paiement': 'Not enough for this payment',
   'Fermer cette fenêtre n’annule pas le paiement.': 'Closing this window does not cancel the payment.',
+  'Ton micro est bloqué : autorise-le pour Ouimoon dans les réglages de ton téléphone, puis réessaie.':
+      'Your microphone is blocked: allow it for Ouimoon in your phone settings, then try again.',
+  'Ouimoon n’a pas pu ouvrir ton micro. Ferme l’application qui l’utilise, puis réessaie.':
+      'Ouimoon could not open your microphone. Close the app that is using it, then try again.',
+  'Le réseau est trop faible pour un appel. Écris plutôt un message.':
+      'The network is too weak for a call. Write a message instead.',
+  'La connexion a coupé. Tu peux rappeler.':
+      'The connection dropped. You can call again.',
+  'Déjà en ligne. Réessaie dans un instant.':
+      'Already on a call. Try again in a moment.',
+  'Attends une minute avant de rappeler, ou écris un message.':
+      'Wait a minute before calling again, or write a message.',
+  'Tu as appelé 6 fois pour cette course. Écris plutôt un message.':
+      'You called 6 times for this ride. Write a message instead.',
+  'Cet appel n’est plus possible.':
+      'This call is no longer possible.',
+  'Pas de réseau : l’appel n’est pas parti.':
+      'No network: the call did not go through.',
+  'L’appel n’est pas parti. Réessaie.':
+      'The call did not go through. Try again.',
+  '{who} ne peut pas répondre. Écris un message.':
+      '{who} cannot answer. Write a message.',
+  '{who} n’a pas répondu. Écris un message.':
+      '{who} did not answer. Write a message.',
+  'Appel manqué : {who}':
+      'Missed call: {who}',
+  'Les 5 minutes sont passées : l’appel est terminé.':
+      'The 5 minutes are over: the call has ended.',
+  'Appel terminé.':
+      'Call ended.',
+  'Appel terminé · {time}':
+      'Call ended · {time}',
+  'Ton client t’appelle':
+      'Your rider is calling you',
+  'Ton chauffeur t’appelle':
+      'Your driver is calling you',
+  'Touche pour répondre dans Ouimoon.':
+      'Tap to answer in Ouimoon.',
+  '{who} t’appelle':
+      '{who} is calling you',
+  'Appel':
+      'Call',
+  'Appeler':
+      'Call',
+  'Ouverture du micro…':
+      'Opening the microphone…',
+  '{time} · fin dans {left} s':
+      '{time} · ends in {left} s',
+  'Ça sonne…':
+      'Ringing…',
+  'Connexion…':
+      'Connecting…',
+  'Remettre mon micro':
+      'Unmute my microphone',
+  'Couper mon micro':
+      'Mute my microphone',
+  'Couper le haut-parleur':
+      'Turn the speaker off',
+  'Mettre le haut-parleur':
+      'Turn the speaker on',
+  'Raccrocher':
+      'Hang up',
+  'Appel · {time}':
+      'Call · {time}',
+  'Appel manqué':
+      'Missed call',
+  'Appel refusé':
+      'Call declined',
+  'Appel coupé':
+      'Call dropped',
+  'Appel sans réponse':
+      'Call not answered',
+  'L’appel passe par internet : gratuit, et jamais enregistré.':
+      'The call goes over the internet: free, and never recorded.',
 };

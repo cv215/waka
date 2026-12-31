@@ -6,11 +6,18 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Identity video (founder, 6 December 2026): filmed in the app without sound; its temporary file is deleted once read, never kept in the gallery.
-         The camera plugin also asks for the microphone and the shared storage: neither is needed, both are removed. The
-         camera is not required to install the app, so no phone is left out; the video screen says when there is none. -->
+         The camera plugin also asks for the shared storage: not needed, removed. The camera is not required to install the
+         app, so no phone is left out; the video screen says when there is none. -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <!-- Founder, 31 December 2026: the voice call between a ride's client and driver. The microphone is asked for at the first
+         call and open only during a call, with Ouimoon in front; nothing is recorded. WAKE_LOCK: the screen goes dark against
+         the ear. Neither the microphone nor the ear sensor is required to install. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.proximity" android:required="false" />
     <!-- The face, the fingerprint or the phone's code before a withdrawal and at the opening (founder, 25 December 2026).
          Android compares them by itself: Ouimoon only learns yes or no. A phone without a sensor can still install. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />

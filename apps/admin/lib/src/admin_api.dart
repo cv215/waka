@@ -581,6 +581,11 @@ class AdminApi {
       ReviewMessage.parseList(await _json('GET', '/api/v1/admin/incidents/${uuid(incidentId)}/ride-messages', 200,
           session: session, clientRef: clientRef, admin: admin, maxBytes: 524288));
 
+  /// The voice calls of that ride, written to the audit journal like its messages.
+  Future<List<ReviewCall>> rideCalls(ClientSession session, String clientRef, AdminSession admin, String incidentId) async =>
+      ReviewCall.parseList(await _json('GET', '/api/v1/admin/incidents/${uuid(incidentId)}/ride-calls', 200,
+          session: session, clientRef: clientRef, admin: admin));
+
   /// K82 (audit of 21 December 2026): the « Urgence » alerts not closed for good; their reports are in [incidents] too.
   Future<List<EmergencyLine>> emergencyAlerts(ClientSession session, String clientRef, AdminSession admin) async =>
       EmergencyLine.parseList(await _json('GET', '/api/v1/admin/emergency-alerts', 200, session: session, clientRef: clientRef, admin: admin));

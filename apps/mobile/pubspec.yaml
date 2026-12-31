@@ -31,6 +31,7 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.1
   maplibre_gl: 0.28.1
+  flutter_webrtc: 1.8.0
 
 dev_dependencies:
   integration_test:

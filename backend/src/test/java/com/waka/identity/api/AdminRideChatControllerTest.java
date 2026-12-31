@@ -1,6 +1,7 @@
 package com.waka.identity.api;
 
 import com.waka.identity.admin.AdminException;
+import com.waka.identity.files.RideCallService;
 import com.waka.identity.files.RideChatReview;
 import com.waka.identity.files.RideChatService;
 import com.waka.operations.api.ApiExceptionHandler;
@@ -53,6 +54,20 @@ class AdminRideChatControllerTest {
         mvc.perform(get("/api/v1/admin/incidents/" + missing + "/ride-messages").header("Authorization", bearer)
                 .header("X-Waka-Client-Instance", client).header("X-Waka-Admin-Session", adminToken)).andExpect(status().isNotFound());
         verify(review, times(1)).messages(any(), eq(client), any(), eq(incident));
+    }
+
+    @Test void theCallsNeedBothProofsToo() throws Exception {
+        String path = "/api/v1/admin/incidents/" + incident + "/ride-calls";
+        when(review.calls(any(), eq(client), any(), eq(incident)))
+                .thenReturn(List.of(new RideCallService.PastCall(Instant.EPOCH, "client", "hung_up", 42)));
+        mvc.perform(get(path).header("Authorization", bearer).header("X-Waka-Client-Instance", client).header("X-Waka-Admin-Session", adminToken))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$[0].by").value("client")).andExpect(jsonPath("$[0].outcome").value("hung_up"))
+                .andExpect(jsonPath("$[0].seconds").value(42)).andExpect(jsonPath("$[0].length()").value(4));
+        mvc.perform(get(path).header("Authorization", bearer).header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
+        when(review.calls(any(), eq(client), any(), eq(incident))).thenThrow(new AdminException(AdminException.Code.NOT_AUTHORIZED));
+        mvc.perform(get(path).header("Authorization", bearer).header("X-Waka-Client-Instance", client).header("X-Waka-Admin-Session", adminToken))
+                .andExpect(status().isForbidden());
     }
 
     @Test void aPhotoIsServedOnlyAsASandboxedJpeg() throws Exception {

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import '../../calls/presentation/call_button.dart';
+import '../../calls/application/voice_calls.dart';
 import '../../../core/net/single_flight.dart';
 import '../../../core/presentation/ask_before.dart';
 import '../../../core/presentation/waka_theme.dart';
@@ -377,6 +379,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   @override
   void dispose() {
+    _calls.rides(this, const {});
     _maps.removeListener(_mapChanged);
     _after.removeListener(_afterChanged);
     newVersion.busy(this, false);
@@ -1281,9 +1284,15 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (mounted) setState(() {});
   }
 
-  Widget _chatButton(CityRideView ride) => Padding(padding: const EdgeInsets.only(top: 6), child: OutlinedButton.icon(
-      onPressed: () => _openChat(ride), icon: const Icon(Icons.chat_bubble_outline),
-      label: Text(rideChatLabel(ride.messagesFromOther - (_seenChat[ride.reservationId] ?? 0)))));
+  Widget _chatButton(CityRideView ride) => ContactRow(login: widget.login, ride: ride, seen: _seenChat[ride.reservationId] ?? 0, onChat: () => _openChat(ride));
+
+  /// Founder, 31 December 2026: paid and under way, the two may also call each other.
+  late final _calls = VoiceCalls.of(widget.login);
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _calls.rides(this, callableRides(_rides));
+  }
 
   /// Founder, 9 December 2026: the driver proposes another meeting point, or answers the client's.
   MeetingPointGateway? get _meeting => widget.login.gateway is MeetingPointGateway ? widget.login.gateway as MeetingPointGateway : null;

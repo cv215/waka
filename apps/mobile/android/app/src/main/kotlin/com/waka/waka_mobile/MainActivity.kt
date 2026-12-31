@@ -16,15 +16,19 @@ import android.graphics.drawable.Icon
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -44,6 +48,9 @@ class MainActivity : FlutterActivity() {
     /** Who asked whether the owner holds the phone, while Android's question is on the screen. */
     private var owner: MethodChannel.Result? = null
     private var voice: DriverVoice? = null
+    /** The soft tone heard while the other phone rings, and the screen that goes dark against the ear. */
+    private var waiting: ToneGenerator? = null
+    private var ear: PowerManager.WakeLock? = null
     private val ringSound get() = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
     private val ringUse = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
@@ -94,6 +101,8 @@ class MainActivity : FlutterActivity() {
         ringEnds.removeCallbacksAndMessages(null)
         notifications?.cancel(NEW_RIDE)
         voice?.close()
+        callTone(false)
+        callScreen(on = false, atEar = false)
         super.onDestroy()
     }
 
@@ -127,8 +136,17 @@ class MainActivity : FlutterActivity() {
                 }
                 "rideGone" -> {
                     notifications?.cancel(NEW_RIDE)
+                    ringing?.stop()
                     result.success(null)
                 }
+                else -> result.notImplemented()
+            }
+        }
+        // Founder, 31 December 2026: the voice call of a ride (lib/core/platform/voice_line_io.dart).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ouimoon/call").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "waiting" -> { callTone(call.arguments == true); result.success(null) }
+                "screen" -> { callScreen(call.argument<Boolean>("on") == true, call.argument<Boolean>("ear") == true); result.success(null) }
                 else -> result.notImplemented()
             }
         }
@@ -253,6 +271,28 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             ringEnds.removeCallbacksAndMessages(null)
             ringEnds.postDelayed({ notifications?.cancel(NEW_RIDE) }, left)
+        }
+    }
+
+    /** Heard where the voice will be: the ear, or the loudspeaker. A phone without a free tone stays silent: the screen says it. */
+    private fun callTone(on: Boolean) {
+        waiting?.run { stopTone(); release() }
+        waiting = if (!on) null else try {
+            ToneGenerator(AudioManager.STREAM_VOICE_CALL, 60).apply { startTone(ToneGenerator.TONE_SUP_RINGTONE) }
+        } catch (_: RuntimeException) { null }
+    }
+
+    /** Lit during a call; dark while the phone is against the ear, so that the cheek touches no button. */
+    private fun callScreen(on: Boolean, atEar: Boolean) {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val power = getSystemService(PowerManager::class.java) ?: return
+        val kind = PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK
+        if (on && atEar && ear == null && power.isWakeLockLevelSupported(kind)) {
+            // Six minutes: a call lasts five at most, and nothing keeps the sensor awake after it.
+            ear = power.newWakeLock(kind, "ouimoon:appel").apply { setReferenceCounted(false); acquire(6 * 60_000L) }
+        } else if (!on || !atEar) {
+            ear?.let { if (it.isHeld) it.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY) }
+            ear = null
         }
     }
 

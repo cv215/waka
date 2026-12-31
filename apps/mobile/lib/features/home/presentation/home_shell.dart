@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../calls/presentation/call_card.dart';
 import '../../../core/app_variant.dart';
 import '../../../core/presentation/driving_tab.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
@@ -278,7 +279,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     final switcher = variant == AppVariant.combined && canDriveCityRides(_access) && login.gateway is DriverRideGateway;
     final driving = driverApp || _driving;
     final full = _tab == 0 && (driving ? _following : _immersive);
-    return PopScope(
+    return CallHost(login: login, child: PopScope(
       canPop: !_backToRide,
       onPopInvokedWithResult: (didPop, _) { if (!didPop && _backToRide) _select(0); },
       child: Scaffold(
@@ -326,6 +327,6 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         const NewVersionBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         FloatingTabs(selected: _tab, onSelected: _select, drive: driverApp),
       ]),
-    ));
+    )));
   }
 }

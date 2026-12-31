@@ -833,6 +833,8 @@ class RideMessagesDialog extends StatefulWidget {
 
 class _RideMessagesDialogState extends State<RideMessagesDialog> {
   List<ReviewMessage>? _messages;
+  /// Null: not read (an older server, or a refusal); the messages show all the same, and the screen says so.
+  List<ReviewCall>? _calls;
   final Map<String, Future<Uint8List>> _photos = {};
   bool _busy = false;
   String? _error;
@@ -850,7 +852,9 @@ class _RideMessagesDialogState extends State<RideMessagesDialog> {
     setState(() { _busy = true; _error = null; });
     try {
       final messages = await s.api.rideMessages(s.client!, s.clientRef, s.admin!, widget.incidentId);
-      if (mounted) setState(() => _messages = messages);
+      List<ReviewCall>? calls;
+      try { calls = await s.api.rideCalls(s.client!, s.clientRef, s.admin!, widget.incidentId); } catch (_) { }
+      if (mounted) setState(() { _messages = messages; _calls = calls; });
     } catch (error) {
       if (mounted) setState(() => _error = _problem(error));
     } finally {
@@ -865,26 +869,42 @@ class _RideMessagesDialogState extends State<RideMessagesDialog> {
     setState(() { _photos[messageId] = photo; });
   }
 
+  static String _who(String by) => by == 'client' ? 'Client' : 'Chauffeur';
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final messages = _messages;
+    final messages = _messages, calls = _calls;
+    // Messages and calls as they happened.
+    final said = <(DateTime, ReviewMessage?, ReviewCall?)>[
+      for (final m in messages ?? const <ReviewMessage>[]) (m.at, m, null),
+      for (final c in calls ?? const <ReviewCall>[]) (c.at, null, c),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-      title: const Text('Messages de la course'),
+      title: const Text('Messages et appels de la course'),
       content: SizedBox(width: 520, child: messages == null
           ? SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Lecture réservée à ce signalement. Chaque lecture et photo ouverte est journalisée avec ton compte et l’heure.'),
               if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
                   child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)))),
             ]))
-          : messages.isEmpty
-              ? const Text('Les deux parties ne se sont envoyé aucun message.')
+          : said.isEmpty
+              ? Text(calls == null ? 'Aucun message. Les appels ne se lisent pas pour le moment : ferme et réessaie.'
+                  : 'Les deux parties ne se sont ni écrit ni appelées.')
               : ListView(shrinkWrap: true, children: [
-                  for (final m in messages)
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(
+                  if (calls == null) Text('Les appels ne se lisent pas pour le moment : ferme et réessaie.', style: theme.textTheme.bodySmall)
+                  else if (calls.isNotEmpty) Text('Les appels ne sont jamais enregistrés : seulement l’heure, la durée et la fin.', style: theme.textTheme.bodySmall),
+                  for (final (at, m, c) in said)
+                    if (c != null) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Padding(padding: const EdgeInsets.only(top: 2, right: 8), child: Icon(c.seconds > 0 ? Icons.call_outlined : Icons.phone_missed_outlined, size: 20)),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${_who(c.by)} · ${doualaMoment(at)}', style: theme.textTheme.labelMedium), Text(c.said),
+                      ])),
+                    ]))
+                    else if (m != null) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${m.by == 'client' ? 'Client' : 'Chauffeur'} · ${doualaMoment(m.at)}', style: theme.textTheme.labelMedium),
+                        Text('${_who(m.by)} · ${doualaMoment(m.at)}', style: theme.textTheme.labelMedium),
                         if (m.kind == 'text') SelectableText(m.text ?? '')
                         else if (_photos[m.messageId] == null)
                           SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: () => _photo(m.messageId),

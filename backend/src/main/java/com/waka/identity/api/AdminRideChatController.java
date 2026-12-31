@@ -1,5 +1,6 @@
 package com.waka.identity.api;
 
+import com.waka.identity.files.RideCallService;
 import com.waka.identity.files.RideChatReview;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -35,6 +36,19 @@ public final class AdminRideChatController {
             String client = MeRequestReader.client(request);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                     .body(AdminAccessController.invoke(() -> service().messages(token, client, adminToken, id)));
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    @GetMapping(path = "/api/v1/admin/incidents/{incidentId}/ride-calls", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<RideCallService.PastCall>> calls(@PathVariable String incidentId, HttpServletRequest request)
+            throws IOException {
+        UUID id = LoginRequestReader.uuid(incidentId);
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(AdminAccessController.invoke(() -> service().calls(token, client, adminToken, id)));
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 

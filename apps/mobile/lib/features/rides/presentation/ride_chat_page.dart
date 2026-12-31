@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../calls/presentation/call_button.dart';
+import '../../calls/application/voice_calls.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../drivers/presentation/driver_application_page.dart' show PhotoPicker, pickWithDevice;
@@ -41,6 +43,23 @@ class RideChatPage extends StatefulWidget {
   State<RideChatPage> createState() => _RideChatPageState();
 }
 
+/// « Messages » and, once the ride is paid, « Appeler »: the two ways to reach the other person, on the ride's panel.
+class ContactRow extends StatelessWidget {
+  const ContactRow({super.key, required this.login, required this.ride, required this.seen, required this.onChat});
+  final LoginFlow login;
+  final CityRideView ride;
+  final int seen;
+  final VoidCallback onChat;
+  @override
+  Widget build(BuildContext context) {
+    final unseen = ride.messagesFromOther - seen;
+    return Padding(padding: const EdgeInsets.only(top: 6), child: LayoutBuilder(builder: (context, room) => Row(children: [
+      Expanded(child: OutlinedButton.icon(onPressed: onChat, icon: const Icon(Icons.chat_bubble_outline), label: Text(rideChatLabel(unseen)))),
+      CallButton(login: login, rideId: ride.reservationId, drives: ride.viewerRole == 'driver', short: unseen > 0 || room.maxWidth < 300),
+    ])));
+  }
+}
+
 /// The ride panel's button: how many messages of the other party were not shown yet.
 String rideChatLabel(int unseen) => unseen > 0 ? tr('Messages · {count} nouveau(x)', {'count': unseen}) : tr('Messages');
 
@@ -70,6 +89,7 @@ class _RideChatPageState extends State<RideChatPage> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
   List<RideMessageView> _messages = const [];
+  List<PastCallView> _calls = const [];
   final Map<String, Future<List<int>>> _photos = {};
   /// A resend of the same text keeps its key: the server records it once.
   final Map<String, String> _keys = {};
@@ -106,7 +126,7 @@ class _RideChatPageState extends State<RideChatPage> {
     if (widget.after) _readAfter();
     _refresh();
     if (widget.pollEvery case final every?) {
-      _live = LiveRefresh(login: widget.login, parts: const {'rides'}, every: every, read: (_) => _refresh())..start();
+      _live = LiveRefresh(login: widget.login, parts: const {'rides', 'calls'}, every: every, read: (_) => _refresh())..start();
     }
   }
 
@@ -137,9 +157,10 @@ class _RideChatPageState extends State<RideChatPage> {
     try {
       final (session, client) = _context();
       final list = await _gateway.rideMessages(session, client, widget.rideId);
+      final calls = await _pastCalls(session, client);
       if (!mounted) return Reading.answered;
-      final grew = list.length != _messages.length, answered = list.skip(_messages.length).any((m) => !m.mine);
-      setState(() { _messages = list; _read = true; _unread = false; });
+      final grew = list.length != _messages.length || calls.length != _calls.length, answered = list.skip(_messages.length).any((m) => !m.mine);
+      setState(() { _messages = list; _calls = calls; _read = true; _unread = false; });
       widget.onSeen?.call(list.where((m) => !m.mine).length);
       // Somebody answered: the ring did its work.
       if (answered) _ringOver();
@@ -149,6 +170,17 @@ class _RideChatPageState extends State<RideChatPage> {
       // The list stays as it was; the next refresh tries again. Never read yet, the page says so rather than « empty ».
       if (mounted && !_read) setState(() => _unread = true);
       return Reading.of(problem.failure);
+    }
+  }
+
+  /// The calls that are over stand among the messages. Not read, the messages are shown all the same.
+  Future<List<PastCallView>> _pastCalls(LoginSession session, String client) async {
+    final gateway = widget.login.gateway;
+    if (gateway is! CallGateway || !VoiceCalls.of(widget.login).ready) return _calls;
+    try {
+      return await (gateway as CallGateway).pastCalls(session, client, widget.rideId);
+    } on PhotoProblem {
+      return _calls;
     }
   }
 
@@ -287,7 +319,10 @@ class _RideChatPageState extends State<RideChatPage> {
     ]);
   }
 
-  Widget _privacy(ThemeData theme) => Text(tr('Ne partage jamais ton numéro : les numéros, liens et adresses e-mail sont bloqués. Les messages sont gardés 90 jours pour l’assistance en cas de litige.'),
+  Widget _privacy(ThemeData theme) => Text([
+        tr('Ne partage jamais ton numéro : les numéros, liens et adresses e-mail sont bloqués. Les messages sont gardés 90 jours pour l’assistance en cas de litige.'),
+        if (VoiceCalls.of(widget.login).can(widget.rideId)) tr('L’appel passe par internet : gratuit, et jamais enregistré.'),
+      ].join(' '),
       style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant));
 
   /// « Demander à l'assistance », then what became of it.
@@ -297,6 +332,32 @@ class _RideChatPageState extends State<RideChatPage> {
     final label = Text(tr('Demander à l’assistance'));
     return Padding(padding: const EdgeInsets.only(top: 8), child: main ? FilledButton(onPressed: _askAssistance, child: label)
         : OutlinedButton(onPressed: _askAssistance, child: label));
+  }
+
+  /// Messages and calls, in the order they came.
+  List<Widget> _said(ThemeData theme) {
+    final all = <(DateTime, Widget)>[
+      for (final m in _messages) (m.at, _bubble(theme, m)),
+      for (final c in _calls) (c.at, _callLine(theme, c)),
+    ];
+    mergeSort(all, compare: (a, b) => a.$1.compareTo(b.$1));
+    return [for (final (_, line) in all) line];
+  }
+
+  /// A call is not a message: a line of its own in the middle, with its sign.
+  Widget _callLine(ThemeData theme, PastCallView c) {
+    final scheme = theme.colorScheme, mine = c.by == widget.viewerRole, missed = !mine && const {'missed', 'cancelled'}.contains(c.outcome);
+    final talked = c.seconds > 0;
+    final text = talked ? tr('Appel · {time}', {'time': callTime(Duration(seconds: c.seconds))})
+        : missed ? tr('Appel manqué')
+        : c.outcome == 'declined' ? tr('Appel refusé')
+        : c.outcome == 'lost' ? tr('Appel coupé') : tr('Appel sans réponse');
+    final colour = missed ? scheme.error : scheme.onSurfaceVariant;
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(missed ? Icons.phone_missed : talked ? mine ? Icons.call_made : Icons.call_received : Icons.phone_disabled, size: 18, color: colour),
+      const SizedBox(width: 8),
+      Flexible(child: Text('$text · ${clockTime(c.at.toLocal())}', style: theme.textTheme.bodyMedium?.copyWith(color: colour, fontWeight: missed ? FontWeight.w600 : null))),
+    ]));
   }
 
   Widget _bubble(ThemeData theme, RideMessageView m) {
@@ -343,7 +404,7 @@ class _RideChatPageState extends State<RideChatPage> {
     final other = widget.otherName ?? (_client ? tr('Ton chauffeur') : tr('Ton client'));
     final open = _open, after = _ended || open != null, typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
-      appBar: AppBar(title: Text(other)),
+      appBar: AppBar(title: Text(other), actions: [CallButton(login: widget.login, rideId: widget.rideId, drives: !_client, bar: true)]),
       body: SafeArea(child: LayoutBuilder(builder: (context, room) => Column(children: [
         // Never more than its share: with large letters or the keyboard, the messages and the field keep their room.
         if (!_over) ConstrainedBox(constraints: BoxConstraints(maxHeight: room.maxHeight * (typing ? 0.3 : 0.45)), child: Container(
@@ -352,7 +413,7 @@ class _RideChatPageState extends State<RideChatPage> {
           child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 10, ouimoonEdge, 10),
               child: open == null ? _privacy(theme) : _afterCard(theme, open, typing)),
         )),
-        Expanded(child: _messages.isEmpty
+        Expanded(child: _messages.isEmpty && _calls.isEmpty
             ? !_read && !_unread ? const Center(child: CircularProgressIndicator()) : Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(
                 !_read ? tr('Messages pas encore lus : nouvel essai dans un instant…')
                     : _over ? tr('Aucun message.')
@@ -361,7 +422,7 @@ class _RideChatPageState extends State<RideChatPage> {
                     : tr('Écris à ton client, ou envoie une photo de l’endroit où tu es.'),
                 textAlign: TextAlign.center, style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant))))
             : ListView(controller: _scroll, padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge, vertical: 8),
-                children: [for (final m in _messages) _bubble(theme, m)])),
+                children: _said(theme))),
         if (_message != null)
           Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 4, ouimoonEdge, 0), child: Semantics(liveRegion: true,
               child: Text(_message!, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error)))),

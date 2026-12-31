@@ -208,6 +208,10 @@ void main() {
       {'messageId': g.id(), 'by': 'driver', 'kind': 'text', 'text': 'Il faut payer en liquide', 'at': g.now()},
       {'messageId': photo, 'by': 'client', 'kind': 'photo', 'text': null, 'at': g.now()},
     ]));
+    server.on('GET /api/v1/admin/incidents/$ride/ride-calls', (_) => g.json(200, [
+      {'at': '2026-12-05T08:00:00Z', 'by': 'client', 'outcome': 'missed', 'seconds': 0},
+      {'at': '2026-12-05T08:02:00Z', 'by': 'driver', 'outcome': 'hung_up', 'seconds': 75},
+    ]));
     server.on('GET /api/v1/admin/incidents/$ride/ride-messages/$photo/photo', (_) => g.problem(403, 'ACTION_NOT_ALLOWED'));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: AssistancePage(session: s))));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -221,14 +225,32 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
     expect(find.text('Il faut payer en liquide'), findsOneWidget);
-    expect(find.textContaining('Chauffeur · '), findsOneWidget);
-    expect(find.textContaining('Client · '), findsOneWidget);
+    expect(find.textContaining('Chauffeur · '), findsNWidgets(2), reason: 'a message and a call');
+    expect(find.textContaining('Client · '), findsNWidgets(2));
+    expect(find.text('Appel sans réponse'), findsOneWidget);
+    expect(find.text('Appel vocal, 1 min 15 s'), findsOneWidget);
+    expect(find.textContaining('jamais enregistrés'), findsOneWidget);
     expect(server.requests.where((r) => r.url.path.endsWith('/photo')), isEmpty, reason: 'a photo only when asked');
     await tester.tap(find.text('Voir la photo'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
     expect(server.requests.where((r) => r.url.path.endsWith('/$photo/photo')).length, 1);
     expect(find.textContaining('réservée au service client'), findsOneWidget);
+  });
+
+  testWidgets('incidents : sans la liste des appels, les messages se lisent quand même et l’écran le dit', (tester) async {
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;
+    final ride = g.id();
+    server.on('GET /api/v1/admin/incidents/$ride/ride-messages', (_) => g.json(200, [
+      {'messageId': g.id(), 'by': 'driver', 'kind': 'text', 'text': 'Je suis devant', 'at': g.now()},
+    ]));
+    server.on('GET /api/v1/admin/incidents/$ride/ride-calls', (_) => g.problem(404, 'NOT_FOUND'));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: RideMessagesDialog(session: s, incidentId: ride))));
+    await tester.tap(find.widgetWithText(FilledButton, 'Lire les messages'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(find.text('Je suis devant'), findsOneWidget);
+    expect(find.textContaining('Les appels ne se lisent pas'), findsOneWidget);
   });
 
   testWidgets('assistance : un voyage bloqué est débloqué avec un motif', (tester) async {

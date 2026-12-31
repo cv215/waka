@@ -34,7 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @RestController
 public final class ChangesController {
-    /** What a phone hears: the mark to come back with, and {@code rides} and/or {@code proposals} (none: nothing changed). */
+    /** What a phone hears: the mark to come back with, and {@code rides}, {@code proposals} and/or {@code calls} (none: nothing changed). */
     public record Changes(String next, List<String> parts) { }
     /** All the places are taken: the phone reads its screens by itself meanwhile. */
     private static final int COME_BACK_SECONDS = 30;

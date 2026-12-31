@@ -380,6 +380,106 @@ class RingView {
   }
 }
 
+/// A phone's way to the voice relay, for one call and a few minutes.
+class CallRelayView {
+  const CallRelayView(this.urls, this.username, this.credential);
+  final List<String> urls;
+  final String username, credential;
+
+  static CallRelayView _parse(Object? value) {
+    final m = _exact(value, {'urls', 'username', 'credential'}), urls = m['urls'], name = m['username'], secret = m['credential'];
+    if (urls is! List || urls.isEmpty || urls.length > 4 || !urls.every((u) => u is String && RegExp(r'^turns?:[A-Za-z0-9.:?=&-]{4,120}$').hasMatch(u))
+        || name is! String || name.isEmpty || name.length > 120 || secret is! String || secret.isEmpty || secret.length > 120) {
+      throw const FormatException();
+    }
+    return CallRelayView(List.unmodifiable(urls.cast<String>()), name, secret);
+  }
+  @override
+  String toString() => 'CallRelayView[REDACTED]';
+}
+
+/// Founder, 31 December 2026: a voice call of a ride, as this phone sees it.
+class VoiceCallView {
+  const VoiceCallView(this.callId, this.reservationId, this.mine, this.otherRole, this.otherFirstName, this.state, this.reason, this.until,
+      this.description, this.relay);
+  final String callId, reservationId;
+  /// This person called.
+  final bool mine;
+  final String otherRole;
+  final String? otherFirstName;
+  /// 'ringing', 'joining' (answered, the two phones look for each other), 'talking' or 'over'.
+  final String state;
+  /// Once over: 'cancelled', 'declined', 'missed', 'hung_up', 'time_over' or 'lost'.
+  final String? reason;
+  /// The end of the ringing, of the search or of the call.
+  final DateTime until;
+  /// What the other phone says to connect.
+  final String? description;
+  final CallRelayView? relay;
+  bool get over => state == 'over';
+
+  static const reasons = {'cancelled', 'declined', 'missed', 'hung_up', 'time_over', 'lost'};
+
+  static VoiceCallView parse(Object? value) {
+    try {
+      return _parse(value);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+  static VoiceCallView _parse(Object? value) {
+    final m = _exact(value, {'callId', 'reservationId', 'mine', 'otherRole', 'otherFirstName', 'state', 'reason', 'until', 'description', 'relay'});
+    final name = m['otherFirstName'], state = m['state'], reason = m['reason'], description = m['description'];
+    if (m['mine'] is! bool || !{'client', 'driver'}.contains(m['otherRole']) || name != null && (name is! String || name.isEmpty || name.length > 120)
+        || !{'ringing', 'joining', 'talking', 'over'}.contains(state) || (state == 'over') != reasons.contains(reason)
+        || description != null && (description is! String || description.isEmpty || description.length > 12000)) {
+      throw const FormatException();
+    }
+    return VoiceCallView(_id(m['callId']), _id(m['reservationId']), m['mine'] as bool, m['otherRole'] as String, name as String?, state as String,
+        reason as String?, _instant(m['until']), description as String?, m['relay'] == null ? null : CallRelayView._parse(m['relay']));
+  }
+  @override
+  String toString() => 'VoiceCallView[REDACTED]';
+}
+
+/// [ready]: voice calls exist on this server.
+class CallNowView {
+  const CallNowView(this.ready, this.call);
+  final bool ready;
+  final VoiceCallView? call;
+
+  static CallNowView parse(Object? value) {
+    try {
+      final m = _exact(value, {'ready', 'call'});
+      if (m['ready'] is! bool) throw const FormatException();
+      return CallNowView(m['ready'] as bool, m['call'] == null ? null : VoiceCallView._parse(m['call']));
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
+/// A call of the ride that is over; [seconds]: how long the two talked, 0 when nobody answered.
+class PastCallView {
+  const PastCallView(this.at, this.by, this.outcome, this.seconds);
+  final DateTime at;
+  final String by, outcome;
+  final int seconds;
+
+  static List<PastCallView> parseList(Object? value) {
+    try {
+      if (value is! List || value.length > 40) throw const FormatException();
+      return List.unmodifiable(value.map((item) {
+        final m = _exact(item, {'at', 'by', 'outcome', 'seconds'});
+        if (!{'client', 'driver'}.contains(m['by']) || !VoiceCallView.reasons.contains(m['outcome'])) throw const FormatException();
+        return PastCallView(_instant(m['at']), m['by'] as String, m['outcome'] as String, _amount(m['seconds'], max: 3600));
+      }));
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
 /// Founder, 16 December 2026 (« Demander au client »): a finished ride whose money waits for « Es-tu bien arrivé ? ».
 class ArrivalQuestionView {
   const ArrivalQuestionView(this.reservationId, this.createdAt, this.viewerRole, this.state, this.answerBefore, this.metres, this.driverXaf, this.incidentId);

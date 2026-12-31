@@ -1418,8 +1418,8 @@ public class LocalAppAssembly {
     }
     /** The support team reads a ride's messages only through a report about it, each reading in the audit journal. */
     @Bean com.waka.identity.files.RideChatReview rideChatReview(PersistentAdminService admin, JdbcTemplate jdbc,
-            com.waka.identity.files.RideChatService chat) {
-        return new com.waka.identity.files.RideChatReview(admin, jdbc, chat);
+            com.waka.identity.files.RideChatService chat, com.waka.identity.files.RideCallService calls) {
+        return new com.waka.identity.files.RideChatReview(admin, jdbc, chat, calls);
     }
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService rideChatSweep(com.waka.identity.files.RideChatService chat, com.waka.identity.files.RideCallService calls, Clock clock) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {

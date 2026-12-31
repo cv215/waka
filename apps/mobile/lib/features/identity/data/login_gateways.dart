@@ -294,6 +294,24 @@ abstract interface class AfterRideGateway {
   Future<RingView> ringDriver(LoginSession session, String client, String rideId, String key);
 }
 
+/// Founder, 31 December 2026 (« Oui, construis-le »): the voice call of a ride, over the internet, without any number shown. The
+/// server puts the two phones in touch; the voice goes from one to the other, encrypted, and is never recorded.
+abstract interface class CallGateway {
+  /// What rings or goes on for this phone, and whether voice calls exist on this server.
+  Future<CallNowView> callNow(LoginSession session, String client);
+  /// The other phone rings. [key]: the same for a resend, so it rings once.
+  Future<VoiceCallView> placeCall(LoginSession session, String client, String rideId, String key);
+  /// Asked every few seconds during a call: that is how the server knows that this phone is still there.
+  Future<VoiceCallView> readCall(LoginSession session, String client, String callId);
+  Future<VoiceCallView> answerCall(LoginSession session, String client, String callId);
+  /// What this phone tells the other one to connect.
+  Future<VoiceCallView> describeCall(LoginSession session, String client, String callId, String description);
+  /// Cancels, refuses or hangs up.
+  Future<VoiceCallView> endCall(LoginSession session, String client, String callId);
+  /// The calls of a ride that are over, oldest first.
+  Future<List<PastCallView>> pastCalls(LoginSession session, String client, String rideId);
+}
+
 /// Founder, 15 December 2026: one question kept open, answered when something of this account changes.
 abstract interface class ChangesGateway {
   /// [since]: the mark of the answer before, null the first time. Answered within 25 seconds, changed or not.

@@ -664,6 +664,36 @@ class ReviewMessage {
   }
 }
 
+/// A voice call of the reported ride: who called, when, how it ended, how long the two talked. Never what was said.
+class ReviewCall {
+  const ReviewCall(this.at, this.by, this.outcome, this.seconds);
+  final DateTime at;
+  /// 'client' or 'driver'.
+  final String by;
+  final String outcome;
+  final int seconds;
+  factory ReviewCall.parse(Object? value) {
+    final m = exact(value, {'at', 'by', 'outcome', 'seconds'});
+    final outcome = m['outcome'], seconds = m['seconds'];
+    if (!{'client', 'driver'}.contains(m['by']) || outcome is! String || outcome.isEmpty || outcome.length > 12 ||
+        seconds is! int || seconds < 0 || seconds > 3600) {
+      throw const ResponseShapeError();
+    }
+    return ReviewCall(instant(m['at']), m['by'] as String, outcome, seconds);
+  }
+  static List<ReviewCall> parseList(Object? value) {
+    if (value is! List || value.length > 100) throw const ResponseShapeError();
+    return List.unmodifiable(value.map(ReviewCall.parse));
+  }
+  String get said => switch (outcome) {
+    _ when seconds > 0 => 'Appel vocal, ${seconds ~/ 60} min ${(seconds % 60).toString().padLeft(2, '0')} s',
+    'missed' => 'Appel sans réponse',
+    'declined' => 'Appel refusé',
+    'cancelled' => 'Appel annulé avant la réponse',
+    _ => 'Appel vocal coupé tout de suite',
+  };
+}
+
 const incidentDecisionLabels = {
   'no_action': 'Sans suite',
   'refund_review': 'Remboursement à étudier (finance)',

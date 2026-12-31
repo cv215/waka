@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * written to the audit journal before anything is returned; a refused attempt is written too. Roles only, never an identity.
  */
 public final class RideChatReview {
-    public static final String READ = "RIDE_CHAT_READ", PHOTO_READ = "RIDE_CHAT_PHOTO_READ";
+    public static final String READ = "RIDE_CHAT_READ", PHOTO_READ = "RIDE_CHAT_PHOTO_READ", CALLS_READ = "RIDE_CALLS_READ";
 
     public record ReviewMessage(UUID messageId, String by, String kind, String text, Instant at) {
         @Override public String toString() { return "ReviewMessage[REDACTED]"; }
@@ -28,11 +28,13 @@ public final class RideChatReview {
     private final PersistentAdminService admin;
     private final JdbcTemplate jdbc;
     private final RideChatService chat;
+    private final RideCallService calls;
 
-    public RideChatReview(PersistentAdminService admin, JdbcTemplate jdbc, RideChatService chat) {
+    public RideChatReview(PersistentAdminService admin, JdbcTemplate jdbc, RideChatService chat, RideCallService calls) {
         this.admin = Objects.requireNonNull(admin);
         this.jdbc = Objects.requireNonNull(jdbc);
         this.chat = Objects.requireNonNull(chat);
+        this.calls = Objects.requireNonNull(calls);
     }
 
     /** The messages of the ride a report is about, oldest first. NOT_FOUND for any other incident. */
@@ -49,6 +51,17 @@ public final class RideChatReview {
             return new Outcome<>(chat.reviewMessages(ride).stream()
                     .map(m -> new ReviewMessage(m.messageId(), m.by(), m.kind(), m.text(), m.at())).toList(), null);
         }, code -> new Outcome<List<ReviewMessage>>(null, code)));
+    }
+
+    /** The voice calls of that ride, oldest first: who called, when, how it ended, how long. What was said is kept nowhere. */
+    public List<RideCallService.PastCall> calls(char[] token, String client, char[] adminToken, UUID incidentId) {
+        if (incidentId == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
+            String agent = context.accountId().toString(), ride = ride(incidentId.toString(), agent);
+            audit(session.serverTime(), CALLS_READ, agent, incidentId.toString(), context.adminSessionId().toString(), ride == null ? "DENIED" : "READ");
+            return ride == null ? new Outcome<List<RideCallService.PastCall>>(null, AdminException.Code.NOT_FOUND)
+                    : new Outcome<>(calls.reviewCalls(ride), null);
+        }, code -> new Outcome<List<RideCallService.PastCall>>(null, code)));
     }
 
     /** One photo of that ride, written to the audit journal like the list. */
