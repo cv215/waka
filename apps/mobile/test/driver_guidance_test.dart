@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/waka_logo.dart';
+import 'package:waka_mobile/features/calls/application/voice_calls.dart';
+import 'package:waka_mobile/features/calls/presentation/call_card.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
+import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/identity/data/login_gateways.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
@@ -115,4 +119,58 @@ void main() {
     expect(find.byKey(const Key('urgence')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  // While he drives and talks, the driver keeps his next stop in view, and his client is one touch away.
+  for (final size in const [Size(320, 568), Size(360, 640), Size(390, 844)]) {
+    testWidgets('sur $size, appeler son client depuis la conduite, sans que la carte d’appel couvre le guidage', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      late _Calling server;
+      final login = (await tester.runAsync(() async {
+        final session = fixture.grant(), store = fixture.MemoryStore();
+        await store.write(LoginSnapshot(randomLoginId(), session: session));
+        server = _Calling(session)..accepted.add(rideId)..rideState = 'confirmed';
+        final login = LoginFlow(server, store);
+        await login.initialize();
+        return login;
+      }))!;
+      await tester.pumpWidget(MaterialApp(home: CallHost(login: login, playRingtone: (_) {}, child: DriverRidePage(
+        login: login, title: '', readPosition: () async => start, pollEvery: null, presenceEvery: null, followEvery: null,
+        mapBuilder: (context, from, to, onTap, {driver, paths, clients, follow = false, heading, carColour, prospects, onCentre}) => const SizedBox.expand(),
+      ))));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      final bar = find.byKey(const Key('barre-conduite')), call = find.descendant(of: bar, matching: find.byIcon(Icons.call));
+      expect(call.hitTestable(), findsOneWidget, reason: 'without opening the panel');
+      expect(tester.getSize(find.ancestor(of: call, matching: find.byType(OutlinedButton))).height, greaterThanOrEqualTo(48));
+      expect(find.descendant(of: bar, matching: find.text('Je suis arrivé au départ')), findsOneWidget);
+      server.rings = true;
+      await tester.runAsync(VoiceCalls.of(login).read);
+      await tester.pump();
+      await tester.pump();
+      final card = tester.getRect(find.byKey(const Key('carte-appel')));
+      expect(card.overlaps(tester.getRect(find.byType(DrivingGuidance))), isFalse, reason: '$card');
+      expect(card.overlaps(tester.getRect(find.byKey(const Key('urgence')))), isFalse, reason: '$card');
+      expect(find.byKey(const Key('repondre-appel')).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+}
+
+/// His client can be called, and may be calling.
+class _Calling extends DrivingFixture implements CallGateway {
+  _Calling(super.session);
+  bool rings = false;
+  @override
+  Future<CallNowView> callNow(LoginSession s, String c) async => CallNowView.parse({'ready': true, 'call': !rings ? null : {
+    'callId': '21111111-2222-4333-8444-555555555555', 'reservationId': rideId, 'mine': false, 'otherRole': 'client', 'otherFirstName': 'Awa', 'state': 'ringing',
+    'reason': null, 'until': DateTime.now().toUtc().add(const Duration(seconds: 45)).toIso8601String(), 'description': null, 'relay': null}});
+  @override
+  Future<VoiceCallView> endCall(LoginSession s, String c, String callId) async => throw const PhotoProblem(PhotoFailure.notFound);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -142,7 +142,9 @@ class MainActivity : FlutterActivity() {
                 "callGone" -> {
                     notifications?.cancel(VOICE_CALL)
                     // The one the server sent (FcmPushSender.java): answered or refused here, it says nothing true any more.
-                    notifications?.cancel("ride_call", 0)
+                    // « Appel manqué » has the same tag, on the silent channel: it stays.
+                    val old = notifications?.activeNotifications.orEmpty().firstOrNull { it.tag == "ride_call" }
+                    if (old != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || old.notification.channelId == RIDES)) notifications?.cancel(old.tag, old.id)
                     ringing?.stop()
                     result.success(null)
                 }

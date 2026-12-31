@@ -211,6 +211,7 @@ void main() {
     server.on('GET /api/v1/admin/incidents/$ride/ride-calls', (_) => g.json(200, [
       {'at': '2026-12-05T08:00:00Z', 'by': 'client', 'outcome': 'missed', 'seconds': 0},
       {'at': '2026-12-05T08:02:00Z', 'by': 'driver', 'outcome': 'hung_up', 'seconds': 75},
+      {'at': '2026-12-05T08:09:00Z', 'by': 'driver', 'outcome': 'unheard', 'seconds': 0},
     ]));
     server.on('GET /api/v1/admin/incidents/$ride/ride-messages/$photo/photo', (_) => g.problem(403, 'ACTION_NOT_ALLOWED'));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: AssistancePage(session: s))));
@@ -225,10 +226,11 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
     expect(find.text('Il faut payer en liquide'), findsOneWidget);
-    expect(find.textContaining('Chauffeur · '), findsNWidgets(2), reason: 'a message and a call');
+    expect(find.textContaining('Chauffeur · '), findsNWidgets(3), reason: 'a message and two calls');
     expect(find.textContaining('Client · '), findsNWidgets(2));
     expect(find.text('Appel sans réponse'), findsOneWidget);
     expect(find.text('Appel vocal, 1 min 15 s'), findsOneWidget);
+    expect(find.textContaining('un danger était signalé'), findsOneWidget);
     expect(find.textContaining('jamais enregistrés'), findsOneWidget);
     expect(server.requests.where((r) => r.url.path.endsWith('/photo')), isEmpty, reason: 'a photo only when asked');
     await tester.tap(find.text('Voir la photo'));

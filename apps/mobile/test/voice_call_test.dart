@@ -7,7 +7,6 @@ import 'package:waka_mobile/core/platform/stay_online.dart';
 import 'package:waka_mobile/core/platform/voice_line.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
-import 'package:waka_mobile/features/home/presentation/floating_tabs.dart';
 import 'package:waka_mobile/features/calls/application/voice_calls.dart';
 import 'package:waka_mobile/features/calls/presentation/call_card.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -104,6 +103,8 @@ class FakeLine extends VoiceLine {
   VoiceLineTrouble? trouble;
   /// The phone's question about the microphone, not answered yet.
   Completer<void>? question;
+  /// The browser refuses to make the connection, in its own words.
+  bool odd = false;
   @override
   Future<void> open() async {
     did.add('open');
@@ -111,7 +112,11 @@ class FakeLine extends VoiceLine {
     if (trouble case final t?) throw VoiceLineProblem(t);
   }
   @override
-  Future<String> offer(VoiceRelay relay) async { did.add('offer:${relay.username}'); return 'offre'; }
+  Future<String> offer(VoiceRelay relay) async {
+    if (odd) throw StateError('InvalidStateError');
+    did.add('offer:${relay.username}');
+    return 'offre';
+  }
   @override
   Future<String> answer(VoiceRelay relay, String offer) async { did.add('answer:$offer'); return 'reponse'; }
   @override
@@ -444,6 +449,68 @@ void main() {
     await leave(tester);
   });
 
+  // From Compte > Aide, the sheet knows of no ride: the voice stops all the same.
+  testWidgets('« Urgence » depuis l’Aide, sans la course : l’appel se coupe aussi, même s’il ne faisait que sonner', (tester) async {
+    for (final rings in [false, true]) {
+      await open(tester, before: (s) => s..mine = !rings..callState = rings ? 'ringing' : null);
+      if (!rings) {
+        await tester.tap(find.text('Appeler'));
+        await settle(tester);
+        line.onConnected!();
+      }
+      await tester.pump();
+      expect(calls().busy, isTrue);
+      unawaited(showUrgencySheet(tester.element(find.byType(CityRidePage)), dial: (_) async => true));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.textContaining('Appeler la police'));
+      await settle(tester);
+      expect(server.asked, contains('end'), reason: 'rings $rings');
+      if (!rings) expect(line.did.last, 'close');
+      expect(calls().busy, isFalse);
+      await leave(tester);
+    }
+  });
+
+  testWidgets('écran fermé ou déconnexion pendant l’appel : l’autre est prévenu et le micro rendu', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Appeler'));
+    await settle(tester);
+    line.onConnected!();
+    await tester.pump();
+    await leave(tester);
+    expect(server.asked, contains('end'));
+    expect(line.did.last, 'close');
+  });
+
+  testWidgets('sans nouvelles du serveur, l’appel finit quand même à 5 minutes', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Appeler'));
+    await settle(tester);
+    line.onConnected!();
+    await tester.pump();
+    server.refusal = const PhotoProblem(PhotoFailure.uncertain);
+    for (var i = 0; i < 49; i++) { await tester.pump(const Duration(seconds: 6)); }
+    expect(calls().talking, isTrue);
+    for (var i = 0; i < 5 && calls().busy; i++) { await tester.pump(const Duration(seconds: 6)); }
+    expect(calls().busy, isFalse);
+    expect(line.did.last, 'close');
+    expect(find.textContaining('Les 5 minutes sont passées'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('une erreur du navigateur ne laisse ni carte ni micro ouverts', (tester) async {
+    await open(tester);
+    line.odd = true;
+    await tester.tap(find.text('Appeler'));
+    await settle(tester);
+    expect(calls().busy, isFalse);
+    expect(line.did.last, 'close');
+    expect(server.asked, contains('end'));
+    expect(find.textContaining('réseau est trop faible'), findsOneWidget);
+    await leave(tester);
+  });
+
   testWidgets('la ligne casse, ou ne se fait jamais : c’est dit, et l’appel finit des deux côtés', (tester) async {
     await open(tester);
     await tester.tap(find.text('Appeler'));
@@ -515,6 +582,21 @@ void main() {
         expect(tester.getRect(one).bottom, lessThanOrEqualTo(tabs), reason: what);
       }
       expect(tester.takeException(), isNull);
+      // « Urgence » stays under the thumb while it rings, then while they talk.
+      final sos = find.ancestor(of: find.text('Urgence'), matching: find.byType(UrgencyButton));
+      void free(String when) => expect(tester.getRect(sos).overlaps(tester.getRect(find.byKey(const Key('carte-appel')).first)), isFalse,
+          reason: '$when : ${tester.getRect(sos)} ${tester.getRect(find.byKey(const Key('carte-appel')).first)}');
+      server..mine = false..callState = 'ringing';
+      await tester.runAsync(calls().read);
+      await tester.pump();
+      for (final key in ['refuser-appel', 'repondre-appel']) { expect(find.byKey(Key(key)).hitTestable(), findsOneWidget, reason: key); }
+      free('ça sonne');
+      await tester.tap(find.byKey(const Key('repondre-appel')).hitTestable());
+      await settle(tester);
+      line.onConnected!();
+      await tester.pump();
+      free('ils parlent');
+      expect(tester.takeException(), isNull);
       await leave(tester);
     });
   }
@@ -529,7 +611,7 @@ void main() {
           await tester.pump();
         }
         expect(tester.takeException(), isNull, reason: '$size $rings');
-        final card = tester.getRect(find.byType(CallCard));
+        final card = tester.getRect(find.byKey(const Key('carte-appel')));
         expect(card.width, lessThanOrEqualTo(size.width));
         for (final key in rings ? ['refuser-appel', 'repondre-appel'] : ['micro', 'haut-parleur', 'raccrocher']) {
           final button = tester.getRect(find.byKey(Key(key)));

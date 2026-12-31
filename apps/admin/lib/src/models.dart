@@ -688,9 +688,11 @@ class ReviewCall {
   String get said => switch (outcome) {
     _ when seconds > 0 => 'Appel vocal, ${seconds ~/ 60} min ${(seconds % 60).toString().padLeft(2, '0')} s',
     'missed' => 'Appel sans réponse',
+    'unheard' => 'Appel sans réponse : un danger était signalé, le téléphone appelé n’a plus sonné',
     'declined' => 'Appel refusé',
     'cancelled' => 'Appel annulé avant la réponse',
-    _ => 'Appel vocal coupé tout de suite',
+    'hung_up' => 'Appel raccroché avant la conversation',
+    _ => 'Appel vocal coupé, durée inconnue',
   };
 }
 

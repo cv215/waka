@@ -81,8 +81,10 @@ public final class RideCallService {
     private static final class Live {
         private final UUID id, ride, caller, callee;
         private final String callerRole, callerPhone, callerName, calleeName;
-        /** It rings for the caller alone, then nobody answered: the person called reported a danger on this ride. */
-        private final boolean hushed;
+        /** It rings for the caller alone, then nobody answered: the person called reported a danger on this ride, before or meanwhile. */
+        private boolean hushed;
+        /** The caller's network fell while it rang: calling again does not wait. */
+        private boolean dropped;
         /** The phone that answered, among those of the person called. */
         private String calleePhone;
         private String state = "ringing", reason, offer, answer;
@@ -160,9 +162,14 @@ public final class RideCallService {
                 Integer made = jdbc.queryForObject("SELECT COUNT(*) FROM ride_call WHERE gate_hash=? AND reservation_id=? AND caller_role=?",
                         Integer.class, gate, id, role);
                 if (made != null && made >= MAX_CALLS) return refusal(CallException.Code.CALLS_USED_UP);
-                Integer justRefused = jdbc.queryForObject("SELECT COUNT(*) FROM ride_call WHERE gate_hash=? AND reservation_id=? AND caller_role=? "
-                        + "AND outcome IN ('cancelled','declined','missed') AND ended_at>?", Integer.class, gate, id, role, sql(now.minus(AGAIN_AFTER)));
-                if (justRefused != null && justRefused > 0) return refusal(CallException.Code.CALL_TOO_SOON);
+                var justRefused = jdbc.queryForList("SELECT id FROM ride_call WHERE gate_hash=? AND reservation_id=? AND caller_role=? "
+                        + "AND outcome IN ('cancelled','declined','missed') AND ended_at>?", String.class, gate, id, role, sql(now.minus(AGAIN_AFTER)));
+                synchronized (calls) {
+                    for (String one : justRefused) {
+                        Live last = calls.get(UUID.fromString(one));
+                        if (last == null || !last.dropped) return refusal(CallException.Code.CALL_TOO_SOON);
+                    }
+                }
                 boolean byClient = "client".equals(role);
                 UUID other = UUID.fromString(byClient ? ride.driver : ride.client), callId = UUID.randomUUID();
                 Live live = new Live(callId, rideId, session.accountId(), other, role, phone, named(session.accountId(), byClient), named(other, !byClient), hushed, now);
@@ -201,8 +208,8 @@ public final class RideCallService {
         synchronized (calls) {
             Live live = busy.get(account);
             Boolean mine = live == null ? null : live.side(account, phone);
+            // Reading this is not being in the call: a page loaded again, or another tab, must not keep alive a call that no phone holds.
             if (mine == null) return new CallNow(true, null);
-            seen(live, mine);
             return new CallNow(true, live.view(mine, null));
         }
     }
@@ -249,24 +256,43 @@ public final class RideCallService {
     /** « Raccrocher », « Refuser » or « Annuler », according to who asks and when; asked twice, it changes nothing more. */
     public CallView end(char[] token, String phone, UUID callId) {
         return step(token, phone, callId, (live, mine, now) -> {
-            if (!live.over()) over(live, "ringing".equals(live.state) ? mine ? "cancelled" : "declined" : "hung_up", now);
+            if (live.over()) return null;
+            boolean rings = "ringing".equals(live.state);
+            // Left before this phone could say how to reach it: the network failed, not the person.
+            live.dropped = rings && mine && live.offer == null;
+            over(live, rings ? mine ? "cancelled" : "declined" : "hung_up", now);
             return null;
         });
     }
 
-    /** The calls of a ride that are over, oldest first, for its two parties. */
+    /**
+     * The calls of a ride that are over, oldest first, for its two parties. One that a danger kept silent does not exist for the
+     * person who reported it, and is a call without an answer for the one who made it.
+     */
     public List<PastCall> past(char[] token, String phone, UUID rideId) {
         if (rideId == null) throw new CallException(CallException.Code.INVALID_REQUEST);
-        return unwrap(sessions.withAuthenticatedRead(token, phone, session -> ride(rideId.toString(), session.accountId().toString()) == null
-                ? new Outcome<List<PastCall>>(null, CallException.Code.NOT_FOUND) : new Outcome<>(reviewCalls(rideId.toString()), null)));
+        return unwrap(sessions.withAuthenticatedRead(token, phone, session -> {
+            String actor = session.accountId().toString();
+            Ride ride = ride(rideId.toString(), actor);
+            if (ride == null) return new Outcome<List<PastCall>>(null, CallException.Code.NOT_FOUND);
+            return new Outcome<>(kept(rideId.toString()).stream().filter(k -> !k.unheard() || k.call().by().equals(ride.role(actor))).map(Kept::call).toList(), null);
+        }));
     }
+    /** For the assistance only: nobody answered, and the person called had reported a danger. */
+    static final String UNHEARD = "unheard";
     /** The same for the assistance, inside its own administrative transaction. */
     List<PastCall> reviewCalls(String rideId) {
-        return jdbc.query("SELECT created_at,caller_role,outcome,answered_at,ended_at FROM ride_call WHERE gate_hash=? AND reservation_id=? AND ended_at IS NOT NULL ORDER BY created_at,id",
+        return kept(rideId).stream().map(k -> k.unheard() ? new PastCall(k.call().at(), k.call().by(), UNHEARD, 0) : k.call()).toList();
+    }
+    private record Kept(PastCall call, boolean unheard) { }
+    private List<Kept> kept(String rideId) {
+        return jdbc.query("SELECT c.created_at,c.caller_role,c.outcome,c.answered_at,c.ended_at,c.outcome IN ('missed','cancelled') AND EXISTS (SELECT 1 FROM incident i "
+                + "WHERE i.gate_hash=c.gate_hash AND i.ride_reservation_id=c.reservation_id AND i.reporter_role<>c.caller_role AND (i.emergency=1 OR i.category='safety') "
+                + "AND i.created_at<c.ended_at) FROM ride_call c WHERE c.gate_hash=? AND c.reservation_id=? AND c.ended_at IS NOT NULL ORDER BY c.created_at,c.id",
                 (rs, n) -> {
                     LocalDateTime answered = rs.getObject(4, LocalDateTime.class);
                     long seconds = answered == null ? 0 : Math.max(0, Duration.between(answered, rs.getObject(5, LocalDateTime.class)).toSeconds());
-                    return new PastCall(rs.getObject(1, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getString(2), rs.getString(3), (int) Math.min(seconds, 3600));
+                    return new Kept(new PastCall(rs.getObject(1, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getString(2), rs.getString(3), (int) Math.min(seconds, 3600)), rs.getBoolean(6));
                 }, gate, rideId);
     }
 
@@ -286,7 +312,7 @@ public final class RideCallService {
                     case "joining" -> late || callerGone || calleeGone ? "lost" : null;
                     default -> late ? "time_over" : callerGone || calleeGone ? "lost" : null;
                 };
-                if (reason != null) { over(live, reason, now); ended.add(live); }
+                if (reason != null) { live.dropped = "ringing".equals(live.state) && callerGone; over(live, reason, now); ended.add(live); }
                 else if ("ringing".equals(live.state) && !live.hushed && !now.isBefore(live.rangAt.plus(RINGS_EVERY))) { live.rangAt = now; again.add(live); }
             }
         }
@@ -299,20 +325,29 @@ public final class RideCallService {
 
     /**
      * Ends a call whose ride no longer allows it: a danger reported by one of the two, or the ride cancelled. Every few seconds,
-     * and before the two are put in touch. What the two phones read is the end of any call: nobody learns of the report here.
+     * and before the two are put in touch. What the two phones read is the end of any call: nobody learns of the report here. While
+     * it rings, the phone of the person who reported falls silent at once, and the caller hears it ring to the end: a shorter
+     * ringing would tell him.
      */
     public void watch() {
-        List<Live> held = new ArrayList<>(2), ended = new ArrayList<>(2);
+        List<Live> held = new ArrayList<>(2), ended = new ArrayList<>(2), hushed = new ArrayList<>(2);
         synchronized (calls) { for (Live live : calls.values()) if (!live.over() && !live.hushed) held.add(live); }
         for (Live live : held) {
             var ride = jdbc.query(RIDE, RideCallService::ride, gate, live.ride.toString());
             if (!ride.isEmpty() && ride.getFirst().goesOn()) continue;
             synchronized (calls) {
-                if (live.over()) continue;
+                if (live.over() || live.hushed) continue;
+                if ("ringing".equals(live.state) && !ride.isEmpty() && ride.getFirst().hushed(live.callerRole)) {
+                    live.hushed = true;
+                    busy.remove(live.callee, live);
+                    hushed.add(live);
+                    continue;
+                }
                 over(live, "ringing".equals(live.state) ? "missed" : "hung_up", now());
                 ended.add(live);
             }
         }
+        for (Live live : hushed) signals.changed(live.callee, ScreenSignals.Part.CALLS);
         for (Live live : ended) told(live);
     }
 

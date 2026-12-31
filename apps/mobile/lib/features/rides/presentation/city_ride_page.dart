@@ -1943,7 +1943,8 @@ class _CityRidePageState extends State<CityRidePage> {
     final kept = ride.toPayXaf > 0 && (asked || ended && const {'disputed', 'leaving'}.contains(_arrival) || const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state));
     final reach = _chat != null && card != null && const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state);
     // A low screen: the QR code goes beside the code it stands for, and « Messages » and « Appeler » take its place, above the tabs.
-    final low = reach && _waitsAtTheDoor(ride) && MediaQuery.sizeOf(context).height < 760;
+    final view = View.of(context), bars = (view.viewPadding.top + view.viewPadding.bottom) / view.devicePixelRatio, tall = MediaQuery.sizeOf(context).height - bars;
+    final low = reach && _waitsAtTheDoor(ride) && tall < 760;
     void showQr() => showBoardingQr(context, reservationId: ride.reservationId, code: ride.boardingCode!, waiting: _qrWaiting);
     return [
       if (ride.state == 'boarded' && leg != null)
@@ -2026,8 +2027,9 @@ class _CityRidePageState extends State<CityRidePage> {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(border: Border.all(color: theme.colorScheme.onSurface, width: 2),
                     borderRadius: BorderRadius.circular(6)),
-                child: Text(card.plate!, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8, fontFeatures: const [ui.FontFeature.tabularFigures()])),
+                // In one line, whatever the width: a plate is compared at a glance.
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(card.plate!, maxLines: 1, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8, fontFeatures: const [ui.FontFeature.tabularFigures()]))),
               ),
             if (card.vehicle != null || card.color != null) ...[
               const SizedBox(height: 6),

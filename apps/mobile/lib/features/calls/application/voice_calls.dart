@@ -24,6 +24,12 @@ class VoiceCalls extends ChangeNotifier {
   VoiceCalls._(this._login);
   static final _ofLogin = Expando<VoiceCalls>();
   static VoiceCalls of(LoginFlow login) => _ofLogin[login] ??= VoiceCalls._(login);
+  static VoiceCalls? _last;
+  /// An emergency call, from any page: whatever rings or goes on here stops at once.
+  static void hangUpAll() { if (_last?.busy ?? false) _last!.hangUp(); }
+
+  /// The height the page keeps at the top for the driver's next stop: the call's card stays under it.
+  final guide = ValueNotifier<double>(0);
 
   /// Tests give a line without a microphone.
   @visibleForTesting
@@ -49,7 +55,7 @@ class VoiceCalls extends ChangeNotifier {
   String? _left;
   LiveRefresh? _live;
   Timer? _beat, _said, _joining;
-  int _asked = 0, _shown = 0;
+  int _asked = 0, _shown = 0, _beats = 0;
 
   bool get ready => _ready ?? false;
   VoiceCallView? get call => _call;
@@ -58,7 +64,7 @@ class VoiceCalls extends ChangeNotifier {
   bool get starting => _starting && _call == null;
   /// This phone rings, and nobody has answered it yet.
   bool get ringsHere => _call != null && !_call!.mine && _line == null && _call!.state == 'ringing';
-  /// « Répondre » was touched, or the two phones look for each other.
+  /// « Décrocher » was touched, or the two phones look for each other.
   bool get connecting => _call != null && _line != null && !talking && (!_call!.mine || _call!.state != 'ringing');
   /// The two hear each other.
   bool get talking => _talk.isRunning;
@@ -132,6 +138,7 @@ class VoiceCalls extends ChangeNotifier {
   }
 
   void _show(VoiceCallView now) {
+    _last = this;
     _call = now;
     if (now.over) return _ended(now);
     // Answered in another tab of this browser: nothing is left to do here.
@@ -143,7 +150,15 @@ class VoiceCalls extends ChangeNotifier {
       unawaited(line.accept(now.description!).catchError((Object _) => _broken(line)));
     }
     if (now.state == 'talking' && !talking) _joining ??= Timer(_connects, () { if (!talking && _line != null) _broken(_line!); });
-    _beat ??= Timer.periodic(_here, (_) => unawaited(read()));
+    _beat ??= Timer.periodic(_here, (_) {
+      // The server ends the five minutes; without news of it, this phone does, and gives the microphone back.
+      if (talking && ++_beats > talksFor.inSeconds ~/ _here.inSeconds + 1) {
+        unawaited(_end(now.callId));
+        _drop();
+        return _say(_timeOver);
+      }
+      unawaited(read());
+    });
     _follow();
     notifyListeners();
   }
@@ -194,10 +209,12 @@ class VoiceCalls extends ChangeNotifier {
     } on PhotoProblem catch (problem) {
       if (problem.failure != PhotoFailure.uncertain) _key = null;
       if (_line == line) _refused(problem);
+    } on Object {
+      if (_line == line) _failed(const VoiceLineProblem(VoiceLineTrouble.network));
     }
   }
 
-  /// « Répondre ».
+  /// « Décrocher ».
   Future<void> answer() async {
     final gateway = _gateway, rings = _call;
     if (gateway == null || rings == null || !ringsHere) return;
@@ -229,6 +246,8 @@ class VoiceCalls extends ChangeNotifier {
       if (_line == line) _failed(problem);
     } on PhotoProblem catch (problem) {
       if (_line == line) _refused(problem);
+    } on Object {
+      if (_line == line) _failed(const VoiceLineProblem(VoiceLineTrouble.network));
     }
   }
 
@@ -255,6 +274,7 @@ class VoiceCalls extends ChangeNotifier {
   // ---- Internals ----
 
   VoiceLine _prepare() {
+    _last = this;
     final line = newLine();
     _muted = _accepted = false;
     // Behind the wheel, the voice comes out loud.
@@ -306,6 +326,7 @@ class VoiceCalls extends ChangeNotifier {
     _drop();
     _say(_cut);
   }
+  static CallNotice get _timeOver => CallNotice(tr('Les 5 minutes sont passées : l’appel est terminé.'));
   static CallNotice get _cut => CallNotice(tr('La connexion a coupé. Tu peux rappeler.'), refused: true);
 
   void _failed(VoiceLineProblem problem) {
@@ -344,7 +365,7 @@ class VoiceCalls extends ChangeNotifier {
       'declined' when over.mine => CallNotice(tr('{who} ne peut pas répondre. Écris un message.', {'who': who}), refused: true),
       'missed' when over.mine => CallNotice(tr('{who} n’a pas répondu. Écris un message.', {'who': who}), refused: true),
       'cancelled' || 'missed' when !over.mine => CallNotice(tr('Appel manqué : {who}', {'who': who}), missed: true),
-      'time_over' => CallNotice(tr('Les 5 minutes sont passées : l’appel est terminé.')),
+      'time_over' => _timeOver,
       'lost' when here => _cut,
       'hung_up' when here => CallNotice(spoke ? _length(talked) : tr('Appel terminé.')),
       _ => null,
@@ -360,6 +381,7 @@ class VoiceCalls extends ChangeNotifier {
     _call = null;
     _starting = false;
     _shown = ++_asked;
+    _beats = 0;
     _talk..stop()..reset();
     _beat?.cancel();
     _beat = null;

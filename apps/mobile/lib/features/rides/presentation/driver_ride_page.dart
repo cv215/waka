@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../../calls/presentation/call_button.dart';
+import '../../calls/presentation/call_card.dart' show CallCardBelow;
 import '../../calls/application/voice_calls.dart';
 import '../../../core/net/single_flight.dart';
 import '../../../core/presentation/ask_before.dart';
@@ -1705,14 +1706,14 @@ class _DriverRidePageState extends State<DriverRidePage> {
           // A temporary alert takes priority over the next stop, clear of the back arrow.
           if (guidance != null)
             Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
-                padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 14 : 70, 14, 14, 0), child: Column(mainAxisSize: MainAxisSize.min, children: [
+                padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 14 : 70, 14, 14, 0), child: CallCardBelow(login: widget.login, top: 14, child: Column(mainAxisSize: MainAxisSize.min, children: [
                   guidance,
                   // Under the next turn, never over it.
                   if (_notice != null) Padding(padding: const EdgeInsets.only(top: 8), child: _noticeCard(scheme)),
-                ]))))
+                ])))))
           else if (_following && _notice != null)
             Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
-                padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0), child: _noticeCard(scheme)))),
+                padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0), child: CallCardBelow(login: widget.login, top: 10, child: _noticeCard(scheme))))),
           // In a browser the map is a page element that would take the touches meant for the panel over it.
           // Contract E1: with a paid client not yet dropped off, « Urgence » floats just above the panel, over the map.
           Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1916,11 +1917,15 @@ class _DriverRidePageState extends State<DriverRidePage> {
       // A ride to answer comes first: two lines at most beside it.
       ].take(short ? 1 : 3).toList(),
       actions: short || ride == null ? const [] : switch (ride.state) {
-        'confirmed' => [_barAction(Icons.person_pin_circle_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))],
+        // Until the client is on board, reaching them is one touch away (founder, 30 December 2026: « pour lui donner sa position exacte »).
+        'confirmed' => [Row(children: [Expanded(child: _barAction(Icons.person_pin_circle_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))), _callClient(ride)])],
         'driver_arrived' when _locked(ride) => [_barAction(Icons.close, tr('Annuler la course'), () => _confirmCancel(ride))],
         'driver_arrived' => [
-          if (canScanQr) _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride))
-          else _barAction(Icons.dialpad, tr('Écrire le code du client'), () => _askCode(ride)),
+          Row(children: [
+            Expanded(child: canScanQr ? _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride))
+                : _barAction(Icons.dialpad, tr('Écrire le code du client'), () => _askCode(ride))),
+            _callClient(ride),
+          ]),
           if (canScanQr) OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _askCode(ride),
               child: Text(tr('Code'))),
         ],
@@ -1929,6 +1934,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
       },
     ));
   }
+
+  Widget _callClient(CityRideView ride) => CallButton(login: widget.login, rideId: ride.reservationId, drives: true, short: true);
 
   Widget _barAction(IconData icon, String label, VoidCallback action) => FilledButton.icon(
       style: FilledButton.styleFrom(minimumSize: const Size(64, 52), padding: const EdgeInsets.symmetric(horizontal: 12)),

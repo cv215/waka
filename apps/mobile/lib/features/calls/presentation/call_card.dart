@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -10,6 +11,7 @@ import '../../../core/presentation/waka_theme.dart';
 import '../../home/application/new_version.dart';
 import '../../identity/application/login_flow.dart';
 import '../../rides/application/after_rides.dart';
+import '../../rides/presentation/driving_bar.dart' show SizeReporter;
 import '../application/voice_calls.dart';
 
 /// Holds the call card over every page of the signed-in app, and makes the phone ring. A card and not a whole screen: the driver
@@ -125,21 +127,23 @@ class _CallCardState extends State<CallCard> {
     }
     final notice = calls.notice;
     if (!calls.busy && notice == null) return const SizedBox.shrink();
-    final low = MediaQuery.sizeOf(context).height < 480;
-    return Positioned(top: 0, left: 0, right: 0, child: SafeArea(bottom: false, child: Padding(
-      padding: EdgeInsets.fromLTRB(12, low ? 8 : kToolbarHeight + 8, 12, 0),
+    final height = MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).vertical;
+    return Positioned(top: 0, left: 0, right: 0, child: SafeArea(bottom: false, child: ValueListenableBuilder(valueListenable: calls.guide, builder: (context, guide, child) => Padding(
+      // On a low screen « Urgence » floats high above the panel: the card keeps to one line, right under the title bar.
+      padding: EdgeInsets.fromLTRB(12, height < 480 ? 8 : math.max(kToolbarHeight + (height < _low ? -4 : 8), guide), 12, 0), child: child),
       child: Align(alignment: Alignment.topCenter, heightFactor: 1, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480),
-        child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: OuimoonGlass(radius: 22, child: Material(type: MaterialType.transparency,
-          child: Padding(padding: const EdgeInsets.all(12), child: calls.busy ? _call(context, calls) : _said(context, calls, notice!)))))))),
+        child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: OuimoonGlass(key: const Key('carte-appel'), radius: 22, child: Material(type: MaterialType.transparency,
+          child: Padding(padding: EdgeInsets.symmetric(horizontal: 12, vertical: height < _low ? 8 : 12), child: calls.busy ? _call(context, calls, height < _low) : _said(context, calls, notice!)))))))),
     ));
   });
+  static const _low = 760.0;
 
   Widget _sign(ColorScheme scheme, IconData icon, Color ground) => Container(width: 44, height: 44, alignment: Alignment.center,
       decoration: BoxDecoration(color: ground, shape: BoxShape.circle), child: Icon(icon, size: 24, color: _on(scheme, ground)));
   static Color _on(ColorScheme scheme, Color ground) => ground == scheme.surfaceContainerHighest ? scheme.onSurface
       : ThemeData.estimateBrightnessForColor(ground) == Brightness.dark ? Colors.white : Colors.black;
 
-  Widget _call(BuildContext context, VoiceCalls calls) {
+  Widget _call(BuildContext context, VoiceCalls calls, bool low) {
     final theme = Theme.of(context), scheme = theme.colorScheme, green = successColor(scheme), call = calls.call, rings = calls.ringsHere;
     final role = call == null ? null : call.otherRole == 'driver' ? tr('Ton chauffeur') : tr('Ton client');
     final name = call?.otherFirstName ?? role ?? tr('Appel');
@@ -149,9 +153,8 @@ class _CallCardState extends State<CallCard> {
         : calls.talking ? left < const Duration(minutes: 1) ? tr('{time} · fin dans {left} s', {'time': callTime(calls.talked), 'left': left.inSeconds.clamp(0, 60)})
             : callTime(calls.talked)
         : calls.connecting ? tr('Connexion…') : tr('Ça sonne…');
-    final who = Row(children: [
-      _sign(scheme, rings ? Icons.ring_volume : Icons.call, green),
-      const SizedBox(width: 12),
+    Widget who({bool sign = true}) => Row(children: [
+      if (sign) ...[_sign(scheme, rings ? Icons.ring_volume : Icons.call, green), const SizedBox(width: 12)],
       Expanded(child: Semantics(liveRegion: !calls.talking, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
         Text(state, maxLines: 2, overflow: TextOverflow.ellipsis,
@@ -160,9 +163,9 @@ class _CallCardState extends State<CallCard> {
     ]);
     Widget wide(Key key, String label, IconData icon, Color ground, VoidCallback act) => Expanded(child: FilledButton.icon(key: key, onPressed: act,
         style: FilledButton.styleFrom(backgroundColor: ground, foregroundColor: _on(scheme, ground), minimumSize: const Size(64, 52),
-            padding: const EdgeInsets.symmetric(horizontal: 8)), icon: Icon(icon), label: Text(label)));
-    if (rings) {
-      return Column(mainAxisSize: MainAxisSize.min, children: [who, const SizedBox(height: 12), Row(children: [
+            padding: const EdgeInsets.symmetric(horizontal: 8)), icon: Icon(icon), label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1))));
+    if (rings && !low) {
+      return Column(mainAxisSize: MainAxisSize.min, children: [who(), const SizedBox(height: 12), Row(children: [
         wide(const Key('refuser-appel'), tr('Refuser'), Icons.call_end, scheme.error, calls.hangUp),
         const SizedBox(width: 12),
         wide(const Key('repondre-appel'), tr('Décrocher'), Icons.call, green, calls.answer),
@@ -174,16 +177,19 @@ class _CallCardState extends State<CallCard> {
           style: IconButton.styleFrom(backgroundColor: colour, foregroundColor: ground == null && on ? scheme.onInverseSurface : _on(scheme, colour),
               fixedSize: const Size(48, 48)), icon: Icon(icon)));
     }
-    final buttons = [
+    final buttons = rings ? [
+      round(const Key('refuser-appel'), tr('Refuser'), Icons.call_end, ground: scheme.error, act: calls.hangUp),
+      const SizedBox(width: 8),
+      round(const Key('repondre-appel'), tr('Décrocher'), Icons.call, ground: green, act: calls.answer),
+    ] : [
       if (!calls.starting) round(const Key('micro'), calls.muted ? tr('Remettre mon micro') : tr('Couper mon micro'), calls.muted ? Icons.mic_off : Icons.mic,
           on: calls.muted, act: calls.mute),
       if (calls.hasSpeaker && !calls.starting) round(const Key('haut-parleur'), calls.loud ? tr('Couper le haut-parleur') : tr('Mettre le haut-parleur'),
           Icons.volume_up, on: calls.loud, act: calls.speaker),
       round(const Key('raccrocher'), tr('Raccrocher'), Icons.call_end, ground: scheme.error, act: calls.hangUp),
     ];
-    return LayoutBuilder(builder: (context, room) => room.maxWidth >= 300
-        ? Row(children: [Expanded(child: who), ...buttons])
-        : Column(mainAxisSize: MainAxisSize.min, children: [who, const SizedBox(height: 8), Row(mainAxisAlignment: MainAxisAlignment.end, children: buttons)]));
+    // Narrow, the green sign leaves its place to the name: the buttons say what this is.
+    return LayoutBuilder(builder: (context, room) => Row(children: [Expanded(child: who(sign: room.maxWidth >= 300)), ...buttons]));
   }
 
   Widget _said(BuildContext context, VoiceCalls calls, CallNotice notice) {
@@ -196,4 +202,32 @@ class _CallCardState extends State<CallCard> {
       IconButton(tooltip: tr('Fermer'), onPressed: calls.dismiss, icon: const Icon(Icons.close)),
     ]);
   }
+}
+
+/// Around what the driver reads at the top while he drives: a call never covers it.
+class CallCardBelow extends StatefulWidget {
+  const CallCardBelow({super.key, required this.login, required this.top, required this.child});
+  final LoginFlow login;
+  /// The room above [child].
+  final double top;
+  final Widget child;
+  @override
+  State<CallCardBelow> createState() => _CallCardBelowState();
+}
+
+class _CallCardBelowState extends State<CallCardBelow> {
+  /// The last one to have written it: one guide may leave as the next one comes.
+  static Object? _writer;
+  late final _guide = VoiceCalls.of(widget.login).guide;
+  @override
+  void dispose() {
+    scheduleMicrotask(() { if (identical(_writer, this)) _guide.value = 0; });
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) => SizeReporter(onSize: (size) {
+    if (!mounted) return;
+    _writer = this;
+    _guide.value = widget.top + size.height + 8;
+  }, child: widget.child);
 }

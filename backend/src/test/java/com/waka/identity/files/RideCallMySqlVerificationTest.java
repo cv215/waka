@@ -212,9 +212,26 @@ class RideCallMySqlVerificationTest {
     @Test void aDangerOrACancelledRideEndsTheCallUnderWay() {
         UUID rings = ride("confirmed");
         var ringing = place(paul, rings);
+        clock.advance(Duration.ofSeconds(5));
         report(aminata, rings, "safety", 0);
-        refused(CallException.Code.CALL_CLOSED, () -> calls.answer(aminata.token, aminata.client, ringing.callId()));
+        refused(CallException.Code.NOT_FOUND, () -> calls.answer(aminata.token, aminata.client, ringing.callId()));
+        assertNull(calls.now(aminata.token, aminata.client).call(), "her phone falls silent at once");
+        // His goes on ringing to the end: a call that stops after a few seconds would tell him.
+        for (int i = 0; i < 3; i++) { clock.advance(Duration.ofSeconds(13)); calls.watch(); assertEquals("ringing", look(paul, ringing).state()); }
+        clock.advance(Duration.ofSeconds(1));
         assertEquals("missed", look(paul, ringing).reason());
+        assertEquals(0, told.stream().filter(t -> t.equals("missed:" + aminata.account)).count(), "no trace on her phone");
+        assertEquals("missed", calls.past(paul.token, paul.client, rings).getFirst().outcome());
+        assertEquals(List.of(), calls.past(aminata.token, aminata.client, rings), "nor in her messages");
+        assertEquals("unheard", calls.reviewCalls(rings.toString()).getFirst().outcome(), "the assistance knows");
+
+        // The caller reports: hers stops ringing at once.
+        UUID hers = ride("confirmed");
+        var stops = place(aminata, hers);
+        report(aminata, hers, "safety", 0);
+        calls.watch();
+        assertEquals("over", look(aminata, stops).state());
+        assertNull(calls.now(paul.token, paul.client).call());
 
         UUID joins = ride("driver_arrived");
         var joining = place(aminata, joins);
@@ -291,6 +308,29 @@ class RideCallMySqlVerificationTest {
         assertEquals("ringing", place(paul, ride).state(), "each has their own six");
         assertEquals(6, told.stream().filter(t -> t.startsWith("call:" + paul.account)).count());
         assertEquals(0, told.stream().filter(t -> t.startsWith("missed:")).count(), "a call refused was not missed");
+    }
+
+    /** It rang, then the caller's network fell: he is told that he may call again, so he may. The person called still reads that she missed it. */
+    @Test void aCallLostWhileItRangMayBeMadeAgainAtOnce() {
+        UUID ride = ride("confirmed");
+        calls.end(aminata.token, aminata.client, place(aminata, ride).callId());
+        var silent = place(aminata, ride);
+        calls.describe(aminata.token, aminata.client, silent.callId(), voice("offre"));
+        clock.advance(RideCallService.SILENT_FOR.plusSeconds(1));
+        calls.settle();
+        assertEquals(List.of("cancelled", "cancelled"), calls.past(paul.token, paul.client, ride).stream().map(RideCallService.PastCall::outcome).toList());
+        var third = place(aminata, ride);
+        calls.describe(aminata.token, aminata.client, third.callId(), voice("offre"));
+        calls.end(aminata.token, aminata.client, third.callId());
+        refused(CallException.Code.CALL_TOO_SOON, () -> place(aminata, ride));
+    }
+
+    /** The page of the caller was loaded again: reading what rings does not hold the call that it no longer has. */
+    @Test void aCallThatNoPhoneHoldsStopsRinging() {
+        var call = place(aminata, ride("confirmed"));
+        for (int i = 0; i < 2; i++) { clock.advance(Duration.ofSeconds(13)); assertNotNull(calls.now(paul.token, paul.client)); calls.now(aminata.token, aminata.client); }
+        assertNull(calls.now(paul.token, paul.client).call());
+        assertEquals("cancelled", look(paul, call).reason());
     }
 
     /** The network fell: the two may call again at once. */

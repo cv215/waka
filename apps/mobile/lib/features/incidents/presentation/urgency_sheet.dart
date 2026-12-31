@@ -115,10 +115,7 @@ class _UrgencySheetState extends State<_UrgencySheet> {
   }
 
   /// The other person of the ride must not hear what follows, and the emergency call needs the microphone.
-  void _endVoiceCall() {
-    final trip = widget.trip, calls = trip == null ? null : VoiceCalls.of(trip.login);
-    if (calls?.busy ?? false) calls!.hangUp();
-  }
+  void _endVoiceCall() => VoiceCalls.hangUpAll();
 
   /// The call first, always: the team is told beside it, whatever the network does.
   Future<void> _call(String number) async {

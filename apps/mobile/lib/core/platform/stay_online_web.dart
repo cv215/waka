@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
@@ -49,6 +50,19 @@ class PhoneStayOnline implements StayOnline {
   void newRide(String title, String text, Duration left, {bool call = false}) {}
   @override
   void rideGone() {}
+  /// Answered, refused or over: the notification that said « … t’appelle » says nothing true any more. « Appel manqué », of
+  /// the same tag, stays.
   @override
-  void callGone() {}
+  void callGone() => unawaited(_forget());
+  static Future<void> _forget() async {
+    try {
+      final registration = await web.window.navigator.serviceWorker.getRegistration('/').toDart;
+      if (registration == null) return;
+      final shown = await registration.getNotifications(web.GetNotificationOptions(tag: 'ride_call')).toDart;
+      for (final one in shown.toDart) {
+        final data = one.data?.dartify();
+        if (data is Map && data['kind'] == 'ride_call') one.close();
+      }
+    } on Object { /* a browser without notifications: there is none to close */ }
+  }
 }

@@ -28,7 +28,7 @@ class VoyageCarCard extends StatelessWidget {
               FittedBox(fit: BoxFit.scaleDown, child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(border: Border.all(color: scheme.onSurface, width: 2), borderRadius: BorderRadius.circular(6)),
-                child: Text(driver.plate!, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(driver.plate!, maxLines: 1, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 0.8))),
               )),
             if (model.isNotEmpty)
               Padding(padding: const EdgeInsets.only(top: 6), child: Text(model, textAlign: TextAlign.end,
