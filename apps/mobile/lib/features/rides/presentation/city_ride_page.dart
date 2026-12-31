@@ -1942,6 +1942,9 @@ class _CityRidePageState extends State<CityRidePage> {
     final ended = ride.state == 'finished', asked = ended && _arrival == 'asked';
     final kept = ride.toPayXaf > 0 && (asked || ended && const {'disputed', 'leaving'}.contains(_arrival) || const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state));
     final reach = _chat != null && card != null && const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state);
+    // A low screen: the QR code goes beside the code it stands for, and « Messages » and « Appeler » take its place, above the tabs.
+    final low = reach && _waitsAtTheDoor(ride) && MediaQuery.sizeOf(context).height < 760;
+    void showQr() => showBoardingQr(context, reservationId: ride.reservationId, code: ride.boardingCode!, waiting: _qrWaiting);
     return [
       if (ride.state == 'boarded' && leg != null)
         Row(children: [
@@ -1971,18 +1974,26 @@ class _CityRidePageState extends State<CityRidePage> {
         // The line above already has room of its own: on the smallest phones, the plate stays above the tabs.
         if (!kept) const SizedBox(height: 12),
         Container(
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+          padding: low ? const EdgeInsets.fromLTRB(12, 1, 1, 1) : const EdgeInsets.fromLTRB(14, 6, 14, 6),
           decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
           child: Row(children: [
             Expanded(child: Text(tr('Ton code à donner au chauffeur'), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
-            SelectableText(ride.boardingCode!, style: theme.textTheme.headlineSmall?.copyWith(letterSpacing: 4, fontWeight: FontWeight.w700,
+            SelectableText(ride.boardingCode!, style: theme.textTheme.headlineSmall?.copyWith(letterSpacing: low ? 2 : 4, fontWeight: FontWeight.w700,
                 fontFeatures: const [ui.FontFeature.tabularFigures()])),
+            if (low) ...[
+              const SizedBox(width: 8),
+              IconButton(tooltip: tr('Montrer mon QR code'), onPressed: showQr, icon: const Icon(Icons.qr_code_2), style: IconButton.styleFrom(
+                  minimumSize: const Size(48, 48), foregroundColor: theme.colorScheme.onSurface, backgroundColor: theme.colorScheme.surface,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium)))),
+            ],
           ]),
         ),
         // Founder, 12 December 2026: the driver scans it instead of typing the code.
-        const SizedBox(height: 8),
-        OutlinedButton.icon(onPressed: () => showBoardingQr(context, reservationId: ride.reservationId, code: ride.boardingCode!, waiting: _qrWaiting),
-            icon: const Icon(Icons.qr_code_2), label: Text(tr('Montrer mon QR code'))),
+        if (!low) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(onPressed: showQr, icon: const Icon(Icons.qr_code_2), label: Text(tr('Montrer mon QR code'))),
+        ],
+        if (low) _chatButton(ride),
       ],
       if (card != null) ...[
         const SizedBox(height: 10),
@@ -2031,7 +2042,7 @@ class _CityRidePageState extends State<CityRidePage> {
         ]),
       ],
       // Paid: reaching the driver comes right under the car (founder, 31 December 2026: « pour lui donner sa position exacte »).
-      if (reach) _chatButton(ride),
+      if (reach && !low) _chatButton(ride),
       const SizedBox(height: 8),
       if (!kept || ride.discountXaf > 0) Wrap(spacing: 14, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         Text(ride.discountXaf > 0

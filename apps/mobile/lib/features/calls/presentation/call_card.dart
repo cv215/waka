@@ -165,7 +165,7 @@ class _CallCardState extends State<CallCard> {
       return Column(mainAxisSize: MainAxisSize.min, children: [who, const SizedBox(height: 12), Row(children: [
         wide(const Key('refuser-appel'), tr('Refuser'), Icons.call_end, scheme.error, calls.hangUp),
         const SizedBox(width: 12),
-        wide(const Key('repondre-appel'), tr('Répondre'), Icons.call, green, calls.answer),
+        wide(const Key('repondre-appel'), tr('Décrocher'), Icons.call, green, calls.answer),
       ])]);
     }
     Widget round(Key key, String label, IconData icon, {required VoidCallback act, bool on = false, Color? ground}) {

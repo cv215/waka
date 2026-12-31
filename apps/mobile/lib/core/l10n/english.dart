@@ -3866,6 +3866,8 @@ const english = <String, String>{
       'Turn the speaker off',
   'Mettre le haut-parleur':
       'Turn the speaker on',
+  'Décrocher':
+      'Answer',
   'Raccrocher':
       'Hang up',
   'Appel · {time}':

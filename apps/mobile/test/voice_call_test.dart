@@ -1,9 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/platform/stay_online.dart';
 import 'package:waka_mobile/core/platform/voice_line.dart';
+import 'package:waka_mobile/core/presentation/waka_theme.dart';
+import 'package:waka_mobile/features/home/presentation/home_shell.dart';
+import 'package:waka_mobile/features/home/presentation/floating_tabs.dart';
 import 'package:waka_mobile/features/calls/application/voice_calls.dart';
 import 'package:waka_mobile/features/calls/presentation/call_card.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -18,6 +22,7 @@ import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/ride_chat_page.dart';
 
 import 'driver_document_test.dart' as fixture;
+import 'city_ride_test.dart' show RideFixture;
 import 'ride_chat_test.dart' show ChatFixture;
 import 'voyages_page_test.dart' show settle;
 
@@ -490,6 +495,29 @@ void main() {
     expect(find.textContaining('jamais enregistré'), findsOneWidget);
     await leave(tester);
   });
+
+  // On a low screen, « Appeler » is as useful as on a tall one: never under the tabs, and nothing of the kerb is lost for it.
+  for (final size in const [Size(320, 568), Size(360, 640), Size(390, 664), Size(430, 932)]) {
+    testWidgets('payé, sur $size : code, QR code, « Messages », « Appeler » et plaque se touchent sans faire défiler', (tester) async {
+      await tester.runAsync(() async {
+        final font = FontLoader('Manrope');
+        for (final weight in const [400, 500, 600, 700]) {
+          font.addFont(rootBundle.load('assets/fonts/Manrope-$weight.ttf'));
+        }
+        await font.load();
+      });
+      await open(tester, size: size, before: (s) => s..etaSeconds = 170..way = RideFixture.roadOf(1100), page: () => Theme(data: buildWakaTheme(),
+          child: HomeShell(login: login, course: CityRidePage(login: login, mapBuilder: _map, pollEvery: null), voyages: const Text('voyages'))));
+      final tabs = tester.getRect(find.byType(FloatingTabs)).top, low = size.height < 760;
+      for (final (what, one) in [('QR', low ? find.byTooltip('Montrer mon QR code') : find.text('Montrer mon QR code')), ('messages', find.byIcon(Icons.chat_bubble_outline)),
+          ('appel', find.byIcon(Icons.call)), ('plaque', find.text('LT 123 AB'))]) {
+        expect(one.hitTestable(), findsOneWidget, reason: what);
+        expect(tester.getRect(one).bottom, lessThanOrEqualTo(tabs), reason: what);
+      }
+      expect(tester.takeException(), isNull);
+      await leave(tester);
+    });
+  }
 
   testWidgets('la carte tient sur les petits écrans, en grandes lettres et couchée', (tester) async {
     for (final size in const [Size(280, 653), Size(320, 568), Size(360, 640), Size(800, 360)]) {
