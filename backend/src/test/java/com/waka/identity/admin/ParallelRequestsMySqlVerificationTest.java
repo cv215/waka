@@ -1353,7 +1353,9 @@ class ParallelRequestsMySqlVerificationTest {
         var counting = service(listened(asked));
         counting.presence(jean.token, jean.client, true, CENTRE);
         counting.driverRides(jean.token, jean.client);
-        var his = asked.stream().filter(sql -> sql.contains("FROM ride_reservation") && sql.contains("driver_account_id=?") && sql.contains("state IN (")).toList();
+        // A ride read by its own number looks through nothing.
+        var his = asked.stream().filter(sql -> sql.contains("FROM ride_reservation") && sql.contains("driver_account_id=?") && sql.contains("state IN (")
+                && !sql.contains("r.id=?")).toList();
         assertEquals(2, his.size(), () -> "" + asked);
         for (String sql : his) assertTrue(sql.contains("active_marker=1"), sql);
     }
