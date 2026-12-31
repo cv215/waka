@@ -1694,7 +1694,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
           _dashboard(theme, media, drawn, tour, offer),
           if (guidance != null)
             Align(alignment: Alignment.topCenter, child: SafeArea(left: false, bottom: false, child: Padding(
-                padding: EdgeInsets.fromLTRB(_dashboardWidth(media) + 10, 10, 10, 0), child: guidance))),
+                padding: EdgeInsets.fromLTRB(_dashboardWidth(media) + 10, 10, 10, 0), child: CallCardBelow(login: widget.login, top: 10, child: guidance)))),
           if (_notice != null)
             Align(alignment: Alignment.topCenter, child: SafeArea(left: false, bottom: false, child: Padding(
                 padding: EdgeInsets.fromLTRB(_dashboardWidth(media) + 10, 10, 10, 0), child: _noticeCard(scheme)))),

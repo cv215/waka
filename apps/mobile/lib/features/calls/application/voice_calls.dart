@@ -366,6 +366,8 @@ class VoiceCalls extends ChangeNotifier {
       'missed' when over.mine => CallNotice(tr('{who} n’a pas répondu. Écris un message.', {'who': who}), refused: true),
       'cancelled' || 'missed' when !over.mine => CallNotice(tr('Appel manqué : {who}', {'who': who}), missed: true),
       'time_over' => _timeOver,
+      // Ended by the server while this phone had no network.
+      'cancelled' when over.mine => _cut,
       'lost' when here => _cut,
       'hung_up' when here => CallNotice(spoke ? _length(talked) : tr('Appel terminé.')),
       _ => null,

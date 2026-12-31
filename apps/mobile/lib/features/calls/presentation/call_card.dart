@@ -32,6 +32,7 @@ class _CallHostState extends State<CallHost> with WidgetsBindingObserver {
   OverlayEntry? _card;
   Timer? _ring;
   String? _rang;
+  bool _held = false;
 
   @override
   void initState() {
@@ -72,6 +73,9 @@ class _CallHostState extends State<CallHost> with WidgetsBindingObserver {
     // A new version of the site never cuts a call.
     newVersion.busy(this, _calls.busy);
     final rings = _calls.ringsHere ? _calls.call : null;
+    // Over: a notification that came after the answer goes too.
+    if (_held && !_calls.busy) widget.stay.callGone();
+    _held = _calls.busy;
     if (rings?.callId == _rang) return;
     final before = _rang;
     _rang = rings?.callId;
@@ -127,16 +131,17 @@ class _CallCardState extends State<CallCard> {
     }
     final notice = calls.notice;
     if (!calls.busy && notice == null) return const SizedBox.shrink();
-    final height = MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).vertical;
+    final screen = MediaQuery.sizeOf(context).height, bars = MediaQuery.paddingOf(context), height = screen - bars.vertical;
+    // « Urgence » floats just above the panel, which takes the two lower thirds: the tall card stays only where both fit.
+    final low = height < 760 || screen * 0.34 < bars.top + 262;
     return Positioned(top: 0, left: 0, right: 0, child: SafeArea(bottom: false, child: ValueListenableBuilder(valueListenable: calls.guide, builder: (context, guide, child) => Padding(
       // On a low screen « Urgence » floats high above the panel: the card keeps to one line, right under the title bar.
-      padding: EdgeInsets.fromLTRB(12, height < 480 ? 8 : math.max(kToolbarHeight + (height < _low ? -4 : 8), guide), 12, 0), child: child),
+      padding: EdgeInsets.fromLTRB(12, math.max(height < 480 ? 8 : kToolbarHeight + (low ? -4 : 8), guide), 12, 0), child: child),
       child: Align(alignment: Alignment.topCenter, heightFactor: 1, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480),
         child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: OuimoonGlass(key: const Key('carte-appel'), radius: 22, child: Material(type: MaterialType.transparency,
-          child: Padding(padding: EdgeInsets.symmetric(horizontal: 12, vertical: height < _low ? 8 : 12), child: calls.busy ? _call(context, calls, height < _low) : _said(context, calls, notice!)))))))),
+          child: Padding(padding: EdgeInsets.symmetric(horizontal: 12, vertical: low ? 8 : 12), child: calls.busy ? _call(context, calls, low) : _said(context, calls, notice!, low)))))))),
     ));
   });
-  static const _low = 760.0;
 
   Widget _sign(ColorScheme scheme, IconData icon, Color ground) => Container(width: 44, height: 44, alignment: Alignment.center,
       decoration: BoxDecoration(color: ground, shape: BoxShape.circle), child: Icon(icon, size: 24, color: _on(scheme, ground)));
@@ -192,15 +197,17 @@ class _CallCardState extends State<CallCard> {
     return LayoutBuilder(builder: (context, room) => Row(children: [Expanded(child: who(sign: room.maxWidth >= 300)), ...buttons]));
   }
 
-  Widget _said(BuildContext context, VoiceCalls calls, CallNotice notice) {
+  Widget _said(BuildContext context, VoiceCalls calls, CallNotice notice, bool low) {
     final theme = Theme.of(context), scheme = theme.colorScheme;
-    return Row(children: [
-      _sign(scheme, notice.missed ? Icons.phone_missed : notice.refused ? Icons.phone_disabled : Icons.call_end,
-          notice.missed ? scheme.error : scheme.surfaceContainerHighest),
-      const SizedBox(width: 12),
-      Expanded(child: Semantics(liveRegion: true, child: Text(notice.text, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)))),
+    return LayoutBuilder(builder: (context, room) => Row(children: [
+      if (room.maxWidth >= 300) ...[
+        _sign(scheme, notice.missed ? Icons.phone_missed : notice.refused ? Icons.phone_disabled : Icons.call_end,
+            notice.missed ? scheme.error : scheme.surfaceContainerHighest),
+        const SizedBox(width: 12),
+      ],
+      Expanded(child: Semantics(liveRegion: true, child: Text(notice.text, style: (low ? theme.textTheme.bodyMedium : theme.textTheme.bodyLarge)?.copyWith(fontWeight: FontWeight.w600)))),
       IconButton(tooltip: tr('Fermer'), onPressed: calls.dismiss, icon: const Icon(Icons.close)),
-    ]);
+    ]));
   }
 }
 

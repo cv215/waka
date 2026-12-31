@@ -596,6 +596,18 @@ void main() {
       line.onConnected!();
       await tester.pump();
       free('ils parlent');
+      // The longest of the usual endings, on the same screens.
+      await tester.tap(find.byKey(const Key('raccrocher')).hitTestable());
+      await settle(tester);
+      server..mine = true..callState = null;
+      await tester.tap(find.byIcon(Icons.call).hitTestable());
+      await settle(tester);
+      server..callState = 'over'..reason = 'declined';
+      await tester.runAsync(calls().read);
+      await tester.pump();
+      expect(find.textContaining('ne peut pas répondre'), findsWidgets);
+      // A few seconds, with its cross: on the narrowest it may touch the edge of « Urgence », never what the thumb aims at.
+      expect(sos.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       await leave(tester);
     });

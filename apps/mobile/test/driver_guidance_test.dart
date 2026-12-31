@@ -121,7 +121,7 @@ void main() {
   });
 
   // While he drives and talks, the driver keeps his next stop in view, and his client is one touch away.
-  for (final size in const [Size(320, 568), Size(360, 640), Size(390, 844)]) {
+  for (final size in const [Size(320, 568), Size(360, 640), Size(390, 844), Size(844, 390)]) {
     testWidgets('sur $size, appeler son client depuis la conduite, sans que la carte d’appel couvre le guidage', (tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;

@@ -85,6 +85,8 @@ public final class RideCallService {
         private boolean hushed;
         /** The caller's network fell while it rang: calling again does not wait. */
         private boolean dropped;
+        /** Made at once after a call that the network cut: that favour is not given twice in a row. */
+        private boolean spared;
         /** The phone that answered, among those of the person called. */
         private String calleePhone;
         private String state = "ringing", reason, offer, answer;
@@ -173,6 +175,7 @@ public final class RideCallService {
                 boolean byClient = "client".equals(role);
                 UUID other = UUID.fromString(byClient ? ride.driver : ride.client), callId = UUID.randomUUID();
                 Live live = new Live(callId, rideId, session.accountId(), other, role, phone, named(session.accountId(), byClient), named(other, !byClient), hushed, now);
+                live.spared = !justRefused.isEmpty();
                 synchronized (calls) {
                     if (busy.containsKey(live.caller) || !hushed && busy.containsKey(live.callee)) return refusal(CallException.Code.CALL_BUSY);
                     calls.put(callId, live);
@@ -259,7 +262,7 @@ public final class RideCallService {
             if (live.over()) return null;
             boolean rings = "ringing".equals(live.state);
             // Left before this phone could say how to reach it: the network failed, not the person.
-            live.dropped = rings && mine && live.offer == null;
+            live.dropped = rings && mine && live.offer == null && !live.spared;
             over(live, rings ? mine ? "cancelled" : "declined" : "hung_up", now);
             return null;
         });
@@ -312,7 +315,7 @@ public final class RideCallService {
                     case "joining" -> late || callerGone || calleeGone ? "lost" : null;
                     default -> late ? "time_over" : callerGone || calleeGone ? "lost" : null;
                 };
-                if (reason != null) { live.dropped = "ringing".equals(live.state) && callerGone; over(live, reason, now); ended.add(live); }
+                if (reason != null) { live.dropped = "ringing".equals(live.state) && callerGone && !live.spared; over(live, reason, now); ended.add(live); }
                 else if ("ringing".equals(live.state) && !live.hushed && !now.isBefore(live.rangAt.plus(RINGS_EVERY))) { live.rangAt = now; again.add(live); }
             }
         }

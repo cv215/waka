@@ -319,6 +319,9 @@ class RideCallMySqlVerificationTest {
         clock.advance(RideCallService.SILENT_FOR.plusSeconds(1));
         calls.settle();
         assertEquals(List.of("cancelled", "cancelled"), calls.past(paul.token, paul.client, ride).stream().map(RideCallService.PastCall::outcome).toList());
+        // Once, never twice in a row: hanging up at once and again would make a phone ring without a pause.
+        refused(CallException.Code.CALL_TOO_SOON, () -> place(aminata, ride));
+        clock.advance(Duration.ofMinutes(1));
         var third = place(aminata, ride);
         calls.describe(aminata.token, aminata.client, third.callId(), voice("offre"));
         calls.end(aminata.token, aminata.client, third.callId());
