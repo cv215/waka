@@ -25,6 +25,8 @@ import 'staff_notices_page.dart';
 import 'statistics_page.dart';
 import 'support_mail.dart';
 import 'tasks.dart';
+import 'team_chat.dart';
+import 'team_chat_page.dart';
 import 'team_page.dart';
 import 'zones_page.dart';
 
@@ -41,6 +43,7 @@ class _Info {
 const _infos = {
   AdminSection.today: _Info('Accueil', 'Accueil', Icons.home_outlined, Icons.home),
   AdminSection.tasks: _Info('À traiter', 'À traiter', Icons.inbox_outlined, Icons.inbox),
+  AdminSection.messages: _Info('Messages', 'Messages', Icons.forum_outlined, Icons.forum),
   AdminSection.controls: _Info('Interrupteurs', 'Interrupteurs', Icons.power_settings_new_outlined, Icons.power_settings_new),
   AdminSection.applications: _Info('Candidatures', 'Candidatures', Icons.badge_outlined, Icons.badge),
   AdminSection.assistance: _Info('Assistance', 'Assistance', Icons.support_agent_outlined, Icons.support_agent),
@@ -68,7 +71,7 @@ IconData sectionIcon(AdminSection section) => _infos[section]!.icon;
 
 const _groups = [
   ('Opérations', [AdminSection.today, AdminSection.tasks, AdminSection.applications, AdminSection.assistance,
-    AdminSection.people, AdminSection.supportMail, AdminSection.finance, AdminSection.privacy]),
+    AdminSection.people, AdminSection.supportMail, AdminSection.finance, AdminSection.privacy, AdminSection.messages]),
   ('Activité', [AdminSection.liveRides, AdminSection.statistics, AdminSection.zones, AdminSection.promotions,
     AdminSection.commercials, AdminSection.media]),
   ('Administration', [AdminSection.team, AdminSection.grants, AdminSection.controls, AdminSection.settings,
@@ -119,6 +122,10 @@ List<AdminSection> sectionsFor(AgentSession s) {
   return sections.isEmpty ? const [AdminSection.upcoming] : sections;
 }
 
+/// What this session opens: its tools, and the messages of the team (K114, founder, 31 December 2026), which everybody has.
+/// They come last: nobody starts there, and a post's own tools keep their places.
+List<AdminSection> pagesFor(AgentSession s) => [...sectionsFor(s), if (s.admin != null) AdminSection.messages];
+
 /// The phone's tabs: the daily work first; the founder keeps « Équipe » at hand.
 List<AdminSection> phoneOrder(List<AdminSection> sections) {
   final first = [AdminSection.today, AdminSection.tasks, if (sections.contains(AdminSection.today)) AdminSection.team];
@@ -145,8 +152,10 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
   late final TaskBoard _board = TaskBoard(widget.session);
   /// K61 (founder, 16 December 2026): what waits in this person's work, at the top of every page.
   late final NoticeBell _bell = NoticeBell(widget.session);
+  /// K114: the messages of the team. Kept here, so that a text begun is still there on coming back to the page.
+  late final TeamChat _chat = TeamChat(widget.session);
   ModalRoute<String>? _notices;
-  late List<AdminSection> _sections = sectionsFor(widget.session);
+  late List<AdminSection> _sections = pagesFor(widget.session);
   late AdminSection _section = _sections.first;
   AdminTask? _selected;
   AgentSession get s => widget.session;
@@ -168,15 +177,21 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     if (_sections.contains(AdminSection.today) || _sections.contains(AdminSection.tasks)) _board.load();
     WidgetsBinding.instance.addObserver(this);
     _bell.start();
+    _chat.start();
     _bell.keepPhone().then((stopped) { if (stopped && mounted) _sayStopped(); });
-    s.push.listen(opened: _follow, arrived: _bell.arrived);
+    s.push.listen(opened: _follow, arrived: () { _bell.arrived(); _chat.arrived(); });
     // Opened by touching a notification: straight to the work it speaks of.
     final asked = s.push.takeOpening();
     if (asked != null) WidgetsBinding.instance.addPostFrameCallback((_) => _follow(asked));
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => _bell.front(state == AppLifecycleState.resumed);
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _bell.front(state == AppLifecycleState.resumed);
+    _chat.front(state == AppLifecycleState.resumed);
+  }
+
+  void _touch() { _bell.touch(); _chat.touch(); }
 
   /// Nobody finds out a week later that the dangers no longer reach their phone.
   void _sayStopped() => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -188,7 +203,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
   /// A notification was touched: its page, or the list when it speaks of several.
   void _follow(String section) {
     if (!mounted) return;
-    _bell.touch();
+    _touch();
     final wanted = AdminSection.values.asNameMap()[section];
     if (wanted == null || !_sections.contains(wanted)) { _openNotices(); return; }
     _goToWork(wanted);
@@ -213,7 +228,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     _selected = null;
     final latest = _wanted;
     if (latest != wanted) return _goToWork(latest);
-    if (_kept.containsKey(wanted)) _kept[wanted] = UniqueKey();
+    if (_kept.containsKey(wanted) && wanted != AdminSection.messages) _kept[wanted] = UniqueKey();
     _go(wanted);
   }
   late AdminSection _wanted;
@@ -228,8 +243,15 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
         || _selected?.key == driverPiecesTask || _selected != null && _typed(context as Element))) {
       return _here;
     }
-    final key = _kept[wanted];
-    if (key == null) return null;
+    // A message begun stays where it is.
+    if (wanted == AdminSection.messages || !_writtenIn(wanted)) return null;
+    return wanted == _section ? _here : 'Le texte commencé dans « ${_infos[wanted]!.label} » et pas encore envoyé sera perdu.';
+  }
+
+  /// Somebody began a text in this page, open or waiting under another one.
+  bool _writtenIn(AdminSection section) {
+    final key = _kept[section];
+    if (key == null) return false;
     Element? page;
     void find(Element element) {
       if (page != null) return;
@@ -237,8 +259,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
       element.visitChildren(find);
     }
     context.visitChildElements(find);
-    if (page == null || !_typed(page!)) return null;
-    return wanted == _section ? _here : 'Le texte commencé dans « ${_infos[wanted]!.label} » et pas encore envoyé sera perdu.';
+    return page != null && _typed(page!);
   }
 
   bool _asking = false;
@@ -298,6 +319,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     WidgetsBinding.instance.removeObserver(this);
     s.push.listen();
     _bell.dispose();
+    _chat.dispose();
     _board.dispose();
     _fade.dispose();
     super.dispose();
@@ -307,10 +329,12 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     if (section != _section) {
       _left[_section] = DateTime.now();
       final left = _left[section];
-      if (left != null && DateTime.now().difference(left) > _fresh) _kept[section] = UniqueKey();
+      // An answer begun before going to read the messages of the team is still there on coming back.
+      if (left != null && DateTime.now().difference(left) > _fresh && section != AdminSection.messages && !_writtenIn(section)) _kept[section] = UniqueKey();
       if (!(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) _fade.forward(from: 0);
     }
     setState(() { _section = section; _selected = null; });
+    _chat.visible(section == AdminSection.messages);
     if (section == AdminSection.today || section == AdminSection.tasks) _board.load();
   }
 
@@ -337,6 +361,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.controls => ControlsPage(session: s),
     AdminSection.notes => FounderNotesPage(session: s),
     AdminSection.audit => AuditPage(session: s),
+    AdminSection.messages => TeamChatPage(chat: _chat),
     AdminSection.upcoming => ComingSoonPage(session: s),
   };
 
@@ -354,6 +379,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
   /// Reading pages keep a comfortable line length on a wide screen; « Personnes » puts the sheet beside its list.
   Widget _framed(Widget page) {
     if (page is PeoplePage || page is LiveFleetPage) return page;
+    if (page is TeamChatPage) return Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1180), child: page));
     final width = page is TodayPage ? 1320.0 : page is QueuePage ? 1180.0
         : page is SupportMailPage ? 1240.0 : page is ZonesPage ? 1120.0
         : page is FinancePage ? 1040.0 : page is _QueueLayout ? double.infinity : 880.0;
@@ -397,22 +423,23 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
-    _sections = sectionsFor(s);
+    _sections = pagesFor(s);
     if (!_sections.contains(_section)) _section = _sections.first;
     // On a short landscape phone use only the top navigation.
     final page = LayoutBuilder(builder: (context, box) =>
         box.maxWidth >= 900 || (box.maxWidth >= 700 && box.maxHeight < 500) ? _wide() : _narrow());
-    // The bell asks the server only while somebody is here.
-    return Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => _bell.touch(), onPointerHover: (_) => _bell.touch(),
-        onPointerSignal: (_) => _bell.touch(), child: page);
+    // The bell and the messages ask the server only while somebody is here; writing counts too.
+    return Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => _touch(), onPointerHover: (_) => _touch(),
+        onPointerSignal: (_) => _touch(), child: Focus(canRequestFocus: false, skipTraversal: true,
+            onKeyEvent: (_, _) { _touch(); return KeyEventResult.ignored; }, child: page));
   }
 
   // Wide screens use the full width for the current page. Less frequent tools
   // are in the same grouped menu as on the phone.
   Widget _wide() => Scaffold(
     body: SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _TopBar(session: s, bell: _bell, onBell: _openNotices, onDevices: s.api.remembersDevices ? _devices : null,
-          navigation: _DesktopNav(sections: _sections, current: _section, board: _board,
+      _TopBar(session: s, bell: _bell, onBell: _openNotices, chat: _chat, onChat: () => _go(AdminSection.messages), inChat: _section == AdminSection.messages,
+          onDevices: s.api.remembersDevices ? _devices : null, navigation: _DesktopNav(sections: _sections, current: _section, board: _board,
               onGo: _go, openMenu: () => _more(_sections))),
       Expanded(child: _pages()),
     ])),
@@ -430,38 +457,50 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
   }
 
   // Phone: the name and the account at the top, the page, then four tabs at most (« Plus » holds the rest).
-  Widget _narrow() {
-    final ordered = phoneOrder(_sections);
+  Widget _narrow() => ListenableBuilder(listenable: _chat, builder: (context, _) {
+    // A conversation takes the whole screen, as in every messaging app: the texts and the keyboard need the room.
+    final alone = _section == AdminSection.messages && _chat.conversation != null;
+    return PopScope(canPop: !alone, onPopInvokedWithResult: (popped, _) { if (!popped) _chat.openConversation(null); }, child: _phone(alone));
+  });
+
+  Widget _phone(bool alone) {
+    // Four tools fill the tabs: the bubble above is enough for the messages, which push none of them into « Plus ».
+    final own = phoneOrder([..._sections]..remove(AdminSection.messages));
+    final ordered = own.length == 4 ? own : phoneOrder(_sections);
     final overflow = ordered.length > 4;
     final bar = overflow ? ordered.take(3).toList() : ordered;
     final index = bar.indexOf(_section);
+    // The messages opened by the bubble only: no tab is lit.
+    final unlit = index < 0 && !overflow, tabs = NavigationBarTheme.of(context);
     return Scaffold(
       body: SafeArea(bottom: false, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _TopBar(session: s, bell: _bell, onBell: _openNotices, onDevices: s.api.remembersDevices ? _devices : null),
+        if (!alone) _TopBar(session: s, bell: _bell, onBell: _openNotices, chat: _chat, onChat: () => _go(AdminSection.messages), inChat: _section == AdminSection.messages,
+            onDevices: s.api.remembersDevices ? _devices : null),
         Expanded(child: _pages()),
       ])),
-      bottomNavigationBar: ordered.length < 2 ? null : AnimatedBuilder(animation: _board, builder: (context, _) => DecoratedBox(
+      bottomNavigationBar: alone || ordered.length < 2 ? null : AnimatedBuilder(animation: _board, builder: (context, _) => DecoratedBox(
         decoration: BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
-        child: NavigationBar(
-          selectedIndex: index < 0 ? bar.length : index,
+        child: NavigationBarTheme(data: !unlit ? tabs : tabs.copyWith(indicatorColor: Colors.transparent,
+            labelTextStyle: WidgetStatePropertyAll(tabs.labelTextStyle?.resolve({})), iconTheme: WidgetStatePropertyAll(tabs.iconTheme?.resolve({}))), child: NavigationBar(
+          selectedIndex: unlit ? 0 : index < 0 ? bar.length : index,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           onDestinationSelected: (i) => i < bar.length ? _go(bar[i]) : _more(ordered.skip(3).toList()),
           destinations: [
-            for (final section in bar) _destination(section),
+            for (final section in bar) _destination(section, lit: !unlit),
             if (overflow) const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'Plus'),
           ],
-        ),
+        )),
       )),
     );
   }
 
-  NavigationDestination _destination(AdminSection section) {
+  NavigationDestination _destination(AdminSection section, {bool lit = true}) {
     final info = _infos[section]!;
     final count = section == AdminSection.tasks && _section != AdminSection.tasks
         ? _board.tasks?.length ?? 0 : 0;
     Widget badge(IconData icon) => Badge(isLabelVisible: count > 0, backgroundColor: AdminColors.ink,
         textColor: AdminColors.paper, label: Text(count > 99 ? '99+' : '$count'), child: Icon(icon));
-    return NavigationDestination(icon: badge(info.icon), selectedIcon: badge(info.selected), label: info.short);
+    return NavigationDestination(icon: badge(info.icon), selectedIcon: badge(lit ? info.selected : info.icon), label: info.short);
   }
 
   Future<void> _more(List<AdminSection> rest) async {
@@ -554,12 +593,36 @@ class _Bell extends StatelessWidget {
   });
 }
 
+/// The messages of the team, with how many were not read: a speech bubble, never mistaken for the bell.
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.chat, required this.onTap, required this.here});
+  final TeamChat chat;
+  final VoidCallback onTap;
+  /// The page is on the screen.
+  final bool here;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: chat, builder: (context, _) {
+    final count = chat.count;
+    return IconButton(
+      onPressed: onTap,
+      isSelected: here,
+      tooltip: count == 0 ? chat.news ? 'Messages de l’équipe, du nouveau' : 'Messages de l’équipe' : 'Messages de l’équipe, $count non lu${count > 1 ? 's' : ''}',
+      icon: Badge(isLabelVisible: count > 0 || chat.news, backgroundColor: AdminColors.ink, textColor: AdminColors.paper,
+          label: count > 0 ? Text(count > 99 ? '99+' : '$count') : null, child: Icon(count > 0 || here ? Icons.forum : Icons.forum_outlined, color: AdminColors.ink)),
+    );
+  });
+}
+
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.session, required this.bell, required this.onBell, required this.onDevices, this.navigation});
+  const _TopBar({required this.session, required this.bell, required this.onBell, required this.chat, required this.onChat, required this.inChat, required this.onDevices, this.navigation});
   final Widget? navigation;
   final AgentSession session;
   final NoticeBell bell;
   final VoidCallback onBell;
+  final TeamChat chat;
+  final VoidCallback onChat;
+  final bool inChat;
   final VoidCallback? onDevices;
 
   @override
@@ -581,6 +644,7 @@ class _TopBar extends StatelessWidget {
             tooltip: adminDarkMode.value ? 'Passer en thème clair' : 'Passer en thème sombre',
             icon: Icon(adminDarkMode.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 21)),
       ] else const Expanded(child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: Wordmark()))),
+      _Bubble(chat: chat, onTap: onChat, here: inChat),
       _Bell(bell: bell, onTap: onBell),
       const SizedBox(width: 4),
       PopupMenuButton<String>(

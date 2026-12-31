@@ -68,6 +68,9 @@ class Server {
       return json(200, {'withdrawalsPaused': false, 'historyCheckedAt': now(), 'historyLines': 12, 'alarms': [], 'forgedXaf': 0, 'forgedPockets': 0, 'lastAlarm': '0', 'comparable': true,
         'comparedAt': now(), 'comparedOperations': 3, 'comparisonLate': false, 'gaps': [], 'openGaps': 0, 'running': false, 'mayDecide': false});
     }
+    // K114: nobody to write to unless a test says otherwise.
+    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/team-chat/unread') return json(200, {'count': 0});
+    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/team-chat') return json(200, {'conversations': [], 'removesAny': false});
     // K108: the fees of the payment provider, as Ouimoon counts them.
     if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/controls/provider-rates') return json(200, sameFees);
     if (answers == null || answers.isEmpty) return problem(404, 'RESOURCE_NOT_FOUND');

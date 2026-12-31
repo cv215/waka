@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'chat_pictures.dart' show ChatPicture;
 import 'commercials_models.dart';
 import 'contact_number.dart' show ContactNumber;
 import 'controls_models.dart';
@@ -19,6 +20,7 @@ import 'live_fleet.dart';
 import 'people.dart';
 import 'staff_notices.dart' show NoticeSettings, StaffNoticePage;
 import 'support_mail.dart';
+import 'team_chat.dart' show ChatHome, ChatMessage, ChatPage;
 
 /// Refusal or failure of one call; [code] is the server's safe code when one was given.
 class ApiProblem implements Exception {
@@ -1280,6 +1282,62 @@ class AdminApi {
 
   Future<void> removeNoticeDevice(ClientSession session, String clientRef, AdminSession admin, String id) =>
       _json('DELETE', '$_notices/devices/${uuid(id)}', 204, session: session, clientRef: clientRef, admin: admin);
+
+  // ---- The messages of the team (K114, 31 December 2026) ----
+
+  static const _chat = '/api/v1/admin/team-chat';
+
+  Future<int> unreadChat(ClientSession session, String clientRef, AdminSession admin) async {
+    final count = exact(await _json('GET', '$_chat/unread', 200, session: session, clientRef: clientRef, admin: admin), {'count'})['count'];
+    return count is int && count >= 0 ? count : throw const ResponseShapeError();
+  }
+
+  Future<ChatHome> chatHome(ClientSession session, String clientRef, AdminSession admin) async =>
+      ChatHome.parse(await _json('GET', _chat, 200, session: session, clientRef: clientRef, admin: admin, maxBytes: 1048576));
+
+  /// The latest messages, or those before [before]. Null when nothing changed since [known].
+  Future<ChatPage?> chatMessages(ClientSession session, String clientRef, AdminSession admin, String conversation, {int? before, String? known}) async {
+    final query = before != null ? '?before=$before' : known != null ? '?known=$known' : '';
+    final response = await _send('GET', '$_chat/${uuid(conversation)}/messages$query', session: session, clientRef: clientRef, admin: admin);
+    if (response.statusCode == 204 && before == null && known != null) return null;
+    return ChatPage.parse(_accepted(response, {200}, maxBytes: 1048576));
+  }
+
+  /// [key] stays the same when the person tries again: one message only.
+  Future<ChatMessage> sendChat(ClientSession session, String clientRef, AdminSession admin, String conversation, String key, String text) async =>
+      ChatMessage.parse(await _json('POST', '$_chat/${uuid(conversation)}/messages', 201, session: session, clientRef: clientRef, admin: admin, key: key,
+          body: {'text': text}, maxBytes: 65536));
+
+  Future<ChatMessage> sendChatPicture(ClientSession session, String clientRef, AdminSession admin, String conversation, String key,
+      ChatPicture picture) async {
+    final request = http.Request('POST', baseUri.resolve('$_chat/${uuid(conversation)}/pictures'))..followRedirects = false;
+    _authorize(request, accept: 'application/json, application/problem+json', session: session, clientRef: clientRef, admin: admin, key: key);
+    request.headers['Content-Type'] = picture.type;
+    request.bodyBytes = picture.bytes;
+    final http.Response response;
+    try {
+      response = await Future(() async => http.Response.fromStream(await _client.send(request))).timeout(_uploadTimeout);
+    } on Exception {
+      throw const ApiProblem(0, null);
+    }
+    return ChatMessage.parse(_accepted(response, {201}));
+  }
+
+  Future<ChatMessage> removeChat(ClientSession session, String clientRef, AdminSession admin, String conversation, String message) async =>
+      ChatMessage.parse(await _json('POST', '$_chat/${uuid(conversation)}/messages/${uuid(message)}/removals', 200, session: session,
+          clientRef: clientRef, admin: admin));
+
+  Future<void> readChat(ClientSession session, String clientRef, AdminSession admin, String conversation, int upTo) =>
+      _json('POST', '$_chat/${uuid(conversation)}/reads', 204, session: session, clientRef: clientRef, admin: admin, body: {'upTo': '$upTo'});
+
+  /// Only a JPEG is accepted: the server makes every picture again.
+  Future<Uint8List> chatPicture(ClientSession session, String clientRef, AdminSession admin, String conversation, String message) async {
+    final response = await _send('GET', '$_chat/${uuid(conversation)}/messages/${uuid(message)}/picture', session: session, clientRef: clientRef, admin: admin);
+    if (response.statusCode != 200) throw _problem(response);
+    final bytes = response.bodyBytes;
+    if (response.headers['content-type'] != 'image/jpeg' || bytes.length < 3 || bytes[0] != 0xFF || bytes[1] != 0xD8) throw const ApiProblem(0, null);
+    return bytes;
+  }
 
   Future<http.Response> _send(String method, String path, {ClientSession? session, String? clientRef,
       AdminSession? admin, String? key, Map<String, Object?>? body, http.Client? through, String? accept,

@@ -994,7 +994,7 @@ void main() {
 
     testWidgets('un membre du design arrive sur sa médiathèque, plus sur « Aucun accès pour le moment »', (tester) async {
       await ready(tester, ['MEDIA'], {'members': [], 'invitations': [], 'assignable': []});
-      expect(find.text('Médiathèque'), findsOneWidget);
+      expect(find.text('Médiathèque'), findsNWidgets(2), reason: 'le titre de la page et son onglet, à côté de « Messages »');
       expect(find.text('Aucun accès pour le moment'), findsNothing);
       expect(find.text('Candidatures'), findsNothing);
     });
