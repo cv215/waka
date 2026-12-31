@@ -2208,19 +2208,28 @@ public final class PersistentRideService {
                     ? new MeetingProposal(point(crypto.decrypt(proposed, meetingAad(id, rideKey, "proposed"))), rs.getString("proposal_by"),
                             instant(rs.getObject("proposal_at", LocalDateTime.class)))
                     : null;
+            // Founder, 31 December 2026: nothing of the client stays with the driver once the contact is over. He finds the
+            // district again in his history, not the door.
+            boolean far = !isClient && !ACTIVE.contains(state) && !("finished".equals(state)
+                    && micros(clock.instant()).isBefore(instant(rs.getObject("ended_at", LocalDateTime.class)).plus(com.waka.identity.files.RideChatService.AFTER_RIDE)));
             // Founder, 9 December 2026: « le chauffeur ne voit que sa part et le client que son net à payer ». The client
             // gets the price (with his launch offer below), never the driver's share; the driver his share, never the price.
             return new RideView(UUID.fromString(id), rs.getString("mode"), rs.getInt("seats"),
                     isClient ? rs.getLong("price_xaf") : 0, isClient ? 0 : rs.getLong("finished".equals(state) ? "share_left" : "driver_xaf"),
                     state, instant(rs.getObject("hold_expires_at", LocalDateTime.class)), arrived == null ? null : instant(arrived),
-                    isClient ? "client" : "driver", code, (Long) rs.getObject(isClient ? "given_back" : "refund_xaf", Long.class), pickup, quote.destination(),
+                    isClient ? "client" : "driver", code, (Long) rs.getObject(isClient ? "given_back" : "refund_xaf", Long.class),
+                    far ? district(pickup) : pickup, far ? district(quote.destination()) : quote.destination(),
                     driver == null ? null : driver.position(), driver == null ? null : driver.at(),
-                    isClient || !driverRoadsApart.getAsBoolean() ? quotes.route(quote.quoteId()) : null, card, clientName,
+                    isClient || !far && !driverRoadsApart.getAsBoolean() ? quotes.route(quote.quoteId()) : null, card, clientName,
                     // K43: only the client sees his launch offer; the driver sees his normal price and share.
                     isClient ? rs.getLong("discount_xaf") : 0, proposal,
                     // Founder, 9 December 2026: how many messages the other party sent, so the screen shows a new one.
                     rs.getInt("from_other"), eta);
         }, viewer, gate, id, viewer, viewer).stream().findFirst();
+    }
+    /** To about a kilometre. */
+    private static GeoPoint district(GeoPoint exact) {
+        return new GeoPoint(exact.latitude().setScale(2, java.math.RoundingMode.HALF_UP), exact.longitude().setScale(2, java.math.RoundingMode.HALF_UP));
     }
     /** The meeting point agreed since, or the departure ordered. */
     private GeoPoint pickup(String ride, byte[] meeting, String keyId, PersistentQuoteService.QuoteForRide quote) {

@@ -6,7 +6,6 @@ import com.waka.finance.PromotionService;
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.PersistentAdminService;
-import com.waka.identity.files.ContactFilter;
 import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.PersistentSessionService;
 import com.waka.referrals.ReferralBonuses;
@@ -205,10 +204,11 @@ public final class PersistentIncidentService {
     public IncidentView report(char[] token, String client, UUID key, String reservationKind, UUID reservationId, String category,
             String text, Boolean acknowledged) {
         String body = text(text);
+        var lost = new java.util.concurrent.atomic.AtomicReference<Runnable>();
         if (key == null || reservationId == null || !RESERVATION_KINDS.contains(reservationKind) || !CATEGORIES.contains(category)) {
             throw invalid();
         }
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        IncidentView reported = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             // The reporter's account row serializes their reports: the limits below are counted under it.
             lockAccount(actor);
@@ -247,8 +247,13 @@ public final class PersistentIncidentService {
                     gate, id, reservationKind, "voyage".equals(reservationKind) ? reservation.id : null, "ride".equals(reservationKind) ? reservation.id : null,
                     actor, role, reservation.client, reservation.driver, category, request, payload, sql(now), sql(now));
             addMessage(id, actor, role, "report", null, null, body, request, payload, null, now);
+            boolean toDriver = "client".equals(role);
+            if ("lost_item".equals(category)) lost.set(() -> answers.lostItem(UUID.fromString(toDriver ? reservation.driver : reservation.client), toDriver));
             return new Out<>(partyView(row(id), actor, false, false), null);
         }));
+        // Founder, 31 December 2026: the two no longer reach each other, so the report itself reaches the other one, at once.
+        if (lost.get() != null) tell(lost.get());
+        return reported;
     }
 
     /**
@@ -260,6 +265,8 @@ public final class PersistentIncidentService {
         default void reportAnswered(UUID reporter) { }
         /** The other party of the ride or voyage, only when the report is one they may read. */
         default void reportDecided(UUID otherParty) { }
+        /** Something was left in the car, or found there: the other party, at once. Never what it is. */
+        default void lostItem(UUID otherParty, boolean toDriver) { }
         default void refundGranted(UUID client, long refundXaf) { }
         default void refundRefused(UUID client) { }
         /** What was taken back from the driver at fault. */
@@ -282,7 +289,7 @@ public final class PersistentIncidentService {
      */
     public UUID notArrivedLocked(String rideId, String client, String driver, Integer metres, Instant now) {
         if (paymentFinal("ride", rideId, null)) return null;
-        String id = UUID.randomUUID().toString(), request = crypto.requestMac(client, "arrival-no-v1", rideId);
+        String id = UUID.randomUUID().toString(), request = arrivalNo(client, rideId);
         String body = "À la question « Es-tu bien arrivé ? », le client a répondu non. " + (metres == null
                 ? "La position du chauffeur n’était pas connue quand il a terminé la course."
                 : "Le chauffeur a terminé la course à " + com.waka.notifications.DriverAlerts.far(metres) + " de l’arrivée.")
@@ -295,6 +302,8 @@ public final class PersistentIncidentService {
         addMessage(id, client, "client", "report", null, null, body, request, payload, null, now);
         return UUID.fromString(id);
     }
+
+    private String arrivalNo(String client, String rideId) { return crypto.requestMac(client, "arrival-no-v1", rideId); }
 
     /**
      * K82 (21 December 2026): an emergency alert ({@link EmergencyAlerts}), written inside its transaction, the account of
@@ -878,10 +887,11 @@ public final class PersistentIncidentService {
         Integer position = jdbc.queryForObject("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id=?", Integer.class, gate, incident);
         jdbc.update("INSERT INTO incident_message (gate_hash,id,incident_id,author_account_id,author_role,kind,decision,reason_code,key_id,text_cipher,request_mac,payload_mac,created_at,position,audience) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 gate, id, incident, author, role, kind, decision, reason, crypto.keyId(), cipher,
-                "report".equals(kind) ? crypto.requestMac(author, "incident-report-message-v1", request) : request, payload, sql(now),
+                "report".equals(kind) ? firstMessage(author, request) : request, payload, sql(now),
                 position == null ? 0 : position + 1, audience);
         return id;
     }
+    private String firstMessage(String author, String request) { return crypto.requestMac(author, "incident-report-message-v1", request); }
     /**
      * Review 8 (L-1): the UTF-8 bytes of the texts typed by [role]'s side, read from their ciphers (the incident row is
      * locked): the client's or the driver's report and replies, or the team's decisions and refusals together. A contest
@@ -936,20 +946,29 @@ public final class PersistentIncidentService {
     private static Instant decisionDue(Row r) {
         return "payment".equals(r.category) ? DisputeWindow.decisionDue(r.createdAt) : null;
     }
-    /** {@code audience}: a party, who reads the words of the other one without any way to reach them ({@link ContactFilter}); null for the assistance. */
+    /** What a party reads in place of the other one's words. */
+    static final String FOR_THE_ASSISTANCE = "[texte réservé à l’assistance]";
+    /**
+     * {@code audience}: a party, or null for the assistance. Founder, 31 December 2026 (« les deux parties ne peuvent plus se
+     * contacter »): each one writes to the assistance alone, or the follow-up of a report would be a second conversation. The
+     * other one sees that something was written, not what; both read the team, and the sentence Ouimoon writes itself when the
+     * client says that they did not arrive.
+     */
     private List<Message> messages(Row r, String audience) {
-        List<Message> messages = new ArrayList<>(jdbc.query("SELECT id,author_role,kind,decision,reason_code,key_id,text_cipher,created_at,audience FROM incident_message "
+        String ours = audience != null && "ride".equals(r.kind) ? firstMessage(r.client, arrivalNo(r.client, r.reservation)) : null;
+        List<Message> messages = new ArrayList<>(jdbc.query("SELECT id,author_role,kind,decision,reason_code,key_id,text_cipher,created_at,audience,request_mac FROM incident_message "
                 + "WHERE gate_hash=? AND incident_id=? ORDER BY position,created_at,id", (rs, n) -> {
                     String only = rs.getString("audience");
                     if (audience != null && only != null && !only.equals(audience)) return null;
-                    byte[] cipher = rs.getBytes("text_cipher");
-                    String text = null;
+                    String author = rs.getString("author_role");
+                    boolean theirs = audience != null && !audience.equals(author) && Set.of("client", "driver").contains(author)
+                            && (ours == null || !ours.equals(rs.getString("request_mac")));
+                    byte[] cipher = theirs ? null : rs.getBytes("text_cipher");
+                    String text = theirs ? FOR_THE_ASSISTANCE : null;
                     if (cipher != null) {
                         if (!crypto.keyId().equals(rs.getString("key_id"))) throw new IncidentException(IncidentException.Code.SERVICE_UNAVAILABLE);
                         text = new String(crypto.decrypt(cipher, aad(r.id, rs.getString("id"), rs.getString("key_id"))), StandardCharsets.UTF_8);
                     }
-                    String author = rs.getString("author_role");
-                    if (audience != null && !audience.equals(author) && Set.of("client", "driver").contains(author)) text = ContactFilter.hidden(text);
                     return new Message(rs.getString("kind"), author, rs.getString("decision"), rs.getString("reason_code"),
                             text, rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));
                 }, gate, r.id));

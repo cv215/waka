@@ -777,7 +777,8 @@ class _DecisionDialogState extends State<_DecisionDialog> {
                 ? const InputDecoration(labelText: 'Explication lue par la personne qui a signalé (facultative)',
                     helperText: 'L’autre personne du trajet ne voit ni ce signalement, ni cette explication.', helperMaxLines: 8)
                 : const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)',
-                    helperText: 'Le client et le chauffeur la lisent dans le suivi de cette course.', helperMaxLines: 8)),
+                    helperText: 'Le client et le chauffeur la lisent dans le suivi de cette course. Ils ne lisent pas ce que l’autre t’a écrit : '
+                        'transmets ce qui est utile, sans numéro ni adresse.', helperMaxLines: 8)),
         const SizedBox(height: 8),
         ReplyChoices(id: 'incident', title: 'Ajouter des phrases', controller: _text, maxLength: 1000, maxBytes: 2000,
             enabled: true, onChanged: () => setState(() {}), options: _phrases),

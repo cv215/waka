@@ -164,7 +164,8 @@ class _ActivityTabState extends State<ActivityTab> {
             subtitle: OutcomeLine(r.state == 'finished' && !_shareGone(r) ? tr('{day} · ta part {driverXaf} F · {outcome}', {'day': activityMoment(r.createdAt), 'driverXaf': r.driverXaf, 'outcome': outcome})
                 : tr('{day} · aucun gain · {outcome}', {'day': activityMoment(r.createdAt), 'outcome': outcome}), r.state == 'finished' && r.shareHeld ? Outcome.waiting : _shareGone(r) ? Outcome.bad : _sign(r.state)),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _detail(ActivityItem.driven(r, title, outcome)),
+            // Without the name: that page may stay open long after the contact is over.
+            onTap: () => _detail(ActivityItem.driven(r, tr('Course en ville'), outcome)),
           );
         }()),
       for (final t in _trips)

@@ -1495,8 +1495,16 @@ const english = <String, String>{
   'Prénom ou surnom': 'First name or nickname',
   'Ce surnom n’est pas accepté : pas de gros mots, de numéro, d’e-mail ni de lien.': 'This nickname is not accepted: no swear words, phone number, e-mail or link.',
   'Trop de changements aujourd’hui. Réessaie demain.': 'Too many changes today. Try again tomorrow.',
-  'L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom, ni un numéro que tu écris.':
-      'Ouimoon support reads every report. The other person never sees your name, nor a number you write.',
+  'Seule l’assistance Ouimoon lit ce que tu écris. L’autre personne voit seulement le sujet de ton signalement.':
+      'Only Ouimoon support reads what you write. The other person only sees the subject of your report.',
+  'Le client a écrit à l’assistance.':
+      'The passenger wrote to support.',
+  'Le chauffeur a écrit à l’assistance.':
+      'The driver wrote to support.',
+  'Le client conteste la décision.':
+      'The passenger disputes the decision.',
+  'Le chauffeur conteste la décision.':
+      'The driver disputes the decision.',
   'En danger maintenant ? Appelle la police ({policeNumber}), la gendarmerie ({gendarmerieNumber}) ou les pompiers ({fireBrigadeNumber}).':
       'In danger now? Call the police ({policeNumber}), the gendarmerie ({gendarmerieNumber}) or the fire brigade ({fireBrigadeNumber}).',
   'Ce qui s’est passé':
@@ -2916,10 +2924,8 @@ const english = <String, String>{
       'Your rider is looking for something: check on the seats, under the seats and in the boot, then reply.',
   'Demander à l’assistance':
       'Ask support',
-  'Les messages ne sont plus affichés. L’assistance peut les relire pendant 90 jours, en cas de litige.':
-      'The messages are no longer shown. Support can read them for 90 days, in case of a dispute.',
-  '[coordonnées masquées]':
-      '[contact details hidden]',
+  'Les messages ne sont plus affichés. En cas de litige, l’assistance peut les relire.':
+      'The messages are no longer shown. In case of a dispute, support can read them.',
   'Dis à ton chauffeur ce que tu as oublié, et où.':
       'Tell your driver what you left behind, and where.',
   'Écris à ton client ce que tu as trouvé dans ta voiture.':

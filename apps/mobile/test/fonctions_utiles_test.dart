@@ -401,6 +401,7 @@ void main() {
       await tester.tap(find.text('Course avec Marie'));
       await settle(tester);
       expect(find.text('Ta part'), findsOneWidget);
+      expect(find.text('Course avec Marie'), findsNothing, reason: 'this page may stay open long after the thirty minutes');
       expect(find.text('279\u00a0F'), findsOneWidget);
       expect(find.text('Prix'), findsNothing);
       expect(find.text('Contester le paiement'), findsNothing);

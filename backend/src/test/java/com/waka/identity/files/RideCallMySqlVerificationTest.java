@@ -195,7 +195,7 @@ class RideCallMySqlVerificationTest {
         refused(CallException.Code.CALL_CLOSED, () -> place(aminata, cancelled));
         UUID dangerous = ride("finished");
         report(aminata, dangerous, "safety", 0);
-        for (Login one : List.of(aminata, paul)) refused(CallException.Code.CALL_CLOSED, () -> place(one, dangerous));
+        refused(CallException.Code.CALL_CLOSED, () -> place(aminata, dangerous));
     }
 
     /** During the ride, the one who was reported is in the same car: nothing may tell him so. It rings for him, and nobody answers. */
@@ -221,6 +221,29 @@ class RideCallMySqlVerificationTest {
         refused(CallException.Code.CALL_TOO_SOON, () -> place(paul, ride));
         assertEquals(List.of("call:" + brice.account + ":driver", "missed:" + brice.account), told, "no notification for her");
         assertEquals("missed", calls.past(paul.token, paul.client, ride).getFirst().outcome());
+    }
+
+    /** The thirty minutes after the ride too: refused at once, he would know that a danger was reported. */
+    @Test void afterTheRideADangerIsNotToldEither() {
+        UUID ride = ride("finished");
+        var ringing = place(paul, ride);
+        report(aminata, ride, "safety", 0);
+        calls.watch();
+        assertEquals("ringing", look(paul, ringing).state());
+        assertNull(calls.now(aminata.token, aminata.client).call(), "her phone falls silent at once");
+        calls.end(paul.token, paul.client, ringing.callId());
+        clock.advance(Duration.ofSeconds(61));
+        told.clear();
+        var again = place(paul, ride);
+        assertEquals("ringing", again.state());
+        assertNull(calls.now(aminata.token, aminata.client).call(), "her phone never rings");
+        for (int i = 0; i < 4; i++) { clock.advance(Duration.ofSeconds(11)); calls.watch(); assertEquals("ringing", look(paul, again).state()); }
+        clock.advance(Duration.ofSeconds(1));
+        assertEquals("missed", look(paul, again).reason());
+        assertEquals(List.of(), told);
+        refused(CallException.Code.CALL_CLOSED, () -> place(aminata, ride));
+        clock.advance(Duration.ofMinutes(30));
+        refused(CallException.Code.CALL_CLOSED, () -> place(paul, ride));
     }
 
     /** « Urgence » or a danger reported, or the ride cancelled: the voice stops for both, ringing, connecting or talking. */

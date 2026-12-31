@@ -67,7 +67,8 @@ class DriverAlertsTest {
 
     /** K86 (22 December 2026): the answer of the assistance, in words anybody may read on a locked phone. */
     @Test void theAnswerToAReportNeverSaysWhatItIsAbout() {
-        for (var alert : List.of(DriverAlerts.answeredAlert(), DriverAlerts.decidedAlert(), DriverAlerts.refundRefusedAlert())) {
+        for (var alert : List.of(DriverAlerts.answeredAlert(), DriverAlerts.decidedAlert(), DriverAlerts.refundRefusedAlert(), DriverAlerts.lostItemAlert(true),
+                DriverAlerts.lostItemAlert(false))) {
             assertEquals("ouimoon_activite", PushSender.channelOf(alert.kind()), "silent");
             assertTrue(alert.body().contains("Activité"), alert.body());
             String all = (alert.title() + " " + alert.body()).toLowerCase(java.util.Locale.ROOT);

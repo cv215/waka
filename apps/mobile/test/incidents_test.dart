@@ -764,6 +764,15 @@ void main() {
     await _close(tester, login);
   });
 
+  test('le suivi dit que l’autre personne a écrit à l’assistance, jamais quoi', () {
+    const reserved = '[texte réservé à l’assistance]';
+    final view = IncidentView.parse(_incident('lost_item', messages: [
+      _message('report', 'client', reserved), _message('reply', 'driver', reserved), _message('contest', 'client', reserved), _message('contest', 'driver', reserved),
+      _message('reply', 'driver', 'Je regarde ce soir.')]));
+    expect(view.messages.map(incidentLine), ['Le client a écrit à l’assistance.', 'Le chauffeur a écrit à l’assistance.', 'Le client conteste la décision.',
+      'Le chauffeur conteste la décision.', 'Chauffeur\u00a0: Je regarde ce soir.']);
+  });
+
   test('« Sans suite » reste dit sur un litige de paiement, pas sur un objet oublié', () {
     final decision = IncidentView.parse(_incident('payment', messages: [
         _message('decision', 'assistance', 'Prix conforme au trajet.', decision: 'no_action')])).messages.single;

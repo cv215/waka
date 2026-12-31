@@ -886,7 +886,8 @@ class IncidentRefundMySqlVerificationTest {
         var seenByDriver = incidents.mine(jean.token, jean.client);
         assertEquals(2, seenByDriver.size());
         assertTrue(seenByDriver.stream().allMatch(v -> "ride".equals(v.reservationKind()) && "driver".equals(v.viewerRole())));
-        assertTrue(seenByDriver.stream().anyMatch(v -> "J'ai oublié mon sac.".equals(v.messages().getFirst().text())));
+        assertTrue(seenByDriver.stream().allMatch(v -> "client".equals(v.messages().getFirst().authorRole())
+                == "[texte réservé à l’assistance]".equals(v.messages().getFirst().text())), "each writes to the assistance alone (31 December 2026)");
         assertTrue(seenByDriver.stream().flatMap(v -> v.messages().stream()).noneMatch(m -> m.text() != null && m.text().contains(aminata.account.toString())));
 
         // The history gives the end of a ride and its own deadline for a payment dispute: the window in force when it
@@ -1812,11 +1813,32 @@ class IncidentRefundMySqlVerificationTest {
         service.useAnswerAlerts(new PersistentIncidentService.AnswerAlerts() {
             @Override public void reportAnswered(UUID reporter) { told.add("answered " + reporter); }
             @Override public void reportDecided(UUID otherParty) { told.add("decided " + otherParty); }
+            @Override public void lostItem(UUID otherParty, boolean toDriver) { told.add("lost " + otherParty + (toDriver ? " driver" : " client")); }
             @Override public void refundGranted(UUID client, long refundXaf) { told.add("granted " + client + " " + refundXaf); }
             @Override public void refundRefused(UUID client) { told.add("refused " + client); }
             @Override public void shareTakenBack(UUID driver, long takenXaf) { told.add("taken " + driver + " " + takenXaf); }
         });
         return told;
+    }
+
+    /** Founder, 31 December 2026: once the two can no longer reach each other, the report itself reaches the driver, at once. */
+    @Test void aLostItemReachesTheOtherPhoneAtOnceAndNoOtherReportDoes() {
+        var told = toldFrom(incidents);
+        Login jean = driver(phone(11), "CE 642-AB");
+        Login aminata = login(phone(21));
+        fund(aminata, 20_000);
+        UUID ride = finished(aminata, jean, Mode.VIP, 1), key = UUID.randomUUID();
+        for (int i = 0; i < 2; i++) incidents.report(aminata.token, aminata.client, key, "ride", ride, "lost_item", "Un sac noir, sur la banquette.", null);
+        report(aminata, "ride", ride, "lost_item", "Encore le sac.", null);
+        assertEquals(List.of("lost " + jean.account + " driver"), told, "once");
+        told.clear();
+        report(jean, "ride", ride, "lost_item", "J'ai trouvé un sac.", null);
+        assertEquals(List.of("lost " + aminata.account + " client"), told);
+        told.clear();
+        UUID other = finished(aminata, jean, Mode.VIP, 1);
+        report(aminata, "ride", other, "safety", "Il conduisait trop vite.", null);
+        report(jean, "ride", other, "behaviour", "Porte claquée.", null);
+        assertEquals(List.of(), told, "a danger least of all");
     }
 
     @Test void aPersonIsToldWhenTheAssistanceAnswersAndWhenTheirMoneyMoves() {

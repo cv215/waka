@@ -674,7 +674,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Décider'));
     await tester.pumpAndSettle();
-    expect(find.text('Le client et le chauffeur la lisent dans le suivi de cette course.'), findsOneWidget);
+    expect(find.text('Le client et le chauffeur la lisent dans le suivi de cette course. Ils ne lisent pas ce que l’autre t’a écrit : '
+        'transmets ce qui est utile, sans numéro ni adresse.'), findsOneWidget);
     expect(find.textContaining('characters'), findsNothing, reason: 'le compteur de Flutter est en français');
     expect(find.widgetWithText(FilledButton, 'Enregistrer').evaluate().single.widget, isA<FilledButton>()
         .having((b) => b.onPressed, 'sans motif', isNull));

@@ -104,7 +104,12 @@ class AfterRides extends ChangeNotifier {
       final reading = Reading.of(problem.failure);
       if (reading != Reading.answered && asked == _asked && _login.session?.accountId == session.accountId) {
         _failed++;
+        // Without network, nothing of the other person stays past the hour the server gave.
+        final still = [for (final r in _open) if (DateTime.now().isBefore(r.openUntil)) r];
+        final closed = still.length != _open.length;
+        _open = still;
         _follow();
+        if (closed) notifyListeners();
       }
       return reading;
     }

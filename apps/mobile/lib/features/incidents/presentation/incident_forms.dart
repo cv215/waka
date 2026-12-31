@@ -281,7 +281,7 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
           // Founder, 12 December 2026 (« Assistance seule »): cash and safety reports never reach the other person.
           Text(_category == 'cash_request' || _category == 'safety'
               ? tr('Seule l’assistance Ouimoon lit ce signalement : l’autre personne ne le verra pas.')
-              : tr('L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom, ni un numéro que tu écris.'), style: muted),
+              : tr('Seule l’assistance Ouimoon lit ce que tu écris. L’autre personne voit seulement le sujet de ton signalement.'), style: muted),
           const SizedBox(height: 12),
           if (!widget.lost) Wrap(spacing: 8, runSpacing: 4, children: [
             for (final c in widget.categories)
@@ -428,8 +428,8 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
   }
 }
 
-/// What the server writes in place of a phone number, a link or an address the other person typed (K113).
-const _hiddenContact = '[coordonnées masquées]';
+/// What the server writes in place of the other person's words: each one writes to the assistance alone (K113).
+const _forTheAssistance = '[texte réservé à l’assistance]';
 
 /// One line of an incident's follow-up: who wrote it (a role, never a name) and what. Messages of the server (a refund
 /// granted or refused, an amount taken from the earnings) are shown as they come.
@@ -437,6 +437,11 @@ const _hiddenContact = '[coordonnées masquées]';
 /// Outside a payment dispute, « Sans suite » with an explanation is simply the service client's answer (simulated ride, 11
 /// December 2026: « décision : Sans suite » read as a refusal under « Nous avons prévenu votre chauffeur »).
 String incidentLine(IncidentMessage m, {String? category}) {
+  if (m.text == _forTheAssistance) {
+    final driver = m.authorRole == 'driver';
+    return m.kind == 'contest' ? driver ? tr('Le chauffeur conteste la décision.') : tr('Le client conteste la décision.')
+        : driver ? tr('Le chauffeur a écrit à l’assistance.') : tr('Le client a écrit à l’assistance.');
+  }
   final who = switch (m.authorRole) {
     'client' => tr('Client'),
     'driver' => tr('Chauffeur'),
@@ -444,7 +449,7 @@ String incidentLine(IncidentMessage m, {String? category}) {
     _ => 'Ouimoon',
   };
   final decision = incidentDecisions[m.decision];
-  final text = m.text?.replaceAll(_hiddenContact, tr(_hiddenContact));
+  final text = m.text;
   if (m.kind == 'decision' && m.decision == 'no_action' && category != null && category != 'payment' && m.text != null) {
     return tr('{who} : {text}', {'who': who, 'text': text!});
   }

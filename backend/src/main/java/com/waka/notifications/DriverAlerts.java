@@ -368,6 +368,11 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     static PushSender.Alert decidedAlert() {
         return new PushSender.Alert("Une décision de l’assistance", "Elle concerne un de tes trajets. Ouvre Ouimoon, dans « Activité ».", ANSWER_KIND, 86_400);
     }
+    /** Founder, 31 December 2026: the assistance alone reaches the other one, « le service client va contacter le chauffeur ». */
+    static PushSender.Alert lostItemAlert(boolean toDriver) {
+        return toDriver ? new PushSender.Alert("Un objet oublié dans ta voiture ?", "Regarde bien, puis réponds à l’assistance : ouvre Ouimoon, dans « Activité ».", ANSWER_KIND, 86_400)
+                : new PushSender.Alert("Ton chauffeur a trouvé un objet", "C’est à toi ? Réponds à l’assistance : ouvre Ouimoon, dans « Activité ».", ANSWER_KIND, 86_400);
+    }
     static PushSender.Alert refundGrantedAlert(long xaf) {
         return new PushSender.Alert("Tu es remboursé", money(xaf) + " sont revenus sur ton crédit Ouimoon.", ANSWER_KIND, 86_400);
     }
@@ -383,6 +388,7 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
         return new com.waka.mobility.incident.PersistentIncidentService.AnswerAlerts() {
             @Override public void reportAnswered(UUID reporter) { send(reporter, answeredAlert()); }
             @Override public void reportDecided(UUID otherParty) { send(otherParty, decidedAlert()); }
+            @Override public void lostItem(UUID otherParty, boolean toDriver) { send(otherParty, lostItemAlert(toDriver)); }
             @Override public void refundGranted(UUID client, long refundXaf) { send(client, refundGrantedAlert(refundXaf)); }
             @Override public void refundRefused(UUID client) { send(client, refundRefusedAlert()); }
             @Override public void shareTakenBack(UUID driver, long takenXaf) { send(driver, shareTakenAlert(takenXaf)); }

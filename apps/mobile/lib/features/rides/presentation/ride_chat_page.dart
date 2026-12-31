@@ -152,7 +152,7 @@ class _RideChatPageState extends State<RideChatPage> {
     _after.seen(widget.rideId);
     setState(() {
       // Founder, 31 December 2026: nothing of the other person stays once the contact is over.
-      if (_over) { _messages = const []; _calls = const []; _photos.clear(); }
+      if (_over) { _messages = const []; _calls = const []; _photos.clear(); _message = null; }
     });
   }
 
@@ -160,6 +160,7 @@ class _RideChatPageState extends State<RideChatPage> {
     try {
       final (session, client) = _context();
       final list = await _gateway.rideMessages(session, client, widget.rideId);
+      if (!_ended && list.isEmpty && (_messages.isNotEmpty || await _rideOver(session, client))) await _end();
       final calls = await _pastCalls(session, client);
       if (!mounted || _over) return Reading.answered;
       final grew = list.length != _messages.length || calls.length != _calls.length, answered = list.skip(_messages.length).any((m) => !m.mine);
@@ -174,6 +175,27 @@ class _RideChatPageState extends State<RideChatPage> {
       if (mounted && !_read) setState(() => _unread = true);
       return Reading.of(problem.failure);
     }
+  }
+
+  /// Opened during the ride, put away and opened again long after: the thirty minutes went by without this page. The server
+  /// empties the messages only once the contact is over; without any message, the ride itself is asked.
+  Future<bool> _rideOver(LoginSession session, String client) async {
+    final gateway = widget.login.gateway;
+    try {
+      return switch (gateway) {
+        RideGateway() => !(await (gateway as RideGateway).cityRide(session, client, widget.rideId)).active,
+        DriverRideGateway() => !(await (gateway as DriverRideGateway).cityRide(session, client, widget.rideId)).active,
+        _ => false,
+      };
+    } on PhotoProblem {
+      return false;
+    }
+  }
+
+  /// The ride is over: the server says whether the contact still is open.
+  Future<void> _end() {
+    _ended = true;
+    return _readAfter();
   }
 
   /// The calls that are over stand among the messages. Not read, the messages are shown all the same.
@@ -254,7 +276,7 @@ class _RideChatPageState extends State<RideChatPage> {
       if (_ended) await _readAfter();
     } on PhotoProblem catch (problem) {
       // Closed meanwhile: the page says it by itself as soon as the server has answered.
-      if (problem.code == 'NOT_EDITABLE') await _readAfter();
+      if (problem.code == 'NOT_EDITABLE') await _end();
       if (mounted) setState(() => _message = _over ? null : rideChatMessage(problem));
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -417,8 +439,8 @@ class _RideChatPageState extends State<RideChatPage> {
               child: open == null ? _privacy(theme) : _afterCard(theme, open, typing)),
         )),
         Expanded(child: _messages.isEmpty && _calls.isEmpty
-            ? !_over && !_read && !_unread ? const Center(child: CircularProgressIndicator()) : Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(
-                _over ? tr('Les messages ne sont plus affichés. L’assistance peut les relire pendant 90 jours, en cas de litige.')
+            ? !_over && !_read && !_unread ? const Center(child: CircularProgressIndicator()) : Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: Text(
+                _over ? tr('Les messages ne sont plus affichés. En cas de litige, l’assistance peut les relire.')
                     : !_read ? tr('Messages pas encore lus : nouvel essai dans un instant…')
                     : after ? _client ? tr('Dis à ton chauffeur ce que tu as oublié, et où.') : tr('Écris à ton client ce que tu as trouvé dans ta voiture.')
                     : _client ? tr('Écris à ton chauffeur, ou envoie une photo de l’endroit où tu es.')
@@ -429,10 +451,11 @@ class _RideChatPageState extends State<RideChatPage> {
         if (_message != null)
           Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 4, ouimoonEdge, 0), child: Semantics(liveRegion: true,
               child: Text(_message!, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error)))),
-        if (_over) Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 12, ouimoonEdge, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_over) ConstrainedBox(constraints: BoxConstraints(maxHeight: room.maxHeight * 0.75), child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(ouimoonEdge, 12, ouimoonEdge, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('Vous ne pouvez plus vous joindre : le contact direct dure 30 minutes au plus après la course.'), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
           _assistance(main: true),
-        ])),
+        ]))),
         if (!_over) SizedBox(height: 52, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge - 4),
           children: [
             for (final preset in rideChatPresets(widget.viewerRole, after: after))

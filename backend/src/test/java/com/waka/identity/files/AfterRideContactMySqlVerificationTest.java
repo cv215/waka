@@ -277,23 +277,50 @@ class AfterRideContactMySqlVerificationTest {
         assertEquals(Collections.nCopies(3, "message:" + paul.account + ":driver"), told, "at 0, 100 and 200 seconds");
     }
 
-    /** A danger was reported on this ride: nobody writes to the other nor rings, the assistance alone answers. */
-    @Test void aDangerReportedClosesTheContactAtOnce() {
-        for (String[] kind : new String[][] {{"safety", "0"}, {"safety", "1"}}) {
+    /**
+     * A danger was reported on this ride. Whoever reported it is closed at once. The other one keeps the same thirty minutes
+     * as after any ride, or they would guess it: what they send is kept for the assistance alone, and reaches nobody.
+     */
+    @Test void aDangerReportedClosesTheContactWithoutTellingTheOther() throws Exception {
+        for (String[] kind : new String[][] {{"safety", "0"}, {"safety", "1"}}) for (boolean byClient : new boolean[] {true, false}) {
+            Login reporter = byClient ? aminata : paul, other = byClient ? paul : aminata;
             UUID ride = ride("finished");
-            report(paul, ride, "behaviour", 0);
-            assertEquals("client", send(aminata, ride, "J'ai oublié mon sac").by(), "an ordinary report changes nothing");
-            report(aminata, ride, kind[0], Integer.parseInt(kind[1]));
-            for (Login one : List.of(aminata, paul)) {
-                refused(FileException.Code.NOT_EDITABLE, () -> send(one, ride, "Réponds-moi"));
-                assertEquals(List.of(), chat.afterRides(one.token, one.client));
-            }
-            refused(FileException.Code.NOT_EDITABLE, () -> ring(aminata, ride));
-            assertEquals(1, chat.messages(paul.token, paul.client, ride).size());
+            report(other, ride, "behaviour", 0);
+            assertEquals(byClient ? "client" : "driver", send(reporter, ride, "C'est toi qui as mon sac ?").by(), "an ordinary report changes nothing");
+            var before = chat.afterRides(other.token, other.client).getFirst();
+            told.clear();
+            report(reporter, ride, kind[0], Integer.parseInt(kind[1]));
+
+            refused(FileException.Code.NOT_EDITABLE, () -> send(reporter, ride, "Réponds-moi"));
+            assertEquals(List.of(), chat.afterRides(reporter.token, reporter.client));
+            assertEquals(List.of(before), chat.afterRides(other.token, other.client), "the same card, until the same hour");
+            assertEquals(1, chat.messages(other.token, other.client, ride).size());
+
+            send(other, ride, "Tu es là ?");
+            var photo = chat.sendPhoto(other.token, other.client, ride, UUID.randomUUID(), "image/jpeg", jpeg());
+            assertEquals(3, chat.messages(other.token, other.client, ride).size(), "sent, as any message");
+            if (byClient) refused(FileException.Code.NOT_EDITABLE, () -> ring(aminata, ride));
+            else assertEquals(2, ring(aminata, ride).left(), "her ring leaves, and nobody hears it");
+            assertEquals(List.of(), told, "no notification");
+            assertEquals(List.of(), chat.messages(reporter.token, reporter.client, ride), "nothing reaches the one who asked for help");
+            refused(FileException.Code.NOT_FOUND, () -> chat.photo(reporter.token, reporter.client, ride, photo.messageId()));
+            assertEquals(3, chat.reviewMessages(ride.toString()).size(), "the assistance reads it");
+
+            clock.advance(Duration.ofMinutes(30));
+            refused(FileException.Code.NOT_EDITABLE, () -> send(other, ride, "Tu es là ?"));
+            assertEquals(List.of(), chat.afterRides(other.token, other.client));
+            assertEquals(List.of(), chat.messages(other.token, other.client, ride));
+        }
+        UUID both = ride("finished");
+        for (Login one : List.of(aminata, paul)) report(one, both, "safety", 0);
+        for (Login one : List.of(aminata, paul)) {
+            refused(FileException.Code.NOT_EDITABLE, () -> send(one, both, "Réponds-moi"));
+            assertEquals(List.of(), chat.afterRides(one.token, one.client));
         }
         UUID going = ride("boarded");
         report(aminata, going, "safety", 0);
         assertEquals("driver", send(paul, going, "Je suis là").by(), "during the ride both still find each other");
+        assertEquals(1, chat.messages(aminata.token, aminata.client, going).size());
     }
 
     /** A phone that refuses a notification never undoes a message or a ring. */
@@ -339,7 +366,7 @@ class AfterRideContactMySqlVerificationTest {
         return id;
     }
     private void report(Login by, UUID ride, String category, int emergency) {
-        jdbc.update("DELETE FROM incident WHERE gate_hash=? AND ride_reservation_id=?", gate, ride.toString());
+        jdbc.update("DELETE FROM incident WHERE gate_hash=? AND ride_reservation_id=? AND reporter_account_id=?", gate, ride.toString(), by.account.toString());
         jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,ride_reservation_id,reporter_account_id,reporter_role,client_account_id,driver_account_id,category,emergency,"
                 + "state,open_marker,version,request_mac,payload_mac,created_at,updated_at) VALUES (?,?,'ride',?,?,?,?,?,?,?,'open',1,1,?,?,?,?)", gate, UUID.randomUUID().toString(), ride.toString(), by.account.toString(), by == paul ? "driver" : "client",
                 aminata.account.toString(), paul.account.toString(), category, emergency, mac(), mac(), sql(clock.instant()), sql(clock.instant()));

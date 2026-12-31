@@ -64,16 +64,17 @@ public final class RideCallService {
     /** {@code danger}: who reported a danger on it (« client », « driver » or both), or null. */
     private record Ride(String client, String driver, String state, Instant endedAt, String danger) {
         String role(String actor) { return actor.equals(client) ? "client" : "driver"; }
-        boolean open(Instant now) {
-            return danger == null && (CALL_STATES.contains(state)
-                    || "finished".equals(state) && endedAt != null && now.isBefore(endedAt.plus(RideChatService.AFTER_RIDE)));
+        boolean open(Instant now) { return danger == null && callable(now); }
+        private boolean callable(Instant now) {
+            return CALL_STATES.contains(state)
+                    || "finished".equals(state) && endedAt != null && now.isBefore(endedAt.plus(RideChatService.AFTER_RIDE));
         }
         /** As the messages ({@link RideChatService}): gone from the two phones once the thirty minutes are over. */
         boolean readable(Instant now) {
             return RideChatService.OPEN_STATES.contains(state) || endedAt != null && now.isBefore(endedAt.plus(RideChatService.AFTER_RIDE));
         }
-        /** The other one reported a danger during the ride: this person is in the car and must not learn it from a refusal. */
-        boolean hushed(String role) { return danger != null && !danger.contains(role) && CALL_STATES.contains(state); }
+        /** The other one reported a danger: this person, in the same car or just out of it, must not learn it from a refusal. */
+        boolean hushed(String role, Instant now) { return danger != null && !danger.contains(role) && callable(now); }
         /** A call begun in time may finish; not after a danger, nor on a ride that was cancelled. */
         boolean goesOn() { return danger == null && (CALL_STATES.contains(state) || "finished".equals(state)); }
     }
@@ -163,7 +164,7 @@ public final class RideCallService {
                                 : new Outcome<>(same.view(true, relay.access(same.id, role, now)), null);
                     }
                 }
-                boolean hushed = ride.hushed(role);
+                boolean hushed = ride.hushed(role, now);
                 if (!hushed && !ride.open(now)) return refusal(CallException.Code.CALL_CLOSED);
                 Integer made = jdbc.queryForObject("SELECT COUNT(*) FROM ride_call WHERE gate_hash=? AND reservation_id=? AND caller_role=?",
                         Integer.class, gate, id, role);
@@ -345,7 +346,7 @@ public final class RideCallService {
             if (!ride.isEmpty() && ride.getFirst().goesOn()) continue;
             synchronized (calls) {
                 if (live.over() || live.hushed) continue;
-                if ("ringing".equals(live.state) && !ride.isEmpty() && ride.getFirst().hushed(live.callerRole)) {
+                if ("ringing".equals(live.state) && !ride.isEmpty() && ride.getFirst().hushed(live.callerRole, now())) {
                     live.hushed = true;
                     busy.remove(live.callee, live);
                     hushed.add(live);

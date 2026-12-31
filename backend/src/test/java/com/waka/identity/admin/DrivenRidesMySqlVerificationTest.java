@@ -246,6 +246,17 @@ class DrivenRidesMySqlVerificationTest {
         var later = rides.drivenRides(paul.token, paul.client).get(3);
         assertNull(later.clientFirstName());
         assertEquals(279, later.driverXaf());
+
+        // Nor where they live: the driver finds the district again, not the door. The client keeps their own places.
+        assertEquals(CENTRE, rides.ride(marie.token, marie.client, finished).pickup());
+        assertEquals(THERE, rides.ride(marie.token, marie.client, finished).dropoff());
+        for (UUID over : List.of(finished, absent, changed)) {
+            var seen = rides.ride(paul.token, paul.client, over);
+            assertEquals(new GeoPoint(new BigDecimal("3.85"), new BigDecimal("11.5")), seen.pickup());
+            assertEquals(THERE, seen.dropoff(), "a point already that round");
+            assertNull(seen.route());
+        }
+        assertEquals(CENTRE, rides.ride(samuel.token, samuel.client, others).pickup(), "exact until then");
     }
 
     @Test void aShareStillHeldSaysSoAndAShareTakenBackIsNoLongerCounted() {
