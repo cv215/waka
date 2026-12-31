@@ -1,5 +1,9 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
+import '../../../core/presentation/preference_store.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
@@ -122,9 +126,42 @@ String incidentFinalText(IncidentView incident) =>
         ? tr('Cette décision est définitive : l’assistance a déjà répondu {maxIncidentDecisions} fois. Tu peux écrire à l’assistance Ouimoon par e-mail.', {'maxIncidentDecisions': maxIncidentDecisions})
         : tr('Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire à l’assistance Ouimoon par e-mail.');
 
-/// The two classes of incident (V52, 6 December 2026): a payment dispute, and a problem report of any other type. A
+/// The classes of incident (V52, V128): a payment dispute, a danger, something lost, and a problem of any other type. A
 /// person holds at most one of each on a trip, so one never stands in the way of the other.
-String incidentClass(String category) => category == 'payment' ? 'payment' : 'other';
+String incidentClass(String category) => const {'payment', 'safety', 'lost_item'}.contains(category) ? category : 'other';
+
+/// What waits for this person about a trip, on its line in Activité: the notification says to open that list, where the
+/// trips look alike (31 December 2026). Something lost or found, on which they wrote nothing yet; or what the assistance
+/// answered, for two days or until it is read ([read], as [answerRead] names it). Null otherwise.
+String? followUpSign(Iterable<IncidentView> incidents, DateTime now, {Set<String> read = const {}}) {
+  for (final i in incidents) {
+    if (i.category == 'lost_item' && i.state == 'open' && i.messages.every((m) => m.authorRole != i.viewerRole && m.kind != 'decision')) {
+      return i.viewerRole == 'driver' ? tr('Objet oublié : réponds à l’assistance') : tr('Objet trouvé : réponds à l’assistance');
+    }
+  }
+  final news = [for (final i in incidents)
+    if (i.messages.last.kind == 'decision' && now.difference(i.messages.last.at) < const Duration(days: 2) && !read.contains(answerRead(i))) i];
+  if (news.isEmpty) return null;
+  // The other person of the trip reads the decision too: nobody answers somebody who wrote nothing.
+  return news.any((i) => i.messages.any((m) => m.authorRole == i.viewerRole)) ? tr('L’assistance t’a répondu') : tr('L’assistance a pris une décision');
+}
+
+/// An answer of the assistance as it was read: the next one has another version.
+String answerRead(IncidentView i) => '${i.incidentId}:${i.version}';
+const _answersRead = 'ouimoon_answers_read';
+Future<Set<String>> loadAnswersRead() async {
+  try {
+    return {for (final e in jsonDecode(await readPreference(_answersRead) ?? '[]') as List) e as String};
+  } catch (_) {
+    return const {};
+  }
+}
+
+/// The page that shows these incidents was opened; kept on this phone only, the last fifty.
+Future<void> markAnswersRead(Iterable<IncidentView> shown) async {
+  final kept = await loadAnswersRead(), all = {...kept, for (final i in shown) if (i.messages.last.kind == 'decision') answerRead(i)};
+  if (all.length > kept.length) await writePreference(_answersRead, jsonEncode(all.skip(math.max(0, all.length - 50)).toList()));
+}
 
 /// The person already reported a problem on that trip ([IncidentView.existing]): the server answered with that report
 /// and recorded nothing new, so the new words go in its follow-up.
@@ -281,7 +318,7 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
           // Founder, 12 December 2026 (« Assistance seule »): cash and safety reports never reach the other person.
           Text(_category == 'cash_request' || _category == 'safety'
               ? tr('Seule l’assistance Ouimoon lit ce signalement : l’autre personne ne le verra pas.')
-              : tr('L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.'), style: muted),
+              : tr('Seule l’assistance Ouimoon lit ce que tu écris. L’autre personne voit le sujet de ton signalement et les réponses de l’assistance, jamais tes mots.'), style: muted),
           const SizedBox(height: 12),
           if (!widget.lost) Wrap(spacing: 8, runSpacing: 4, children: [
             for (final c in widget.categories)
@@ -428,12 +465,20 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
   }
 }
 
+/// What the server writes in place of the other person's words: each one writes to the assistance alone (K113).
+const _forTheAssistance = '[texte réservé à l’assistance]';
+
 /// One line of an incident's follow-up: who wrote it (a role, never a name) and what. Messages of the server (a refund
 /// granted or refused, an amount taken from the earnings) are shown as they come.
 ///
 /// Outside a payment dispute, « Sans suite » with an explanation is simply the service client's answer (simulated ride, 11
 /// December 2026: « décision : Sans suite » read as a refusal under « Nous avons prévenu votre chauffeur »).
 String incidentLine(IncidentMessage m, {String? category}) {
+  if (m.text == _forTheAssistance) {
+    final driver = m.authorRole == 'driver';
+    return m.kind == 'contest' ? driver ? tr('Le chauffeur conteste la décision.') : tr('Le client conteste la décision.')
+        : driver ? tr('Le chauffeur a écrit à l’assistance.') : tr('Le client a écrit à l’assistance.');
+  }
   final who = switch (m.authorRole) {
     'client' => tr('Client'),
     'driver' => tr('Chauffeur'),
@@ -441,14 +486,15 @@ String incidentLine(IncidentMessage m, {String? category}) {
     _ => 'Ouimoon',
   };
   final decision = incidentDecisions[m.decision];
+  final text = m.text;
   if (m.kind == 'decision' && m.decision == 'no_action' && category != null && category != 'payment' && m.text != null) {
-    return tr('{who} : {text}', {'who': who, 'text': m.text!});
+    return tr('{who} : {text}', {'who': who, 'text': text!});
   }
   if (m.kind == 'decision' && decision != null) {
     final line = tr('{who} – décision : {decision}', {'who': who, 'decision': decision});
-    return m.text == null ? line : '$line · ${m.text}';
+    return text == null ? line : '$line · $text';
   }
-  return tr('{who} : {text}', {'who': who, 'text': m.text ?? ''});
+  return tr('{who} : {text}', {'who': who, 'text': text ?? ''});
 }
 
 /// When the person will have an answer to a payment dispute still waiting for its first decision (founder, 6 December

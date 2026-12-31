@@ -276,12 +276,12 @@ class IncidentControllerTest {
 
     private PersistentIncidentService.IncidentView party(boolean replay, boolean existing) {
         return new PersistentIncidentService.IncidentView(incident, reservation, "behaviour", "open", 1, "client", now, List.of(), replay, "ride",
-                null, existing, null, null, null);
+                null, existing, null, null, null, null);
     }
     private PersistentIncidentService.IncidentView assistance() { return assistance(null); }
     private PersistentIncidentService.IncidentView assistance(Boolean decisionFinal) {
         return new PersistentIncidentService.IncidentView(incident, reservation, "payment", "decided", 3, "assistance", now, List.of(), false, "ride",
-                now.plus(java.time.Duration.ofHours(24)), null, 3938L, 0L, decisionFinal);
+                now.plus(java.time.Duration.ofHours(24)), null, 3938L, 0L, decisionFinal, null);
     }
     private MockHttpServletRequestBuilder report(String body) {
         return withClient(post("/api/v1/incidents")).header("Idempotency-Key", UUID.randomUUID().toString())

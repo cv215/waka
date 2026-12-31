@@ -214,7 +214,7 @@ class DrivenRidesMySqlVerificationTest {
         assertEquals(new PersistentRideService.DrivenRide(finished, "shared", 1, 279, "finished", instant("created_at", finished),
                 instant("ended_at", finished), "Marie", true, false), driven.get(3));
         assertEquals(new PersistentRideService.DrivenRide(absent, "shared", 1, 0, "client_absent", instant("created_at", absent),
-                instant("ended_at", absent), "Mina", true, false), driven.get(2), "the nickname the client chose, as during the ride");
+                instant("ended_at", absent), null, true, false), driven.get(2), "nobody travelled: the contact closed at once, and the name with it");
         assertEquals(List.of("cancelled_by_client:0:true", "cancelled_by_driver:0:false"),
                 List.of(driven.get(1), driven.get(0)).stream().map(r -> r.state() + ":" + r.driverXaf() + ":" + r.paid()).toList(), "nothing earned on a ride cancelled");
         assertFalse(driven.toString().contains("Marie"), "never a name in a log");
@@ -232,10 +232,31 @@ class DrivenRidesMySqlVerificationTest {
         assertEquals(com.waka.mobility.incident.IncidentException.Code.NOT_REPORTABLE, assertThrows(com.waka.mobility.incident.IncidentException.class,
                 () -> incidents.report(paul.token, paul.client, UUID.randomUUID(), "ride", unpaid, "behaviour", "Le client a sali le siège.", false)).code());
 
-        // The client closed the account: the ride stays, without the name.
+        // The nickname the client chose, as during the ride; the account closed, the ride stays without it.
+        assertEquals("Mina", rides.drivenRides(samuel.token, samuel.client).getFirst().clientFirstName());
         jdbc.update("UPDATE identity_account SET status='CLOSING',deletion_due_at=created_at WHERE gate_hash=? AND id=?", gate, aminata.account.toString());
-        assertNull(rides.drivenRides(paul.token, paul.client).get(2).clientFirstName());
+        assertNull(rides.drivenRides(samuel.token, samuel.client).getFirst().clientFirstName());
+
+        // Founder, 31 December 2026 (« Faut pas garder les contacts des gens ou bien garder les pseudos des gens »): thirty
+        // minutes after the ride, the contact is closed and the name leaves the history. The ride and the money stay.
+        jdbc.update("UPDATE ride_reservation SET ended_at=? WHERE gate_hash=? AND id=?",
+                LocalDateTime.ofInstant(clock.instant().minusSeconds(1799), ZoneOffset.UTC), gate, finished.toString());
         assertEquals("Marie", rides.drivenRides(paul.token, paul.client).get(3).clientFirstName());
+        clock.advance(1);
+        var later = rides.drivenRides(paul.token, paul.client).get(3);
+        assertNull(later.clientFirstName());
+        assertEquals(279, later.driverXaf());
+
+        // Nor where they live: the driver finds the district again, not the door. The client keeps their own places.
+        assertEquals(CENTRE, rides.ride(marie.token, marie.client, finished).pickup());
+        assertEquals(THERE, rides.ride(marie.token, marie.client, finished).dropoff());
+        for (UUID over : List.of(finished, absent, changed)) {
+            var seen = rides.ride(paul.token, paul.client, over);
+            assertEquals(new GeoPoint(new BigDecimal("3.85"), new BigDecimal("11.5")), seen.pickup());
+            assertEquals(THERE, seen.dropoff(), "a point already that round");
+            assertNull(seen.route());
+        }
+        assertEquals(CENTRE, rides.ride(samuel.token, samuel.client, others).pickup(), "exact until then");
     }
 
     @Test void aShareStillHeldSaysSoAndAShareTakenBackIsNoLongerCounted() {

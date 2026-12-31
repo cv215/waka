@@ -35,7 +35,7 @@ mixin AfterServer implements AfterRideGateway {
   String role = 'client';
   int waiting = 0, left = 3;
   DateTime? next, rang;
-  final DateTime ended = DateTime.now().toUtc().subtract(const Duration(minutes: 5));
+  DateTime ended = DateTime.now().toUtc().subtract(const Duration(minutes: 5));
   PhotoProblem? refusal;
 
   static String? _at(DateTime? at) => at?.toUtc().toIso8601String();
@@ -65,7 +65,23 @@ mixin AfterServer implements AfterRideGateway {
   }
 }
 
-class AfterClient extends ChatFixture with AfterServer { AfterClient(super.session); }
+class AfterClient extends ChatFixture with AfterServer {
+  AfterClient(super.session);
+  /// The ride is over; what a message sent then answers.
+  bool over = false, cut = false;
+  int rideReads = 0;
+  PhotoProblem? sendRefusal;
+  @override
+  Future<CityRideView> cityRide(LoginSession s, String c, String rideId) { rideReads++; return super.cityRide(s, c, rideId); }
+  @override
+  Future<List<RideMessageView>> rideMessages(LoginSession s, String c, String rideId) =>
+      cut ? Future.error(const PhotoProblem(PhotoFailure.uncertain)) : super.rideMessages(s, c, rideId);
+  @override
+  Map<String, Object?> rideJson() => {...super.rideJson(), if (over) 'state': 'finished'};
+  @override
+  Future<RideMessageView> sendRideMessage(LoginSession s, String c, String rideId, String key, String text) =>
+      sendRefusal == null ? super.sendRideMessage(s, c, rideId, key, text) : Future.error(sendRefusal!);
+}
 
 class _Driver extends DriverFixture with AfterServer { _Driver(super.session) { role = 'driver'; } }
 
@@ -164,12 +180,13 @@ void main() {
     final (login, server) = await _login(tester, AfterClient.new);
     server.closed = true;
     await _after(tester, login, server);
-    expect(find.textContaining('Vous ne pouvez plus vous écrire'), findsOneWidget);
+    expect(find.textContaining('Vous ne pouvez plus vous joindre'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('Faire sonner son téléphone'), findsNothing);
     await tester.tap(find.text('Demander à l’assistance'));
     await settle(tester);
     expect(find.text('Objet oublié'), findsOneWidget);
+    expect(find.text('Seule l’assistance Ouimoon lit ce que tu écris. L’autre personne voit le sujet de ton signalement et les réponses de l’assistance, jamais tes mots.'), findsOneWidget);
     expect(find.textContaining('La recherche est gratuite, sans garantie'), findsOneWidget);
     await tester.tap(find.text('Envoyer'));
     await settle(tester);
@@ -191,6 +208,114 @@ void main() {
     await settle(tester);
     expect(find.byType(TextField), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  /// The review of 31 December 2026: opened during the ride, put away, opened again an hour later, the page kept the name and the
+  /// field, and offered no way to the assistance.
+  for (final (how, before, send) in [('avec des messages', true, false), ('sans aucun message', false, false), ('au premier envoi refusé', true, true)]) {
+    testWidgets('page ouverte pendant la course et reprise bien après : elle se ferme ($how)', (tester) async {
+      final (login, server) = await _login(tester, AfterClient.new);
+      server.closed = true;
+      if (!before) server.messages.clear();
+      await tester.pumpWidget(MaterialApp(home: RideChatPage(login: login, ride: CityRideView.parse({...server.rideJson(), 'reservationId': _ride,
+        'driver': {'firstName': 'Paul', 'vehicle': 'Toyota Yaris', 'color': 'Grise', 'plate': 'LT 123 AB', 'vehicleCondition': null, 'taxi': false}}),
+          pollEvery: send ? null : const Duration(seconds: 4))));
+      await settle(tester);
+      expect(find.text('Paul'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+      if (send) {
+        server.sendRefusal = const PhotoProblem(PhotoFailure.invalid, 'NOT_EDITABLE');
+        await tester.tap(find.text('J’arrive'));
+      } else {
+        server..messages.clear()..over = true;
+        await tester.pump(const Duration(minutes: 1, seconds: 5));
+      }
+      await settle(tester);
+      expect(find.text('Paul'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Je suis devant la pharmacie'), findsNothing);
+      expect(find.text('La course est terminée : les messages sont fermés.'), findsNothing, reason: 'the page says it once');
+      expect(find.text('Demander à l’assistance'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  Future<(LoginFlow, AfterClient)> during(WidgetTester tester, {bool silent = false}) async {
+    final (login, server) = await _login(tester, AfterClient.new);
+    server.closed = true;
+    if (silent) server.messages.clear();
+    await tester.pumpWidget(MaterialApp(home: RideChatPage(login: login, ride: CityRideView.parse({...server.rideJson(), 'reservationId': _ride,
+      'driver': {'firstName': 'Paul', 'vehicle': 'Toyota Yaris', 'color': 'Grise', 'plate': 'LT 123 AB', 'vehicleCondition': null, 'taxi': false}}),
+        pollEvery: const Duration(seconds: 4))));
+    await settle(tester);
+    return (login, server);
+  }
+
+  /// The second review of 31 December 2026: the ride ended while the phone had no network, and nothing told this page.
+  testWidgets('page ouverte sans réseau : ni le nom ni les messages ne restent plus de 30 minutes', (tester) async {
+    final (_, server) = await during(tester);
+    server.cut = true;
+    await tester.pump(const Duration(minutes: 29));
+    await settle(tester);
+    expect(find.text('Paul'), findsOneWidget, reason: 'a network lost for a while takes nothing away');
+    expect(find.text('Je suis devant la pharmacie'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 1, seconds: 5));
+    await settle(tester);
+    expect(find.text('Paul'), findsNothing);
+    expect(find.text('Je suis devant la pharmacie'), findsNothing);
+    // The ride goes on after all: the first answer brings everything back.
+    server.cut = false;
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    expect(find.text('Paul'), findsOneWidget);
+    expect(find.text('Je suis devant la pharmacie'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('conversation vide pendant la course : la course n’est relue qu’une fois par minute', (tester) async {
+    final (_, server) = await during(tester, silent: true);
+    final before = server.rideReads;
+    for (var i = 0; i < 12; i++) { await tester.pump(const Duration(seconds: 4)); }
+    await settle(tester);
+    expect(server.rideReads - before, lessThanOrEqualTo(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('hors réseau, le nom ne reste pas passé l’heure de fermeture', () async {
+    final session = fixture.grant(), store = fixture.MemoryStore();
+    await store.write(LoginSnapshot(randomLoginId(), session: session));
+    final server = AfterClient(session), login = LoginFlow(server, store);
+    await login.initialize();
+    final after = AfterRides.of(login);
+    void heard() {}
+    after.addListener(heard);
+    server.ended = DateTime.now().toUtc().subtract(const Duration(minutes: 30) - const Duration(seconds: 2));
+    await after.read();
+    expect(after.ride(_ride)?.otherFirstName, 'Samuel');
+    server.failing = 2;
+    await after.read();
+    expect(after.ride(_ride), isNotNull, reason: 'a lost answer before the hour closes nothing');
+    await Future<void>.delayed(const Duration(milliseconds: 2100));
+    await after.read();
+    expect(after.ride(_ride), isNull);
+    after.removeListener(heard);
+  });
+
+  testWidgets('contact fermé sur un petit téléphone couché, en grandes lettres : tout se lit et se touche', (tester) async {
+    for (final size in [const Size(640, 320), const Size(320, 568)]) {
+      final (login, server) = await _login(tester, AfterClient.new, size: size);
+      server.closed = true;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _after(tester, login, server);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Demander à l’assistance'));
+      await settle(tester);
+      await tester.tap(find.text('Demander à l’assistance'));
+      await settle(tester);
+      expect(find.textContaining('La recherche est gratuite'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('petit téléphone, grand texte et clavier ouvert : rien ne déborde', (tester) async {
@@ -378,7 +503,8 @@ void main() {
   testWidgets('messages ouverts pendant la course : ils deviennent ceux d’après, puis se ferment avec l’assistance', (tester) async {
     final (login, server) = await _login(tester, AfterClient.new);
     server.closed = true;
-    await tester.pumpWidget(MaterialApp(home: RideChatPage(login: login, ride: CityRideView.parse({...server.rideJson(), 'reservationId': _ride}), pollEvery: null)));
+    await tester.pumpWidget(MaterialApp(home: RideChatPage(login: login, ride: CityRideView.parse({...server.rideJson(), 'reservationId': _ride,
+      'driver': {'firstName': 'Paul', 'vehicle': 'Toyota Yaris', 'color': 'Grise', 'plate': 'LT 123 AB', 'vehicleCondition': null, 'taxi': false}}), pollEvery: null)));
     await settle(tester);
     expect(find.text('J’arrive'), findsOneWidget);
     server.closed = false;
@@ -386,11 +512,20 @@ void main() {
     await settle(tester);
     expect(find.text('Faire sonner son téléphone'), findsOneWidget);
     expect(find.text('J’ai oublié quelque chose'), findsOneWidget);
+    await tester.tap(find.text('J’ai oublié quelque chose'));
+    await settle(tester);
+    expect(find.text('J’ai oublié quelque chose'), findsNWidgets(2), reason: 'the ready-made one, and the message sent');
+    expect(find.text('Paul'), findsOneWidget);
     server.closed = true;
     await AfterRides.of(login).read();
     await settle(tester);
+    // Founder, 31 December 2026: neither the name nor the messages stay once the contact is over.
+    expect(find.text('Paul'), findsNothing);
+    expect(find.text('Ton chauffeur'), findsOneWidget);
+    expect(find.text('J’ai oublié quelque chose'), findsNothing);
+    expect(find.text('Les messages ne sont plus affichés. En cas de litige, l’assistance peut les relire.'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
-    expect(find.textContaining('Vous ne pouvez plus vous écrire'), findsOneWidget);
+    expect(find.textContaining('Vous ne pouvez plus vous joindre'), findsOneWidget);
     expect(find.text('Demander à l’assistance'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });

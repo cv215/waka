@@ -151,6 +151,40 @@ class RideCallMySqlVerificationTest {
         assertEquals(1, told.size(), "nobody missed anything");
     }
 
+    /** Founder, 31 December 2026: thirty minutes after the ride, the calls leave the two phones; the assistance keeps them. */
+    @Test void thePastCallsLeaveThePhonesWithTheContact() {
+        UUID ride = ride("confirmed");
+        var call = place(aminata, ride);
+        calls.end(aminata.token, aminata.client, call.callId());
+        jdbc.update("UPDATE ride_reservation SET state='finished',ended_at=? WHERE gate_hash=? AND id=?",
+                LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), gate, ride.toString());
+        clock.advance(Duration.ofMinutes(30).minusSeconds(1));
+        for (Login one : List.of(aminata, paul)) assertEquals(1, calls.past(one.token, one.client, ride).size());
+        clock.advance(Duration.ofSeconds(1));
+        for (Login one : List.of(aminata, paul)) assertEquals(List.of(), calls.past(one.token, one.client, ride));
+        refused(CallException.Code.NOT_FOUND, () -> calls.past(brice.token, brice.client, ride));
+        assertEquals(1, calls.reviewCalls(ride.toString()).size());
+    }
+
+    /** As the messages: once out of the car, whoever reported a danger finds nothing left of the other one. */
+    @Test void afterADangerThePastCallsLeaveThePhoneOfTheOneWhoReported() {
+        UUID ride = ride("boarded");
+        calls.end(paul.token, paul.client, place(paul, ride).callId());
+        report(aminata, ride, "safety", 0);
+        clock.advance(Duration.ofSeconds(61));
+        var ringing = place(paul, ride);
+        assertEquals("ringing", ringing.state());
+        // The server stops while it rings for him alone.
+        service(CallRelayTest.relay()).restarted();
+        assertEquals(1, calls.past(aminata.token, aminata.client, ride).size(), "she never learns of the second one");
+        assertEquals(2, calls.past(paul.token, paul.client, ride).size());
+        assertEquals("unheard", calls.reviewCalls(ride.toString()).getLast().outcome());
+        jdbc.update("UPDATE ride_reservation SET state='finished',active_marker=NULL,ended_at=? WHERE gate_hash=? AND id=?",
+                LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), gate, ride.toString());
+        assertEquals(List.of(), calls.past(aminata.token, aminata.client, ride));
+        assertEquals(2, calls.past(paul.token, paul.client, ride).size(), "nothing changes for him");
+    }
+
     @Test void onlyTheTwoOfTheRideAndOnlyOncePaid() {
         UUID ride = ride("confirmed");
         refused(CallException.Code.NOT_FOUND, () -> place(brice, ride));
@@ -180,7 +214,7 @@ class RideCallMySqlVerificationTest {
         refused(CallException.Code.CALL_CLOSED, () -> place(aminata, cancelled));
         UUID dangerous = ride("finished");
         report(aminata, dangerous, "safety", 0);
-        for (Login one : List.of(aminata, paul)) refused(CallException.Code.CALL_CLOSED, () -> place(one, dangerous));
+        refused(CallException.Code.CALL_CLOSED, () -> place(aminata, dangerous));
     }
 
     /** During the ride, the one who was reported is in the same car: nothing may tell him so. It rings for him, and nobody answers. */
@@ -206,6 +240,44 @@ class RideCallMySqlVerificationTest {
         refused(CallException.Code.CALL_TOO_SOON, () -> place(paul, ride));
         assertEquals(List.of("call:" + brice.account + ":driver", "missed:" + brice.account), told, "no notification for her");
         assertEquals("missed", calls.past(paul.token, paul.client, ride).getFirst().outcome());
+    }
+
+    /** The thirty minutes after the ride too: refused at once, he would know that a danger was reported. */
+    @Test void afterTheRideADangerIsNotToldEither() {
+        UUID ride = ride("finished");
+        var ringing = place(paul, ride);
+        report(aminata, ride, "safety", 0);
+        calls.watch();
+        assertEquals("ringing", look(paul, ringing).state());
+        assertNull(calls.now(aminata.token, aminata.client).call(), "her phone falls silent at once");
+        calls.end(paul.token, paul.client, ringing.callId());
+        clock.advance(Duration.ofSeconds(61));
+        told.clear();
+        var again = place(paul, ride);
+        assertEquals("ringing", again.state());
+        assertNull(calls.now(aminata.token, aminata.client).call(), "her phone never rings");
+        for (int i = 0; i < 4; i++) { clock.advance(Duration.ofSeconds(11)); calls.watch(); assertEquals("ringing", look(paul, again).state()); }
+        clock.advance(Duration.ofSeconds(1));
+        assertEquals("missed", look(paul, again).reason());
+        assertEquals(List.of(), told);
+        refused(CallException.Code.CALL_CLOSED, () -> place(aminata, ride));
+        clock.advance(Duration.ofMinutes(30));
+        refused(CallException.Code.CALL_CLOSED, () -> place(paul, ride));
+    }
+
+    /** Third review of 31 December 2026: begun in time, it rings to its end like any call, past the thirty minutes too. */
+    @Test void aCallBegunJustBeforeTheEndTellsNothingOfADangerReportedJustAfter() {
+        UUID ride = ride("finished");
+        clock.advance(Duration.ofMinutes(30).minusSeconds(10));
+        var ringing = place(paul, ride);
+        clock.advance(Duration.ofSeconds(15));
+        report(aminata, ride, "safety", 0);
+        told.clear();
+        for (int i = 0; i < 2; i++) { calls.watch(); assertEquals("ringing", look(paul, ringing).state()); clock.advance(Duration.ofSeconds(14)); }
+        assertNull(calls.now(aminata.token, aminata.client).call(), "her phone falls silent at once");
+        clock.advance(Duration.ofSeconds(3));
+        assertEquals("missed", look(paul, ringing).reason());
+        assertEquals(List.of(), told, "no missed call on her phone");
     }
 
     /** « Urgence » or a danger reported, or the ride cancelled: the voice stops for both, ringing, connecting or talking. */

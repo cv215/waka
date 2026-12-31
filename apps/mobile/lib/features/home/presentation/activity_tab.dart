@@ -14,6 +14,7 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
+import '../../incidents/presentation/incident_forms.dart';
 import '../../rides/application/after_rides.dart';
 import '../../rides/data/recent_places.dart';
 import '../../rides/presentation/after_ride_bar.dart';
@@ -99,10 +100,33 @@ class _ActivityTabState extends State<ActivityTab> {
 
   bool _read = false;
 
+  /// The follow-ups only sign the lines of the list: never waited for, and an older reading stays when one fails.
+  late final _incidents = IncidentSender(widget.login);
+  List<IncidentView> _followUps = const [];
+  Set<String> _answersRead = const {};
+  Future<void> _readFollowUps() async {
+    if (!_incidents.available) return;
+    try {
+      final all = await _incidents.mine(), read = await loadAnswersRead();
+      if (mounted) setState(() { _followUps = all; _answersRead = read; });
+    } on PhotoProblem { /* read again with the list */ }
+  }
+
+  /// How the trip went, and what waits for this person about it.
+  Widget _line(String kind, String reservationId, String text, Outcome outcome) {
+    final sign = followUpSign([for (final i in _followUps)
+      if (i.reservationId == reservationId && (i.reservationKind == null || i.reservationKind == kind)) i], DateTime.now(), read: _answersRead);
+    final line = OutcomeLine(text, outcome);
+    if (sign == null) return line;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [line, const SizedBox(height: 2),
+      OutcomeLine(sign, Outcome.toRead, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700))]);
+  }
+
   Future<void> _load() async {
     final session = widget.login.session, client = widget.login.clientInstance, gateway = widget.login.gateway;
     setState(() { _loading = true; _problem = null; });
     unawaited(_after.read());
+    unawaited(_readFollowUps());
     try {
       if (session == null || client == null || !widget.login.confirmedNow) throw const PhotoProblem(PhotoFailure.invalid);
       // The lists at once: one wait on a slow network instead of several in a row. Each app reads its own side only.
@@ -125,8 +149,10 @@ class _ActivityTabState extends State<ActivityTab> {
     }
   }
 
-  void _detail(ActivityItem item) =>
-      Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => ActivityDetailPage(login: widget.login, item: item)));
+  Future<void> _detail(ActivityItem item) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => ActivityDetailPage(login: widget.login, item: item)));
+    if (mounted) await _readFollowUps();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -148,23 +174,24 @@ class _ActivityTabState extends State<ActivityTab> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.local_taxi_outlined),
             title: Text(title),
-            subtitle: OutcomeLine(tr('{v1} · {priceXaf} F · {outcome}', {'v1': activityMoment(r.createdAt), 'priceXaf': r.priceXaf, 'outcome': outcome}), _sign(r.state)),
+            subtitle: _line('ride', r.reservationId, tr('{v1} · {priceXaf} F · {outcome}', {'v1': activityMoment(r.createdAt), 'priceXaf': r.priceXaf, 'outcome': outcome}), _sign(r.state)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.ride(r, title, outcome)),
           );
         }()),
       for (final r in _driven)
         (r.createdAt, () {
-          final who = r.clientFirstName;
+          final who = r.nameAt(now);
           final title = who == null ? tr('Course en ville') : tr('Course avec {who}', {'who': who}), outcome = _drivenOutcome(r);
           return ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.local_taxi_outlined),
             title: Text(title),
-            subtitle: OutcomeLine(r.state == 'finished' && !_shareGone(r) ? tr('{day} · ta part {driverXaf} F · {outcome}', {'day': activityMoment(r.createdAt), 'driverXaf': r.driverXaf, 'outcome': outcome})
+            subtitle: _line('ride', r.reservationId, r.state == 'finished' && !_shareGone(r) ? tr('{day} · ta part {driverXaf} F · {outcome}', {'day': activityMoment(r.createdAt), 'driverXaf': r.driverXaf, 'outcome': outcome})
                 : tr('{day} · aucun gain · {outcome}', {'day': activityMoment(r.createdAt), 'outcome': outcome}), r.state == 'finished' && r.shareHeld ? Outcome.waiting : _shareGone(r) ? Outcome.bad : _sign(r.state)),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _detail(ActivityItem.driven(r, title, outcome)),
+            // Without the name: that page may stay open long after the contact is over.
+            onTap: () => _detail(ActivityItem.driven(r, tr('Course en ville'), outcome)),
           );
         }()),
       for (final t in _trips)
@@ -175,12 +202,18 @@ class _ActivityTabState extends State<ActivityTab> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.route_outlined),
             title: Text(voyageTitle(t)),
-            subtitle: OutcomeLine(tr('{v1} · {totalXaf} F · {outcome}', {'v1': activityMoment(t.boardingAt), 'totalXaf': t.totalXaf, 'outcome': outcome}), _sign(t.state)),
+            subtitle: _line('voyage', t.reservationId, tr('{v1} · {totalXaf} F · {outcome}', {'v1': activityMoment(t.boardingAt), 'totalXaf': t.totalXaf, 'outcome': outcome}), _sign(t.state)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.voyage(t, outcome)),
           );
         }()),
     ]..sort((a, b) => b.$1.compareTo(a.$1));
+    // The server gives the last twenty or thirty rides, and something lost is reported for thirty days: what waits for an answer
+    // about a trip that has no line below stays on top.
+    final listed = {for (final r in _rides) r.reservationId, for (final r in _driven) r.reservationId,
+      for (final t in _trips) if (!t.ahead(now) && !onBoard(t)) t.reservationId};
+    final alone = [for (final i in _followUps) if (_read && !listed.contains(i.reservationId))
+      if (followUpSign([i], now, read: _answersRead) case final sign?) (i, sign)];
     return Scaffold(
       appBar: AppBar(title: Text(tr('Activité')), bottom: PreferredSize(preferredSize: const Size.fromHeight(2),
           child: _loading && _read ? const LinearProgressIndicator(minHeight: 2) : const SizedBox(height: 2))),
@@ -220,6 +253,18 @@ class _ActivityTabState extends State<ActivityTab> {
                 onTap: () => openAfterRide(context, widget.login, r),
               ),
             ),
+          for (final (i, sign) in alone)
+            Card(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.outlineVariant)),
+              child: ListTile(
+                key: ValueKey('suivi-${i.incidentId}'),
+                leading: Icon(Icons.mark_chat_unread_outlined, color: theme.colorScheme.primary),
+                title: Text(sign),
+                subtitle: Text(reportedOn(i.messages.first.at)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _detail(ActivityItem.followUp(i)),
+              ),
+            ),
           if (ahead.isNotEmpty) ...[
             Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('À venir'), style: theme.textTheme.titleSmall)),
             for (final t in ahead)
@@ -237,7 +282,7 @@ class _ActivityTabState extends State<ActivityTab> {
             Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('Historique'), style: theme.textTheme.titleSmall)),
             for (final (_, tile) in past) tile,
           ],
-          if (!_loading && _after.open.isEmpty && current == null && aboard.isEmpty && ahead.isEmpty && past.isEmpty && _problem == null)
+          if (!_loading && _after.open.isEmpty && alone.isEmpty && current == null && aboard.isEmpty && ahead.isEmpty && past.isEmpty && _problem == null)
             Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text(
                 appVariant.rides ? tr('Tes courses et tes voyages apparaîtront ici.') : tr('Les courses que tu as conduites apparaîtront ici. Tes voyages sont dans l’onglet Voyages.'),
                 textAlign: TextAlign.center))),

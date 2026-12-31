@@ -494,7 +494,8 @@ class ArrivalQuestionMySqlVerificationTest {
                 + "L’argent de la course reste bloqué jusqu’à la décision de l’assistance.", queued.messages().getFirst().text());
         assertEquals(List.of(new PersistentRideService.ArrivalView(ride, instant("created_at", ride), "client", "disputed", null, 3152, 0, said.incidentId())), arrivals(aminata));
         assertEquals(List.of(new PersistentRideService.ArrivalView(ride, instant("created_at", ride), "driver", "disputed", null, 3152, 279, said.incidentId())), arrivals(paul));
-        assertEquals(1, incidents.mine(paul.token, paul.client).size(), "the driver can answer it");
+        assertEquals(queued.messages().getFirst().text(), incidents.mine(paul.token, paul.client).getFirst().messages().getFirst().text(),
+                "the driver can answer it: Ouimoon wrote this sentence, not the client");
 
         assertEquals(new PersistentRideService.Arrived(0, 0, List.of()), rides.settleArrivals(until.plus(Duration.ofDays(30))), "never by itself");
         assertEquals(320, held(ride));

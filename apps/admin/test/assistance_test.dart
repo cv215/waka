@@ -449,6 +449,32 @@ void main() {
     expect(find.widgetWithText(TextButton, 'Décider'), findsNothing);
   });
 
+  /// The second review of 31 December 2026: the other person reported a danger, so they neither read this one nor hear of it.
+  testWidgets('objet trouvé après un danger : l’équipe sait que l’autre personne ne voit rien, et où lui écrire', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;
+    server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [{...incidentJson(g.id(), 'lost_item'), 'unseenByOther': true}, incidentJson(g.id(), 'lost_item')]));
+    server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AssistancePage(session: s))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('L’autre personne a signalé un danger sur ce trajet'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Décider').first);
+    await tester.pumpAndSettle();
+    expect(find.text('L’autre personne du trajet ne voit ni ce signalement, ni cette explication.'), findsOneWidget);
+    expect(find.textContaining('Le client et le chauffeur la lisent'), findsNothing);
+    // A ready-made « L’autre personne ne voit ni ton signalement… » would tell its author that a danger was reported.
+    await tester.tap(find.byKey(const Key('reply-incident')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('reply-incident-contact')), findsOneWidget);
+    expect(find.byType(CheckboxListTile, skipOffstage: false).evaluate().where((e) => '${e.widget.key}'.contains('reply-')), hasLength(1));
+    for (final bad in <Object?>[false, null, 'true']) {
+      expect(() => AdminIncident.parse({...incidentJson(g.id(), 'lost_item'), 'unseenByOther': bad}), throwsA(isA<ResponseShapeError>()), reason: '$bad');
+    }
+  });
+
   test('relecture 8, M-1 : « decisionFinal » lu seulement vrai sur un incident décidé ; aucune décision sur un incident clos',
       () async {
     final decided = {...incidentJson(g.id(), 'delay'), 'state': 'decided'};
@@ -674,7 +700,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Décider'));
     await tester.pumpAndSettle();
-    expect(find.text('Le client et le chauffeur la lisent dans le suivi de cette course.'), findsOneWidget);
+    expect(find.text('Le client et le chauffeur la lisent dans le suivi de cette course. Ils ne lisent pas ce que l’autre t’a écrit : '
+        'transmets ce qui est utile, sans numéro ni adresse.'), findsOneWidget);
     expect(find.textContaining('characters'), findsNothing, reason: 'le compteur de Flutter est en français');
     expect(find.widgetWithText(FilledButton, 'Enregistrer').evaluate().single.widget, isA<FilledButton>()
         .having((b) => b.onPressed, 'sans motif', isNull));

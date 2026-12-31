@@ -31,7 +31,7 @@ class HelpPage extends StatelessWidget {
     (tr('Signaler un problème ou contester un paiement'),
         tr('Ouvre « Activité », touche la course, puis « Signaler un problème » ou « Contester le paiement ». Ton argent attend alors la décision de l’assistance.')),
     (tr('J’ai oublié un objet dans la voiture'),
-        tr('Signale-le depuis la course dans « Activité », avec la description de l’objet. L’assistance t’aide à le retrouver.')),
+        tr('Ouvre « Activité », touche la course, puis « Objet oublié ? ». Pendant 30 minutes, tu peux écrire à ton chauffeur, l’appeler ou faire sonner son téléphone. Ensuite, l’assistance le contacte pour toi : la recherche est gratuite, sans garantie, et le transport du retour est à ta charge.')),
     ..._account,
   ];
 

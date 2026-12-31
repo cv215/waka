@@ -727,6 +727,8 @@ class DrivenRideView {
   final DateTime? endedAt;
   /// The first name or nickname the client chose, as during the ride; null when there is none any more.
   final String? clientFirstName;
+  /// It leaves the screens with the contact, 30 minutes after a ride made (founder, 31 December 2026), even from a list read before.
+  String? nameAt(DateTime now) => state == 'finished' && (endedAt?.add(const Duration(minutes: 30)).isAfter(now) ?? false) ? clientFirstName : null;
   /// The client had paid: a problem may be reported.
   final bool paid;
   /// The share still waits for the client's « Es-tu bien arrivé ? » or for the assistance.

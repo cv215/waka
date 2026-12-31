@@ -1495,8 +1495,21 @@ const english = <String, String>{
   'Prénom ou surnom': 'First name or nickname',
   'Ce surnom n’est pas accepté : pas de gros mots, de numéro, d’e-mail ni de lien.': 'This nickname is not accepted: no swear words, phone number, e-mail or link.',
   'Trop de changements aujourd’hui. Réessaie demain.': 'Too many changes today. Try again tomorrow.',
-  'L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.':
-      'Ouimoon support reads every report. The other person never sees your name.',
+  'Seule l’assistance Ouimoon lit ce que tu écris. L’autre personne voit le sujet de ton signalement et les réponses de l’assistance, jamais tes mots.':
+      'Only Ouimoon support reads what you write. The other person sees the subject of your report and support’s replies, never your words.',
+  'Le client a écrit à l’assistance.':
+      'The passenger wrote to support.',
+  'Le chauffeur a écrit à l’assistance.':
+      'The driver wrote to support.',
+  'Le client conteste la décision.':
+      'The passenger disputes the decision.',
+  'Objet oublié : réponds à l’assistance': 'Item left behind: reply to support',
+  'Objet trouvé : réponds à l’assistance': 'Item found: reply to support',
+  'L’assistance t’a répondu': 'Support has replied to you',
+  'L’assistance a pris une décision': 'Support has made a decision',
+  'Signalé le {moment}': 'Reported on {moment}',
+  'Le chauffeur conteste la décision.':
+      'The driver disputes the decision.',
   'En danger maintenant ? Appelle la police ({policeNumber}), la gendarmerie ({gendarmerieNumber}) ou les pompiers ({fireBrigadeNumber}).':
       'In danger now? Call the police ({policeNumber}), the gendarmerie ({gendarmerieNumber}) or the fire brigade ({fireBrigadeNumber}).',
   'Ce qui s’est passé':
@@ -2916,14 +2929,14 @@ const english = <String, String>{
       'Your rider is looking for something: check on the seats, under the seats and in the boot, then reply.',
   'Demander à l’assistance':
       'Ask support',
-  'Aucun message.':
-      'No messages.',
+  'Les messages ne sont plus affichés. En cas de litige, l’assistance peut les relire.':
+      'The messages are no longer shown. In case of a dispute, support can read them.',
   'Dis à ton chauffeur ce que tu as oublié, et où.':
       'Tell your driver what you left behind, and where.',
   'Écris à ton client ce que tu as trouvé dans ta voiture.':
       'Write to your rider about what you found in your car.',
-  'Vous ne pouvez plus vous écrire : le contact direct dure 30 minutes au plus après la course.':
-      'You can no longer write to each other: direct contact lasts 30 minutes at most after the ride.',
+  'Vous ne pouvez plus vous joindre : le contact direct dure 30 minutes au plus après la course.':
+      'You can no longer reach each other: direct contact lasts 30 minutes at most after the ride.',
   'Décris l’objet pour pouvoir envoyer.':
       'Describe the item to be able to send.',
   'Dis ce que tu as trouvé et garde-le à l’abri : l’assistance prévient ton client. Le transport du retour est à sa charge.':
@@ -3322,7 +3335,7 @@ const english = <String, String>{
   'Signaler un problème ou contester un paiement': 'Report a problem or dispute a payment',
   'Ouvre « Activité », touche la course, puis « Signaler un problème » ou « Contester le paiement ». Ton argent attend alors la décision de l’assistance.': 'Open “Activity”, tap the ride, then “Report a problem” or “Dispute the payment”. Your money then waits for support’s decision.',
   'J’ai oublié un objet dans la voiture': 'I left something in the car',
-  'Signale-le depuis la course dans « Activité », avec la description de l’objet. L’assistance t’aide à le retrouver.': 'Report it from the ride in “Activity”, with a description of the item. Support helps you find it.',
+  'Ouvre « Activité », touche la course, puis « Objet oublié ? ». Pendant 30 minutes, tu peux écrire à ton chauffeur, l’appeler ou faire sonner son téléphone. Ensuite, l’assistance le contacte pour toi : la recherche est gratuite, sans garantie, et le transport du retour est à ta charge.': 'Open “Activity”, touch the ride, then “Left something behind?”. For 30 minutes you can write to your driver, call them or make their phone ring. After that, support contacts them for you: the search is free, with no guarantee, and you pay for the return transport.',
   'Je ne reçois pas de courses': 'I receive no rides',
   'Vérifie que tu es « En ligne », que la position est autorisée et que tes pièces sont valables. Rapproche-toi d’un quartier animé, et active les notifications dans Compte.': 'Check that you are “Online”, that location is allowed and that your documents are valid. Move closer to a busy area, and turn on notifications in Account.',
   'Le client n’est pas là': 'The passenger is not there',

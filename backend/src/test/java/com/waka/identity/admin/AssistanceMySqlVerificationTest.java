@@ -189,15 +189,15 @@ class AssistanceMySqlVerificationTest {
         var reported = incidents.report(rider.token, client, key, reservation, "behaviour", "Le chauffeur roulait trop vite.");
         assertEquals("open", reported.state());
         assertEquals("client", reported.viewerRole());
-        assertEquals(reported.incidentId(), incidents.report(rider.token, client, UUID.randomUUID(), reservation, "safety", "Encore").incidentId(),
-                "one incident per reservation and reporter");
+        assertEquals(reported.incidentId(), incidents.report(rider.token, client, UUID.randomUUID(), reservation, "vehicle", "Encore").incidentId(),
+                "one problem per reservation and reporter");
         assertEquals(com.waka.mobility.incident.IncidentException.Code.IDEMPOTENCY_KEY_REUSED,
                 code.apply(() -> incidents.report(rider.token, client, key, reservation, "behaviour", "Autre texte")));
         assertEquals(com.waka.mobility.incident.IncidentException.Code.NOT_FOUND,
                 code.apply(() -> incidents.report(founder.token, client, UUID.randomUUID(), reservation, "other", "Je ne suis pas partie")));
         var seenByDriver = incidents.mine(driver.token, client).getFirst();
         assertEquals("driver", seenByDriver.viewerRole());
-        assertEquals("Le chauffeur roulait trop vite.", seenByDriver.messages().getFirst().text());
+        assertEquals("[texte réservé à l’assistance]", seenByDriver.messages().getFirst().text());
         var replied = incidents.message(driver.token, client, UUID.randomUUID(), reported.incidentId(), "reply", "Je respectais les limites.");
         assertEquals(2, replied.version());
         assertEquals(com.waka.mobility.incident.IncidentException.Code.NOT_DECIDED,
@@ -215,6 +215,21 @@ class AssistanceMySqlVerificationTest {
         var contested = incidents.message(rider.token, client, UUID.randomUUID(), reported.incidentId(), "contest", "Un simple rappel ne suffit pas.");
         assertEquals("contested", contested.state(), "a contest reopens the examination");
         assertTrue(contested.messages().stream().noneMatch(m -> m.text() != null && m.text().contains(driver.account.toString())));
+
+        // Founder, 31 December 2026 (« les deux parties ne peuvent plus se contacter »): each writes to the assistance alone.
+        String asked = "Rappelez-moi au 6 90 12 34 56, ou aminata@exemple.cm : le sac est noir.";
+        incidents.message(rider.token, client, UUID.randomUUID(), reported.incidentId(), "reply", asked);
+        assertEquals(asked, incidents.mine(rider.token, client).getFirst().messages().getLast().text(), "its author reads it whole");
+        assertEquals(asked, incidents.queue(founder.token, client, adminToken).getFirst().messages().getLast().text(), "the assistance too");
+        for (var one : List.of(incidents.mine(driver.token, client).getFirst(), incidents.message(driver.token, client, UUID.randomUUID(), reported.incidentId(), "reply",
+                "Je l’ai, viens ce soir à vingt heures."))) {
+            assertEquals(List.of("client", "client", "client"), one.messages().stream().filter(m -> "[texte réservé à l’assistance]".equals(m.text()))
+                    .map(com.waka.mobility.incident.PersistentIncidentService.Message::authorRole).toList(), "who wrote and when, never what");
+        }
+        assertEquals("[texte réservé à l’assistance]", incidents.mine(rider.token, client).getFirst().messages().getLast().text(), "nor the other way");
+        String told = "Écris au support : +237 690 12 34 56.";
+        incidents.decide(founder.token, client, adminToken, UUID.randomUUID(), reported.incidentId(), 6, "driver_warning", "SPEEDING_REPORTED", told);
+        for (var one : List.of(rider, driver)) assertEquals(told, incidents.mine(one.token, client).getFirst().messages().getLast().text(), "both read the team");
     }
 
     /** A locked voyage in synthetic test data; its file row is never decrypted by the services under test. */

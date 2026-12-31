@@ -53,14 +53,14 @@ void main() {
     expect([seatsText(1), seatsText(3)], ['1 seat', '3 seats']);
   });
 
-  testWidgets('réussi, en attente, refusé, information : quatre signes différents, dans les trois thèmes', (tester) async {
+  testWidgets('réussi, en attente, refusé, information, à lire : cinq signes différents, dans les trois thèmes', (tester) async {
     for (final theme in [for (final choice in WakaThemeChoice.values) buildWakaTheme(choice)]) {
       await tester.pumpWidget(MaterialApp(theme: theme, home: Scaffold(body: Column(children: [
         for (final o in Outcome.values) OutcomeLine(o.name, o),
       ]))));
       await tester.pumpAndSettle();
       final icons = tester.widgetList<Icon>(find.byType(Icon)).toList();
-      expect({for (final i in icons) i.icon}, hasLength(4), reason: 'one shape each');
+      expect({for (final i in icons) i.icon}, hasLength(Outcome.values.length), reason: 'one shape each');
       final surface = theme.colorScheme.surface;
       for (final i in icons) {
         final a = i.color!.computeLuminance(), b = surface.computeLuminance();
