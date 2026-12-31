@@ -187,6 +187,11 @@ class TeamChatMySqlVerificationTest {
         var again = chatWithoutMemory();
         var titles = again.home(founder.person.token, client, founder.adminToken).conversations().stream().filter(one -> one.kind().equals("direct")).map(TeamChat.ConversationView::title).toList();
         assertEquals(List.of("Service client 1", "Service client 2"), titles.stream().sorted().toList());
+        // Nor do two people with the same first name and the same post look the same: a private message goes to the right one.
+        names.put(amina.person.account, "Paul"); names.put(bruno.person.account, "Paul");
+        var same = chatWithoutMemory().home(founder.person.token, client, founder.adminToken).conversations().stream().filter(one -> one.kind().equals("direct")).toList();
+        assertEquals(List.of("Paul 1", "Paul 2"), same.stream().map(TeamChat.ConversationView::title).sorted().toList());
+        assertEquals(List.of("Service client", "Service client"), same.stream().map(TeamChat.ConversationView::post).toList());
     }
 
     /** IDOR: an identifier that is not in one's own list does not exist, whatever is asked with it. */
@@ -228,8 +233,14 @@ class TeamChatMySqlVerificationTest {
         fresh();
         UUID group = id(founder, "team", null), service = id(member, "service", null), privately = id(member, "direct", "Fondateur");
         send(member, service, "Je m'en occupe");
+        chat.read(member.person.token, client, member.adminToken, group, send(second, group, "Salut").seq());
         send(second, group, "Bonjour");
+        send(founder, privately, "Passe me voir");
+        assertEquals(2, unread(member));
         team.changePost(founder.person.token, client, founder.adminToken, member.person.account, StaffPost.FINANCES, MEMBRE);
+        assertAdmin(AdminException.Code.NOT_FOUND, () -> read(member, service), "at once: neither another session nor a wait");
+        assertAdmin(AdminException.Code.NOT_FOUND, () -> send(member, service, "Encore là ?"));
+        assertEquals(2, unread(member), "another post makes nobody forget what was not read");
         char[] open = reopen(member.person, member.secret);
         Staff moved = new Staff(member.person, member.secret, open);
         assertAdmin(AdminException.Code.NOT_FOUND, () -> read(moved, service), "another service");

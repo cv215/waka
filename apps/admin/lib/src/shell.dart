@@ -156,7 +156,8 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
   late final TeamChat _chat = TeamChat(widget.session);
   ModalRoute<String>? _notices;
   late List<AdminSection> _sections = pagesFor(widget.session);
-  late AdminSection _section = _sections.first;
+  // The administration opened again by itself under somebody writing a message: back to it.
+  late AdminSection _section = _chat.returning ? AdminSection.messages : _sections.first;
   AdminTask? _selected;
   AgentSession get s => widget.session;
   /// The pages already opened stay alive, so coming back shows at once what they read; one left for more than a
@@ -177,6 +178,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     if (_sections.contains(AdminSection.today) || _sections.contains(AdminSection.tasks)) _board.load();
     WidgetsBinding.instance.addObserver(this);
     _bell.start();
+    if (_section == AdminSection.messages) _chat.visible(true);
     _chat.start();
     _bell.keepPhone().then((stopped) { if (stopped && mounted) _sayStopped(); });
     s.push.listen(opened: _follow, arrived: () { _bell.arrived(); _chat.arrived(); });
@@ -248,8 +250,9 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     return wanted == _section ? _here : 'Le texte commencé dans « ${_infos[wanted]!.label} » et pas encore envoyé sera perdu.';
   }
 
-  /// Somebody began a text in this page, open or waiting under another one.
-  bool _writtenIn(AdminSection section) {
+  /// Somebody began a text in this page, open or waiting under another one. [longOnly]: a reply or a reason, not a search or
+  /// a filter, which must never keep old lines on the screen.
+  bool _writtenIn(AdminSection section, {bool longOnly = false}) {
     final key = _kept[section];
     if (key == null) return false;
     Element? page;
@@ -259,7 +262,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
       element.visitChildren(find);
     }
     context.visitChildElements(find);
-    return page != null && _typed(page!);
+    return page != null && _typed(page!, longOnly: longOnly);
   }
 
   bool _asking = false;
@@ -299,12 +302,12 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
   }
 
   /// Somebody wrote in a field there. A field the page filled by itself (a usual reason, a threshold) has no cursor yet.
-  static bool _typed(Element from) {
+  static bool _typed(Element from, {bool longOnly = false}) {
     var found = false;
     void visit(Element element) {
       if (found) return;
       final widget = element.widget;
-      if (widget is EditableText && widget.controller.selection.isValid && widget.controller.text.trim().isNotEmpty) {
+      if (widget is EditableText && widget.controller.selection.isValid && widget.controller.text.trim().isNotEmpty && (!longOnly || widget.maxLines != 1)) {
         found = true;
         return;
       }
@@ -330,7 +333,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
       _left[_section] = DateTime.now();
       final left = _left[section];
       // An answer begun before going to read the messages of the team is still there on coming back.
-      if (left != null && DateTime.now().difference(left) > _fresh && section != AdminSection.messages && !_writtenIn(section)) _kept[section] = UniqueKey();
+      if (left != null && DateTime.now().difference(left) > _fresh && section != AdminSection.messages && !_writtenIn(section, longOnly: true)) _kept[section] = UniqueKey();
       if (!(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) _fade.forward(from: 0);
     }
     setState(() { _section = section; _selected = null; });
@@ -457,11 +460,10 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
   }
 
   // Phone: the name and the account at the top, the page, then four tabs at most (« Plus » holds the rest).
-  Widget _narrow() => ListenableBuilder(listenable: _chat, builder: (context, _) {
-    // A conversation takes the whole screen, as in every messaging app: the texts and the keyboard need the room.
-    final alone = _section == AdminSection.messages && _chat.conversation != null;
-    return PopScope(canPop: !alone, onPopInvokedWithResult: (popped, _) { if (!popped) _chat.openConversation(null); }, child: _phone(alone));
-  });
+  Widget _narrow() => LayoutBuilder(builder: (context, box) => ListenableBuilder(listenable: _chat, builder: (context, _) =>
+      // A conversation takes the whole screen, as in every messaging app: the texts and the keyboard need the room. Not when
+      // the list is beside it: there is no way back in the page, so the menu stays.
+      _phone(_section == AdminSection.messages && _chat.conversation != null && !TeamChatPage.sideBySide(box.maxWidth))));
 
   Widget _phone(bool alone) {
     // Four tools fill the tabs: the bubble above is enough for the messages, which push none of them into « Plus ».

@@ -25,7 +25,11 @@ class TeamChatPage extends StatelessWidget {
     final split = sideBySide(box.maxWidth), one = chat.conversation;
     final conversation = one == null ? null : _Conversation(key: ValueKey('chat-${one.id}'), chat: chat, conversation: one, picker: picker ?? device.pickPictures,
         now: now ?? DateTime.now, onBack: split ? null : () => chat.openConversation(null));
-    if (!split) return conversation ?? _List(chat: chat, now: now ?? DateTime.now);
+    // The phone's own « back » returns to the list, on every screen that shows one then the other.
+    if (!split) {
+      return PopScope(canPop: conversation == null || !chat.shown, onPopInvokedWithResult: (popped, _) { if (!popped) chat.openConversation(null); },
+          child: conversation ?? _List(chat: chat, now: now ?? DateTime.now));
+    }
     return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(width: 360, child: _List(chat: chat, now: now ?? DateTime.now)),
       const VerticalDivider(width: 1),
@@ -197,6 +201,11 @@ class _ConversationState extends State<_Conversation> {
   String? _chosen;
   bool _picking = false, _away = false;
   String? _said;
+  /// The list grows on both sides of this place: older messages above it, new ones below. So nothing moves under somebody
+  /// reading above when a message arrives. Everything up to [_anchor] is above; it follows the last message at the bottom.
+  final _middle = GlobalKey();
+  int _anchor = 0;
+  bool _low = true;
   ChatConversation get one => widget.conversation;
   TeamChat get chat => widget.chat;
   ChatThread get thread => chat.thread(one.id);
@@ -219,9 +228,10 @@ class _ConversationState extends State<_Conversation> {
   }
 
   void _moved() {
-    final position = _scroll.position;
+    final position = _scroll.position, up = position.pixels - position.minScrollExtent;
     if (position.pixels > position.maxScrollExtent - 300 && !thread.olderFailed) chat.older(one.id);
-    final away = position.pixels > 400;
+    final away = up > 400;
+    _low = up < 60;
     if (away != _away) setState(() => _away = away);
   }
 
@@ -244,16 +254,26 @@ class _ConversationState extends State<_Conversation> {
     if (!_ready) return;
     chat.send(one.id);
     setState(() { _said = null; _chosen = null; });
+    _toLast();
+  }
+
+  void _toLast() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    // After the jump, which measures from where the new messages were.
+    setState(() {
+      _low = true;
+      _away = false;
+      _anchor = thread.lastSeq;
+    });
   }
 
   Future<void> _pick() async {
     if (_picking) return;
     final room = chatPicturesAtOnce - thread.pictures.length;
     if (room <= 0) { setState(() => _said = '$chatPicturesAtOnce images au plus à la fois.'); return; }
-    setState(() { _picking = true; _said = null; });
+    setState(() => _said = null);
     try {
-      final chosen = await widget.picker(room);
+      final chosen = await widget.picker(room, () { if (mounted) setState(() => _picking = true); });
       thread.pictures.addAll(chosen.pictures.take(room));
       if (chosen.unreadable > 0) {
         _said = chosen.unreadable == 1 ? 'Une image n’a pas pu être lue. Choisis une photo JPEG ou PNG.' : '${chosen.unreadable} images n’ont pas pu être lues. Choisis des photos JPEG ou PNG.';
@@ -328,7 +348,7 @@ class _ConversationState extends State<_Conversation> {
       Expanded(child: Stack(children: [
         Positioned.fill(child: _messages(context)),
         if (_away) Positioned(right: 14, bottom: 12, child: FloatingActionButton.small(heroTag: null, tooltip: 'Aller au dernier message', elevation: 2,
-            backgroundColor: AdminColors.ink, foregroundColor: AdminColors.paper, onPressed: () => _scroll.jumpTo(0), child: const Icon(Icons.arrow_downward))),
+            backgroundColor: AdminColors.ink, foregroundColor: AdminColors.paper, onPressed: _toLast, child: const Icon(Icons.arrow_downward))),
       ])),
       _composer(context),
     ]);
@@ -341,25 +361,41 @@ class _ConversationState extends State<_Conversation> {
     }
     if (all.isEmpty && outgoing.isEmpty) {
       return _Quiet(icon: one.direct ? Icons.lock_outline : Icons.forum_outlined, title: 'Aucun message pour l’instant',
-          text: one.direct ? 'Seuls ${one.post == null ? one.title : '${one.title} (${one.post})'} et toi lirez ce que vous écrivez ici.'
-              : 'Écris le premier : ${one.people.length} personnes le liront.');
+          text: one.direct ? 'Vous êtes deux à lire ici : ${one.post == null ? one.title : '${one.title} (${one.post})'} et toi.'
+              : one.people.length == 2 ? 'Écris le premier : une autre personne le lira.' : 'Écris le premier : ${one.people.length - 1} autres personnes le liront.');
     }
     return LayoutBuilder(builder: (context, box) {
       final widest = (box.maxWidth * 0.8).clamp(180.0, 520.0);
-      return ListView.builder(controller: _scroll, reverse: true, padding: const EdgeInsets.fromLTRB(12, 14, 12, 14), keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        itemCount: outgoing.length + all.length + 1,
-        itemBuilder: (context, i) {
-          if (i < outgoing.length) return _leaving(context, outgoing[outgoing.length - 1 - i], widest);
-          final at = all.length - 1 - (i - outgoing.length);
-          if (at < 0) return _older(context);
-          final message = all[at], before = at == 0 ? null : all[at - 1];
-          final newDay = before == null || !_sameDay(before.at, message.at);
-          return Column(key: ValueKey(message.id), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (newDay) _dayLine(context, message.at),
-            _bubble(context, message, widest, named: !message.mine && !one.direct && (newDay || before.mine || before.by != message.by),
-                close: !newDay && before.by == message.by && before.mine == message.mine),
-          ]);
-        });
+      if (_low && !(_scroll.hasClients && _scroll.position.isScrollingNotifier.value)) {
+        _anchor = all.lastOrNull?.seq ?? 0;
+        if (_scroll.hasClients && _scroll.position.pixels < 0) _scroll.position.correctPixels(0);
+      }
+      final above = all.where((m) => m.seq <= _anchor).length, still = _anchor == (all.lastOrNull?.seq ?? 0);
+      Widget row(int at) {
+        final message = all[at], before = at == 0 ? null : all[at - 1];
+        final newDay = before == null || !_sameDay(before.at, message.at);
+        return Column(key: ValueKey(message.id), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (newDay) _dayLine(context, message.at),
+          _bubble(context, message, widest, named: !message.mine && !one.direct && (newDay || before.mine || before.by != message.by || before.post != message.post),
+              close: !newDay && before.by == message.by && before.post == message.post && before.mine == message.mine),
+        ]);
+      }
+      // From the bottom up: what is leaving, the new ones, then those above.
+      final leaving = [for (final message in outgoing) _leaving(context, message, widest)];
+      return CustomScrollView(controller: _scroll, reverse: true, center: _middle, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, slivers: [
+        SliverPadding(padding: still ? EdgeInsets.zero : const EdgeInsets.fromLTRB(12, 0, 12, 14), sliver: SliverList.list(children: [
+          for (var at = above; at < all.length; at++) row(at),
+          if (!still) ...leaving,
+        ])),
+        SliverPadding(key: _middle, padding: const EdgeInsets.fromLTRB(12, 14, 12, 14), sliver: SliverList.builder(
+          itemCount: (still ? leaving.length : 0) + above + 1,
+          itemBuilder: (context, i) {
+            final under = still ? leaving.length : 0;
+            if (i < under) return leaving[under - 1 - i];
+            final at = above - 1 - (i - under);
+            return at < 0 ? _older(context) : row(at);
+          })),
+      ]);
     });
   }
 
@@ -367,7 +403,7 @@ class _ConversationState extends State<_Conversation> {
     if (!thread.more) return const SizedBox(height: 4);
     return Center(child: Padding(padding: const EdgeInsets.all(8), child: thread.loadingOlder
         ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-        : TextButton(onPressed: () => chat.older(one.id), child: Text(thread.olderFailed ? 'Pas de réponse. Réessayer' : 'Messages plus anciens'))));
+        : TextButton(onPressed: () => chat.older(one.id, byPerson: true), child: Text(thread.olderFailed ? 'Pas de réponse. Réessayer' : 'Messages plus anciens'))));
   }
 
   Widget _dayLine(BuildContext context, DateTime at) => Center(child: Container(margin: const EdgeInsets.symmetric(vertical: 12),
@@ -439,12 +475,14 @@ class _ConversationState extends State<_Conversation> {
   }
 
   Widget _composer(BuildContext context) {
-    final text = Theme.of(context).textTheme, length = chatClean(thread.draft.text).trim().length;
+    final text = Theme.of(context).textTheme, written = chatClean(thread.draft.text), length = written.trim().length, left = chatMaxText - length;
     return DecoratedBox(decoration: BoxDecoration(color: AdminColors.paper, border: Border(top: BorderSide(color: AdminColors.line))), child: SafeArea(top: false, child: Padding(
       padding: const EdgeInsets.fromLTRB(6, 8, 8, 8), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_said != null) Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 6), child: Semantics(liveRegion: true, child: Text(_said!, style: text.bodySmall))),
-        if (length > chatMaxText - 200) Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 6), child: Text(length > chatMaxText ? 'Trop long : ${length - chatMaxText} caractère${length - chatMaxText > 1 ? 's' : ''} de trop.'
-            : 'Encore ${chatMaxText - length} caractères.', style: text.bodySmall?.copyWith(color: length > chatMaxText ? AdminColors.red : AdminColors.amber))),
+        if (left < 200) Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 6), child: Text(left < 0 ? 'Trop long : ${-left} caractère${left < -1 ? 's' : ''} de trop.'
+            : left == 0 ? 'Plus aucun caractère possible.' : 'Encore $left caractère${left > 1 ? 's' : ''}.', style: text.bodySmall?.copyWith(color: left < 0 ? AdminColors.red : AdminColors.amber)))
+        else if (chatTooManyLines(written)) Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 6), child: Text('Trop de lignes : $chatMaxLines au plus dans un message.',
+            style: text.bodySmall?.copyWith(color: AdminColors.red))),
         if (thread.pictures.isNotEmpty) SizedBox(height: 82, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(6, 0, 6, 8), children: [
           for (final (i, picture) in thread.pictures.indexed) Padding(padding: const EdgeInsets.only(right: 8), child: Stack(children: [
             ClipRRect(borderRadius: AdminRadii.control, child: Image.memory(picture.bytes, width: 74, height: 74, cacheWidth: 148, fit: BoxFit.cover, semanticLabel: 'Image ${i + 1} à envoyer',
@@ -495,9 +533,9 @@ class _PictureState extends State<_Picture> {
     if (_bytes == null) unawaited(_read());
   }
 
-  Future<void> _read() async {
+  Future<void> _read({bool byPerson = false}) async {
     try {
-      final bytes = await widget.chat.picture(widget.conversation, widget.message.id);
+      final bytes = await widget.chat.picture(widget.conversation, widget.message.id, byPerson: byPerson);
       if (mounted) setState(() { _bytes = bytes; _failed = false; });
     } on Object catch (_) {
       if (mounted) setState(() => _failed = true);
@@ -509,7 +547,7 @@ class _PictureState extends State<_Picture> {
     final m = widget.message, bytes = _bytes, ratio = (m.width! / m.height!).clamp(0.55, 2.6);
     final width = ratio >= 1 ? widget.widest : (320.0 * ratio).clamp(120.0, widget.widest);
     return ClipRRect(borderRadius: widget.shape, child: SizedBox(width: width, height: width / ratio, child: Material(color: AdminColors.chip, child: InkWell(
-      onTap: bytes != null ? () => widget.onOpen(bytes) : _failed ? () { setState(() => _failed = false); _read(); } : null,
+      onTap: bytes != null ? () => widget.onOpen(bytes) : _failed ? () { setState(() => _failed = false); _read(byPerson: true); } : null,
       onLongPress: widget.onHold, onSecondaryTap: widget.onHold,
       child: bytes != null ? Ink.image(image: ResizeImage(MemoryImage(bytes), width: (width * 2).round()), fit: BoxFit.cover, child: Semantics(image: true, label: 'Image, toucher pour agrandir'))
           : Center(child: _failed ? Padding(padding: const EdgeInsets.all(8), child: Column(mainAxisSize: MainAxisSize.min, children: [

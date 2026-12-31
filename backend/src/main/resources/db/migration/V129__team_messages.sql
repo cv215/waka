@@ -31,6 +31,7 @@ CREATE TABLE team_message (
     CONSTRAINT ck_team_message_content CHECK (kind IN ('text', 'photo') AND IF(removed_at IS NOT NULL, text_cipher IS NULL AND photo_file_id IS NULL,
         IF(kind = 'text', text_cipher IS NOT NULL AND photo_file_id IS NULL, photo_file_id IS NOT NULL AND text_cipher IS NULL))),
     INDEX ix_team_message_conversation (gate_hash, conversation_id, seq),
+    INDEX ix_team_message_removed (gate_hash, conversation_id, removed_at),
     INDEX ix_team_message_author (gate_hash, author_account_id, created_at),
     INDEX ix_team_message_erase (gate_hash, erase_after)
 ) ENGINE=InnoDB;

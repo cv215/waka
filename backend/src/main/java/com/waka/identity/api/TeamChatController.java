@@ -28,7 +28,7 @@ public final class TeamChatController {
     private static final String ROOT = "/api/v1/admin/team-chat", ONE = ROOT + "/{conversation}";
     /** 2 000 characters, each written as an escape at worst. */
     private static final int MAX_TEXT_BODY = 26_000, MAX_READ_BODY = 100;
-    private static final Pattern QUERY = Pattern.compile("(before)=([1-9][0-9]{0,17})|(known)=([0-9]{1,18}-[0-9]{1,18}-[0-9]{1,18})");
+    private static final Pattern QUERY = Pattern.compile("(before)=([1-9][0-9]{0,17})|(known)=([0-9]{1,18}-[0-9]{1,18})");
     private final ObjectProvider<TeamChat> services;
     public TeamChatController(ObjectProvider<TeamChat> services) { this.services = services; }
 

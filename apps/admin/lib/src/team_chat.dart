@@ -117,7 +117,7 @@ class ChatPage {
   factory ChatPage.parse(Object? value) {
     final m = exact(value, {'stamp', 'messages', 'more'});
     final all = m['messages'], stamp = m['stamp'];
-    if (all is! List || all.length > 200 || stamp is! String || !RegExp(r'^[0-9]{1,18}-[0-9]{1,18}-[0-9]{1,18}$').hasMatch(stamp)) throw const ResponseShapeError();
+    if (all is! List || all.length > 200 || stamp is! String || !RegExp(r'^[0-9]{1,18}-[0-9]{1,18}$').hasMatch(stamp)) throw const ResponseShapeError();
     return ChatPage(stamp, List.unmodifiable(all.map(ChatMessage.parse)), more: _yes(m['more']));
   }
 }
@@ -125,8 +125,9 @@ class ChatPage {
 /// A text the server takes: something to read, and nothing that hides or turns the words around.
 bool chatTextAccepted(String text) {
   final clean = text.trim();
-  return clean.isNotEmpty && clean.length <= chatMaxText && '\n'.allMatches(clean).length < chatMaxLines;
+  return clean.isNotEmpty && clean.length <= chatMaxText && !chatTooManyLines(clean);
 }
+bool chatTooManyLines(String text) => '\n'.allMatches(text.trim()).length >= chatMaxLines;
 /// What a keyboard or a copied text may bring that the server refuses.
 String chatClean(String text) => text.replaceAll('\r\n', '\n').replaceAll('\t', ' ')
     .replaceAll(RegExp('[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]'), '');
@@ -151,43 +152,80 @@ class ChatOutgoing {
   final ChatPicture? picture;
   final DateTime at;
   String? problem;
+  /// The administration closed before it left: it leaves by itself when it opens again a moment later.
+  bool stranded = false;
+  int _tries = 0;
   bool get failed => problem != null;
 }
 
 /// One conversation as this page knows it. It outlives the page: a text begun is still there on coming back.
 class ChatThread {
-  ChatThread(this.id);
+  ChatThread(this.id) { draft.addListener(() => typed?.call()); }
   final String id;
+  /// Writing is being here: a phone's keyboard touches nothing else on the page.
+  VoidCallback? typed;
   final TextEditingController draft = TextEditingController();
   final List<ChatPicture> pictures = [];
   final List<ChatOutgoing> outgoing = [];
   List<ChatMessage> messages = const [];
   String? stamp, problem;
   bool more = false, loading = false, loadingOlder = false, olderFailed = false, sending = false;
+  /// The last message of the last answer: everything is here up to it. And the last one said to be read.
+  int upTo = 0, reported = 0;
   bool get loaded => stamp != null;
   int get lastSeq => messages.isEmpty ? 0 : messages.last.seq;
+
+  /// What was read goes; what was begun, and what did not leave, stays.
+  void _forgetRead() {
+    typed = null;
+    messages = const [];
+    stamp = problem = null;
+    more = loading = loadingOlder = olderFailed = false;
+    upTo = reported = 0;
+  }
 }
+
+/// The administration closes and opens again by itself (the hour is over, the pause was long): what was begun is still there,
+/// for the same person only, and until « Se déconnecter ». Nothing that was read is kept.
+class _Kept {
+  _Kept(this.account);
+  final String? account;
+  final Map<String, ChatThread> threads = {};
+  String? open;
+  bool visible = false;
+  DateTime? left;
+}
+final Expando<_Kept> _keptBy = Expando();
+void forgetChat(AgentSession session) => _keptBy[session] = null;
 
 /// The messages of one opened administration.
 ///
 /// It asks the server only while the page is in front and somebody used it a moment ago, as the bell does: asking renews
 /// the administrative session. A little longer when a conversation is open, because one waits there for an answer.
 class TeamChat extends ChangeNotifier {
-  TeamChat(this.session, {DateTime Function()? now}) : _now = now ?? DateTime.now, _touched = (now ?? DateTime.now)();
+  TeamChat(this.session, {DateTime Function()? now}) : _now = now ?? DateTime.now, _touched = (now ?? DateTime.now)() {
+    final account = session.client?.accountId, before = _keptBy[session];
+    _kept = before != null && before.account == account ? before : _keptBy[session] = _Kept(account);
+    final left = _kept.left;
+    _returning = left != null && _now().difference(left) < _moment;
+    if (_returning && _kept.visible) _open = _kept.open;
+  }
   final AgentSession session;
   final DateTime Function() _now;
-  static const _tick = Duration(seconds: 5), _inUse = Duration(minutes: 2), _waiting = Duration(minutes: 5), _elsewhere = Duration(minutes: 1), _list = Duration(seconds: 15);
+  static const _tick = Duration(seconds: 5), _inUse = Duration(minutes: 2), _waiting = Duration(minutes: 5), _elsewhere = Duration(minutes: 1), _list = Duration(seconds: 15),
+      _listAlone = Duration(seconds: 10), _moment = Duration(minutes: 2);
   static const _keptPictures = 40;
+  late final _Kept _kept;
+  late final bool _returning;
 
   int _count = 0;
-  bool _news = false, _asking = false, _disposed = false, _front = true, _visible = false;
+  bool _news = false, _asking = false, _again = false, _disposed = false, _front = true, _visible = false;
   DateTime _touched;
   DateTime? _asked, _listed;
   Timer? _timer;
   ChatHome? home;
   String? problem, _open;
   bool loading = false;
-  final Map<String, ChatThread> _threads = {};
   final LinkedHashMap<String, Uint8List> _pictures = LinkedHashMap();
   final Map<String, Future<Uint8List>> _reading = {};
 
@@ -198,9 +236,18 @@ class TeamChat extends ChangeNotifier {
   String? get open => _open;
   bool get used => _now().difference(_touched) < (_visible && _open != null ? _waiting : _inUse);
   ChatConversation? get conversation => _open == null ? null : home?.conversations.where((one) => one.id == _open).firstOrNull;
-  ChatThread thread(String id) => _threads.putIfAbsent(id, () => ChatThread(id));
+  ChatThread thread(String id) => _kept.threads.putIfAbsent(id, () => ChatThread(id))..typed = touch;
+  /// The administration just opened again by itself, and the messages were on the screen: that is where the person was.
+  bool get returning => _returning && _kept.visible;
+  /// The page is on the screen.
+  bool get shown => _visible;
 
   void start() {
+    for (final one in _kept.threads.values) {
+      for (final message in one.outgoing) {
+        if (message.stranded && _returning) { message.stranded = false; message.problem = null; }
+      }
+    }
     refresh();
     _timer = Timer.periodic(_tick, (_) => _round());
   }
@@ -244,11 +291,24 @@ class TeamChat extends ChangeNotifier {
     refresh(byPerson: true);
   }
 
+  /// What waits to leave leaves, whatever stopped it before.
+  void _leave() {
+    for (final one in _kept.threads.values) {
+      if (!one.sending && one.outgoing.any((m) => !m.failed)) unawaited(_deliver(one));
+    }
+  }
+
   /// What is on the screen is read again: the open conversation, the list, or only the number of the bubble. A session that
   /// ended closes the administration only when the person asked ([byPerson]): never under somebody who is writing.
   Future<void> refresh({bool byPerson = false}) async {
     final client = session.client, admin = session.admin;
-    if (client == null || admin == null || _asking || _disposed) return;
+    if (client == null || admin == null || _disposed) return;
+    _leave();
+    if (_asking) {
+      // Something was opened or asked for meanwhile: right after this one.
+      if (byPerson) _again = true;
+      return;
+    }
     _asking = true;
     _asked = _now();
     _news = false;
@@ -259,7 +319,7 @@ class TeamChat extends ChangeNotifier {
         _count = count;
       } else {
         final listed = _listed;
-        if (home == null || open == null || listed == null || _now().difference(listed) >= _list) await _readList(client, admin, byPerson);
+        if (home == null || byPerson || listed == null || _now().difference(listed) >= (open == null ? _listAlone : _list)) await _readList(client, admin, byPerson);
         if (open != null) await _readLatest(client, admin, open, byPerson);
       }
     } on Object catch (_) {
@@ -267,8 +327,7 @@ class TeamChat extends ChangeNotifier {
     } finally {
       _asking = false;
       _notify();
-      // Something else was opened meanwhile.
-      if (!_disposed && _visible && _open != open && _open != null) unawaited(refresh());
+      if (_again && !_disposed) { _again = false; unawaited(refresh(byPerson: true)); }
     }
   }
 
@@ -299,15 +358,24 @@ class TeamChat extends ChangeNotifier {
       final page = await session.api.chatMessages(client, session.clientRef, admin, id, known: one.stamp);
       one.problem = null;
       if (page != null) {
-        final first = page.messages.firstOrNull;
+        final first = page.messages.firstOrNull, before = one.stamp;
         // What was read above stays, unless something is missing between the two.
-        final older = first == null || page.more && one.lastSeq < first.seq ? const <ChatMessage>[] : one.messages.where((m) => m.seq < first.seq).toList();
-        if (older.isEmpty) one.more = page.more;
+        var older = first == null || page.more && one.upTo < first.seq ? const <ChatMessage>[] : one.messages.where((m) => m.seq < first.seq).toList();
+        var more = older.isEmpty ? page.more : one.more;
+        // Somebody took a message back: what was read above is read again, so that nothing of it stays here.
+        if (older.isNotEmpty && before != null && before.split('-').last != page.stamp.split('-').last) {
+          (older, more) = await _readAgain(client, admin, id, first!.seq, older.length);
+        }
+        one.more = more;
         one.messages = List.unmodifiable([...older, ...page.messages]);
+        one.upTo = page.messages.lastOrNull?.seq ?? 0;
         one.stamp = page.stamp;
+        for (final m in one.messages) { if (m.removed) _pictures.remove(m.id); }
       }
     } on Object catch (refused) {
-      one.problem = refused is ApiProblem && refused.status == 404 ? chatProblem(refused) : messageFor(refused);
+      final closed = refused is ApiProblem && refused.status == 404;
+      one.problem = closed ? chatProblem(refused) : messageFor(refused);
+      if (closed) _listed = null; // no longer in this group: the list, read again at the next round, closes it
       if (byPerson) session.handleSessionLoss(refused);
       rethrow;
     } finally {
@@ -316,16 +384,32 @@ class TeamChat extends ChangeNotifier {
     if (_open == id && _visible && _front) await _seen(client, admin, one);
   }
 
-  /// The person has it in front of them: the bubble goes down.
+  Future<(List<ChatMessage>, bool)> _readAgain(ClientSession client, AdminSession admin, String id, int from, int count) async {
+    final read = <ChatMessage>[];
+    var more = true;
+    while (more && read.length < count) {
+      final page = await session.api.chatMessages(client, session.clientRef, admin, id, before: read.isEmpty ? from : read.first.seq);
+      if (page == null || page.messages.isEmpty) break;
+      read.insertAll(0, page.messages);
+      more = page.more;
+    }
+    return (read, more);
+  }
+
+  /// The person has it in front of them: said at once, before a phone is told of it, and the bubble goes down.
   Future<void> _seen(ClientSession client, AdminSession admin, ChatThread one) async {
-    final now = home, shown = now?.conversations.where((c) => c.id == one.id).firstOrNull;
-    if (now == null || shown == null || shown.unread == 0 || one.messages.isEmpty) return;
-    await session.api.readChat(client, session.clientRef, admin, one.id, one.lastSeq);
+    final last = one.lastSeq, waiting = conversation?.unread ?? 0;
+    if (last <= one.reported) return;
+    if (waiting > 0 || one.messages.any((m) => !m.mine && m.seq > one.reported)) await session.api.readChat(client, session.clientRef, admin, one.id, last);
+    one.reported = last;
+    final now = home;
+    if (now == null) return;
     home = ChatHome(List.unmodifiable([for (final c in now.conversations) c.id == one.id ? c.read() : c]), removesAny: now.removesAny);
     _count = home!.conversations.fold(0, (sum, c) => sum + c.unread);
   }
 
-  Future<void> older(String id) async {
+  /// The end of the list was reached, or [byPerson]: « Messages plus anciens » was touched.
+  Future<void> older(String id, {bool byPerson = false}) async {
     final client = session.client, admin = session.admin, one = thread(id);
     if (client == null || admin == null || one.loadingOlder || !one.more || one.messages.isEmpty) return;
     one.loadingOlder = true;
@@ -333,12 +417,12 @@ class TeamChat extends ChangeNotifier {
     _notify();
     try {
       final page = await session.api.chatMessages(client, session.clientRef, admin, id, before: one.messages.first.seq);
-      final first = one.messages.first.seq;
+      final first = one.messages.firstOrNull?.seq ?? 0;
       one.messages = List.unmodifiable([...page!.messages.where((m) => m.seq < first), ...one.messages]);
       one.more = page.more;
     } on Object catch (refused) {
       one.olderFailed = true;
-      session.handleSessionLoss(refused);
+      if (byPerson) session.handleSessionLoss(refused);
     } finally {
       one.loadingOlder = false;
       _notify();
@@ -360,6 +444,8 @@ class TeamChat extends ChangeNotifier {
 
   void retry(String id, ChatOutgoing message) {
     message.problem = null;
+    message.stranded = false;
+    message._tries = 0;
     _notify();
     unawaited(_deliver(thread(id)));
   }
@@ -369,7 +455,7 @@ class TeamChat extends ChangeNotifier {
     _notify();
   }
 
-  /// One after the other, so that they arrive in the order they were written.
+  /// One after the other, in the order they were written; one that is refused does not hold back the next ones.
   Future<void> _deliver(ChatThread one) async {
     if (one.sending) return;
     one.sending = true;
@@ -387,8 +473,20 @@ class TeamChat extends ChangeNotifier {
           if (!one.messages.any((m) => m.id == sent.id)) one.messages = List.unmodifiable([...one.messages, sent]..sort((a, b) => a.seq - b.seq));
           _listed = null;
         } on Object catch (refused) {
+          // No answer: it may well have arrived. The same key asks again, twice, before saying anything.
+          if (refused is ApiProblem && refused.uncertain && next._tries++ < 2) {
+            await Future<void>.delayed(const Duration(seconds: 2));
+            continue;
+          }
           next.problem = chatProblem(refused);
-          session.handleSessionLoss(refused);
+          if (refused is ApiProblem && const {'INVALID_ADMIN_SESSION', 'AUTHENTICATION_REQUIRED'}.contains(refused.code)) {
+            for (final waiting in one.outgoing) {
+              if (waiting.failed && waiting != next) continue;
+              waiting.problem = 'La session s’est fermée avant l’envoi.';
+              waiting.stranded = true;
+            }
+            session.handleSessionLoss(refused);
+          }
         }
         _notify();
       }
@@ -419,13 +517,13 @@ class TeamChat extends ChangeNotifier {
   // ---- Pictures ----
 
   Uint8List? kept(String message) => _pictures[message];
-  Future<Uint8List> picture(String conversation, String message) => _reading.putIfAbsent(message, () async {
+  Future<Uint8List> picture(String conversation, String message, {bool byPerson = false}) => _reading.putIfAbsent(message, () async {
     try {
       final bytes = await session.api.chatPicture(session.client!, session.clientRef, session.admin!, conversation, message);
       _keep(message, bytes);
       return bytes;
     } on Object catch (refused) {
-      session.handleSessionLoss(refused);
+      if (byPerson) session.handleSessionLoss(refused);
       rethrow;
     } finally {
       unawaited(_reading.remove(message));
@@ -443,7 +541,12 @@ class TeamChat extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
-    for (final one in _threads.values) { one.draft.dispose(); }
+    _kept
+      ..open = _open
+      ..visible = _visible
+      ..left = _now();
+    _kept.threads.removeWhere((_, one) => one.outgoing.isEmpty && one.pictures.isEmpty && one.draft.text.trim().isEmpty);
+    for (final one in _kept.threads.values) { one._forgetRead(); }
     super.dispose();
   }
 }

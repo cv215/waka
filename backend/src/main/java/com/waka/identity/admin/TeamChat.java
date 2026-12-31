@@ -47,11 +47,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class TeamChat {
     public static final int MAX_TEXT = 2000, MAX_LINES = 60, LISTED = 50, PER_MINUTE = 20, TEXTS_A_DAY = 1000, PICTURES_A_DAY = 60;
     public static final Duration KEPT = Duration.ofDays(365);
-    /** A phone is told of a message only once it is this old: whoever has the conversation open has read it by then. */
+    /** A phone is told of a message only once it is this old: a page open on the conversation asks every 5 seconds and says at once that it was read. */
     static final Duration SETTLED = Duration.ofSeconds(8);
     static final Duration SPACING = Duration.ofMinutes(1);
     /** The rest of the team is read again after this; the caller himself, at each call. */
-    private static final Duration TEAM_FRESH = Duration.ofSeconds(5), NAME_FRESH = Duration.ofMinutes(5);
+    private static final Duration TEAM_FRESH = Duration.ofSeconds(15), NAME_FRESH = Duration.ofMinutes(5);
+    /** Counted for the bubble up to this, by conversation: past it, the number says nothing more. */
+    private static final int MOST_UNREAD = 100;
     private static final String TEXT_AAD = "waka-team-message-v1", FORMER = "Ancien membre";
 
     /** The first name somebody gave to his Ouimoon account, or null. */
@@ -130,10 +132,11 @@ public final class TeamChat {
     public Home home(char[] token, String client, char[] adminToken) {
         return with(token, client, adminToken, (session, context) -> {
             Instant now = micros(session.serverTime());
-            Person me = me(context, now);
-            var mine = conversationsOf(me);
-            Map<String, Integer> unread = unread(me, mine, now);
-            Map<String, Shown> shown = shown(team.people.values(), now);
+            Seen seen = seen(context, now);
+            Person me = seen.me;
+            var mine = seen.mine;
+            Map<String, Integer> unread = unread(me, mine, now, 0);
+            Map<String, Shown> shown = shown(seen.team, now);
             Map<String, LastView> last = last(me, mine, shown);
             var views = new ArrayList<ConversationView>();
             for (Conversation one : mine) {
@@ -156,8 +159,8 @@ public final class TeamChat {
     public Unread unread(char[] token, String client, char[] adminToken) {
         return with(token, client, adminToken, (session, context) -> {
             Instant now = micros(session.serverTime());
-            Person me = me(context, now);
-            return new Out<>(new Unread(unread(me, conversationsOf(me), now).values().stream().mapToInt(Integer::intValue).sum()), null);
+            Seen seen = seen(context, now);
+            return new Out<>(new Unread(unread(seen.me, seen.mine, now, 0).values().stream().mapToInt(Integer::intValue).sum()), null);
         });
     }
 
@@ -169,18 +172,20 @@ public final class TeamChat {
         if (conversation == null || before != null && before < 1) throw invalid();
         return with(token, client, adminToken, (session, context) -> {
             Instant now = micros(session.serverTime());
-            Person me = me(context, now);
-            Conversation one = mine(me, conversation);
+            Seen seen = seen(context, now);
+            Conversation one = seen.conversation(conversation);
             if (one == null) return new Out<MessagesView>(null, AdminException.Code.NOT_FOUND);
-            String stamp = jdbc.queryForObject("SELECT CONCAT(COALESCE(MAX(seq),0),'-',COUNT(*),'-',COUNT(removed_at)) FROM team_message WHERE gate_hash=? AND conversation_id=?",
-                    String.class, gate, one.id);
+            // The last message and the last one taken back: both are the end of an index, however long the conversation is.
+            String stamp = jdbc.queryForObject("SELECT COALESCE(MAX(seq),0) FROM team_message WHERE gate_hash=? AND conversation_id=?", Long.class, gate, one.id) + "-"
+                    + jdbc.queryForObject("SELECT COALESCE(DATE_FORMAT(MAX(removed_at),'%y%m%d%H%i%s%f'),'0') FROM team_message WHERE gate_hash=? AND conversation_id=?",
+                            String.class, gate, one.id);
             if (before == null && stamp.equals(knownStamp)) return new Out<MessagesView>(null, null);
             var rows = jdbc.query("SELECT " + COLUMNS + " FROM team_message WHERE gate_hash=? AND conversation_id=? AND seq<? ORDER BY seq DESC LIMIT " + (LISTED + 1),
                     (rs, n) -> row(rs), gate, one.id, before == null ? Long.MAX_VALUE : before);
             boolean more = rows.size() > LISTED;
-            Map<String, Shown> shown = shown(team.people.values(), now);
+            Map<String, Shown> shown = shown(seen.team, now);
             var views = new ArrayList<MessageView>();
-            for (Row row : more ? rows.subList(0, LISTED) : rows) views.addFirst(view(row, me, shown, false));
+            for (Row row : more ? rows.subList(0, LISTED) : rows) views.addFirst(view(row, seen.me, shown, false));
             return new Out<>(new MessagesView(stamp, List.copyOf(views), more), null);
         });
     }
@@ -189,12 +194,12 @@ public final class TeamChat {
     public void read(char[] token, String client, char[] adminToken, UUID conversation, long upTo) {
         if (conversation == null || upTo < 1) throw invalid();
         with(token, client, adminToken, (session, context) -> {
-            Person me = me(context, micros(session.serverTime()));
-            Conversation one = mine(me, conversation);
+            Seen seen = seen(context, micros(session.serverTime()));
+            Conversation one = seen.conversation(conversation);
             if (one == null) return new Out<Boolean>(null, AdminException.Code.NOT_FOUND);
             jdbc.update("INSERT INTO team_message_reader (gate_hash,conversation_id,account_id,read_seq) SELECT ?,?,?,COALESCE(MAX(seq),0) FROM team_message "
                     + "WHERE gate_hash=? AND conversation_id=? AND seq<=? ON DUPLICATE KEY UPDATE read_seq=GREATEST(read_seq,VALUES(read_seq))",
-                    gate, one.id, me.account, gate, one.id, upTo);
+                    gate, one.id, seen.me.account, gate, one.id, upTo);
             return new Out<>(Boolean.TRUE, null);
         });
     }
@@ -203,7 +208,7 @@ public final class TeamChat {
     public Picture picture(char[] token, String client, char[] adminToken, UUID conversation, UUID message) {
         if (conversation == null || message == null) throw invalid();
         String file = with(token, client, adminToken, (session, context) -> {
-            Conversation one = mine(me(context, micros(session.serverTime())), conversation);
+            Conversation one = seen(context, micros(session.serverTime())).conversation(conversation);
             if (one == null) return new Out<String>(null, AdminException.Code.NOT_FOUND);
             var found = jdbc.queryForList("SELECT photo_file_id FROM team_message WHERE gate_hash=? AND id=? AND conversation_id=? AND kind='photo' AND removed_at IS NULL",
                     String.class, gate, message.toString(), one.id);
@@ -223,17 +228,18 @@ public final class TeamChat {
                 || clean.codePoints().anyMatch(c -> Character.isISOControl(c) && c != '\n' || reorders(c) || c >= 0xD800 && c <= 0xDFFF)) throw invalid();
         return with(token, client, adminToken, (session, context) -> {
             Instant now = micros(session.serverTime());
-            Person me = me(context, now);
-            Conversation one = mine(me, conversation);
+            Seen seen = seen(context, now);
+            Person me = seen.me;
+            Conversation one = seen.conversation(conversation);
             if (one == null) return new Out<MessageView>(null, AdminException.Code.NOT_FOUND);
             String request = mac("request", me.account, key.toString()), payload = mac("text", one.id, clean);
-            var before = before(me, request, payload, now, "text");
+            var before = before(seen, request, payload, now, "text");
             if (before != null) return before;
             String id = UUID.randomUUID().toString();
             byte[] cipher = vault.encrypt(clean.getBytes(StandardCharsets.UTF_8), ProfileCrypto.aad(TEXT_AAD, gate, one.id, id, vault.keyId()));
             jdbc.update("INSERT INTO team_message (gate_hash,id,conversation_id,author_account_id,kind,key_id,text_cipher,request_mac,payload_mac,created_at,erase_after) "
                     + "VALUES (?,?,?,?,'text',?,?,?,?,?,?)", gate, id, one.id, me.account, vault.keyId(), cipher, request, payload, sql(now), sql(now.plus(KEPT)));
-            return new Out<>(message(id, me, now, false), null);
+            return new Out<>(message(id, seen, now, false), null);
         });
     }
 
@@ -246,10 +252,10 @@ public final class TeamChat {
         String print = mac("picture", HexFormat.of().formatHex(sha256(received)));
         MessageView already = with(token, client, adminToken, (session, context) -> {
             Instant now = micros(session.serverTime());
-            Person me = me(context, now);
-            Conversation one = mine(me, conversation);
+            Seen seen = seen(context, now);
+            Conversation one = seen.conversation(conversation);
             if (one == null) return new Out<MessageView>(null, AdminException.Code.NOT_FOUND);
-            var before = before(me, mac("request", me.account, key.toString()), mac("photo", one.id, print), now, "photo");
+            var before = before(seen, mac("request", seen.me.account, key.toString()), mac("photo", one.id, print), now, "photo");
             return before == null ? new Out<MessageView>(null, null) : before;
         });
         if (already != null) return already;
@@ -265,17 +271,18 @@ public final class TeamChat {
         try {
             MessageView sent = with(token, client, adminToken, (session, context) -> {
                 Instant now = micros(session.serverTime());
-                Person me = me(context, now);
-                Conversation one = mine(me, conversation);
+                Seen seen = seen(context, now);
+                Person me = seen.me;
+                Conversation one = seen.conversation(conversation);
                 if (one == null) return new Out<MessageView>(null, AdminException.Code.NOT_FOUND);
                 String request = mac("request", me.account, key.toString()), payload = mac("photo", one.id, print);
-                var before = before(me, request, payload, now, "photo");
+                var before = before(seen, request, payload, now, "photo");
                 if (before != null) return before;
                 String id = UUID.randomUUID().toString();
                 jdbc.update("INSERT INTO team_message (gate_hash,id,conversation_id,author_account_id,kind,key_id,photo_file_id,photo_width,photo_height,request_mac,payload_mac,"
                         + "created_at,erase_after) VALUES (?,?,?,?,'photo',?,?,?,?,?,?,?,?)", gate, id, one.id, me.account, vault.keyId(), file.toString(), picture.width(),
                         picture.height(), request, payload, sql(now), sql(now.plus(KEPT)));
-                return new Out<>(message(id, me, now, false), null);
+                return new Out<>(message(id, seen, now, false), null);
             });
             kept = !sent.idempotentReplay();
             return sent;
@@ -291,19 +298,20 @@ public final class TeamChat {
         var picture = new String[1];
         MessageView removed = with(token, client, adminToken, (session, context) -> {
             Instant now = micros(session.serverTime());
-            Person me = me(context, now);
-            Conversation one = mine(me, conversation);
+            Seen seen = seen(context, now);
+            Person me = seen.me;
+            Conversation one = seen.conversation(conversation);
             var found = one == null ? List.<Object[]>of() : jdbc.query("SELECT author_account_id,removed_at,photo_file_id FROM team_message WHERE gate_hash=? AND id=? AND conversation_id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getObject(2), rs.getString(3) }, gate, message.toString(), one.id);
             if (found.isEmpty()) return new Out<MessageView>(null, AdminException.Code.NOT_FOUND);
             boolean own = me.account.equals(found.getFirst()[0]);
             if (!own && !me.founder) return new Out<MessageView>(null, AdminException.Code.NOT_AUTHORIZED);
-            if (found.getFirst()[1] != null) return new Out<>(message(message.toString(), me, now, true), null);
+            if (found.getFirst()[1] != null) return new Out<>(message(message.toString(), seen, now, true), null);
             jdbc.update("UPDATE team_message SET removed_at=?,removed_by=?,text_cipher=NULL,photo_file_id=NULL WHERE gate_hash=? AND id=?", sql(now), own ? "author" : "founder",
                     gate, message.toString());
             if (!own) admin.auditEvent(now, "TEAM_MESSAGE_REMOVED", me.account, "ADMIN_SESSION", "team_message", message.toString(), "FOUNDER_CHOICE", context.adminSessionId().toString());
             picture[0] = (String) found.getFirst()[2];
-            return new Out<>(message(message.toString(), me, now, false), null);
+            return new Out<>(message(message.toString(), seen, now, false), null);
         });
         if (picture[0] != null) files.deleteQuietly(UUID.fromString(picture[0]));
         return removed;
@@ -326,24 +334,30 @@ public final class TeamChat {
                 + "LEFT JOIN team_message_told t ON t.gate_hash=? AND t.account_id=d.account_id WHERE COALESCE(t.told_seq,0)<?",
                 (rs, n) -> new Waiting(rs.getString(1), rs.getLong(2), rs.getObject(3) == null ? null : instant(rs.getObject(3, LocalDateTime.class))), gate, gate, newest);
         if (people.isEmpty()) return 0;
-        team = readTeam(now);
+        Team everybody = readTeam(now);
         int reached = 0;
         for (Waiting one : people) {
-            Person person = team.people.get(one.account);
+            Person person = everybody.people.get(one.account);
             if (person == null) continue;
-            var mine = conversationsOf(person);
+            var mine = conversationsOf(everybody, person);
             boolean fresh = !unread(person, mine, now.minus(SETTLED), one.told).isEmpty();
             if (fresh && one.at != null && one.at.plus(SPACING).isAfter(now)) continue;
             int count = fresh ? unread(person, mine, now.minus(SETTLED), 0).values().stream().mapToInt(Integer::intValue).sum() : 0;
             // Written first: a second server, or one that stops here, never tells it twice.
-            if (jdbc.update("INSERT INTO team_message_told (gate_hash,account_id,told_seq,told_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE told_at=IF(told_seq=?,VALUES(told_at),told_at),"
-                    + "told_seq=IF(told_seq=?,VALUES(told_seq),told_seq)", gate, one.account, newest, fresh ? sql(now) : one.at == null ? null : sql(one.at), one.told, one.told) == 0 || !fresh) continue;
+            if (!first(one.account, one.told, newest, fresh ? now : one.at) || !fresh) continue;
             StaffNotices.Reach reach = notices.messages(one.account, count, local);
             if (reach == StaffNotices.Reach.ARRIVED) reached++;
             // The push service is down: told again in a minute.
             if (reach == StaffNotices.Reach.OUTAGE) jdbc.update("UPDATE team_message_told SET told_seq=? WHERE gate_hash=? AND account_id=? AND told_seq=?", one.told, gate, one.account, newest);
         }
         return reached;
+    }
+
+    /** False when another server moved this mark in the meantime: it tells the phones itself. */
+    private boolean first(String account, long told, long newest, Instant at) {
+        LocalDateTime when = at == null ? null : sql(at);
+        return jdbc.update("UPDATE team_message_told SET told_seq=?,told_at=? WHERE gate_hash=? AND account_id=? AND told_seq=?", newest, when, gate, account, told) == 1
+                || told == 0 && jdbc.update("INSERT IGNORE INTO team_message_told (gate_hash,account_id,told_seq,told_at) VALUES (?,?,?,?)", gate, account, newest, when) == 1;
     }
 
     /** Once an hour: what is older than a year goes, with its picture; and the pictures no message shows. */
@@ -360,8 +374,12 @@ public final class TeamChat {
 
     // ---- Who, and where ----
 
+    /** One look at the team, kept for the whole call: what another call reads in the meantime changes nothing here. */
+    private record Seen(Person me, Team team, List<Conversation> mine) {
+        Conversation conversation(UUID id) { return mine.stream().filter(one -> one.id.equals(id.toString())).findFirst().orElse(null); }
+    }
     /** The person signed in, whose functions were just checked and whose post is read now. */
-    private Person me(AdminContext context, Instant now) {
+    private Seen seen(AdminContext context, Instant now) {
         String account = context.accountId().toString();
         Person fresh = readPeople(List.of(account), Map.of(account, context.functions().contains(AdminFunction.HABILITATIONS))).get(account);
         Team current = team;
@@ -370,7 +388,8 @@ public final class TeamChat {
             current = readTeam(now);
             team = current;
         }
-        return current.people.getOrDefault(account, fresh);
+        Person me = current.people.getOrDefault(account, fresh);
+        return new Seen(me, current, conversationsOf(current, me));
     }
 
     /** Everybody who really holds a function today, and whose account is open. */
@@ -402,7 +421,7 @@ public final class TeamChat {
     }
 
     /** The only place that decides who is in which conversation. The team, then the services, then each person. */
-    private List<Conversation> conversationsOf(Person me) {
+    private List<Conversation> conversationsOf(Team team, Person me) {
         var everybody = List.copyOf(team.people.values());
         var mine = new ArrayList<Conversation>();
         if (everybody.size() > 1) mine.add(new Conversation(id("team"), "team", null, everybody));
@@ -419,24 +438,20 @@ public final class TeamChat {
         }
         return mine;
     }
-    private Conversation mine(Person me, UUID id) {
-        return conversationsOf(me).stream().filter(one -> one.id.equals(id.toString())).findFirst().orElse(null);
-    }
 
     private static String service(StaffPost post) { return post == StaffPost.EXAMINATEUR ? "Examinateurs" : post.label(); }
 
-    /** The first name with the post, or the post alone; numbered when several people would be called the same. */
-    private Map<String, Shown> shown(Collection<Person> people, Instant now) {
+    /** The first name with the post, or the post alone; numbered when several people would look the same. */
+    private Map<String, Shown> shown(Team team, Instant now) {
         var shown = new HashMap<String, Shown>();
-        var alone = new LinkedHashMap<String, List<Person>>();
-        for (Person person : people) {
+        var alike = new LinkedHashMap<Shown, List<Person>>();
+        for (Person person : team.people.values()) {
             String name = name(person.account, now);
-            if (name == null) alone.computeIfAbsent(person.label(), label -> new ArrayList<>()).add(person);
-            else shown.put(person.account, new Shown(name, person.label()));
+            alike.computeIfAbsent(name == null ? new Shown(person.label(), null) : new Shown(name, person.label()), any -> new ArrayList<>()).add(person);
         }
-        alone.forEach((label, same) -> {
+        alike.forEach((as, same) -> {
             same.sort(Comparator.comparing(Person::since).thenComparing(Person::account));
-            for (int i = 0; i < same.size(); i++) shown.put(same.get(i).account, new Shown(same.size() == 1 ? label : label + " " + (i + 1), null));
+            for (int i = 0; i < same.size(); i++) shown.put(same.get(i).account, same.size() == 1 ? as : new Shown(as.by + " " + (i + 1), as.post));
         });
         return shown;
     }
@@ -453,18 +468,28 @@ public final class TeamChat {
 
     // ---- Counting and showing ----
 
-    private Map<String, Integer> unread(Person me, List<Conversation> mine, Instant until) { return unread(me, mine, until, 0); }
-    /** What somebody else wrote since this person read, by conversation; nothing older than his arrival, nor than {@code after}. */
+    /**
+     * What somebody else wrote since this person read, by conversation, {@link #MOST_UNREAD} at most; nothing older than
+     * {@code after}. Each conversation is read from its mark to its end only, however long it is.
+     */
     private Map<String, Integer> unread(Person me, List<Conversation> mine, Instant until, long after) {
         var counts = new HashMap<String, Integer>();
         if (mine.isEmpty()) return counts;
-        var values = new ArrayList<Object>(List.of(me.account, gate));
-        mine.forEach(one -> values.add(one.id));
-        values.addAll(List.of(me.account, after, sql(me.since), sql(until)));
-        jdbc.query("SELECT m.conversation_id,COUNT(*) FROM team_message m LEFT JOIN team_message_reader r ON r.gate_hash=m.gate_hash AND r.conversation_id=m.conversation_id AND r.account_id=? "
-                + "WHERE m.gate_hash=? AND m.conversation_id IN (" + String.join(",", java.util.Collections.nCopies(mine.size(), "?")) + ") AND m.author_account_id<>? AND m.removed_at IS NULL "
-                + "AND m.seq>COALESCE(r.read_seq,0) AND m.seq>? AND m.created_at>=? AND m.created_at<=? GROUP BY m.conversation_id",
-                rs -> { counts.put(rs.getString(1), rs.getInt(2)); }, values.toArray());
+        var read = new HashMap<String, Long>();
+        jdbc.query("SELECT conversation_id,read_seq FROM team_message_reader WHERE gate_hash=? AND account_id=?", rs -> { read.put(rs.getString(1), rs.getLong(2)); }, gate, me.account);
+        var parts = new ArrayList<String>();
+        var values = new ArrayList<Object>();
+        for (int i = 0; i < mine.size(); i++) {
+            Conversation one = mine.get(i);
+            Long mark = read.get(one.id);
+            // What a group wrote before somebody arrived is not news to him. A private message always is; and a conversation
+            // already opened has its own mark, which another post leaves where it is.
+            Instant since = mark == null && !one.kind.equals("direct") ? me.since : Instant.EPOCH;
+            parts.add("SELECT " + i + ",COUNT(*) FROM (SELECT 1 FROM team_message WHERE gate_hash=? AND conversation_id=? AND seq>? AND author_account_id<>? AND removed_at IS NULL "
+                    + "AND created_at>=? AND created_at<=? LIMIT " + MOST_UNREAD + ") AS waiting" + i);
+            values.addAll(List.of(gate, one.id, Math.max(after, mark == null ? 0 : mark), me.account, sql(since), sql(until)));
+        }
+        jdbc.query(String.join(" UNION ALL ", parts), rs -> { if (rs.getInt(2) > 0) counts.put(mine.get(rs.getInt(1)).id, rs.getInt(2)); }, values.toArray());
         return counts;
     }
 
@@ -506,17 +531,17 @@ public final class TeamChat {
         return new MessageView(UUID.fromString(row.id), row.seq, by.by, by.post, own, removed ? "removed" : row.kind, text(row), removed ? null : row.width, removed ? null : row.height,
                 row.at, row.removedBy, !removed && (own || me.founder), replay);
     }
-    private MessageView message(String id, Person me, Instant now, boolean replay) {
-        return view(jdbc.queryForObject("SELECT " + COLUMNS + " FROM team_message WHERE gate_hash=? AND id=?", (rs, n) -> row(rs), gate, id), me, shown(team.people.values(), now), replay);
+    private MessageView message(String id, Seen seen, Instant now, boolean replay) {
+        return view(jdbc.queryForObject("SELECT " + COLUMNS + " FROM team_message WHERE gate_hash=? AND id=?", (rs, n) -> row(rs), gate, id), seen.me, shown(seen.team, now), replay);
     }
 
     /** What stops a new message: it already arrived, or this person sends too many. Null: nothing. */
-    private Out<MessageView> before(Person me, String request, String payload, Instant now, String kind) {
+    private Out<MessageView> before(Seen seen, String request, String payload, Instant now, String kind) {
         var same = jdbc.query("SELECT id,payload_mac FROM team_message WHERE gate_hash=? AND request_mac=?", (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, request);
-        if (!same.isEmpty()) return same.getFirst()[1].equals(payload) ? new Out<>(message(same.getFirst()[0], me, now, true), null)
+        if (!same.isEmpty()) return same.getFirst()[1].equals(payload) ? new Out<>(message(same.getFirst()[0], seen, now, true), null)
                 : new Out<MessageView>(null, AdminException.Code.IDEMPOTENCY_KEY_REUSED);
-        boolean tooMany = sent(me, now.minus(Duration.ofMinutes(1)), null) >= PER_MINUTE
-                || sent(me, now.minus(Duration.ofDays(1)), kind) >= (kind.equals("photo") ? PICTURES_A_DAY : TEXTS_A_DAY);
+        boolean tooMany = sent(seen.me, now.minus(Duration.ofMinutes(1)), null) >= PER_MINUTE
+                || sent(seen.me, now.minus(Duration.ofDays(1)), kind) >= (kind.equals("photo") ? PICTURES_A_DAY : TEXTS_A_DAY);
         return tooMany ? new Out<MessageView>(null, AdminException.Code.TOO_MANY_REQUESTS) : null;
     }
     private int sent(Person me, Instant since, String kind) {

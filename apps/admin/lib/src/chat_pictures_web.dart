@@ -12,7 +12,7 @@ const _longest = 1600;
 
 /// The browser's own chooser: photos of any format this device can show (an iPhone's too). Each one is drawn again here as a
 /// JPEG of 1 600 pixels at most, so a photo of 5 MB leaves as a few hundred kilobytes.
-Future<ChosenPictures> pickPictures(int most) async {
+Future<ChosenPictures> pickPictures(int most, void Function() reading) async {
   final input = web.HTMLInputElement()
     ..type = 'file'
     ..multiple = true
@@ -31,7 +31,9 @@ Future<ChosenPictures> pickPictures(int most) async {
   try {
     final pictures = <ChatPicture>[];
     var unreadable = 0;
-    for (final file in await chosen.future) {
+    final files = await chosen.future;
+    if (files.isNotEmpty) reading();
+    for (final file in files) {
       final bytes = await _smaller(file) ?? await _asItIs(file);
       if (bytes == null) { unreadable++; } else { pictures.add(ChatPicture(file.name, bytes)); }
     }

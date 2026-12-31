@@ -8,6 +8,7 @@ import 'device_memory_none.dart' if (dart.library.js_interop) 'device_memory_web
 import 'models.dart';
 import 'staff_push.dart';
 import 'staff_push_none.dart' if (dart.library.js_interop) 'staff_push_web.dart' as push_of;
+import 'team_chat.dart' show forgetChat;
 
 /// [signIn]: e-mail address and password, or Google. [reset]: « Mot de passe oublié », the address then the code with a
 /// new password. Then the authenticator steps, unchanged.
@@ -420,6 +421,7 @@ class AgentSession extends ChangeNotifier {
 
   Future<void> logout() async {
     final client = _client, admin = _admin;
+    forgetChat(this);
     _forget();
     notifyListeners();
     // « Se déconnecter » also means « ne plus me reconnaître ici »: the cookie is erased even when this page did not use it.

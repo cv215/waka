@@ -245,18 +245,31 @@ public final class PersistentProfileService {
         catch (ProfileException unreadable) { return null; }
     }
 
+    /**
+     * K114: how the team of the administration names each other: the first word of the real name, never the nickname chosen for
+     * the rides, which could be somebody else's. Or null. Never logged.
+     */
+    public String firstNameLocked(UUID account) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) throw unavailable();
+        try { return firstName(account); }
+        catch (ProfileException unreadable) { return null; }
+    }
+
     private NicknameView nicknameView(UUID account) {
         String actor = account.toString();
         var rows = jdbc.query("SELECT key_id,nickname_cipher,updated_at FROM identity_nickname WHERE gate_hash=? AND account_id=?",
                 (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2), instant(rs.getObject(3, LocalDateTime.class)) }, gate, actor);
         String nickname = rows.isEmpty() ? null : decryptNickname(actor, (String) rows.getFirst()[0], (byte[]) rows.getFirst()[1], (Instant) rows.getFirst()[2]);
         if (nickname != null) return new NicknameView(nickname, nickname);
+        return new NicknameView(null, firstName(account));
+    }
+    private String firstName(UUID account) {
         // A plain read: a driver following his ride never holds the client's profile row.
         var found = jdbc.query("SELECT version,key_id,display_cipher,updated_at FROM identity_profile WHERE gate_hash=? AND account_id=?",
                 (rs, n) -> new ProfileRow(rs.getLong("version"), rs.getString("key_id"),
-                        rs.getBytes("display_cipher"), instant(rs.getObject("updated_at", LocalDateTime.class))), gate, actor);
+                        rs.getBytes("display_cipher"), instant(rs.getObject("updated_at", LocalDateTime.class))), gate, account.toString());
         ProfileRow row = found.isEmpty() ? null : found.getFirst();
-        return new NicknameView(null, row == null ? null : ProfileNickname.firstWord(decryptName(account, row)));
+        return row == null ? null : ProfileNickname.firstWord(decryptName(account, row));
     }
     private String decryptNickname(String actor, String keyId, byte[] cipher, Instant updated) {
         if (!crypto.keyId().equals(keyId)) throw unavailable();

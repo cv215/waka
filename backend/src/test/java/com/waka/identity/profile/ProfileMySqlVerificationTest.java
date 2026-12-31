@@ -146,6 +146,7 @@ class ProfileMySqlVerificationTest {
         var set = profiles.setNickname(token, client, "  Popol ");
         assertEquals("Popol", set.nickname()); assertEquals("Popol", set.shown());
         assertEquals("Popol", callName());
+        assertEquals("Etoa", firstName(), "K114: the team of the administration sees the real first word, never the nickname");
         byte[] stored = jdbc.queryForObject("SELECT nickname_cipher FROM identity_nickname WHERE gate_hash=?", byte[].class, gate);
         assertFalse(HexFormat.of().formatHex(stored).contains(HexFormat.of().formatHex("Popol".getBytes(StandardCharsets.UTF_8))),
                 "stored encrypted");
@@ -183,6 +184,10 @@ class ProfileMySqlVerificationTest {
         assertEquals("Popol", profiles.setNickname(token(contact), client, "Popol").nickname(), "a new day, a new count");
     }
 
+    private String firstName() {
+        UUID account = UUID.fromString(jdbc.queryForObject("SELECT account_id FROM identity_profile WHERE gate_hash=?", String.class, gate));
+        return new org.springframework.transaction.support.TransactionTemplate(manager).execute(status -> profiles.firstNameLocked(account));
+    }
     private String callName() {
         UUID account = UUID.fromString(jdbc.queryForObject("SELECT account_id FROM identity_profile WHERE gate_hash=?", String.class, gate));
         return new org.springframework.transaction.support.TransactionTemplate(manager).execute(status -> profiles.callNameLocked(account));

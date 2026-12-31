@@ -66,12 +66,12 @@ class TeamChatControllerTest {
         assertEquals(List.of("id", "seq", "by", "post", "mine", "kind", "text", "width", "height", "at", "removedBy", "removable", "idempotentReplay"), names(TeamChat.MessageView.class));
         when(service.unread(any(), eq(client), any())).thenReturn(new TeamChat.Unread(4));
         mvc.perform(agent(get(ROOT + "/unread"))).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$.count").value(4));
-        when(service.messages(any(), eq(client), any(), eq(id), isNull(), isNull())).thenReturn(new TeamChat.MessagesView("12-2-0", List.of(text), true));
+        when(service.messages(any(), eq(client), any(), eq(id), isNull(), isNull())).thenReturn(new TeamChat.MessagesView("12-0", List.of(text), true));
         mvc.perform(agent(get(ROOT + "/" + id + "/messages"))).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.*", hasSize(3))).andExpect(jsonPath("$.stamp").value("12-2-0")).andExpect(jsonPath("$.messages[0].text").value("Bonjour"));
-        mvc.perform(agent(get(ROOT + "/" + id + "/messages?known=12-2-0"))).andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"));
-        verify(service).messages(any(), eq(client), any(), eq(id), isNull(), eq("12-2-0"));
-        when(service.messages(any(), eq(client), any(), eq(id), eq(12L), isNull())).thenReturn(new TeamChat.MessagesView("12-2-0", List.of(), false));
+                .andExpect(jsonPath("$.*", hasSize(3))).andExpect(jsonPath("$.stamp").value("12-0")).andExpect(jsonPath("$.messages[0].text").value("Bonjour"));
+        mvc.perform(agent(get(ROOT + "/" + id + "/messages?known=12-0"))).andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"));
+        verify(service).messages(any(), eq(client), any(), eq(id), isNull(), eq("12-0"));
+        when(service.messages(any(), eq(client), any(), eq(id), eq(12L), isNull())).thenReturn(new TeamChat.MessagesView("12-0", List.of(), false));
         mvc.perform(agent(get(ROOT + "/" + id + "/messages?before=12"))).andExpect(status().isOk());
         for (String path : List.of("?account=" + id, "/unread?account=" + id, "/" + id + "/messages?before=0", "/" + id + "/messages?before=-1", "/" + id + "/messages?before=1&known=1-1-1",
                 "/" + id + "/messages?known=x", "/" + id + "/messages?before=12345678901234567890", "/autre/messages", "/" + id.toString().toUpperCase(java.util.Locale.ROOT) + "x/messages")) {

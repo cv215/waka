@@ -15,8 +15,9 @@ class ChosenPictures {
   final int unreadable;
 }
 
-/// Opens the device's picture chooser (the camera too, on a phone).
-typedef PicturePicker = Future<ChosenPictures> Function(int most);
+/// Opens the device's picture chooser (the camera too, on a phone). [reading] is called once something was chosen: an older
+/// browser never says that the chooser was closed with nothing.
+typedef PicturePicker = Future<ChosenPictures> Function(int most, void Function() reading);
 
 /// What the server takes at most.
 const chatPictureMaxBytes = 10 * 1024 * 1024;

@@ -963,7 +963,7 @@ public class LocalAppAssembly {
         var pictures = new com.waka.identity.files.TeamChatFiles(new PrivateFileStore(Files.createDirectories(dir.resolve("fichiers-prives").resolve("messages-equipe")),
                 key("team-chat-files:enc"), key("team-chat-files:mac"), "local-1", random));
         var chat = new com.waka.identity.admin.TeamChat(admin, staffNotices, pictures, profileCrypto("team-chat"), key("team-chat:id"), clock);
-        chat.useNames(profiles::callNameLocked);
+        chat.useNames(profiles::firstNameLocked);
         return chat;
     }
     /** Every ten seconds, the phones of those who have not read; once an hour, what is older than a year. On its own thread. */
