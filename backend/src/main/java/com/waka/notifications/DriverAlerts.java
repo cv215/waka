@@ -57,7 +57,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * (security review of 5 December 2026: a town typed by a stranger must never reach a lock screen). Ceilings for the
  * whole service too, so that many new accounts cannot flood the drivers.
  */
-public final class DriverAlerts implements ClientAlerts, com.waka.identity.files.RideChatService.AfterRideAlerts {
+public final class DriverAlerts implements ClientAlerts, com.waka.identity.files.RideChatService.AfterRideAlerts,
+        com.waka.identity.files.RideCallService.CallAlerts {
     public static final ZoneId DOUALA = ZoneId.of("Africa/Douala");
     public static final Duration AREA_KEPT = Duration.ofHours(12), DRIVER_SPACING = Duration.ofMinutes(10);
     public static final double NEARBY_KM = 3.0;
@@ -72,7 +73,7 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     static final int CANDIDATES = 60;
     /** Alerts worth a few seconds only: on their own threads, never behind the calls to the drivers around. */
     private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived", "driver_found", "ride_paid", "ride_cancelled",
-            "client_ring");
+            "client_ring", "ride_call", "missed_call");
     /** A cell is 0.01 degree: about 1.1 km in Cameroon. */
     static final int CELLS_PER_DEGREE = 100;
 
@@ -240,6 +241,21 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     }
     static PushSender.Alert afterRideMessageAlert(boolean toDriver) {
         return new PushSender.Alert(toDriver ? "Message de ton client" : "Message de ton chauffeur", "Ouvre Ouimoon pour lire et répondre.", "ride_message", 1800);
+    }
+
+    /** Founder, 31 December 2026: a voice call inside Ouimoon. Worth showing for as long as it rings, then never. */
+    @Override public void calls(UUID to, boolean toDriver) {
+        send(to, callAlert(toDriver));
+    }
+    static PushSender.Alert callAlert(boolean toDriver) {
+        return new PushSender.Alert(toDriver ? "Ton client t’appelle" : "Ton chauffeur t’appelle", "Touche pour répondre dans Ouimoon.", "ride_call",
+                (int) com.waka.identity.files.RideCallService.RINGS_FOR.toSeconds());
+    }
+    @Override public void missed(UUID to, boolean toDriver) {
+        send(to, missedCallAlert(toDriver));
+    }
+    static PushSender.Alert missedCallAlert(boolean toDriver) {
+        return new PushSender.Alert("Appel manqué", toDriver ? "Ton client a essayé de t’appeler." : "Ton chauffeur a essayé de t’appeler.", "missed_call", 1800);
     }
 
     @Override public void driverCancelled(UUID client, long refundXaf) {

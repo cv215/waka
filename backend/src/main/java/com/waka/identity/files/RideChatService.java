@@ -77,7 +77,7 @@ public final class RideChatService {
         boolean open(Instant now) { return OPEN_STATES.contains(state) || after(now); }
     }
     /** A danger reported on the ride {@code r}, by the button « Urgence » or in words. */
-    private static final String DANGER = "EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id "
+    static final String DANGER = "EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id "
             + "AND (i.emergency=1 OR i.category='safety'))";
     private record Rings(int count, Instant last) {
         int left() { return Math.max(0, MAX_RINGS - count); }

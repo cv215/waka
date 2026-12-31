@@ -189,7 +189,7 @@ test('only the rides make a sound; everything else arrives in silence', async ()
     assert.equal(w.shown[0].silent, true, kind);
     assert.equal(w.shown[0].vibrate, undefined, kind);
   }
-  for (const kind of ['ride_proposal', 'nearby_client', 'driver_near', 'driver_arrived', 'driver_found', 'client_ring']) {
+  for (const kind of ['ride_proposal', 'nearby_client', 'driver_near', 'driver_arrived', 'driver_found', 'client_ring', 'ride_call']) {
     const w = worker();
     await w.fire('push', pushOf({ ...RIDE, kind }));
     assert.ok(!w.shown[0].silent && w.shown[0].vibrate.length > 0 && w.shown[0].renotify, kind);
@@ -214,6 +214,19 @@ test('a client who left something rings the same way, and a message after the ri
   const message = worker();
   await message.fire('push', pushOf({ title: 'Message de ton client', body: 'x', kind: 'ride_message' }));
   assert.equal(sounds(message), 0);
+});
+
+test('a voice call rings until it is missed, and « Appel manqué » takes its place in silence', async () => {
+  const alone = worker();
+  await alone.fire('push', pushOf({ title: 'Ton client t’appelle', body: 'x', kind: 'ride_call' }));
+  assert.equal(sounds(alone), 11, 'about forty-five seconds');
+  const missed = worker({ during: async ({ round, fire }) => {
+    if (round === 3) await fire('push', pushOf({ title: 'Appel manqué', body: 'x', kind: 'missed_call' }));
+  } });
+  await missed.fire('push', pushOf({ title: 'Ton client t’appelle', body: 'x', kind: 'ride_call' }));
+  assert.equal(sounds(missed), 3, 'the caller gave up: the phone falls silent');
+  assert.equal(missed.shown.at(-1).title, 'Appel manqué');
+  assert.ok(missed.shown.at(-1).silent);
 });
 
 test('« Arrêter la sonnerie » on the locked phone: the sound stops at once, the text stays, Ouimoon does not open', async () => {

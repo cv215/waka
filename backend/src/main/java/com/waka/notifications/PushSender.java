@@ -21,9 +21,9 @@ public interface PushSender {
      * Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course ». The only kinds
      * that ring, on the phone's own ride channel ({@link #RIDE_CHANNEL}) and in the website's worker (web/push-sw.js, same
      * list); all the others arrive without a sound. {@code client_ring} (founder, 30 December 2026): « faire sonner le téléphone
-     * du chauffeur » for what was left in his car.
+     * du chauffeur » for what was left in his car. {@code ride_call} (31 December 2026): a voice call inside Ouimoon.
      */
-    java.util.Set<String> RINGING = java.util.Set.of("ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found", "client_ring");
+    java.util.Set<String> RINGING = java.util.Set.of("ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found", "client_ring", "ride_call");
     /** The Android channels, made by the app (MainActivity): the rides ring, the rest is silent. */
     String RIDE_CHANNEL = "ouimoon_course", SILENT_CHANNEL = "ouimoon_activite";
 

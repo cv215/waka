@@ -124,12 +124,26 @@ class DriverAlertsTest {
         assertEquals("ouimoon_activite", PushSender.channelOf("ride_message"));
     }
 
+    /** Founder, 31 December 2026: a voice call. No name on a locked screen; the missed call takes the place of the ringing one. */
+    @Test void aVoiceCallRingsAsLongAsItWaitsAndTheMissedOneReplacesIt() throws Exception {
+        var call = DriverAlerts.callAlert(true);
+        assertEquals("Ton client t’appelle", call.title());
+        assertEquals("Ton chauffeur t’appelle", DriverAlerts.callAlert(false).title());
+        assertEquals(45, call.ttlSeconds());
+        assertEquals("Ton chauffeur a essayé de t’appeler.", DriverAlerts.missedCallAlert(false).body());
+        for (var alert : java.util.List.of(call, DriverAlerts.missedCallAlert(true))) {
+            assertTrue(new String(FcmPushSender.message("jeton-du-telephone", alert.title(), alert.body(), alert.kind(), "HIGH", alert.ttlSeconds(),
+                    java.util.Map.of(), PushSender.channelOf(alert.kind())), StandardCharsets.UTF_8).contains("\"tag\":\"ride_call\""), alert.kind());
+        }
+        assertFalse(new String(FcmPushSender.message("jeton-du-telephone", "Titre", "Texte"), StandardCharsets.UTF_8).contains("\"tag\""));
+    }
+
     @Test void onlyTheRidesRingOnThePhoneAndTheWebsiteAgrees() throws Exception {
-        for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found", "client_ring" }) {
+        for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found", "client_ring", "ride_call" }) {
             assertEquals("ouimoon_course", PushSender.channelOf(kind), kind);
         }
         for (String kind : new String[] { "voyage_match", "voyage_request", "reminder", "ride_wish", "city_moment", "weekly_rides", "voyage_seats",
-                "drivers_nearby", "first_ride", "ride_paid", "ride_cancelled", "ride_reminder", "ride_closed", "voyage_paid", "voyage_cancelled", "no_driver", "ride_message" }) {
+                "drivers_nearby", "first_ride", "ride_paid", "ride_cancelled", "ride_reminder", "ride_closed", "voyage_paid", "voyage_cancelled", "no_driver", "ride_message", "missed_call" }) {
             assertEquals("ouimoon_activite", PushSender.channelOf(kind), kind);
         }
         assertTrue(new String(FcmPushSender.message("jeton-du-telephone", "Titre", "Texte"), StandardCharsets.UTF_8).contains("\"channel_id\":\"ouimoon_activite\""));

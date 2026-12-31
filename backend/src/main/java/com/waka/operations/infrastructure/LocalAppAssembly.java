@@ -1136,7 +1136,7 @@ public class LocalAppAssembly {
             PersistentVoyageService voyages, PaymentService payments, com.waka.mobility.voyage.VoyageLiveService voyageLive,
             AdmissionReviewService reviews, com.waka.identity.admission.DriverPieces pieces, com.waka.identity.files.IdentityVideoService videos,
             PersistentIncidentService incidents, com.waka.mobility.voyage.VoyageMeetingService voyageMeetings,
-            EmailAccounts emailAccounts, com.waka.identity.files.RideChatService chat) {
+            EmailAccounts emailAccounts, com.waka.identity.files.RideChatService chat, com.waka.identity.files.RideCallService calls) {
         DriverAlerts alerts = new DriverAlerts(sessions, jdbc, tx, applications, notifications, key("driver-alerts:mac"),
                 alertThreads("waka-driver-alerts", 500), alertThreads("waka-ride-alerts", 100));
         rides.useAlerts(alerts);
@@ -1144,6 +1144,8 @@ public class LocalAppAssembly {
         // Founder, 30 December 2026: something was left in the car, the driver's phone rings; and what is written after the ride.
         chat.useAlerts(alerts);
         chat.useNames(rides.calledDuringTheRide());
+        calls.useAlerts(alerts);
+        calls.useNames(rides.calledDuringTheRide());
         // Founder, 22 December 2026: the passengers of a voyage told of a stopover and of a delay.
         voyageLive.useAlerts(alerts);
         voyageMeetings.useAlerts(alerts);
@@ -1377,17 +1379,41 @@ public class LocalAppAssembly {
      * encrypted with the ride-chat key; every hour, what is older than 90 days is erased.
      */
     @Bean com.waka.identity.files.RideChatService rideChat(PersistentSessionService sessions, JdbcTemplate jdbc) throws IOException {
-        var photos = new PrivateFileStore(Files.createDirectories(dir.resolve("fichiers-prives").resolve("messages-courses")),
+        return new com.waka.identity.files.RideChatService(sessions, jdbc, rideChatFiles(), profileCrypto("ride-chat"));
+    }
+    private PrivateFileStore rideChatFiles() throws IOException {
+        return new PrivateFileStore(Files.createDirectories(dir.resolve("fichiers-prives").resolve("messages-courses")),
                 key("ride-chat-files:enc"), key("ride-chat-files:mac"), "local-1", random);
-        return new com.waka.identity.files.RideChatService(sessions, jdbc, photos, profileCrypto("ride-chat"));
+    }
+    /**
+     * K112 (founder, 31 December 2026, « Oui, construis-le »): the voice calls of a ride, through the relay installed on this
+     * server. Without WAKA_CALL_RELAY_URLS, WAKA_CALL_RELAY_ADDRESS and WAKA_CALL_RELAY_SECRET, nobody can call and the apps
+     * show no button.
+     */
+    @Bean com.waka.identity.files.RideCallService rideCalls(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) throws IOException {
+        return new com.waka.identity.files.RideCallService(sessions, jdbc, rideChatFiles(), com.waka.identity.files.CallRelay.configured(
+                System.getenv("WAKA_CALL_RELAY_URLS"), System.getenv("WAKA_CALL_RELAY_ADDRESS"), System.getenv("WAKA_CALL_RELAY_SECRET")), clock);
+    }
+    /** Every three seconds, a call nobody holds any more is closed: the other phone stops ringing. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService rideCallRounds(com.waka.identity.files.RideCallService calls) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-ride-calls");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try { calls.settle(); } catch (RuntimeException failure) { /* the next round tries again */ }
+        }, 20, 3, TimeUnit.SECONDS);
+        return executor;
     }
     /** Founder, 15 December 2026: the open screens are told that something changed, instead of asking every few seconds. */
     @Bean com.waka.notifications.ScreenSignals screenSignals(PersistentRideService rides, PaymentService payments,
-            com.waka.identity.files.RideChatService chat) {
+            com.waka.identity.files.RideChatService chat, com.waka.identity.files.RideCallService calls) {
         var signals = new com.waka.notifications.ScreenSignals();
         rides.useSignals(signals);
         payments.useSignals(signals);
         chat.useSignals(signals);
+        calls.useSignals(signals);
         return signals;
     }
     /** The support team reads a ride's messages only through a report about it, each reading in the audit journal. */
@@ -1395,7 +1421,7 @@ public class LocalAppAssembly {
             com.waka.identity.files.RideChatService chat) {
         return new com.waka.identity.files.RideChatReview(admin, jdbc, chat);
     }
-    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService rideChatSweep(com.waka.identity.files.RideChatService chat, Clock clock) {
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService rideChatSweep(com.waka.identity.files.RideChatService chat, com.waka.identity.files.RideCallService calls, Clock clock) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "waka-ride-chat-sweep");
             thread.setDaemon(true);
@@ -1403,6 +1429,7 @@ public class LocalAppAssembly {
         });
         executor.scheduleWithFixedDelay(() -> {
             try { chat.sweep(clock.instant(), 500); } catch (RuntimeException failure) { /* the next hour tries again */ }
+            try { calls.sweep(clock.instant(), 500); } catch (RuntimeException failure) { /* the next hour tries again */ }
         }, 37, 60, TimeUnit.MINUTES);
         return executor;
     }

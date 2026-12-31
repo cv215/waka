@@ -10,11 +10,12 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const KIND = /^[a-z_]{3,24}$/;
 // Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course et ça doit être
 // arrêtable même téléphone verrouillé ». Only these kinds make a sound (same list as PushSender.RINGING); the others are silent.
-const RINGING = ['ride_proposal', 'nearby_client', 'driver_near', 'driver_arrived', 'driver_found', 'client_ring'];
+const RINGING = ['ride_proposal', 'nearby_client', 'driver_near', 'driver_arrived', 'driver_found', 'client_ring', 'ride_call'];
 // The phone plays its notification sound once: a ride rings again every four seconds, about twenty seconds in all, until
 // « Arrêter la sonnerie », a swipe or a touch. Not for a driver who is offline, nor where a notification cannot carry a button.
-const REPEATED = ['ride_proposal', 'driver_near', 'driver_arrived', 'driver_found', 'client_ring'];
-const RINGS = 6, RING_EVERY = 4000, STOP = 'stop';
+// A voice call (founder, 31 December 2026) rings as long as the caller waits, forty-five seconds at most.
+const REPEATED = ['ride_proposal', 'driver_near', 'driver_arrived', 'driver_found', 'client_ring', 'ride_call'];
+const RINGS = 6, CALL_RINGS = 11, RING_EVERY = 4000, STOP = 'stop';
 const VIBRATION = [300, 150, 300, 150, 300];
 const stopped = new Set();
 
@@ -33,7 +34,7 @@ async function onScreen() {
 async function keepRinging(title, options) {
   const ring = options.data.ring;
   try {
-    for (let i = 1; i < RINGS; i++) {
+    for (let i = 1; i < (options.data.kind === 'ride_call' ? CALL_RINGS : RINGS); i++) {
       await pause(RING_EVERY);
       const there = await self.registration.getNotifications({ tag: options.tag });
       if (stopped.has(ring) || !there.some((n) => n.data && n.data.ring === ring) || await onScreen()) return;
@@ -54,7 +55,8 @@ self.addEventListener('push', (event) => {
     body,
     icon: '/icons/Icon-192.png',
     badge: '/icons/Icon-192.png',
-    tag: kind || 'ouimoon',
+    // « Appel manqué » takes the place of the call that was ringing.
+    tag: kind === 'missed_call' ? 'ride_call' : kind || 'ouimoon',
     data: { id, kind },
   };
   if (!RINGING.includes(kind)) {
