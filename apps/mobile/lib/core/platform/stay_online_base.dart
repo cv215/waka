@@ -9,7 +9,10 @@ abstract class StayOnline {
   /// The driver goes offline or leaves the screen: the position is no longer read.
   Future<void> stop();
   /// A ride waits for his answer: the phone rings, also locked. [left]: how long he can still answer.
-  void newRide(String title, String text, Duration left);
+  /// [call]: a voice call, beside the ride and never in its place.
+  void newRide(String title, String text, Duration left, {bool call = false});
   /// No ride waits for an answer any more: the phone stops ringing.
   void rideGone();
+  /// The voice call rings no more.
+  void callGone();
 }

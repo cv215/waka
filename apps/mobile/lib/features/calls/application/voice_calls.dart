@@ -57,7 +57,9 @@ class VoiceCalls extends ChangeNotifier {
   /// « Appeler » was touched: the microphone opens, then the other phone rings.
   bool get starting => _starting && _call == null;
   /// This phone rings, and nobody has answered it yet.
-  bool get ringsHere => _call != null && !_call!.mine && _line == null;
+  bool get ringsHere => _call != null && !_call!.mine && _line == null && _call!.state == 'ringing';
+  /// « Répondre » was touched, or the two phones look for each other.
+  bool get connecting => _call != null && _line != null && !talking && (!_call!.mine || _call!.state != 'ringing');
   /// The two hear each other.
   bool get talking => _talk.isRunning;
   Duration get talked => _talk.elapsed;
@@ -76,7 +78,8 @@ class VoiceCalls extends ChangeNotifier {
     if (setEquals(_rides[who] ?? const {}, ids)) return;
     if (ids.isEmpty) { _rides.remove(who); } else { _rides[who] = ids; }
     _follow();
-    notifyListeners();
+    // A page that closes says so while the screen is being taken down: the others are told right after.
+    if (ids.isEmpty) { scheduleMicrotask(() { if (hasListeners) notifyListeners(); }); } else { notifyListeners(); }
   }
 
   CallGateway? get _gateway => _login.gateway is CallGateway ? _login.gateway as CallGateway : null;
@@ -114,7 +117,11 @@ class VoiceCalls extends ChangeNotifier {
       return Reading.answered;
     } on PhotoProblem catch (problem) {
       // Another phone of this person took it, or the server has started again: nothing is left of it here.
-      if (problem.failure == PhotoFailure.notFound && before != null && _newer(asked) && _call?.callId == before.callId) _drop();
+      if (problem.failure == PhotoFailure.notFound && before != null && _newer(asked) && _call?.callId == before.callId) {
+        final spoke = _line != null;
+        _drop();
+        if (spoke) _say(_cut);
+      }
       return Reading.of(problem.failure);
     }
   }
@@ -127,6 +134,8 @@ class VoiceCalls extends ChangeNotifier {
   void _show(VoiceCallView now) {
     _call = now;
     if (now.over) return _ended(now);
+    // Answered in another tab of this browser: nothing is left to do here.
+    if (!now.mine && _line == null && now.state != 'ringing') return _drop();
     if (_line != null && now.mine && now.state != 'ringing') _line!.waiting(false);
     if (_line != null && now.mine && now.description != null && !_accepted) {
       _accepted = true;
@@ -153,8 +162,21 @@ class VoiceCalls extends ChangeNotifier {
     _keyRide = rideId;
     try {
       await line.open();
+      // « Raccrocher » while the phone asked about the microphone: nobody is called.
+      if (_line != line) return;
+      if (_muted) line.mute(true);
       final (session, client) = _context();
-      final placed = await _again(() => gateway.placeCall(session, client, rideId, _key ??= randomLoginId()));
+      final kept = _key != null;
+      Future<VoiceCallView> ask() => _again(() => gateway.placeCall(session, client, rideId, _key ??= randomLoginId()));
+      VoiceCallView placed;
+      try {
+        placed = await ask();
+      } on PhotoProblem catch (problem) {
+        // The key of a call whose answer was lost, over since: this is a new call.
+        if (!kept || problem.code != 'CALL_CLOSED' || _line != line) rethrow;
+        _key = null;
+        placed = await ask();
+      }
       _key = null;
       // « Raccrocher » came first: the other phone must not go on ringing.
       if (_line != line) return unawaited(_end(placed.callId));
@@ -184,6 +206,7 @@ class VoiceCalls extends ChangeNotifier {
     try {
       await line.open();
       if (_line != line) return;
+      if (_muted) line.mute(true);
       final (session, client) = _context();
       var now = await _again(() => gateway.answerCall(session, client, rings.callId));
       final relay = now.relay;
@@ -281,8 +304,9 @@ class VoiceCalls extends ChangeNotifier {
     final call = _call;
     if (call != null) unawaited(_end(call.callId));
     _drop();
-    _say(CallNotice(tr('La connexion a coupé. Tu peux rappeler.'), refused: true));
+    _say(_cut);
   }
+  static CallNotice get _cut => CallNotice(tr('La connexion a coupé. Tu peux rappeler.'), refused: true);
 
   void _failed(VoiceLineProblem problem) {
     final call = _call;
@@ -297,12 +321,17 @@ class VoiceCalls extends ChangeNotifier {
   }
 
   void _refused(PhotoProblem problem) {
+    final call = _call, gone = problem.failure == PhotoFailure.notFound || problem.code == 'CALL_CLOSED';
+    // The network fell between the ring and the voice: the other phone is told rather than left waiting.
+    if (call != null && !gone) unawaited(_end(call.callId));
     _drop();
+    if (call != null && !gone) return _say(_cut);
     _say(CallNotice(switch (problem.code) {
       'CALL_BUSY' => tr('Déjà en ligne. Réessaie dans un instant.'),
       'CALL_TOO_SOON' => tr('Attends une minute avant de rappeler, ou écris un message.'),
       'CALLS_USED_UP' => tr('Tu as appelé 6 fois pour cette course. Écris plutôt un message.'),
       'CALL_CLOSED' => tr('Cet appel n’est plus possible.'),
+      _ when gone && call != null => tr('Cet appel n’est plus possible.'),
       _ => problem.failure == PhotoFailure.uncertain ? tr('Pas de réseau : l’appel n’est pas parti.') : tr('L’appel n’est pas parti. Réessaie.'),
     }, refused: true));
   }
@@ -316,7 +345,7 @@ class VoiceCalls extends ChangeNotifier {
       'missed' when over.mine => CallNotice(tr('{who} n’a pas répondu. Écris un message.', {'who': who}), refused: true),
       'cancelled' || 'missed' when !over.mine => CallNotice(tr('Appel manqué : {who}', {'who': who}), missed: true),
       'time_over' => CallNotice(tr('Les 5 minutes sont passées : l’appel est terminé.')),
-      'lost' when here => CallNotice(tr('La connexion a coupé. Tu peux rappeler.'), refused: true),
+      'lost' when here => _cut,
       'hung_up' when here => CallNotice(spoke ? _length(talked) : tr('Appel terminé.')),
       _ => null,
     });

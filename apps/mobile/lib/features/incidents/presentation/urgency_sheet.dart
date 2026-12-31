@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/language_choice.dart';
+import '../../calls/application/voice_calls.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../application/team_alert.dart';
 
@@ -113,8 +114,15 @@ class _UrgencySheetState extends State<_UrgencySheet> {
     });
   }
 
+  /// The other person of the ride must not hear what follows, and the emergency call needs the microphone.
+  void _endVoiceCall() {
+    final trip = widget.trip, calls = trip == null ? null : VoiceCalls.of(trip.login);
+    if (calls?.busy ?? false) calls!.hangUp();
+  }
+
   /// The call first, always: the team is told beside it, whatever the network does.
   Future<void> _call(String number) async {
+    _endVoiceCall();
     final opening = widget.dial(number);
     _team?.tell(called: number);
     final opened = await opening;
@@ -136,7 +144,10 @@ class _UrgencySheetState extends State<_UrgencySheet> {
       OutlinedButton.icon(
         key: const Key('prevenir-equipe'),
         style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        onPressed: () => team.tell(ask: true),
+        onPressed: () {
+          _endVoiceCall();
+          team.tell(ask: true);
+        },
         icon: const Icon(Icons.support_agent),
         label: Text(problem == null ? tr('Prévenir l’équipe Ouimoon') : tr('Réessayer de prévenir l’équipe'), textAlign: TextAlign.center),
       ),

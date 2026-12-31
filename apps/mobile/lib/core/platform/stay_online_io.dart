@@ -73,11 +73,14 @@ class PhoneStayOnline implements StayOnline {
   }
 
   @override
-  void newRide(String title, String text, Duration left) => _send('newRide', {'title': title, 'text': text,
-    'stop': tr('Arrêter la sonnerie'), 'ms': left.inMilliseconds});
+  void newRide(String title, String text, Duration left, {bool call = false}) => _send('newRide', {'title': title, 'text': text,
+    'stop': tr('Arrêter la sonnerie'), 'ms': left.inMilliseconds, 'call': call});
 
   @override
   void rideGone() => _send('rideGone');
+
+  @override
+  void callGone() => _send('callGone');
 
   static void _send(String method, [Object? arguments]) {
     if (defaultTargetPlatform != TargetPlatform.android) return;

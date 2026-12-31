@@ -10,6 +10,18 @@
 	}
 }
 
+# Les adresses de l'application (client, chauffeur) : les memes en-tetes, avec le micro pour l'appel vocal (K112).
+(securite_appel) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), geolocation=(self), microphone=(self)"
+		-Server
+	}
+}
+
 # Les reponses d'erreur du frontal (404, 502...) portent les memes en-tetes, sans page par defaut.
 (erreurs) {
 	handle_errors {
@@ -41,7 +53,7 @@
 
 # Application (version web pour iPhone et navigateurs) et serveur Ouimoon sous /api.
 __DOMAIN__ {
-	import securite
+	import securite_appel
 	import erreurs
 	# CSP en observation : elle signale sans bloquer. Le script integre de index.html est autorise par son empreinte.
 	# accounts.google.com/gsi : le bouton officiel "Continuer avec Google" (adresses donnees par Google).
@@ -60,7 +72,7 @@ __DOMAIN__ {
 # Partie chauffeur (decision du fondateur du 7 decembre 2026) : la meme application web, qui choisit le cote
 # chauffeur selon l'adresse ; meme API sur la meme origine. Ce que peut faire un chauffeur reste decide par le serveur.
 chauffeur.__DOMAIN__ {
-	import securite
+	import securite_appel
 	import erreurs
 	# CSP en observation : elle signale sans bloquer. Le script integre de index.html est autorise par son empreinte.
 	# accounts.google.com/gsi : le bouton officiel "Continuer avec Google" (adresses donnees par Google).

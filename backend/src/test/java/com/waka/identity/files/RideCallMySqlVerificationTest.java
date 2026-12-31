@@ -100,6 +100,7 @@ class RideCallMySqlVerificationTest {
         var made = new RideCallService(sessions, jdbc, new PrivateFileStore(storage, keys[9], keys[10], "cle-1", new SecureRandom()), relay, clock);
         made.useAlerts(new RideCallService.CallAlerts() {
             @Override public void calls(UUID to, boolean toDriver) { told.add("call:" + to + ":" + (toDriver ? "driver" : "client")); }
+            @Override public void again(UUID to, boolean toDriver, Duration left) { told.add("again:" + left.toSeconds()); }
             @Override public void missed(UUID to, boolean toDriver) { told.add("missed:" + to); }
         });
         made.useNames(new RideChatService.Names() {
@@ -177,11 +178,100 @@ class RideCallMySqlVerificationTest {
         UUID cancelled = ride("finished");
         jdbc.update("UPDATE ride_reservation SET state='cancelled_by_client' WHERE gate_hash=? AND id=?", gate, cancelled.toString());
         refused(CallException.Code.CALL_CLOSED, () -> place(aminata, cancelled));
-        for (String state : List.of("boarded", "finished")) {
-            UUID dangerous = ride(state);
-            report(aminata, dangerous, "safety", 0);
-            for (Login one : List.of(aminata, paul)) refused(CallException.Code.CALL_CLOSED, () -> place(one, dangerous));
-        }
+        UUID dangerous = ride("finished");
+        report(aminata, dangerous, "safety", 0);
+        for (Login one : List.of(aminata, paul)) refused(CallException.Code.CALL_CLOSED, () -> place(one, dangerous));
+    }
+
+    /** During the ride, the one who was reported is in the same car: nothing may tell him so. It rings for him, and nobody answers. */
+    @Test void afterADangerTheOtherIsNeverReachedNorToldWhy() {
+        UUID ride = ride("boarded");
+        report(aminata, ride, "safety", 1);
+        refused(CallException.Code.CALL_CLOSED, () -> place(aminata, ride));
+        var call = place(paul, ride);
+        assertEquals("ringing", call.state());
+        assertEquals("Aminata", call.otherFirstName());
+        assertNotNull(call.relay());
+        assertEquals("ringing", calls.describe(paul.token, paul.client, call.callId(), voice("offre")).state());
+        assertNull(calls.now(aminata.token, aminata.client).call(), "her phone never rings");
+        for (Runnable one : List.<Runnable>of(() -> look(aminata, call), () -> calls.answer(aminata.token, aminata.client, call.callId()),
+                () -> calls.end(aminata.token, aminata.client, call.callId()))) refused(CallException.Code.NOT_FOUND, one::run);
+        UUID other = ride("confirmed");
+        jdbc.update("UPDATE ride_reservation SET driver_account_id=? WHERE gate_hash=? AND id=?", brice.account.toString(), gate, other.toString());
+        calls.end(aminata.token, aminata.client, place(aminata, other).callId());
+        for (int i = 0; i < 4; i++) { clock.advance(Duration.ofSeconds(11)); calls.watch(); assertEquals("ringing", look(paul, call).state()); }
+        clock.advance(Duration.ofSeconds(1));
+        assertEquals("missed", look(paul, call).reason(), "as any call that nobody answers");
+        refused(CallException.Code.NOT_FOUND, () -> look(aminata, call));
+        refused(CallException.Code.CALL_TOO_SOON, () -> place(paul, ride));
+        assertEquals(List.of("call:" + brice.account + ":driver", "missed:" + brice.account), told, "no notification for her");
+        assertEquals("missed", calls.past(paul.token, paul.client, ride).getFirst().outcome());
+    }
+
+    /** « Urgence » or a danger reported, or the ride cancelled: the voice stops for both, ringing, connecting or talking. */
+    @Test void aDangerOrACancelledRideEndsTheCallUnderWay() {
+        UUID rings = ride("confirmed");
+        var ringing = place(paul, rings);
+        report(aminata, rings, "safety", 0);
+        refused(CallException.Code.CALL_CLOSED, () -> calls.answer(aminata.token, aminata.client, ringing.callId()));
+        assertEquals("missed", look(paul, ringing).reason());
+
+        UUID joins = ride("driver_arrived");
+        var joining = place(aminata, joins);
+        calls.describe(aminata.token, aminata.client, joining.callId(), voice("offre"));
+        calls.answer(paul.token, paul.client, joining.callId());
+        report(paul, joins, "safety", 1);
+        refused(CallException.Code.CALL_CLOSED, () -> calls.describe(paul.token, paul.client, joining.callId(), voice("reponse")));
+        assertEquals("hung_up", look(aminata, joining).reason());
+
+        UUID talks = ride("boarded");
+        var talking = talk(talks);
+        calls.watch();
+        assertEquals("talking", look(aminata, talking).state());
+        report(aminata, talks, "behaviour", 0);
+        calls.watch();
+        assertEquals("talking", look(aminata, talking).state(), "an ordinary report changes nothing");
+        report(aminata, talks, "safety", 1);
+        calls.watch();
+        for (Login one : List.of(aminata, paul)) assertEquals("hung_up", look(one, talking).reason(), "the same words as any call that ends");
+
+        UUID dropped = ride("confirmed");
+        var cut = talk(dropped);
+        jdbc.update("UPDATE ride_reservation SET state='cancelled_by_client' WHERE gate_hash=? AND id=?", gate, dropped.toString());
+        calls.watch();
+        assertEquals("hung_up", look(paul, cut).reason());
+        assertNull(calls.now(paul.token, paul.client).call());
+
+        // Begun in time, a call goes on to its end, the half hour over or the ride just finished.
+        UUID late = ride("finished");
+        var last = talk(late);
+        jdbc.update("UPDATE ride_reservation SET ended_at=ended_at - INTERVAL 1 HOUR WHERE gate_hash=? AND id=?", gate, late.toString());
+        calls.watch();
+        assertEquals("talking", look(aminata, last).state());
+    }
+
+    @Test void nobodyConnectsWithoutAnswering() {
+        var call = place(aminata, ride("confirmed"));
+        calls.describe(aminata.token, aminata.client, call.callId(), voice("offre"));
+        refused(CallException.Code.CALL_CLOSED, () -> calls.describe(paul.token, paul.client, call.callId(), voice("reponse")));
+        assertEquals("ringing", look(aminata, call).state());
+    }
+
+    /** Android plays a notification's sound once: it is sent again while the call rings, never after. */
+    @Test void aClosedPhoneIsRungAgainWhileTheCallRings() {
+        var call = place(aminata, ride("confirmed"));
+        for (int i = 0; i < 16; i++) { clock.advance(Duration.ofSeconds(3)); calls.settle(); if (i < 14) look(aminata, call); }
+        assertEquals(List.of("call:" + paul.account + ":driver", "again:33", "again:21", "again:9", "missed:" + paul.account), told);
+    }
+
+    @Test void aRestartClosesTheCallsThisServerHeld() {
+        UUID ride = ride("confirmed");
+        place(aminata, ride);
+        assertEquals(List.of(), calls.past(paul.token, paul.client, ride));
+        var again = service(CallRelayTest.relay());
+        again.restarted();
+        assertEquals("lost 0", again.past(paul.token, paul.client, ride).stream().map(c -> c.outcome() + " " + c.seconds()).findFirst().orElse(""));
+        assertEquals("ringing", again.place(aminata.token, aminata.client, ride, UUID.randomUUID()).state());
     }
 
     /** Nobody is made to ring without end. */

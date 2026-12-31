@@ -149,6 +149,13 @@ void main() {
     expect(await gateway.driverProposals(session, 'c'), isEmpty);
   });
 
+  test('aucun appel vocal : personne n’est au bout, donc aucun bouton', () async {
+    final examiner = ExaminerClient(LocalApiConfiguration.parse(environment: '', baseUrl: '', releaseMode: false));
+    final now = await examiner.callNow(session, 'telephone');
+    expect(now.ready, isFalse);
+    expect(now.call, isNull);
+  });
+
   test('l’argent, les messages, l’urgence et les voyages restent dans le téléphone', () async {
     // No address is configured: anything sent to a server would fail here.
     final gateway = demo();
@@ -265,9 +272,11 @@ class _NoStay implements StayOnline {
   @override
   bool get reachableHidden => true;
   @override
-  void newRide(String title, String text, Duration left) {}
+  void newRide(String title, String text, Duration left, {bool call = false}) {}
   @override
   void rideGone() {}
+  @override
+  void callGone() {}
   @override
   Future<void> start() async {}
   @override

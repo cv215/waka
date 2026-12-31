@@ -94,8 +94,8 @@ public final class FcmPushSender implements PushSender {
     @Override
     public Result alert(String deviceToken, Alert alert) {
         if (deviceToken == null || alert == null) return Result.FAILED;
-        return post(alert.kind(), () -> message(deviceToken, alert.title(), alert.body(), alert.kind(), "HIGH", alert.ttlSeconds(),
-                Map.of(), PushSender.channelOf(alert.kind())));
+        String kind = CALL_AGAIN.equals(alert.kind()) ? "ride_call" : alert.kind();
+        return post(kind, () -> message(deviceToken, alert.title(), alert.body(), kind, "HIGH", alert.ttlSeconds(), Map.of(), PushSender.channelOf(kind)));
     }
 
     /** Founder, 13 December 2026: an activity notification, normal priority, in its own Android channel. */

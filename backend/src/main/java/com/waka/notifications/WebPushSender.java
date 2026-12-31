@@ -126,6 +126,7 @@ public final class WebPushSender implements PushSender {
     @Override
     public Result alert(String deviceToken, Alert alert) {
         if (alert == null) return Result.FAILED;
+        if (CALL_AGAIN.equals(alert.kind())) return Result.SENT;
         return deliver(deviceToken, new Message(alert.title(), alert.body(), alert.kind(), Map.of(), null, alert.ttlSeconds(), true));
     }
 

@@ -27,6 +27,9 @@ public interface PushSender {
     /** The Android channels, made by the app (MainActivity): the rides ring, the rest is silent. */
     String RIDE_CHANNEL = "ouimoon_course", SILENT_CHANNEL = "ouimoon_activite";
 
+    /** {@code ride_call} once more, for Android only: a browser that rings by itself would start again from the beginning. */
+    String CALL_AGAIN = "ride_call_again";
+
     static String channelOf(String kind) { return RINGING.contains(kind) ? RIDE_CHANNEL : SILENT_CHANNEL; }
 
     Result send(String deviceToken, String title, String body);

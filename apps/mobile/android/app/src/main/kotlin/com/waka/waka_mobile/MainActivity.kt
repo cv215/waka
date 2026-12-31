@@ -43,8 +43,8 @@ class MainActivity : FlutterActivity() {
     private var ringing: Ringtone? = null
     private var asked = false
     private var stopLabel = ""
-    /** The ride now in the notification: title, text, end of the time to answer. */
-    private var ride: Triple<String, String, Long>? = null
+    /** What is now in each notification, the ride's and the voice call's: title, text, end of the time to answer. */
+    private val shown = mutableMapOf<Int, Triple<String, String, Long>>()
     /** Who asked whether the owner holds the phone, while Android's question is on the screen. */
     private var owner: MethodChannel.Result? = null
     private var voice: DriverVoice? = null
@@ -56,11 +56,13 @@ class MainActivity : FlutterActivity() {
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     /** Android 7 cannot end a notification by itself: without this it would ring until touched if the network fell. */
     private val ringEnds = Handler(Looper.getMainLooper())
+    private val ends = mutableMapOf<Int, Runnable>()
     private val stopRinging = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            notifications?.cancel(NEW_RIDE)
-            // The ride stays there, silent, for as long as he can answer.
-            ride?.let { (title, text, end) -> show(title, text, end, rings = false) }
+            val id = if (intent.getBooleanExtra(CALL, false)) VOICE_CALL else NEW_RIDE
+            notifications?.cancel(id)
+            // It stays there, silent, for as long as he can answer.
+            shown[id]?.let { (title, text, end) -> show(id, title, text, end, rings = false) }
         }
     }
 
@@ -100,6 +102,7 @@ class MainActivity : FlutterActivity() {
         unregisterReceiver(stopRinging)
         ringEnds.removeCallbacksAndMessages(null)
         notifications?.cancel(NEW_RIDE)
+        notifications?.cancel(VOICE_CALL)
         voice?.close()
         callTone(false)
         callScreen(on = false, atEar = false)
@@ -110,6 +113,7 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         inFront = true
         notifications?.cancel(NEW_RIDE)
+        notifications?.cancel(VOICE_CALL)
     }
 
     override fun onPause() {
@@ -130,8 +134,16 @@ class MainActivity : FlutterActivity() {
                 "newRide" -> {
                     // The words come from the app: its language may not be the phone's.
                     stopLabel = call.argument<String>("stop").orEmpty()
-                    newRide(call.argument<String>("title").orEmpty(), call.argument<String>("text").orEmpty(),
-                        (call.argument<Number>("ms")?.toLong() ?: 30_000L).coerceIn(10_000L, 30_000L))
+                    val voiceCall = call.argument<Boolean>("call") == true
+                    newRide(if (voiceCall) VOICE_CALL else NEW_RIDE, call.argument<String>("title").orEmpty(), call.argument<String>("text").orEmpty(),
+                        (call.argument<Number>("ms")?.toLong() ?: 30_000L).coerceIn(10_000L, if (voiceCall) 45_000L else 30_000L))
+                    result.success(null)
+                }
+                "callGone" -> {
+                    notifications?.cancel(VOICE_CALL)
+                    // The one the server sent (FcmPushSender.java): answered or refused here, it says nothing true any more.
+                    notifications?.cancel("ride_call", 0)
+                    ringing?.stop()
                     result.success(null)
                 }
                 "rideGone" -> {
@@ -221,7 +233,7 @@ class MainActivity : FlutterActivity() {
         return true
     }
 
-    private fun newRide(title: String, text: String, left: Long) {
+    private fun newRide(id: Int, title: String, text: String, left: Long) {
         if (inFront) {
             ringing?.stop()
             ringing = RingtoneManager.getRingtone(this, ringSound)?.apply { audioAttributes = ringUse; play() }
@@ -229,17 +241,17 @@ class MainActivity : FlutterActivity() {
             return
         }
         val end = System.currentTimeMillis() + left
-        ride = Triple(title, text, end)
+        shown[id] = Triple(title, text, end)
         // Rings again until he looks, as a call does; the notification leaves by itself when the time to answer is over.
-        show(title, text, end, rings = true)
+        show(id, title, text, end, rings = true)
     }
 
     /** Phone locked or another app in front: the ride rings until he looks, and nothing is said over it. */
     private fun ringsBehind() = !inFront && notifications?.activeNotifications.orEmpty().any {
-        it.id == NEW_RIDE && it.notification.flags and Notification.FLAG_INSISTENT != 0
+        (it.id == NEW_RIDE || it.id == VOICE_CALL) && it.notification.flags and Notification.FLAG_INSISTENT != 0
     }
 
-    private fun show(title: String, text: String, end: Long, rings: Boolean) {
+    private fun show(id: Int, title: String, text: String, end: Long, rings: Boolean) {
         val left = end - System.currentTimeMillis()
         if (left <= 0) return
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -260,17 +272,17 @@ class MainActivity : FlutterActivity() {
             .setStyle(Notification.BigTextStyle().bigText(text)).setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(open).setAutoCancel(true)
         if (rings) {
-            val stop = PendingIntent.getBroadcast(this, NEW_RIDE, Intent(STOP).setPackage(packageName),
+            val stop = PendingIntent.getBroadcast(this, id, Intent(STOP).setPackage(packageName).putExtra(CALL, id == VOICE_CALL),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             builder.addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ouimoon_notification),
                 stopLabel, stop).build())
         }
-        val shown = builder.build()
-        if (rings) shown.flags = shown.flags or Notification.FLAG_INSISTENT
-        notifications?.notify(NEW_RIDE, shown)
+        val made = builder.build()
+        if (rings) made.flags = made.flags or Notification.FLAG_INSISTENT
+        notifications?.notify(id, made)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            ringEnds.removeCallbacksAndMessages(null)
-            ringEnds.postDelayed({ notifications?.cancel(NEW_RIDE) }, left)
+            ends[id]?.let(ringEnds::removeCallbacks)
+            ends[id] = Runnable { notifications?.cancel(id) }.also { ringEnds.postDelayed(it, left) }
         }
     }
 
@@ -311,6 +323,8 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val NEW_RIDE = 7115
         const val OWNER = 7116
+        const val VOICE_CALL = 7117
+        const val CALL = "appel"
         const val RIDES = "ouimoon_course"
         const val STOP = "com.ouimoon.ARRETER_SONNERIE"
         val PATTERN = longArrayOf(0, 300, 150, 300, 150, 300)

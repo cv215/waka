@@ -73,7 +73,7 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     static final int CANDIDATES = 60;
     /** Alerts worth a few seconds only: on their own threads, never behind the calls to the drivers around. */
     private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived", "driver_found", "ride_paid", "ride_cancelled",
-            "client_ring", "ride_call", "missed_call");
+            "client_ring", "ride_call", PushSender.CALL_AGAIN, "missed_call");
     /** A cell is 0.01 degree: about 1.1 km in Cameroon. */
     static final int CELLS_PER_DEGREE = 100;
 
@@ -250,6 +250,11 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     static PushSender.Alert callAlert(boolean toDriver) {
         return new PushSender.Alert(toDriver ? "Ton client t’appelle" : "Ton chauffeur t’appelle", "Touche pour répondre dans Ouimoon.", "ride_call",
                 (int) com.waka.identity.files.RideCallService.RINGS_FOR.toSeconds());
+    }
+    /** Android plays a notification's sound once: sent again while it still rings. The website's worker rings by itself. */
+    @Override public void again(UUID to, boolean toDriver, java.time.Duration left) {
+        var first = callAlert(toDriver);
+        send(to, new PushSender.Alert(first.title(), first.body(), PushSender.CALL_AGAIN, (int) Math.max(10, left.toSeconds())));
     }
     @Override public void missed(UUID to, boolean toDriver) {
         send(to, missedCallAlert(toDriver));

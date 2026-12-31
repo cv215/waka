@@ -1941,6 +1941,7 @@ class _CityRidePageState extends State<CityRidePage> {
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final ended = ride.state == 'finished', asked = ended && _arrival == 'asked';
     final kept = ride.toPayXaf > 0 && (asked || ended && const {'disputed', 'leaving'}.contains(_arrival) || const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state));
+    final reach = _chat != null && card != null && const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state);
     return [
       if (ride.state == 'boarded' && leg != null)
         Row(children: [
@@ -2029,6 +2030,8 @@ class _CityRidePageState extends State<CityRidePage> {
           ])),
         ]),
       ],
+      // Paid: reaching the driver comes right under the car (founder, 31 December 2026: « pour lui donner sa position exacte »).
+      if (reach) _chatButton(ride),
       const SizedBox(height: 8),
       if (!kept || ride.discountXaf > 0) Wrap(spacing: 14, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         Text(ride.discountXaf > 0
@@ -2058,8 +2061,7 @@ class _CityRidePageState extends State<CityRidePage> {
       if (_meeting != null)
         ...meetingPointSection(context, ride, busy: _busy, onPropose: () => _proposeMeeting(ride),
             onAnswer: (accept) => _answerMeeting(ride, accept), onView: () => _viewMeeting(ride)),
-      if (_chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
-      // Paid: reaching the driver comes first, the reminder after it.
+      if (!reach && _chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
       if ({'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state)) _noCash(theme),
       const SizedBox(height: 12),
       if (ride.active && ride.state != 'boarded')

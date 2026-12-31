@@ -74,7 +74,7 @@ class _CallHostState extends State<CallHost> with WidgetsBindingObserver {
     final before = _rang;
     _rang = rings?.callId;
     _ring?.cancel();
-    if (before != null) widget.stay.rideGone();
+    if (before != null) widget.stay.callGone();
     if (rings == null) return;
     _sound(rings.otherRole);
     _ring = Timer.periodic(const Duration(seconds: 4), (_) {
@@ -90,7 +90,7 @@ class _CallHostState extends State<CallHost> with WidgetsBindingObserver {
     }
     // No first name outside the app: its owner typed it.
     widget.stay.newRide(from == 'client' ? tr('Ton client t’appelle') : tr('Ton chauffeur t’appelle'), tr('Touche pour répondre dans Ouimoon.'),
-        const Duration(seconds: 30));
+        const Duration(seconds: 45), call: true);
   }
 
   @override
@@ -148,7 +148,7 @@ class _CallCardState extends State<CallCard> {
         : calls.starting ? tr('Ouverture du micro…')
         : calls.talking ? left < const Duration(minutes: 1) ? tr('{time} · fin dans {left} s', {'time': callTime(calls.talked), 'left': left.inSeconds.clamp(0, 60)})
             : callTime(calls.talked)
-        : call!.state == 'ringing' ? tr('Ça sonne…') : tr('Connexion…');
+        : calls.connecting ? tr('Connexion…') : tr('Ça sonne…');
     final who = Row(children: [
       _sign(scheme, rings ? Icons.ring_volume : Icons.call, green),
       const SizedBox(width: 12),

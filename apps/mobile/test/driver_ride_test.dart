@@ -266,9 +266,11 @@ class _FakeStay implements StayOnline {
   @override
   Future<void> stop() async => stayed.add('stop');
   @override
-  void newRide(String title, String text, Duration left) => stayed.add('$title · $text');
+  void newRide(String title, String text, Duration left, {bool call = false}) => stayed.add('$title · $text');
   @override
   void rideGone() => stayed.add('gone');
+  @override
+  void callGone() {}
 }
 
 /// The tabs under the page, as in the app.

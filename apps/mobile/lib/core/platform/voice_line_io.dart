@@ -45,6 +45,8 @@ class PhoneVoiceLine extends VoiceLine {
         'iceServers': [{'urls': relay.urls, 'username': relay.username, 'credential': relay.credential}],
         'iceTransportPolicy': 'relay', 'bundlePolicy': 'max-bundle', 'rtcpMuxPolicy': 'require', 'sdpSemantics': 'unified-plan',
       });
+      // Hung up meanwhile: close() saw no line yet.
+      if (_closed) { await peer.close(); await peer.dispose(); _peer = null; throw StateError('closed'); }
       for (final track in microphone.getAudioTracks()) {
         await peer.addTrack(track, microphone);
       }

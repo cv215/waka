@@ -78,9 +78,11 @@ class _Stay implements StayOnline {
   @override
   Future<void> stop() async {}
   @override
-  void newRide(String title, String text, Duration left) => rings.add(title);
+  void newRide(String title, String text, Duration left, {bool call = false}) => rings.add(title);
   @override
   void rideGone() {}
+  @override
+  void callGone() {}
 }
 
 Widget _map(BuildContext context, RidePoint? origin, RidePoint? destination, void Function(RidePoint) onTap,

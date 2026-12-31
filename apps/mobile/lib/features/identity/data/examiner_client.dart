@@ -42,6 +42,10 @@ class ExaminerClient extends LoginClient {
   DateTime get _now => _clock().toUtc();
   final _random = math.Random();
 
+  /// No voice call for Google's examiner: nobody is at the other end, and the server would refuse it.
+  @override
+  Future<CallNowView> callNow(LoginSession session, String client) async => const CallNowView(false, null);
+
   // The driver.
 
   @override

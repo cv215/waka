@@ -351,7 +351,7 @@ class _RideChatPageState extends State<RideChatPage> {
     final text = talked ? tr('Appel · {time}', {'time': callTime(Duration(seconds: c.seconds))})
         : missed ? tr('Appel manqué')
         : c.outcome == 'declined' ? tr('Appel refusé')
-        : c.outcome == 'lost' ? tr('Appel coupé') : tr('Appel sans réponse');
+        : const {'lost', 'hung_up', 'time_over'}.contains(c.outcome) ? tr('Appel coupé') : tr('Appel sans réponse');
     final colour = missed ? scheme.error : scheme.onSurfaceVariant;
     return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
       Icon(missed ? Icons.phone_missed : talked ? mine ? Icons.call_made : Icons.call_received : Icons.phone_disabled, size: 18, color: colour),

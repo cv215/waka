@@ -136,6 +136,11 @@ class DriverAlertsTest {
                     java.util.Map.of(), PushSender.channelOf(alert.kind())), StandardCharsets.UTF_8).contains("\"tag\":\"ride_call\""), alert.kind());
         }
         assertFalse(new String(FcmPushSender.message("jeton-du-telephone", "Titre", "Texte"), StandardCharsets.UTF_8).contains("\"tag\""));
+        // Rung again, on Android only: the website's worker rings by itself, and would start again from the beginning.
+        assertFalse(PushSender.RINGING.contains(PushSender.CALL_AGAIN));
+        assertEquals(PushSender.Result.SENT, new PushRouter(null, new WebPushSender(WebPushSender.generate(new java.security.SecureRandom()),
+                "https://ouimoon.com", java.time.Clock.systemUTC(), new java.security.SecureRandom())).alert(WebPushSender.PREFIX + "illisible",
+                new PushSender.Alert(call.title(), call.body(), PushSender.CALL_AGAIN, 33)), "nothing goes out to a browser");
     }
 
     @Test void onlyTheRidesRingOnThePhoneAndTheWebsiteAgrees() throws Exception {

@@ -1401,9 +1401,10 @@ public class LocalAppAssembly {
             thread.setDaemon(true);
             return thread;
         });
+        try { calls.restarted(); } catch (RuntimeException failure) { /* the sweep closes them later */ }
         executor.scheduleWithFixedDelay(() -> {
-            try { calls.settle(); } catch (RuntimeException failure) { /* the next round tries again */ }
-        }, 20, 3, TimeUnit.SECONDS);
+            try { calls.settle(); calls.watch(); } catch (RuntimeException failure) { /* the next round tries again */ }
+        }, 3, 3, TimeUnit.SECONDS);
         return executor;
     }
     /** Founder, 15 December 2026: the open screens are told that something changed, instead of asking every few seconds. */

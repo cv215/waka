@@ -12,6 +12,8 @@ import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/incidents/application/team_alert.dart';
+import 'package:waka_mobile/features/incidents/presentation/urgency_sheet.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/ride_chat_page.dart';
 
@@ -31,7 +33,11 @@ class CallServer extends ChatFixture implements CallGateway {
   String? reason, description;
   PhotoProblem? refusal;
   Completer<void>? holding;
-  List<Map<String, Object?>> past = [];
+  /// The words of this phone never reach the server.
+  bool deaf = false;
+  /// Another key than the first is a new call.
+  bool forgivesNewKey = false;
+  List<Map<String, Object?>> keptCalls = [];
   String get rideId => rideJson()['reservationId']! as String;
 
   Map<String, Object?> json({bool relay = false}) => {
@@ -50,6 +56,8 @@ class CallServer extends ChatFixture implements CallGateway {
   Future<VoiceCallView> placeCall(LoginSession s, String c, String rideId, String key) async {
     asked.add('place:$rideId:$key');
     await holding?.future;
+    if (forgivesNewKey && !asked.contains('seen:$key')) refusal = asked.where((a) => a.startsWith('seen:')).isEmpty ? refusal : null;
+    asked.add('seen:$key');
     if (refusal case final problem?) throw problem;
     mine = true;
     callState = 'ringing';
@@ -72,6 +80,7 @@ class CallServer extends ChatFixture implements CallGateway {
   @override
   Future<VoiceCallView> describeCall(LoginSession s, String c, String callId, String words) async {
     asked.add('words:$words');
+    if (deaf) throw const PhotoProblem(PhotoFailure.uncertain);
     if (!mine) callState = 'talking';
     return VoiceCallView.parse(json());
   }
@@ -82,15 +91,18 @@ class CallServer extends ChatFixture implements CallGateway {
     return VoiceCallView.parse(json());
   }
   @override
-  Future<List<PastCallView>> pastCalls(LoginSession s, String c, String rideId) async => PastCallView.parseList(past);
+  Future<List<PastCallView>> pastCalls(LoginSession s, String c, String rideId) async => PastCallView.parseList(keptCalls);
 }
 
 class FakeLine extends VoiceLine {
   final did = <String>[];
   VoiceLineTrouble? trouble;
+  /// The phone's question about the microphone, not answered yet.
+  Completer<void>? question;
   @override
   Future<void> open() async {
     did.add('open');
+    await question?.future;
     if (trouble case final t?) throw VoiceLineProblem(t);
   }
   @override
@@ -120,9 +132,11 @@ class _Stay implements StayOnline {
   @override
   Future<void> stop() async {}
   @override
-  void newRide(String title, String text, Duration left) => rings.add(title);
+  void newRide(String title, String text, Duration left, {bool call = false}) => rings.add(title);
   @override
   void rideGone() => rings.add('silence');
+  @override
+  void callGone() => rings.add('silence');
 }
 
 Widget _map(BuildContext context, RidePoint? origin, RidePoint? destination, void Function(RidePoint) onTap,
@@ -325,6 +339,106 @@ void main() {
     await leave(tester);
   });
 
+  testWidgets('raccroché pendant la question du micro, personne n’est appelé', (tester) async {
+    await open(tester);
+    line.question = Completer();
+    await tester.tap(find.text('Appeler'));
+    await tester.pump();
+    expect(find.text('Ouverture du micro…'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('raccrocher')));
+    line.question!.complete();
+    await settle(tester);
+    expect(server.asked.where((a) => a.startsWith('place')), isEmpty);
+    expect(calls().busy, isFalse);
+    await leave(tester);
+  });
+
+  testWidgets('micro coupé avant de s’ouvrir : il s’ouvre coupé', (tester) async {
+    await open(tester, before: (s) => s..mine = false..callState = 'ringing');
+    line.question = Completer();
+    await tester.tap(find.byKey(const Key('repondre-appel')));
+    await tester.pump();
+    expect(find.text('Connexion…'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('micro')));
+    line.did.clear();
+    line.question!.complete();
+    await settle(tester);
+    expect(line.did.first, 'mute:true');
+    expect(find.byTooltip('Remettre mon micro'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('le réseau tombe après le départ de l’appel : l’autre téléphone est prévenu', (tester) async {
+    await open(tester, before: (s) => s.deaf = true);
+    await tester.tap(find.text('Appeler'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(server.asked.last, 'end');
+    expect(find.textContaining('La connexion a coupé'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('pris dans un autre onglet, il ne sonne plus ici ; le serveur reparti, la coupure se dit', (tester) async {
+    await open(tester, before: (s) => s..mine = false..callState = 'ringing');
+    server.callState = 'talking';
+    await tester.runAsync(calls().read);
+    await tester.pump();
+    expect(calls().busy, isFalse);
+    expect(stay.rings.last, 'silence');
+    expect(server.asked, isNot(contains('end')));
+    await leave(tester);
+
+    await open(tester);
+    await tester.tap(find.text('Appeler'));
+    await settle(tester);
+    server.refusal = const PhotoProblem(PhotoFailure.notFound);
+    await tester.runAsync(calls().read);
+    await tester.pump();
+    expect(find.textContaining('La connexion a coupé'), findsOneWidget);
+    expect(line.did.last, 'close');
+    await leave(tester);
+  });
+
+  testWidgets('la clé d’un appel perdu puis fini ne bloque pas le suivant', (tester) async {
+    await open(tester);
+    server.refusal = const PhotoProblem(PhotoFailure.uncertain);
+    await tester.tap(find.text('Appeler'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(calls().busy, isFalse);
+    server..refusal = const PhotoProblem(PhotoFailure.invalid, 'CALL_CLOSED')..forgivesNewKey = true;
+    await tester.tap(find.text('Appeler'));
+    await settle(tester);
+    expect(find.text('Ça sonne…'), findsOneWidget);
+    expect(server.asked.where((a) => a.startsWith('place')).toSet(), hasLength(2));
+    await leave(tester);
+  });
+
+  testWidgets('« Urgence » coupe l’appel tout de suite', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Appeler'));
+    await settle(tester);
+    line.onConnected!();
+    await tester.pump();
+    final dialled = <String>[];
+    unawaited(showUrgencySheet(tester.element(find.byType(CityRidePage)), dial: (number) async { dialled.add(number); return true; },
+        trip: EmergencyTrip(login: login, kind: 'ride', reservationId: server.rideId, quietPosition: () async => null, askedPosition: () async => null)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(calls().talking, isTrue, reason: 'opening the sheet decides nothing yet');
+    await tester.tap(find.textContaining('Appeler la police'));
+    await settle(tester);
+    expect(dialled, ['117']);
+    expect(line.did.last, 'close');
+    expect(server.asked, contains('end'));
+    expect(calls().busy, isFalse);
+    await leave(tester);
+  });
+
   testWidgets('la ligne casse, ou ne se fait jamais : c’est dit, et l’appel finit des deux côtés', (tester) async {
     await open(tester);
     await tester.tap(find.text('Appeler'));
@@ -360,7 +474,7 @@ void main() {
   });
 
   testWidgets('les appels passés se lisent dans la conversation, à leur heure', (tester) async {
-    await open(tester, before: (s) => s.past = [
+    await open(tester, before: (s) => s.keptCalls = [
       {'at': '2026-12-31T10:00:00Z', 'by': 'client', 'outcome': 'missed', 'seconds': 0},
       {'at': '2026-12-31T10:02:00Z', 'by': 'driver', 'outcome': 'missed', 'seconds': 0},
       {'at': '2026-12-31T10:04:00Z', 'by': 'driver', 'outcome': 'hung_up', 'seconds': 75},
