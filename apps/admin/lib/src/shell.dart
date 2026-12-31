@@ -381,8 +381,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
 
   /// Reading pages keep a comfortable line length on a wide screen; « Personnes » puts the sheet beside its list.
   Widget _framed(Widget page) {
-    if (page is PeoplePage || page is LiveFleetPage) return page;
-    if (page is TeamChatPage) return Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1180), child: page));
+    if (page is PeoplePage || page is LiveFleetPage || page is TeamChatPage) return page;
     final width = page is TodayPage ? 1320.0 : page is QueuePage ? 1180.0
         : page is SupportMailPage ? 1240.0 : page is ZonesPage ? 1120.0
         : page is FinancePage ? 1040.0 : page is _QueueLayout ? double.infinity : 880.0;

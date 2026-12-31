@@ -31,7 +31,7 @@ class TeamChatPage extends StatelessWidget {
           child: conversation ?? _List(chat: chat, now: now ?? DateTime.now));
     }
     return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(width: 360, child: _List(chat: chat, now: now ?? DateTime.now)),
+      SizedBox(width: 380, child: _List(chat: chat, now: now ?? DateTime.now, side: 14)),
       const VerticalDivider(width: 1),
       Expanded(child: conversation ?? const _Quiet(icon: Icons.forum_outlined, title: 'Choisis une conversation', text: 'Le groupe, ou une personne en privé.')),
     ]);
@@ -51,8 +51,10 @@ String _day(DateTime at, DateTime now) {
 // ---- The list ----
 
 class _List extends StatelessWidget {
-  const _List({required this.chat, required this.now});
+  const _List({required this.chat, required this.now, this.side = 8});
   final TeamChat chat;
+  /// The room on both sides: under the logo of the bar on a computer.
+  final double side;
   final DateTime Function() now;
 
   @override
@@ -66,7 +68,7 @@ class _List extends StatelessWidget {
     ordered.addAll(people.where((one) => one.last == null));
     Widget heading(String title) => Padding(padding: const EdgeInsets.fromLTRB(10, 18, 10, 6), child: Semantics(header: true,
         child: Text(title, style: text.titleSmall?.copyWith(color: AdminColors.mute))));
-    return ListView(key: const PageStorageKey('chat-list'), padding: const EdgeInsets.fromLTRB(8, 12, 8, 32), children: [
+    return ListView(key: const PageStorageKey('chat-list'), padding: EdgeInsets.fromLTRB(side, 12, side, 32), children: [
       Padding(padding: const EdgeInsets.only(left: 10), child: Row(children: [
         Expanded(child: Semantics(header: true, child: Text('Messages', style: text.titleLarge))),
         IconButton(tooltip: 'Actualiser', onPressed: chat.loading ? null : () { chat.changed(); chat.refresh(byPerson: true); }, icon: const Icon(Icons.refresh)),
@@ -497,7 +499,7 @@ class _ConversationState extends State<_Conversation> {
               icon: _picking ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add_photo_alternate_outlined)),
           Expanded(child: TextField(key: const Key('chat-text'), controller: thread.draft, focusNode: _writing, minLines: 1, maxLines: 5, textCapitalization: TextCapitalization.sentences,
             keyboardType: TextInputType.multiline, textInputAction: TextInputAction.newline, onChanged: (_) => setState(() => _said = null),
-            decoration: InputDecoration(hintText: one.direct ? 'Écrire à ${one.title}' : 'Écrire au groupe', hintMaxLines: 1, isDense: true, filled: true, fillColor: AdminColors.wash,
+            decoration: InputDecoration(hintText: MediaQuery.sizeOf(context).width < 330 ? 'Message' : one.direct ? 'Écrire à ${one.title}' : 'Écrire au groupe', hintMaxLines: 1, isDense: true, filled: true, fillColor: AdminColors.wash,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                 enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide(color: AdminColors.line)),
                 focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide(color: AdminColors.ink))))),

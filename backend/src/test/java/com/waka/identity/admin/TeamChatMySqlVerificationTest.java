@@ -237,6 +237,7 @@ class TeamChatMySqlVerificationTest {
         send(second, group, "Bonjour");
         send(founder, privately, "Passe me voir");
         assertEquals(2, unread(member));
+        clock.advance(1);
         team.changePost(founder.person.token, client, founder.adminToken, member.person.account, StaffPost.FINANCES, MEMBRE);
         assertAdmin(AdminException.Code.NOT_FOUND, () -> read(member, service), "at once: neither another session nor a wait");
         assertAdmin(AdminException.Code.NOT_FOUND, () -> send(member, service, "Encore là ?"));
