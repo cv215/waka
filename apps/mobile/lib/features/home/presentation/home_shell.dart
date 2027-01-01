@@ -323,7 +323,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         AccountTab(visit: _accountVisit, login: login),
       ])),
       bottomNavigationBar: full ? null : Column(mainAxisSize: MainAxisSize.min, children: [
-        ReturnBar(login: login, driving: _tab == 0 && driving && canDriveCityRides(_access), padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
+        ReturnBar(login: login, driving: _tab == 0 && driving && canDriveCityRides(_access), listed: _tab == 2, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         AfterRideBar(login: login, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         const ControlBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         const NewVersionBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),

@@ -164,6 +164,23 @@ class _ActivityTabState extends State<ActivityTab> {
     if (mounted) await _readFollowUps();
   }
 
+  /// The 30 minutes after a ride. Once the object has its own card ([returning]), this one is only a way to write: another
+  /// sign and other words, so that the two never look alike.
+  Widget _contact(ThemeData theme, AfterRideView r, {required bool returning}) {
+    final call = afterRideCall(_after, r), write = tr('Écris à {who} jusqu’à {time}', {'who': afterRideWho(r), 'time': clockTime(r.openUntil.toLocal())});
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.outlineVariant)),
+      child: ListTile(
+        key: ValueKey('apres-${r.reservationId}'),
+        leading: Icon(returning ? Icons.chat_bubble_outline : lostItemIcon),
+        title: Text(returning ? write : r.isClient ? tr('Objet oublié ?') : tr('Objet trouvé ?')),
+        subtitle: returning && call == null ? null : Text(call ?? write),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openAfterRide(context, widget.login, r),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -254,17 +271,7 @@ class _ActivityTabState extends State<ActivityTab> {
             ),
           for (final r in back) ReturnCard(login: widget.login, view: r),
           for (final r in _after.open)
-            if (r.isClient ? appVariant.rides : appVariant.drives) Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.outlineVariant)),
-              child: ListTile(
-                key: ValueKey('apres-${r.reservationId}'),
-                leading: const Icon(lostItemIcon),
-                title: Text(r.isClient ? tr('Objet oublié ?') : tr('Objet trouvé ?')),
-                subtitle: Text(afterRideCall(_after, r) ?? tr('Écris à {who} jusqu’à {time}', {'who': afterRideWho(r), 'time': clockTime(r.openUntil.toLocal())})),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => openAfterRide(context, widget.login, r),
-              ),
-            ),
+            if (r.isClient ? appVariant.rides : appVariant.drives) _contact(theme, r, returning: back.any((b) => b.reservationId == r.reservationId)),
           for (final (i, sign) in alone)
             Card(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.outlineVariant)),

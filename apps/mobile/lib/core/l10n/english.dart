@@ -3271,6 +3271,8 @@ const english = <String, String>{
       'Notifications blocked: if Ouimoon goes behind another app, a ride may come without ringing.',
   'Ouimoon est resté caché plus d’une minute : aucune course ne pouvait t’arriver pendant ce temps. Te revoilà visible.':
       'Ouimoon stayed hidden for more than a minute: no ride could reach you meanwhile. You are visible again.',
+  'Garde cette page devant toi, écran allumé : ton client te suit sur la carte.':
+      'Keep this page in front of you, screen on: your client follows you on the map.',
   'Garde cette page devant toi, écran allumé : sinon, aucune course ne t’arrive.':
       'Keep this page in front of you, screen on: otherwise no ride reaches you.',
   'Les autoriser': 'Allow them',

@@ -2064,9 +2064,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
               Text(tr('Position envoyée à {v1}', {'v1': clockTime(_positionAt!.toLocal())}),
                   style: theme.textTheme.bodySmall),
             // Audit of 21 December 2026 (F1): the website cannot send his position from behind another app.
-            if (_online && !widget.stay.reachableHidden)
+            // During a return no ride comes anyway: the page in front is then what lets his client follow him.
+            if (_online && !widget.stay.reachableHidden && (_returns.driven == null || _returns.driven!.state == 'on_way'))
               Padding(key: const Key('site-devant'), padding: const EdgeInsets.only(top: 4), child: Text(
-                  tr('Garde cette page devant toi, écran allumé : sinon, aucune course ne t’arrive.'),
+                  _returns.driven == null ? tr('Garde cette page devant toi, écran allumé : sinon, aucune course ne t’arrive.')
+                      : tr('Garde cette page devant toi, écran allumé : ton client te suit sur la carte.'),
                   style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
           ])),
           if (_online || _carrying)
@@ -2076,7 +2078,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
         const SizedBox(height: 12),
         ..._repairs(theme),
         for (final r in _returnsToDo) _returnCard(theme, r),
-        if (!_online) ...[
+        // A paid return leaves one thing to do: leave. Going online would bring him no ride.
+        if (!_online && _returns.driven == null) ...[
           Center(child: Semantics(button: true, label: tr('Passer en ligne'), child: Material(
             color: scheme.primary,
             shape: const CircleBorder(),
