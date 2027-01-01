@@ -15,6 +15,8 @@ import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
+import '../../returns/application/object_returns.dart';
+import '../../returns/presentation/return_bar.dart';
 import '../../rides/application/after_rides.dart';
 import '../../rides/data/recent_places.dart';
 import '../../rides/presentation/after_ride_bar.dart';
@@ -79,17 +81,21 @@ class _ActivityTabState extends State<ActivityTab> {
     // The names of recent places only decorate the list: never wait for them.
     loadRecentPlaces().then((places) { if (mounted) setState(() => _places = places); });
     _after.addListener(_afterChanged);
+    _returns.addListener(_afterChanged);
     _load();
   }
 
   @override
   void dispose() {
     _after.removeListener(_afterChanged);
+    _returns.removeListener(_afterChanged);
     super.dispose();
   }
 
   /// Founder, 30 December 2026: something left in the car, up to 30 minutes after the ride.
   late final _after = AfterRides.of(widget.login);
+  /// K116: the driver comes back with it.
+  late final _returns = ObjectReturns.of(widget.login);
   void _afterChanged() { if (mounted) setState(() {}); }
 
   @override
@@ -112,10 +118,13 @@ class _ActivityTabState extends State<ActivityTab> {
     } on PhotoProblem { /* read again with the list */ }
   }
 
+  /// Something left in the car has its own card once its return is asked for: never a second place to answer.
+  bool _answeredOnItsCard(IncidentView i) => i.category == 'lost_item' && i.messages.every((m) => m.kind != 'decision') && _returns.all.any((r) => r.incidentId == i.incidentId);
+
   /// How the trip went, and what waits for this person about it.
   Widget _line(String kind, String reservationId, String text, Outcome outcome) {
     final sign = followUpSign([for (final i in _followUps)
-      if (i.reservationId == reservationId && (i.reservationKind == null || i.reservationKind == kind)) i], DateTime.now(), read: _answersRead);
+      if (i.reservationId == reservationId && (i.reservationKind == null || i.reservationKind == kind) && !_answeredOnItsCard(i)) i], DateTime.now(), read: _answersRead);
     final line = OutcomeLine(text, outcome);
     if (sign == null) return line;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [line, const SizedBox(height: 2),
@@ -126,6 +135,7 @@ class _ActivityTabState extends State<ActivityTab> {
     final session = widget.login.session, client = widget.login.clientInstance, gateway = widget.login.gateway;
     setState(() { _loading = true; _problem = null; });
     unawaited(_after.read());
+    unawaited(_returns.read());
     unawaited(_readFollowUps());
     try {
       if (session == null || client == null || !widget.login.confirmedNow) throw const PhotoProblem(PhotoFailure.invalid);
@@ -152,6 +162,23 @@ class _ActivityTabState extends State<ActivityTab> {
   Future<void> _detail(ActivityItem item) async {
     await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => ActivityDetailPage(login: widget.login, item: item)));
     if (mounted) await _readFollowUps();
+  }
+
+  /// The 30 minutes after a ride. Once the object has its own card ([returning]), this one is only a way to write: another
+  /// sign and other words, so that the two never look alike.
+  Widget _contact(ThemeData theme, AfterRideView r, {required bool returning}) {
+    final call = afterRideCall(_after, r), write = tr('Écris à {who} jusqu’à {time}', {'who': afterRideWho(r), 'time': clockTime(r.openUntil.toLocal())});
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.outlineVariant)),
+      child: ListTile(
+        key: ValueKey('apres-${r.reservationId}'),
+        leading: Icon(returning ? Icons.chat_bubble_outline : lostItemIcon),
+        title: Text(returning ? write : r.isClient ? tr('Objet oublié ?') : tr('Objet trouvé ?')),
+        subtitle: returning && call == null ? null : Text(call ?? write),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openAfterRide(context, widget.login, r),
+      ),
+    );
   }
 
   @override
@@ -213,7 +240,8 @@ class _ActivityTabState extends State<ActivityTab> {
     final listed = {for (final r in _rides) r.reservationId, for (final r in _driven) r.reservationId,
       for (final t in _trips) if (!t.ahead(now) && !onBoard(t)) t.reservationId};
     final alone = [for (final i in _followUps) if (_read && !listed.contains(i.reservationId))
-      if (followUpSign([i], now, read: _answersRead) case final sign?) (i, sign)];
+      if (!_answeredOnItsCard(i)) if (followUpSign([i], now, read: _answersRead) case final sign?) (i, sign)];
+    final back = [for (final r in _returns.all) if (returnHere(r) && !r.over) r];
     return Scaffold(
       appBar: AppBar(title: Text(tr('Activité')), bottom: PreferredSize(preferredSize: const Size.fromHeight(2),
           child: _loading && _read ? const LinearProgressIndicator(minHeight: 2) : const SizedBox(height: 2))),
@@ -241,18 +269,9 @@ class _ActivityTabState extends State<ActivityTab> {
                 onTap: widget.openBookings ?? () => _detail(ActivityItem.voyage(t, arrivalLabel(t))),
               ),
             ),
+          for (final r in back) ReturnCard(login: widget.login, view: r),
           for (final r in _after.open)
-            if (r.isClient ? appVariant.rides : appVariant.drives) Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.outlineVariant)),
-              child: ListTile(
-                key: ValueKey('apres-${r.reservationId}'),
-                leading: const Icon(lostItemIcon),
-                title: Text(r.isClient ? tr('Objet oublié ?') : tr('Objet trouvé ?')),
-                subtitle: Text(afterRideCall(_after, r) ?? tr('Écris à {who} jusqu’à {time}', {'who': afterRideWho(r), 'time': clockTime(r.openUntil.toLocal())})),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => openAfterRide(context, widget.login, r),
-              ),
-            ),
+            if (r.isClient ? appVariant.rides : appVariant.drives) _contact(theme, r, returning: back.any((b) => b.reservationId == r.reservationId)),
           for (final (i, sign) in alone)
             Card(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.outlineVariant)),
@@ -282,7 +301,7 @@ class _ActivityTabState extends State<ActivityTab> {
             Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('Historique'), style: theme.textTheme.titleSmall)),
             for (final (_, tile) in past) tile,
           ],
-          if (!_loading && _after.open.isEmpty && alone.isEmpty && current == null && aboard.isEmpty && ahead.isEmpty && past.isEmpty && _problem == null)
+          if (!_loading && back.isEmpty && _after.open.isEmpty && alone.isEmpty && current == null && aboard.isEmpty && ahead.isEmpty && past.isEmpty && _problem == null)
             Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text(
                 appVariant.rides ? tr('Tes courses et tes voyages apparaîtront ici.') : tr('Les courses que tu as conduites apparaîtront ici. Tes voyages sont dans l’onglet Voyages.'),
                 textAlign: TextAlign.center))),

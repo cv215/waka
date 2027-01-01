@@ -36,6 +36,46 @@ public final class PricingEngine {
                 FareSchedule.ORIGINAL_DRIVER_REFERRAL_XAF, payerReferrerEligible, driverReferrerEligible);
     }
 
+    /** Une voiture entiere a n'importe quelle distance : ce que paie le client, ce que garde Ouimoon, ce que touche le chauffeur. */
+    public record LongVip(int distanceMetres, long priceXaf, long commissionXaf, long driverXaf) { }
+
+    /** Au-dela, le chauffeur n'est plus dans le pays : aucun prix. */
+    public static final int LONGEST_VIP_METRES = 2_000_000;
+
+    /**
+     * Le retour paye d'un objet oublie (fondateur, 31 decembre 2026 : « Prix VIP, aller simple », puis « Calculer le prix quand
+     * meme » quand le chauffeur est loin). Jusqu'a la derniere borne de la grille, exactement le prix et les parts du VIP.
+     * Au-dela, le prix continue au meme rythme que ses dernieres tranches : une marche de plus tous les {@code width} metres,
+     * de la hausse moyenne des huit dernieres ; le chauffeur garde la meme part que dans la derniere tranche.
+     */
+    public LongVip vipAnyDistance(FareSchedule schedule, BigDecimal distanceMetres) {
+        Objects.requireNonNull(schedule, "fareSchedule");
+        if (distanceMetres == null || distanceMetres.signum() < 0) throw new PricingException(PricingException.Code.INVALID_DISTANCE);
+        int lastMetre = schedule.lastMetre();
+        if (distanceMetres.compareTo(BigDecimal.valueOf(lastMetre).add(new BigDecimal("0.5"))) < 0) {
+            FareCalculation fare = vip(schedule, distanceMetres, false, false);
+            return new LongVip(fare.distanceMetres(), fare.priceXaf(), fare.commissionXaf(), fare.driverXaf());
+        }
+        if (distanceMetres.compareTo(BigDecimal.valueOf(LONGEST_VIP_METRES)) > 0) {
+            throw new PricingException(PricingException.Code.DISTANCE_OUT_OF_RANGE);
+        }
+        int metres = distanceMetres.setScale(0, java.math.RoundingMode.HALF_UP).intValueExact();
+        var bands = schedule.bands();
+        FareBand last = bands.getLast(), whole = bands.size() > 1 ? bands.get(bands.size() - 2) : last;
+        int width = whole.upperMetres() - whole.lowerMetres();
+        FareBand before = bands.stream().filter(b -> b.lowerMetres() >= last.lowerMetres() - 8 * width).findFirst().orElse(last);
+        FareCalculation atTheEnd = vip(schedule, BigDecimal.valueOf(lastMetre), false, false);
+        long price = atTheEnd.priceXaf();
+        if (before != last) {
+            long rise = price - vip(schedule, BigDecimal.valueOf((before.lowerMetres() + before.upperMetres()) / 2), false, false).priceXaf();
+            long steps = (metres - last.lowerMetres()) / width;
+            // Arrondi a 10 F, comme les prix changes en pourcentage depuis l'administration.
+            price += 10 * halfUp(rise * width * steps, 10L * (last.lowerMetres() - before.lowerMetres()));
+        }
+        long commission = halfUp(atTheEnd.commissionXaf() * price, atTheEnd.priceXaf());
+        return new LongVip(metres, price, commission, price - commission);
+    }
+
     private FareCalculation calculate(FareSchedule schedule, BigDecimal rawMetres,
             FareCalculation.Mode mode, int numerator, int denominator, int seatPriceXaf, int base, int vipRiseXaf, int referrals,
             int payerReferralXaf, int driverReferralXaf, boolean payerEligible, boolean driverEligible) {

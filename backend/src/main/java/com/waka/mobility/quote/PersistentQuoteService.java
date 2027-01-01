@@ -243,6 +243,33 @@ public final class PersistentQuoteService {
         return new Preview(vip.distanceMetres(), passengerCount, shared, vip.priceXaf(), vip.currency(), vip.fareVersion());
     }
 
+    /** What a paid return costs, one way, the whole car: distance, time without traffic (null when the maps give none), the price and its parts. */
+    public record ReturnPrice(int distanceMetres, Integer seconds, long priceXaf, long commissionXaf, long driverXaf, String fareVersion) {
+        @Override public String toString() { return "ReturnPrice[REDACTED]"; }
+    }
+
+    /**
+     * K116 (founder, 31 December 2026: « c'est l'application qui va se charger de calculer »): the VIP price, one way, of the
+     * driver's return with something forgotten, with the grid in force now, and beyond its last metre at the same pace per
+     * kilometre. The measure counts against the client's own limit. Outside every transaction, like every maps call.
+     */
+    public ReturnPrice returnPrice(UUID account, GeoPoint from, GeoPoint to) {
+        if (account == null || from == null || to == null) throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
+        // He is already there: no road to measure, the smallest price.
+        RouteDistanceProvider.RoadRoute road = neighbourhood(from).equals(neighbourhood(to))
+                ? new RouteDistanceProvider.RoadRoute(BigDecimal.ZERO, null, 0) : road(from, to, account).road();
+        String version = fareVersion.get();
+        try {
+            var fare = engine.vipAnyDistance(fares.findByVersion(version), road.metres());
+            return new ReturnPrice(fare.distanceMetres(), road.seconds(), fare.priceXaf(), fare.commissionXaf(), fare.driverXaf(), version);
+        } catch (PricingException error) {
+            throw new QuoteException(error.code() == PricingException.Code.DISTANCE_OUT_OF_RANGE
+                    ? QuoteException.Code.DISTANCE_OUT_OF_RANGE : QuoteException.Code.SERVICE_UNAVAILABLE);
+        } catch (RuntimeException hidden) {
+            throw new QuoteException(QuoteException.Code.SERVICE_UNAVAILABLE);
+        }
+    }
+
     /**
      * The road between two points of the service area, measured once per half day for the same two neighbourhoods.
      * {@code account}: whose limit a new measure counts against; null for a preview, limited by its controller.
@@ -290,7 +317,7 @@ public final class PersistentQuoteService {
     }
 
     /** A point rounded to three decimals: about 110 m at Douala and in the Nord. */
-    static String neighbourhood(GeoPoint point) {
+    public static String neighbourhood(GeoPoint point) {
         return point.latitude().setScale(3, java.math.RoundingMode.HALF_UP).toPlainString() + ","
                 + point.longitude().setScale(3, java.math.RoundingMode.HALF_UP).toPlainString();
     }

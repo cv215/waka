@@ -90,7 +90,7 @@ class IncidentJsonSizeTest {
         when(service.queue(any(), any(), any())).thenReturn(Collections.nCopies(100, admin));
         when(service.decide(any(), any(), any(), any(), any(), anyLong(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(admin);
         when(service.mine(any(), any())).thenReturn(Collections.nCopies(50, party));
-        when(service.report(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(party);
+        when(service.report(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(party);
         MockMvc mvc = mvc(service);
 
         int list = size(mvc, admin(get("/api/v1/admin/incidents")), 200);

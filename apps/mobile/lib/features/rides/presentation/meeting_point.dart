@@ -77,10 +77,12 @@ List<Widget> meetingPointSection(BuildContext context, CityRideView ride, {requi
 /// Full screen: choose a point by moving the map under the pin ([choose] true), or look at a proposed point. The
 /// « Départ » mark is the agreed point when choosing, the proposed point when looking. Returns the chosen point.
 class MeetingPointPage extends StatefulWidget {
-  const MeetingPointPage({super.key, required this.mapBuilder, required this.point, required this.choose});
+  const MeetingPointPage({super.key, required this.mapBuilder, required this.point, required this.choose, this.title, this.help, this.act});
   final RideMapBuilder mapBuilder;
   final RidePoint point;
   final bool choose;
+  /// Other words, for another point than a meeting one.
+  final String? title, help, act;
   @override
   State<MeetingPointPage> createState() => _MeetingPointPageState();
 }
@@ -92,7 +94,7 @@ class _MeetingPointPageState extends State<MeetingPointPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.choose ? tr('Point de rendez-vous') : tr('Point proposé'))),
+      appBar: AppBar(title: Text(widget.title ?? (widget.choose ? tr('Point de rendez-vous') : tr('Point proposé')))),
       body: Stack(children: [
         Positioned.fill(child: widget.mapBuilder(context, widget.point, null, (_) {},
             onCentre: widget.choose ? (centre) => _centre = centre : null)),
@@ -104,12 +106,12 @@ class _MeetingPointPageState extends State<MeetingPointPage> {
           child: SafeArea(top: false, child: Padding(
             padding: const EdgeInsets.fromLTRB(ouimoonEdge, 16, ouimoonEdge, 16),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(widget.choose ? tr('Fais glisser la carte : le repère montre le nouveau point, à 500 m au plus du départ commandé.')
-                  : tr('Le repère « Départ » montre le point proposé.'),
+              Text(widget.help ?? (widget.choose ? tr('Fais glisser la carte : le repère montre le nouveau point, à 500 m au plus du départ commandé.')
+                  : tr('Le repère « Départ » montre le point proposé.')),
                   style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant)),
               const SizedBox(height: 12),
               if (widget.choose)
-                FilledButton(onPressed: () => Navigator.of(context).pop(_centre), child: Text(tr('Proposer ce point')))
+                FilledButton(onPressed: () => Navigator.of(context).pop(_centre), child: Text(widget.act ?? tr('Proposer ce point')))
               else
                 FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Retour'))),
             ]),

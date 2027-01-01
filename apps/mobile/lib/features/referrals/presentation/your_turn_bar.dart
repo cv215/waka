@@ -14,6 +14,8 @@ import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/referral_models.dart';
 import '../../identity/presentation/invitation_code.dart' show openSession;
+import '../../returns/application/object_returns.dart';
+import '../../returns/presentation/return_bar.dart';
 import '../../rides/application/after_rides.dart';
 import '../../rides/presentation/arrival_question.dart' show arrivalAnswers, arrivalQuestionGone, arrivalQuestionOpen;
 import 'referral_advantage.dart';
@@ -64,6 +66,7 @@ class _YourTurnBarState extends State<YourTurnBar> with WidgetsBindingObserver {
   static const _every = Duration(minutes: 10);
   static const _least = 240.0, _most = 380.0;
   late final _after = AfterRides.of(widget.login);
+  late final _returns = ObjectReturns.of(widget.login);
   late final _turns = _Turns.of(widget.login);
   late final _controls = appControls;
   final _scroll = ScrollController();
@@ -84,6 +87,7 @@ class _YourTurnBarState extends State<YourTurnBar> with WidgetsBindingObserver {
     arrivalQuestionGone.addListener(_changed);
     newVersion.addListener(_changed);
     _after.addListener(_changed);
+    _returns.addListener(_changed);
     _controls.addListener(_changed);
     _turns.addListener(_changed);
     unawaited(_read());
@@ -96,6 +100,7 @@ class _YourTurnBarState extends State<YourTurnBar> with WidgetsBindingObserver {
     arrivalQuestionGone.removeListener(_changed);
     newVersion.removeListener(_changed);
     _after.removeListener(_changed);
+    _returns.removeListener(_changed);
     _controls.removeListener(_changed);
     _turns.removeListener(_changed);
     _scroll.dispose();
@@ -134,7 +139,8 @@ class _YourTurnBarState extends State<YourTurnBar> with WidgetsBindingObserver {
     }
   }
 
-  bool get _free => widget.here && widget.room >= _least && newVersion.quiet && !newVersion.offered && !ControlBar.speaking && !arrivalQuestionOpen && _after.waiting == null;
+  bool get _free => widget.here && widget.room >= _least && newVersion.quiet && !newVersion.offered && !ControlBar.speaking && !arrivalQuestionOpen && _after.waiting == null
+      && returnToSay(_returns.all.where(returnHere)) == null;
 
   /// Really seen, not under another page: not again at the next opening, whatever the person does with it.
   void _keepShown() {

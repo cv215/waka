@@ -56,7 +56,7 @@ public final class PaymentService {
      * its key, method or device. After this long without an answer, a new payment is allowed again (a ride or voyage
      * hold is far shorter; a late success then goes to the credit, R07).
      */
-    static final java.time.Duration ONE_PAYMENT_WINDOW = java.time.Duration.ofMinutes(15);
+    public static final java.time.Duration ONE_PAYMENT_WINDOW = java.time.Duration.ofMinutes(15);
     /**
      * Functional audit of 21 December 2026 (F2): the payer who gives up a payment still waiting (« Payer autrement »)
      * names it, and a new one starts. At most this many Mobile Money payments of a service wait at the same time in the
@@ -76,7 +76,7 @@ public final class PaymentService {
     private static final int REFUSAL_MAX = 64;
     /** How many times a confirmation cancelled by the database is tried; the 30-second follow-up comes after. */
     private static final int SETTLE_ATTEMPTS = 4;
-    private static final Set<String> PURPOSES = Set.of("ride", "voyage", "subscription", "topup");
+    private static final Set<String> PURPOSES = Set.of("ride", "voyage", "subscription", "topup", "return");
     private static final Set<String> CHANNELS = Set.of("cm.mtn", "cm.orange"), POCKETS = Set.of("credit", "earnings");
 
     public record PaymentView(UUID paymentId, String purpose, UUID targetId, String method, int chargedXaf, int creditedXaf,
@@ -87,7 +87,7 @@ public final class PaymentService {
     public record WalletLine(Instant at, String pocket, long amountXaf, String kind) { }
     public record WalletView(long creditXaf, long earningsXaf, List<WalletLine> lines) { }
     /**
-     * Money a client paid that nobody has received yet. {@code kind}: ride or voyage; {@code state}: paid (he has not
+     * Money a client paid that nobody has received yet. {@code kind}: ride, voyage or return (something forgotten, K116); {@code state}: paid (he has not
      * boarded), riding, asked (it waits for « Es-tu bien arrivé ? »), disputed (the assistance or the finance decides),
      * leaving (nothing holds it any more: the driver is paid at the next round, a day after the arrival for a seat).
      */
@@ -141,7 +141,7 @@ public final class PaymentService {
     // ---- Paying ----
 
     /**
-     * Pays {@code purpose} (ride, voyage, subscription: {@code target} required; topup: {@code amountXaf}
+     * Pays {@code purpose} (ride, voyage, subscription, return: {@code target} required; topup: {@code amountXaf}
      * required) with {@code method} cm.mtn, cm.orange, credit or earnings. The amount of a service is the server's.
      * Same key, same payment; and one payment at a time for a service (see {@link #ONE_PAYMENT_WINDOW}), returned
      * with {@code idempotentReplay} set.
@@ -367,7 +367,9 @@ public final class PaymentService {
                     new Ledger.Line(from, Ledger.REVENUE, locked.fee)), genuine);
             boolean applied = false;
             // Only money received just now pays a service: never a payment made to look pending again.
-            if (genuine && posted && !"topup".equals(locked.purpose) && payable(locked.purpose, locked.target, locked.account, now) != null) {
+            // And only at the price it was asked for: a return priced again meanwhile is not paid with the former amount (K116).
+            Long due = genuine && posted && !"topup".equals(locked.purpose) ? payable(locked.purpose, locked.target, locked.account, now) : null;
+            if (due != null && due == locked.credited) {
                 apply(id, locked.purpose, locked.target, Ledger.account(locked.account), locked.credited, now);
                 applied = true;
             }
@@ -477,6 +479,7 @@ public final class PaymentService {
         var items = new java.util.ArrayList<HeldItem>();
         jdbc.query(com.waka.mobility.ride.PersistentRideService.KEPT_FOR_CLIENT, (java.sql.ResultSet rs) -> { keep(items, "ride", rs); }, now, gate, me);
         jdbc.query(com.waka.mobility.voyage.PersistentVoyageService.KEPT_FOR_CLIENT, (java.sql.ResultSet rs) -> { keep(items, "voyage", rs); }, now, now, gate, me);
+        jdbc.query(com.waka.mobility.incident.LostItemReturns.KEPT_FOR_CLIENT, (java.sql.ResultSet rs) -> { keep(items, "return", rs); }, gate, me);
         return items;
     }
     private void keep(List<HeldItem> items, String kind, java.sql.ResultSet row) throws java.sql.SQLException {
@@ -779,6 +782,15 @@ public final class PaymentService {
                         || !PromotionService.covers(jdbc, gate, payer, ride[1]) ? null : ride[0];
             }
             case "voyage" -> seatPayable(target, payer, now);
+            // K116: the return of something forgotten, at the price the server froze, for its ten minutes, an active driver who does not
+            // already bring something back to somebody else.
+            case "return" -> {
+                Long price = first(jdbc.query("SELECT r.price_xaf FROM lost_item_return r JOIN identity_account d ON d.gate_hash=r.gate_hash "
+                        + "AND d.id=r.driver_account_id AND d.status='ACTIVE' WHERE r.gate_hash=? AND r.id=? AND r.client_account_id=? "
+                        + "AND r.state='priced' AND r.price_expires_at>? AND NOT EXISTS (SELECT 1 FROM lost_item_return o WHERE o.gate_hash=r.gate_hash "
+                        + "AND o.driver_account_id=r.driver_account_id AND o.id<>r.id AND o.state IN ('paid','on_way','arrived')) FOR UPDATE OF r", (rs, n) -> rs.getLong(1), gate, target, payer, sql(now)));
+                yield price == null || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.RETURN, target) ? null : price;
+            }
             // The price is the one the founder asks for now (21 December 2026), never the figure of the row alone: a purchase left
             // unpaid before a new price, or before the switching off, is not payable any more; the money then stays in the credit.
             case "subscription" -> {
@@ -824,6 +836,12 @@ public final class PaymentService {
                 signals.rideOnceKept(jdbc, gate, target);
             }
             case "voyage" -> jdbc.update("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=? AND state='awaiting_payment'", gate, target);
+            case "return" -> {
+                jdbc.update("UPDATE lost_item_return SET state='paid',paid_at=?,changed_at=? WHERE gate_hash=? AND id=? AND state='priced'",
+                        sql(now), sql(now), gate, target);
+                jdbc.query("SELECT client_account_id,driver_account_id FROM lost_item_return WHERE gate_hash=? AND id=?", (java.sql.ResultSet rs) ->
+                        signals.rideOnceKept(UUID.fromString(rs.getString(1)), UUID.fromString(rs.getString(2))), gate, target);
+            }
             default -> SubscriptionService.markPaidLocked(jdbc, gate, target, now);
         }
     }
@@ -971,6 +989,7 @@ public final class PaymentService {
         return switch (purpose) {
             case "ride" -> "Course Ouimoon";
             case "voyage" -> "Voyage Ouimoon";
+            case "return" -> "Retour objet Ouimoon";
             case "subscription" -> "Abonnement chauffeur Ouimoon";
             default -> "Credit Ouimoon";
         };

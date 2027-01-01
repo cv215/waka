@@ -337,7 +337,7 @@ void main() {
   });
 
   testWidgets('voyage payé : quand l’argent part et quand il revient', (tester) async {
-    await _open(tester, (login) => Scaffold(body: MoneySafeNote(xaf: 6000, voyage: true)));
+    await _open(tester, (login) => Scaffold(body: MoneySafeNote(xaf: 6000, purpose: 'voyage')));
     expect(find.textContaining('S’il annule avant le départ, tout revient dans ton crédit Ouimoon.'), findsOneWidget);
   });
 

@@ -65,6 +65,8 @@ public final class PersistentIncidentService {
             + "AND (d.ride_reservation_id=incident.ride_reservation_id OR d.voyage_reservation_id=incident.voyage_reservation_id))))";
     public static final Set<String> DECISIONS = Set.of("no_action", "refund_review", "driver_warning", "account_review");
     public static final Set<String> RESERVATION_KINDS = Set.of("voyage", "ride");
+    /** What was left in the car, in one word of this list (K116): the only thing the driver reads of it, never the words written. */
+    public static final Set<String> LOST_OBJECTS = Set.of("phone", "bag", "wallet", "keys", "papers", "clothes", "other");
     public static final Set<String> FAULTS = Set.of("driver", "none");
     public static final Set<String> REFUND_STATES = Set.of("pending", "approved", "rejected");
     public static final int MAX_TEXT = 1000;
@@ -211,9 +213,16 @@ public final class PersistentIncidentService {
      */
     public IncidentView report(char[] token, String client, UUID key, String reservationKind, UUID reservationId, String category,
             String text, Boolean acknowledged) {
+        return report(token, client, key, reservationKind, reservationId, category, text, acknowledged, null);
+    }
+
+    /** {@code object}: one of {@link #LOST_OBJECTS}, with a « lost_item » report only; null from an older app. */
+    public IncidentView report(char[] token, String client, UUID key, String reservationKind, UUID reservationId, String category,
+            String text, Boolean acknowledged, String object) {
         String body = text(text);
         var lost = new java.util.concurrent.atomic.AtomicReference<Runnable>();
-        if (key == null || reservationId == null || !RESERVATION_KINDS.contains(reservationKind) || !CATEGORIES.contains(category)) {
+        if (key == null || reservationId == null || !RESERVATION_KINDS.contains(reservationKind) || !CATEGORIES.contains(category)
+                || object != null && !("lost_item".equals(category) && LOST_OBJECTS.contains(object))) {
             throw invalid();
         }
         IncidentView reported = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
@@ -221,7 +230,7 @@ public final class PersistentIncidentService {
             // The reporter's account row serializes their reports: the limits below are counted under it.
             lockAccount(actor);
             String request = crypto.requestMac(actor, "incident-report-v1", key.toString());
-            String payload = reportPayload(actor, reservationKind, reservationId, category, body, acknowledged);
+            String payload = reportPayload(actor, reservationKind, reservationId, category, body, acknowledged, object);
             var previous = jdbc.query("SELECT id,payload_mac FROM incident WHERE gate_hash=? AND request_mac=?",
                     (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, request);
             if (!previous.isEmpty()) {
@@ -250,14 +259,19 @@ public final class PersistentIncidentService {
             String id = UUID.randomUUID().toString();
             String role = actor.equals(reservation.client) ? "client" : "driver";
             jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,voyage_reservation_id,ride_reservation_id,reporter_account_id,reporter_role,"
-                    + "client_account_id,driver_account_id,category,state,open_marker,version,request_mac,payload_mac,created_at,updated_at) "
-                    + "VALUES (?,?,?,?,?,?,?,?,?,?,'open',1,1,?,?,?,?)",
+                    + "client_account_id,driver_account_id,category,lost_object,state,open_marker,version,request_mac,payload_mac,created_at,updated_at) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,'open',1,1,?,?,?,?)",
                     gate, id, reservationKind, "voyage".equals(reservationKind) ? reservation.id : null, "ride".equals(reservationKind) ? reservation.id : null,
-                    actor, role, reservation.client, reservation.driver, category, request, payload, sql(now), sql(now));
+                    actor, role, reservation.client, reservation.driver, category, object, request, payload, sql(now), sql(now));
             addMessage(id, actor, role, "report", null, null, body, request, payload, null, now);
             boolean toDriver = "client".equals(role);
             String other = toDriver ? reservation.driver : reservation.client;
             if ("lost_item".equals(category) && !toldDanger(reservationKind, reservation.id, other)) lost.set(() -> answers.lostItem(UUID.fromString(other), toDriver));
+            // K116: something left in the car of a finished city ride may come back at once; a danger between the two ends it.
+            if ("lost_item".equals(category) && toDriver && "ride".equals(reservationKind) && "finished".equals(reservation.state)) {
+                returns.declaredLocked(id, reservationKind, reservation.id, reservation.client, reservation.driver, now);
+            }
+            if ("safety".equals(category)) returns.dangerLocked(reservation.client, reservation.driver, now);
             return new Out<>(partyView(row(id), actor, false, false), null);
         }));
         // Founder, 31 December 2026: the two no longer reach each other, so the report itself reaches the other one, at once.
@@ -284,6 +298,16 @@ public final class PersistentIncidentService {
     private volatile AnswerAlerts answers = new AnswerAlerts() { };
     public void useAnswerAlerts(AnswerAlerts alerts) { answers = Objects.requireNonNull(alerts); }
 
+    /** The paid return of something forgotten (K116, {@link LostItemReturns}), inside the transaction that keeps the report. */
+    interface Returns {
+        /** The client left something in the car of this trip: its driver is asked whether he found it. */
+        default void declaredLocked(String incident, String kind, String reservation, String client, String driver, Instant now) { }
+        /** One of the two reported a danger: nobody comes back to the other, for this trip or another one. */
+        default void dangerLocked(String client, String driver, Instant now) { }
+    }
+    private volatile Returns returns = new Returns() { };
+    void useReturns(Returns returns) { this.returns = Objects.requireNonNull(returns); }
+
     /** Shares out, inside the caller's transaction, the money of a ride that waited for its client's answer. */
     @FunctionalInterface public interface HeldRides { void settleHeldLocked(String rideId, Instant now); }
     private volatile HeldRides heldRides;
@@ -309,7 +333,7 @@ public final class PersistentIncidentService {
                 ? "La position du chauffeur n’était pas connue quand il a terminé la course."
                 : "Le chauffeur a terminé la course à " + com.waka.notifications.DriverAlerts.far(metres) + " de l’arrivée.")
                 + " L’argent de la course reste bloqué jusqu’à la décision de l’assistance.";
-        String payload = reportPayload(client, "ride", UUID.fromString(rideId), "payment", body, true);
+        String payload = reportPayload(client, "ride", UUID.fromString(rideId), "payment", body, true, null);
         jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,ride_reservation_id,reporter_account_id,reporter_role,"
                 + "client_account_id,driver_account_id,category,state,open_marker,version,request_mac,payload_mac,created_at,updated_at) "
                 + "VALUES (?,?,'ride',?,?,'client',?,?,'payment','open',1,1,?,?,?,?)",
@@ -340,6 +364,7 @@ public final class PersistentIncidentService {
                 + "VALUES (?,?,?,?,?,?,?,?,?,'safety',1,'open',1,1,?,?,?,?)", gate, id, kind, "voyage".equals(kind) ? reservation : null,
                 "ride".equals(kind) ? reservation : null, actor, role, client, driver, request, payload, sql(now), sql(now));
         addMessage(id, actor, role, "report", null, null, body, request, payload, null, now);
+        returns.dangerLocked(client, driver, now);
         return id;
     }
 
@@ -1055,7 +1080,10 @@ public final class PersistentIncidentService {
         return out.toString();
     }
     /** Before E1 a report named a voyage seat and no acknowledgement: its fingerprint stays the same for those. */
-    private String reportPayload(String actor, String kind, UUID reservation, String category, String body, Boolean acknowledged) {
+    private String reportPayload(String actor, String kind, UUID reservation, String category, String body, Boolean acknowledged, String object) {
+        if (object != null) {
+            return crypto.requestMac(actor, "incident-report-payload-v3", kind + "|" + reservation + "|" + category + "|" + acknowledged + "|" + object + "|" + body);
+        }
         if ("voyage".equals(kind) && acknowledged == null) {
             return crypto.requestMac(actor, "incident-report-payload-v1", reservation + "|" + category + "|" + body);
         }

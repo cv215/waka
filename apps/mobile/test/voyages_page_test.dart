@@ -86,12 +86,14 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, VoyageTime
   final reports = <(String, String, String, String, bool)>[];
   /// What the server answers to the next reports instead of taking them.
   PhotoProblem? reportProblem;
+  final objects = <String?>[];
   /// The server says the next reports found the person's incident already there on the trip (`existing`).
   bool reportExisting = false;
 
   @override
   Future<IncidentView> reportIncident(LoginSession s, String c, String key, String reservation, String category, String text,
-      {String reservationKind = 'voyage', bool acknowledged = false}) async {
+      {String reservationKind = 'voyage', bool acknowledged = false, String? object}) async {
+    objects.add(object);
     reports.add((reservation, category, text, reservationKind, acknowledged));
     if (reportProblem case final problem?) throw problem;
     // V52 (6 December 2026): one incident per trip and class, a payment dispute or any other problem. A second report of

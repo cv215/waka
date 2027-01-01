@@ -1,7 +1,7 @@
 import 'vehicle_photo_models.dart';
 
 /// R14 (K33): what the server says about money. The phone never decides an amount or a status.
-const paymentPurposes = {'ride', 'voyage', 'subscription', 'topup'};
+const paymentPurposes = {'ride', 'voyage', 'subscription', 'topup', 'return'};
 const paymentMethods = {'cm.mtn', 'cm.orange', 'credit', 'earnings'};
 const paymentStates = {'pending', 'succeeded', 'failed', 'review'};
 const withdrawalStates = {'pending', 'succeeded', 'failed'};
@@ -142,7 +142,7 @@ class WalletView {
 /// Founder, 16 December 2026: money this account paid for a ride or a seat and that nobody has received yet.
 class HeldMoneyItem {
   const HeldMoneyItem(this.kind, this.reservationId, this.createdAt, this.amountXaf, this.state);
-  /// 'ride' or 'voyage'.
+  /// 'ride', 'voyage' or 'return' (K116: [reservationId] is then the return's own).
   final String kind, reservationId;
   final DateTime createdAt;
   final int amountXaf;
@@ -163,7 +163,7 @@ class HeldMoneyView {
       for (final row in rows)
         (() {
           final i = _exact(row, const {'kind', 'reservationId', 'createdAt', 'amountXaf', 'state'});
-          final amount = _amount(i['amountXaf']), kind = _in(i['kind'], const {'ride', 'voyage'});
+          final amount = _amount(i['amountXaf']), kind = _in(i['kind'], const {'ride', 'voyage', 'return'});
           if (amount == 0) _bad();
           return HeldMoneyItem(kind, _id(i['reservationId']), _time(i['createdAt'])!, amount,
               _in(i['state'], const {'paid', 'riding', 'asked', 'disputed', 'leaving'}));

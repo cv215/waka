@@ -6,6 +6,7 @@ import 'agent_session.dart';
 import 'email_budget_page.dart' show doualaMoment, emailUsageLine;
 import 'expired_papers_page.dart' show ExpiredCarPaper;
 import 'finance_page.dart' show francs;
+import 'lost_item_returns.dart' show AdminReturn;
 
 export 'finance_page.dart' show francs;
 import 'models.dart';
@@ -275,6 +276,23 @@ class TaskBoard extends ChangeNotifier {
               title: 'Voyage à régler · ${francs(seat.totalXaf)}',
               detail: '${seat.fromPlace} → ${seat.toPlace} · ${seat.reported ? 'problème signalé' : seat.absenceClaimed ? 'absence sans preuve' : 'non démarré à temps'}',
               pill: waitedShort(seat.arrivalAt, now), urgency: byAge(seat.arrivalAt, now), at: seat.arrivalAt));
+        }
+      }),
+      if (session.canAssist) read('Objets à rapporter', () async {
+        final List<AdminReturn> returns;
+        try {
+          returns = await api.returns(client, ref, admin);
+        } on ApiProblem catch (problem) {
+          // A server from before this function has none.
+          if (problem.status == 404) return;
+          rethrow;
+        }
+        for (final r in returns.where((r) => r.waits)) {
+          final since = r.decidable ? r.changedAt : r.askedAt;
+          found.add(AdminTask(key: 'return:${r.returnId}', section: AdminSection.assistance, icon: Icons.assignment_return_outlined,
+              title: r.decidable ? 'Objet à rapporter · ${francs(r.priceXaf!)}' : 'Objet à rapporter',
+              detail: '${r.title} · ${r.decidable ? 'argent à décider' : 'chauffeur à appeler'}',
+              pill: waitedShort(since, now), urgency: r.decidable ? Urgency.urgent : Urgency.soon, at: since));
         }
       }),
       // K108: the provider moved its fees and nothing follows before his answer.

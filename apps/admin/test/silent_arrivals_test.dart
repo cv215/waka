@@ -238,4 +238,30 @@ void main() {
         reason: 'nobody can write to them');
     board.dispose();
   });
+
+  testWidgets('les clients sans réponse passent en premier, jamais avant une urgence', (tester) async {
+    for (final emergency in [false, true]) {
+      tester.view.physicalSize = const Size(1000, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;
+      final incident = g.id();
+      server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/unsettled-voyage-seats', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/returns', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [{'incidentId': incident, 'reservationId': g.id(), 'category': 'safety', 'state': 'open', 'version': 1,
+        'viewerRole': 'assistance', 'createdAt': '2027-01-01T13:00:00Z', 'idempotentReplay': false, 'reservationKind': 'ride', 'paidXaf': 900, 'alreadyRefundedXaf': 0,
+        'messages': [{'kind': 'report', 'authorRole': 'client', 'decision': null, 'reasonCode': null, 'text': 'Le chauffeur ne veut pas s’arrêter.', 'at': '2027-01-01T13:00:00Z'}]}]));
+      server.on('GET /api/v1/admin/emergency-alerts', (_) => g.json(200, emergency
+          ? [{'incidentId': incident, 'presses': 1, 'firstAt': '2027-01-01T13:00:00Z', 'lastAt': '2027-01-01T13:00:00Z'}] : []));
+      server.on(_list, (_) => g.json(200, [_row()]));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: AssistancePage(session: s))));
+      await _settle(tester);
+      await _settle(tester);
+      double top(String title) => tester.getTopLeft(find.text(title)).dy;
+      expect(top('Clients sans réponse') < top('Incidents'), !emergency, reason: 'urgence: $emergency');
+      expect(find.text('Clients sans réponse'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
 }

@@ -20,6 +20,7 @@ import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
+import '../../identity/data/return_models.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/application/team_alert.dart';
@@ -36,6 +37,10 @@ import 'meeting_point.dart';
 import 'after_ride_bar.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
+import '../../returns/application/object_returns.dart';
+import '../../returns/presentation/return_bar.dart' show ReturnCard;
+import '../../returns/presentation/return_driver.dart';
+import '../../returns/presentation/return_words.dart';
 import '../application/after_rides.dart';
 import '../application/screen_changes.dart';
 import '../data/driving_road.dart';
@@ -343,6 +348,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
     super.initState();
     _maps.addListener(_mapChanged);
     _after.addListener(_afterChanged);
+    _returns.addListener(_returnsChanged);
+    // Opened again on his way back to a client: the road is there at once.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _returnsChanged());
+    unawaited(_returns.read());
     // Back in front (phone unlocked, notification touched, Waze left): the position and the rides at once, not at the
     // next tick, so that a ride still waiting can be accepted.
     _lifecycle = AppLifecycleListener(onHide: () {
@@ -383,6 +392,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _calls.rides(this, const {});
     _maps.removeListener(_mapChanged);
     _after.removeListener(_afterChanged);
+    _returns.removeListener(_returnsChanged);
     newVersion.busy(this, false);
     _lifecycle.dispose();
     stopDriverVoice();
@@ -398,7 +408,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _whereTo.dispose();
     _codeWaiting.dispose();
     _lookingAround.dispose();
-    if (_online && !_carrying) {
+    if (_online && !_carrying && !_backNow) {
       // Leaving the screen ends the availability: nobody is proposed a driver who is not looking.
       final session = widget.login.session, client = widget.login.clientInstance;
       if (session != null && client != null) {
@@ -410,7 +420,85 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   bool get _carrying => _rides.any((r) => r.active);
   /// R15: a driver with a direction keeps receiving shared clients while he carries others; without one, one ride at a time.
-  bool get _canReceive => _online && (_destination != null || !_carrying);
+  bool get _canReceive => _online && _returns.driven == null && (_destination != null || !_carrying);
+
+  /// K116 (founder, 31 December 2026): what a client left in this car, paid to be brought back. Its road is his direction
+  /// until he is there; the client follows him meanwhile, and no ride is offered.
+  late final _returns = ObjectReturns.of(widget.login);
+  String? _returnDriven;
+  /// What he had before: his own direction, and whether he was online.
+  (RidePoint?, String)? _directionBefore;
+  bool _onlineForReturn = false;
+  /// The client looks for his car on the map.
+  bool get _backNow => const {'on_way', 'arrived'}.contains(_returns.driven?.state);
+  List<ReturnView> get _returnsToDo => [for (final r in _returns.all) if (!r.isClient && returnWaitsForMe(r)) r];
+  /// What just happened to one of them, half an hour: his answer was received (he changes it from there), his client gave up, he is
+  /// paid. The last one only; then « Activité » keeps it.
+  ReturnView? get _returnTold {
+    final told = [for (final r in _returns.all) if (!r.isClient && !returnWaitsForMe(r)
+        && widget.now().difference(r.changedAt) < const Duration(minutes: 30)) r]..sort((a, b) => b.changedAt.compareTo(a.changedAt));
+    return told.firstOrNull;
+  }
+
+  void _returnsChanged() {
+    if (!mounted) return;
+    setState(() {});
+    final back = _returns.driven, place = back?.state == 'on_way' ? back!.place : null;
+    if (back != null && place != null) {
+      if (_returnDriven != back.returnId) unawaited(_driveBack(back.returnId, place));
+    } else if (_returnDriven != null) {
+      _stopDrivingBack();
+    } else {
+      _asBefore();
+    }
+  }
+
+  Future<void> _driveBack(String id, RidePoint place) async {
+    final before = _online;
+    setState(() {
+      _returnDriven = id;
+      _directionBefore = _directionFromClient || _destination == null ? null : (_destination, _whereTo.text);
+      _directionFromClient = false;
+      _destination = place;
+      _whereTo.text = tr('Retour de l’objet');
+      _places = const [];
+      _proposals = const [];
+    });
+    await _run(() => _sendPresence(true), quiet: true);
+    if (!mounted || !_online) return;
+    if (!before) _onlineForReturn = true;
+    _startTimers();
+    _navigateNow();
+  }
+
+  void _stopDrivingBack() {
+    setState(() {
+      _returnDriven = null;
+      _destination = _directionBefore?.$1;
+      _whereTo.text = _directionBefore?.$2 ?? '';
+      _directionBefore = null;
+    });
+    if (_following && !_carrying) _toggleFollow();
+    if (!_asBefore() && _online) _run(() => _sendPresence(true), quiet: true);
+  }
+
+  /// Handed over, or settled by the assistance: offline again if only the return had put him online.
+  bool _asBefore() {
+    if (_returns.driven != null || !_onlineForReturn) return false;
+    _onlineForReturn = false;
+    if (!_online || _carrying) return false;
+    unawaited(_goOffline());
+    return true;
+  }
+
+  Future<void> _arrivedBack(ReturnView back) => _run(() async {
+    try {
+      await _returns.drive(back.returnId, 'arrive');
+    } on PhotoProblem catch (problem) {
+      await _returns.read();
+      if (mounted) setState(() => _message = returnMessage(problem));
+    }
+  });
 
   (LoginSession, String) _context() {
     final session = widget.login.session, client = widget.login.clientInstance;
@@ -578,6 +666,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Founder, 10 December 2026: a voice tells the driver he has reached his client, who he knows only by first name or
   /// nickname, at the pickup and at the drop-off; once each, within about 70 m.
   void _checkArrivals(RidePoint here) {
+    final back = _returns.driven;
+    if (back case ReturnView(state: 'on_way', place: final place?) when !_arrivalsSaid.contains(back.returnId) && metresBetween(here, place) <= _stopMetres) {
+      _arrivalsSaid.add(back.returnId);
+      _say(tr('Tu es arrivé au lieu de remise. Touche « Je suis arrivé ».'));
+    }
     for (final ride in _rides) {
       if (ride.state == 'boarded') _checkEnding(ride, metresBetween(here, ride.dropoff));
       final (key, target) = _nextStop(ride);
@@ -1000,9 +1093,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// The rest of the tour, in order: the stops, then his direction.
   List<RidePoint> get _tour => [for (final s in _stops) s.point, ?_destination];
 
-  /// With a client on board or coming, the map switches to navigation by itself.
+  /// With a client on board or coming, or an object to bring back, the map switches to navigation by itself.
   void _navigateNow() {
-    if (!_following && _rides.any((r) => r.active)) _toggleFollow();
+    if (!_following && (_returnDriven != null || _rides.any((r) => r.active))) _toggleFollow();
   }
 
   void _toggleFollow() {
@@ -1919,6 +2012,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
         // The one thing here that somebody waits for: before the ride that ended, and one line whatever their number.
         if (_after.waiting case final open?) if (afterRideCall(_after, open) case final call?)
           DrivingNotice(_after.newRing(open) ? lostItemIcon : Icons.chat_bubble_outline, call, () => openAfterRide(context, widget.login, open)),
+        for (final r in _returnsToDo)
+          if (r.state != 'on_way') DrivingNotice(lostItemIcon, returnTitle(r), () => _openPanel(true)),
         if (ended != null) DrivingNotice(Icons.info_outline, _endText(ended), () => _openPanel(true)),
         // Founder, 1 January 2027 (« toujours avertir au chauffeur de terminer la course »): said once aloud, written until he does.
         for (final r in _rides)
@@ -1942,7 +2037,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 () => _openPanel(true)),
       // A ride to answer comes first: two lines at most beside it.
       ].take(short ? 1 : 3).toList(),
-      actions: short || ride == null ? const [] : switch (ride.state) {
+      actions: short ? const [] : ride == null ? [
+        if (_returns.driven case final back? when back.state == 'on_way') _barAction(Icons.place, tr('Je suis arrivé'), () => _arrivedBack(back)),
+      ] : switch (ride.state) {
         // Until the client is on board, reaching them is one touch away (founder, 30 December 2026: « pour lui donner sa position exacte »).
         'confirmed' => [Row(children: [Expanded(child: _barAction(Icons.person_pin_circle_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))), _callClient(ride)])],
         'driver_arrived' when _locked(ride) => [_barAction(Icons.close, tr('Annuler la course'), () => _confirmCancel(ride))],
@@ -1992,16 +2089,20 @@ class _DriverRidePageState extends State<DriverRidePage> {
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_online ? tr('En ligne') : tr('Hors ligne'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-            if (_online && _destination != null)
+            if (_online && _returns.driven != null)
+              Text(tr('Aucune course ne t’arrive pendant le retour de l’objet.'), style: theme.textTheme.bodySmall)
+            else if (_online && _destination != null)
               Text(tr(_directionFromClient ? '{text} : clients dans ton sens' : 'En route vers {text} : clients dans ton sens',
                   {'text': _whereTo.text}), style: theme.textTheme.bodySmall)
             else if (_online && _positionAt != null)
               Text(tr('Position envoyée à {v1}', {'v1': clockTime(_positionAt!.toLocal())}),
                   style: theme.textTheme.bodySmall),
             // Audit of 21 December 2026 (F1): the website cannot send his position from behind another app.
-            if (_online && !widget.stay.reachableHidden)
+            // During a return no ride comes anyway: the page in front is then what lets his client follow him.
+            if (_online && !widget.stay.reachableHidden && (_returns.driven == null || _returns.driven!.state == 'on_way'))
               Padding(key: const Key('site-devant'), padding: const EdgeInsets.only(top: 4), child: Text(
-                  tr('Garde cette page devant toi, écran allumé : sinon, aucune course ne t’arrive.'),
+                  _returns.driven == null ? tr('Garde cette page devant toi, écran allumé : sinon, aucune course ne t’arrive.')
+                      : tr('Garde cette page devant toi, écran allumé : ton client te suit sur la carte.'),
                   style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
           ])),
           if (_online || _carrying)
@@ -2010,7 +2111,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (drawn.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _legend(drawn)),
         const SizedBox(height: 12),
         ..._repairs(theme),
-        if (!_online) ...[
+        for (final r in _returnsToDo) _returnCard(theme, r),
+        if (_returnTold case final r?) Padding(padding: const EdgeInsets.only(bottom: 12), child: ReturnCard(login: widget.login, view: r)),
+        // A paid return leaves one thing to do: leave. Going online would bring him no ride.
+        if (!_online && _returns.driven == null) ...[
           Center(child: Semantics(button: true, label: tr('Passer en ligne'), child: Material(
             color: scheme.primary,
             shape: const CircleBorder(),
@@ -2072,7 +2176,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         for (final (i, ride) in _rides.indexed) _rideCard(theme, ride, i, _rides.length),
         if (_canReceive && offer == null)
           Text(_carrying ? tr('En attente d’un autre client sur ton chemin…') : tr('En attente d’une course…')),
-        if (_online && !_carrying)
+        if (_online && !_carrying && !_backNow)
           TextButton(onPressed: _busy ? null : _goOffline, child: Text(tr('Passer hors ligne'))),
         if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
         BusyNotice(busy: _busy),
@@ -2081,6 +2185,23 @@ class _DriverRidePageState extends State<DriverRidePage> {
       if (offer != null) _fixedOffer(theme, offer),
     ]);
   }
+
+  /// Something left in his car: what to do about it, before the rides.
+  Widget _returnCard(ThemeData theme, ReturnView r) => Container(
+    key: ValueKey('retour-${r.returnId}'),
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(OuimoonRadius.medium), border: Border.all(color: theme.colorScheme.primary, width: 2)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Icon(lostItemIcon),
+        const SizedBox(width: 10),
+        Expanded(child: Semantics(header: true, child: Text(returnTitle(r), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)))),
+      ]),
+      const SizedBox(height: 8),
+      DriverReturn(login: widget.login, view: r, readPosition: widget.readPosition),
+    ]),
+  );
 
   /// Founder, 15 December 2026: the new ride stays fixed at the bottom of the panel, above the list, whatever the list
   /// shows, until the driver answers (or the 30 seconds end). In navigation it stays under the bar.
@@ -2121,7 +2242,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// « Signaler un problème » (contract E1) for one ride, as its driver: the quick form, sent at once.
   Future<void> _report(CityRideView ride) async {
     final sent = await showQuickReport(context, categories: rideReportCategories, driver: true,
-        send: (category, text) => _incidents.report('ride', ride.reservationId, category, text));
+        send: (category, text, object) => _incidents.report('ride', ride.reservationId, category, text, object: object));
     if (sent == null || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reportSentText(sent.$1, sent.$2))));
   }

@@ -7,6 +7,8 @@ import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
+import '../../returns/application/object_returns.dart';
+import '../../returns/presentation/return_bar.dart';
 import '../../rides/application/after_rides.dart';
 import '../../rides/presentation/after_ride_bar.dart';
 import '../../rides/presentation/arrival_question.dart';
@@ -104,6 +106,8 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   void initState() {
     super.initState();
     _after.addListener(_afterChanged);
+    _returns.addListener(_afterChanged);
+    unawaited(_returns.read());
     if (widget.item.kind == 'ride') unawaited(_after.read());
     _loadFollowUp();
     _loadDeadline();
@@ -119,11 +123,13 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   void dispose() {
     _watch?.cancel();
     _after.removeListener(_afterChanged);
+    _returns.removeListener(_afterChanged);
     super.dispose();
   }
 
   /// Founder, 30 December 2026: something left in the car. 30 minutes to reach the other person, then the assistance.
   late final _after = AfterRides.of(widget.login);
+  late final _returns = ObjectReturns.of(widget.login);
   void _afterChanged() { if (mounted) setState(() {}); }
 
   Future<void> _lost() async {
@@ -187,9 +193,11 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   Future<void> _report() async {
     final item = widget.item;
     final sent = await showQuickReport(context, categories: item.kind == 'ride' ? rideReportCategories : voyageReportCategories,
-        driver: item.driven, send: (category, text) => _incidents.report(item.kind, item.reservationId, category, text));
+        driver: item.driven, send: (category, text, object) => _incidents.report(item.kind, item.reservationId, category, text, object: object));
     if (sent == null || !mounted) return;
     setState(() => _message = reportSentText(sent.$1, sent.$2));
+    // K116: something forgotten is looked for at once, and followed on this page.
+    if (sent.$2 == 'lost_item') unawaited(_returns.read());
     await _loadFollowUp();
   }
 
@@ -249,6 +257,7 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final followUp = _followUp ?? const <IncidentView>[];
     // Founder, 6 December 2026 (« Plus d’argent, le reste oui »): a payment dispute of this trip closed by a final decision.
+    final back = _returns.ofTrip(item.kind, item.reservationId);
     final paymentClosed = followUp.any((i) => i.category == 'payment' && i.decisionFinal);
     return Scaffold(
       appBar: AppBar(title: Text(item.kind == 'ride' ? tr('Course en ville') : tr('Voyage entre villes'))),
@@ -263,6 +272,7 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
         ],
         if (item.note case final note?) Padding(padding: const EdgeInsets.only(top: 6), child: Text(note, style: muted)),
         const SizedBox(height: 16),
+        if (back != null) ...[ReturnCard(login: widget.login, view: back), const SizedBox(height: 10)],
         if (_asked && canDispute) ...[
           FilledButton.icon(onPressed: _busy ? null : _answerArrival, icon: const Icon(Icons.where_to_vote_outlined),
               label: Text(tr('Dire si je suis bien arrivé'))),

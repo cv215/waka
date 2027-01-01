@@ -131,7 +131,7 @@ String rideHeadline(CityRideView ride, {double? metresLeft}) {
   if (eta == null || ride.viewerRole != 'client') return rideStateLabel(ride.state);
   final minutes = {'n': (eta / 60).ceil()};
   return switch (ride.state) {
-    'confirmed' => eta < 60 ? tr('Ton chauffeur arrive dans moins d’une minute') : tr('Ton chauffeur arrive dans {n} min', minutes),
+    'confirmed' => eta < 60 ? tr('Ton chauffeur arrive dans moins d’une minute') : tr('Ton chauffeur arrive dans {n}\u00a0min', minutes),
     'boarded' => eta < 60 ? tr('Arrivée dans moins d’une minute') : tr('Arrivée dans {n} min', minutes),
     _ => rideStateLabel(ride.state),
   };
@@ -1184,7 +1184,7 @@ class _CityRidePageState extends State<CityRidePage> {
   /// « Signaler un problème » (contract E1): the quick form, sent at once for this ride; a short line says it arrived.
   Future<void> _report(CityRideView ride) async {
     final sent = await showQuickReport(context, categories: rideReportCategories,
-        send: (category, text) => _incidents.report('ride', ride.reservationId, category, text));
+        send: (category, text, object) => _incidents.report('ride', ride.reservationId, category, text, object: object));
     if (sent == null || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reportSentText(sent.$1, sent.$2))));
   }

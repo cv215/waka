@@ -355,7 +355,8 @@ public final class PersistentRideService {
             if (online) {
                 // A trial over or a paper expired in the middle of a ride: his client goes on seeing the car until the end. No new
                 // ride comes to him meanwhile: every offer, answer and client taken on the way asks for his rights again.
-                if (!rightsOf.read(actor, now, at -> rights(actor, at)).drives() && !carries(actor)) {
+                // So does the client who paid him to bring something back (K116).
+                if (!rightsOf.read(actor, now, at -> rights(actor, at)).drives() && !carries(actor) && !bringsBack(actor)) {
                     return new Out<Saved>(null, RideException.Code.DRIVER_NOT_ALLOWED);
                 }
             }
@@ -378,12 +379,7 @@ public final class PersistentRideService {
             if (online) {
                 boolean moved = before.here() == null || metres(before.here(), position) >= MOVED_METRES;
                 // Only what his way needs: neither the prices, nor his clients' names, nor their messages.
-                for (Carried ride : jdbc.query("SELECT r.id,r.client_account_id,r.state,r.near_alert_at IS NULL,r.meeting_cipher,r.key_id,s.quote_id,"
-                        + "r.finish_near_at IS NULL,r.finish_left_at IS NULL "
-                        + "FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id WHERE r.gate_hash=? AND r.driver_account_id=? "
-                        + "AND r.active_marker=1 AND r.state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY r.created_at LIMIT 5",
-                        (rs, n) -> new Carried(rs.getString(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getBoolean(4), rs.getBytes(5),
-                                rs.getString(6), UUID.fromString(rs.getString(7)), rs.getBoolean(8), rs.getBoolean(9)), gate, actor)) {
+                for (Carried ride : carried(actor)) {
                     if (moved) following.add(ride.client());
                     var quote = ordered(ride.client(), ride.quote());
                     GeoPoint pickup = pickup(ride.id(), ride.meeting(), ride.keyId(), quote);
@@ -449,6 +445,49 @@ public final class PersistentRideService {
     private static final String KEEP_LATEST = "ON DUPLICATE KEY UPDATE " + java.util.stream.Stream.of("online", "key_id", "position_cipher", "position_at", "destination_cipher")
             .map(column -> "%1$s=IF(VALUES(updated_at)>=driver_presence.updated_at,VALUES(%1$s),driver_presence.%1$s)".formatted(column))
             .collect(java.util.stream.Collectors.joining(",")) + ",updated_at=GREATEST(driver_presence.updated_at,VALUES(updated_at))";
+
+    /** The rides this driver has under way, oldest first. */
+    private List<Carried> carried(String driver) {
+        return jdbc.query("SELECT r.id,r.client_account_id,r.state,r.near_alert_at IS NULL,r.meeting_cipher,r.key_id,s.quote_id,"
+                + "r.finish_near_at IS NULL,r.finish_left_at IS NULL "
+                + "FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id WHERE r.gate_hash=? AND r.driver_account_id=? "
+                + "AND r.active_marker=1 AND r.state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY r.created_at LIMIT 5",
+                (rs, n) -> new Carried(rs.getString(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getBoolean(4), rs.getBytes(5),
+                        rs.getString(6), UUID.fromString(rs.getString(7)), rs.getBoolean(8), rs.getBoolean(9)), gate, driver);
+    }
+
+    // ---- The paid return of something forgotten (K116, founder, 31 December 2026) ----
+
+    /**
+     * « Juste après sa course en cours »: where the driver's rides under way end (the last drop-off of his tour, seen from
+     * {@code here} when it is known), or null when he carries and awaits nobody. Inside the caller's transaction.
+     */
+    public GeoPoint lastArrival(UUID driver, GeoPoint here) {
+        List<StopView> stops = new ArrayList<>();
+        for (Carried ride : carried(driver.toString())) {
+            var quote = ordered(ride.client(), ride.quote());
+            UUID id = UUID.fromString(ride.id());
+            if (!"boarded".equals(ride.state())) stops.add(new StopView("pickup", id, pickup(ride.id(), ride.meeting(), ride.keyId(), quote)));
+            stops.add(new StopView("dropoff", id, quote.destination()));
+        }
+        return stops.isEmpty() ? null : order(here != null ? here : stops.getFirst().point(), stops).getLast().point();
+    }
+    /** Whether this driver has a ride under way, its client on board or awaited. */
+    public boolean carriesNow(UUID driver) { return carries(driver.toString()); }
+    /** Where this driver is, less than a minute old, or null: for the client he is on his way to, and for nobody else. */
+    public GeoPoint positionNow(UUID driver) {
+        Seen seen = driverPosition(driver.toString());
+        return seen == null ? null : seen.position();
+    }
+    /** The road of the car to where the object is awaited, on the client's map, within the limits of the rides' own ({@link #driverWay}). */
+    public DriverWay wayBack(UUID returnId, GeoPoint car, GeoPoint place) {
+        if (car == null || place == null || !clientPaths.spare()) return new DriverWay(null);
+        return new DriverWay(waysToClients.get(com.waka.geo.MapScreen.current()).road(returnId.toString(), car,
+                List.of(new StopView("dropoff", returnId, place)), null, micros(clock.instant())));
+    }
+    private static final String BRINGS_BACK = "SELECT 1 FROM lost_item_return WHERE gate_hash=? AND driver_account_id=? AND state IN ('paid','on_way','arrived') LIMIT 1";
+    /** Paid to bring something back to a client, and not there yet: until then no other ride is his. */
+    private boolean bringsBack(String driver) { return !jdbc.queryForList(BRINGS_BACK, Integer.class, gate, driver).isEmpty(); }
 
     /** {@code toEnd}: he was not told yet to end it at the arrival; {@code toAsk}: nor asked whether he forgot. */
     private record Carried(String id, UUID client, String state, boolean toTell, byte[] meeting, String keyId, UUID quote, boolean toEnd, boolean toAsk) {
@@ -878,7 +917,8 @@ public final class PersistentRideService {
                 + "WHERE p.gate_hash=? AND p.online=1 AND p.position_cipher IS NOT NULL AND p.position_at<? AND p.position_at>? AND a.account_id IS NULL "
                 + "AND NOT EXISTS (SELECT 1 FROM ride_alert_round d WHERE d.gate_hash=p.gate_hash AND d.search_id=?) "
                 + "AND NOT EXISTS (SELECT 1 FROM ride_reservation r WHERE r.gate_hash=p.gate_hash AND r.driver_account_id=p.account_id "
-                + "AND r.state IN ('awaiting_payment','confirmed','driver_arrived','boarded')) ORDER BY p.position_at DESC LIMIT 200",
+                + "AND r.state IN ('awaiting_payment','confirmed','driver_arrived','boarded')) AND NOT EXISTS (SELECT 1 FROM lost_item_return b "
+                + "WHERE b.gate_hash=p.gate_hash AND b.driver_account_id=p.account_id AND b.state IN ('paid','on_way','arrived')) ORDER BY p.position_at DESC LIMIT 200",
                 (rs, n) -> {
                     Candidate c = candidate(rs.getString(1), rs.getString(2), rs.getBytes(3), null);
                     return c == null ? null : new Frozen(UUID.fromString(c.driver()), c.position(), instant(rs.getObject(4, LocalDateTime.class)));
@@ -2306,12 +2346,14 @@ public final class PersistentRideService {
     private Integer offeredSeats(String driver, Instant now) { return rights(driver, now).seats(); }
     private Rights rights(String driver, Instant now) {
         // Founder, 19 December 2026: a suspended (or closed) account drives nobody, whatever its file says.
-        if (jdbc.queryForList("SELECT 1 FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE'", Integer.class, gate, driver).isEmpty()) {
-            return new Rights(false, null);
-        }
+        // K116: whether he is paid to bring something back is read with it, never one more question to the database.
+        var active = jdbc.queryForList("SELECT EXISTS(" + BRINGS_BACK + ") FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE'", Integer.class,
+                gate, driver, gate, driver);
+        if (active.isEmpty()) return new Rights(false, null);
         var basis = applications.accessBasisLocked(UUID.fromString(driver), now);
         boolean drives = Set.of("active", "provisional").contains(DriverAccessService.evaluate(basis, now).access());
-        return new Rights(drives, drives ? basis.offeredSeats() : null);
+        // He may drive, but his car offers no seat before he has handed it over.
+        return new Rights(drives, drives && active.getFirst() == 0 ? basis.offeredSeats() : null);
     }
     /**
      * R13/R15: a driver without direction takes one reservation at a time (shared group or VIP); a driver with a
