@@ -45,8 +45,8 @@ public final class PromotionController {
     }
 
     /**
-     * Every field is text: promotionId (chosen by the page, a repeat creates nothing), kind code|first_rides, code ("" for
-     * first rides), label, discountKind percent|amount, discountValue, maxDiscountXaf, ridesPerClient, maxUses ("" for no
+     * Every field is text: promotionId (chosen by the page, a repeat creates nothing), kind code|first_rides|referred, code (""
+     * but for a code), label, discountKind percent|amount, discountValue, maxDiscountXaf, ridesPerClient, maxUses ("" for no
      * limit), budgetXaf, startsAt ("" for now) and endsAt as ISO instants.
      */
     @PostMapping(path = "/api/v1/admin/promotions", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -80,13 +80,14 @@ public final class PromotionController {
 
     // ---- Client ----
 
+    /** {@code ?filleuls}: this app knows the offer of those who gave their sponsor's code (K117). */
     @GetMapping(path = "/api/v1/me/offers", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<PromotionService.OfferView>> offers(HttpServletRequest request) throws IOException {
-        MeRequestReader.emptyGet(request);
+        boolean referred = MeRequestReader.asked(request, Set.of("filleuls")).contains("filleuls");
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().offers(token, client)));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().offers(token, client, referred)));
         } finally { Arrays.fill(token, '\0'); }
     }
 

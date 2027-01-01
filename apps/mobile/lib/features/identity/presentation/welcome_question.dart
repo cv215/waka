@@ -8,7 +8,9 @@ import '../../../core/presentation/preference_store.dart';
 import '../application/login_flow.dart';
 import '../data/commercial_models.dart';
 import '../data/login_client.dart';
+import '../data/referral_models.dart';
 import '../data/vehicle_photo_models.dart';
+import '../../referrals/presentation/referral_advantage.dart';
 import '../../referrals/presentation/sponsor_code.dart';
 import 'account_fields.dart';
 import 'invitation_code.dart';
@@ -40,6 +42,8 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
   bool _askCode = false;
   /// The sponsor's code may still be asked for here.
   bool _codeWanted = true;
+  /// K117: what a sponsor's code brings; null while that offer is off.
+  ReferralAdvantage? _advantage;
   String? _source, _error, _codeError;
 
   static List<(String, String)> get _sources => [
@@ -69,6 +73,7 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
     try {
       // Both questions leave together: nobody waits twice.
       final asked = sponsorCodeAtOpening(widget.login).catchError((Object _) => true);
+      final brings = readAdvantage(widget.login);
       final (session, client) = openSession(widget.login);
       final view = await _gateway.welcome(session, client).timeout(const Duration(seconds: 5));
       if (!mounted) return;
@@ -76,13 +81,20 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
       final scanned = view.codeOpen ? await scannedCode() : null;
       // « Je n’ai pas de code » is never asked again, even when this question comes back for want of a network.
       final code = scanned != null || await asked;
+      // The link of a sponsor: his code is already in the box, « Enregistrer ce code » stays the person's own choice.
+      final sponsor = scanned == null && code ? await sponsorCodeFromLink() : null;
+      final advantage = code ? await brings : null;
       if (!mounted) return;
       setState(() {
         _ready = true;
+        _advantage = advantage;
         _codeWanted = code;
         if (scanned != null) {
           _code.text = scanned;
           _source = 'COMMERCIAL';
+        } else if (sponsor != null) {
+          _code.text = sponsor;
+          _source = 'FRIEND';
         }
       });
     } on Exception {
@@ -136,14 +148,18 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-    if (!commercial && mounted) sponsorKept(context);
+    if (!commercial) forgetSponsorCode();
+    if (!commercial && mounted) sponsorKept(context, _advantage);
     await _finish(_source ?? (commercial ? 'COMMERCIAL' : 'FRIEND'));
   }
 
   /// « Je n’ai pas de code »: never asked again. « Plus tard » says nothing to the server: the first ride asks again.
   Future<void> _without({required bool later}) async {
     if (_busy) return;
-    if (!later) unawaited(sponsorAnswered(widget.login, 'NONE'));
+    if (!later) {
+      forgetSponsorCode();
+      unawaited(sponsorAnswered(widget.login, 'NONE'));
+    }
     await _finish(_source ?? 'SKIPPED');
   }
 
@@ -206,6 +222,8 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
     _title(theme, appVariant == AppVariant.driver ? tr('On t’a donné un code ?') : tr('Tu as un code de parrainage ?')),
     const SizedBox(height: 12),
     Text(tr('Mets-le avant ta première course ou ton premier voyage : après, le code d’un parrain ne peut plus être ajouté.'), style: theme.textTheme.bodyLarge),
+    // Nothing is promised to who comes from a commercial: that code brings no reduction.
+    if (_advantage case final advantage? when _source != 'COMMERCIAL') ...[const SizedBox(height: 16), AdvantageNote.mine(advantage)],
     const SizedBox(height: 20),
     TextField(
       key: const Key('invitation-code'),
@@ -217,7 +235,9 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
       onChanged: (_) { if (_codeError != null) setState(() => _codeError = null); },
       onSubmitted: (_) => _keep(),
       decoration: InputDecoration(labelText: tr('Le code reçu'), counterText: '',
-          helperText: tr('Celui de ton parrain ou d’un commercial Ouimoon. Ce choix est définitif.'), helperMaxLines: 4, errorText: _codeError, errorMaxLines: 4),
+          helperText: _advantage != null && _source != 'COMMERCIAL'
+              ? tr('Celui de ton parrain ou d’un commercial Ouimoon. Seul celui d’un parrain donne la réduction. Ce choix est définitif.')
+              : tr('Celui de ton parrain ou d’un commercial Ouimoon. Ce choix est définitif.'), helperMaxLines: 6, errorText: _codeError, errorMaxLines: 4),
     ),
     const Spacer(),
     const SizedBox(height: 24),

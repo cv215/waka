@@ -40,7 +40,7 @@ import '../../rides/application/maps_setting.dart';
 
 class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
-        PrivacyGateway, ReferralGateway, SponsorInvitationGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
+        PrivacyGateway, ReferralGateway, SponsorInvitationGateway, ReferralAdvantageGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, AfterRideGateway, ReturnGateway, CallGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
@@ -774,6 +774,10 @@ class LoginClient
   }
 
   @override
+  Future<ReferralAdvantage> referralAdvantage(LoginSession session, String client) async =>
+      ReferralAdvantage.parse(await _photoSend(session, client, 'GET', '/api/v1/me/referral-advantage', 200, maxBytes: 1024));
+
+  @override
   Future<WelcomeView> welcome(LoginSession session, String client) async =>
       WelcomeView.parse(await _photoSend(session, client, 'GET', '/api/v1/me/welcome', 200, maxBytes: 4096));
 
@@ -798,9 +802,18 @@ class LoginClient
         contentType: 'application/json', bytes: _json({'code': code})));
   }
 
+  /// `?filleuls` (K117): this app knows the offer of those who gave their sponsor's code. A server put back to an older
+  /// version refuses any parameter (400): its other offers still show.
   @override
-  Future<List<OfferView>> offers(LoginSession session, String client) async =>
-      OfferView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/offers', 200, maxBytes: 32768));
+  Future<List<OfferView>> offers(LoginSession session, String client) async {
+    Future<Object?> ask(String path) => _photoSend(session, client, 'GET', path, 200, maxBytes: 32768, badRequest: PhotoFailure.invalid);
+    try {
+      return OfferView.parseList(await ask('/api/v1/me/offers?filleuls'));
+    } on PhotoProblem catch (e) {
+      if (e.failure != PhotoFailure.invalid) rethrow;
+      return OfferView.parseList(await ask('/api/v1/me/offers'));
+    }
+  }
 
   @override
   Future<MonthlyOfferView> monthlyOffer(LoginSession session, String client) async =>

@@ -1196,6 +1196,10 @@ class PromotionView {
   final int? maxUses;
   final DateTime startsAt, endsAt, createdAt;
 
+  /// Still to come: a start chosen after the creation. One that starts at once bears the instant of its creation, by the
+  /// server's clock: this device's clock, often a little late, never makes it look planned.
+  bool scheduled(DateTime now) => startsAt.isAfter(createdAt) && startsAt.isAfter(now);
+
   static List<PromotionView> parseList(Object? value) {
     if (value is! List || value.length > 100) throw const ResponseShapeError();
     return List.unmodifiable(value.map(PromotionView.parse));
@@ -1219,7 +1223,7 @@ class PromotionView {
         maxUses == null ? null : maxUses is int ? maxUses : throw const ResponseShapeError(), n('budgetXaf'), n('spentXaf'), n('uses'),
         instant(m['startsAt']), instant(m['endsAt']), state is String ? state : '', instant(m['createdAt']), post('createdBy'),
         post('decidedBy'), m['decidedAt'] == null ? null : instant(m['decidedAt']), mayDecide);
-    if (!{'code', 'first_rides'}.contains(p.kind) || (p.kind == 'code') != (code is String && RegExp(r'^[A-Z0-9]{4,20}$').hasMatch(code)) ||
+    if (!{'code', 'first_rides', 'referred'}.contains(p.kind) || (p.kind == 'referred' && (p.discountKind != 'amount' || p.maxUses != null)) || (p.kind == 'code') != (code is String && RegExp(r'^[A-Z0-9]{4,20}$').hasMatch(code)) ||
         (p.kind != 'code' && code != null) || p.label.isEmpty || p.label.length > 80 || !{'percent', 'amount'}.contains(p.discountKind) ||
         !{'pending', 'refused', 'active', 'paused', 'ended'}.contains(p.state) || (p.mayDecide && p.state != 'pending') ||
         (p.state == 'pending' && (p.decidedAt != null || p.spentXaf != 0)) || (p.state == 'refused' && p.decidedAt == null) ||

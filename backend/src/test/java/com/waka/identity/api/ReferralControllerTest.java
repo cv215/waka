@@ -86,6 +86,23 @@ class ReferralControllerTest {
         mvc(null).perform(withClient(get("/api/v1/me/referral-invitation"))).andExpect(status().isServiceUnavailable());
     }
 
+    /** K117 (founder, 31 December 2026): what a sponsor's code brings, while the team runs that offer. */
+    @Test void theAdvantageSaysWhatACodeBringsOrNothing() throws Exception {
+        var service = mock(PersistentReferralService.class);
+        when(service.advantage(any(), eq(client))).thenReturn(new PersistentReferralService.AdvantageView(50, 5, now, true))
+                .thenReturn(new PersistentReferralService.AdvantageView(null, null, null, false));
+        MockMvc mvc = mvc(service);
+        mvc.perform(withClient(get("/api/v1/me/referral-advantage"))).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().json("{\"discountXaf\":50,\"rides\":5,\"endsAt\":\"2026-10-29T10:00:00Z\",\"invite\":true}", org.springframework.test.json.JsonCompareMode.STRICT));
+        mvc.perform(withClient(get("/api/v1/me/referral-advantage"))).andExpect(status().isOk())
+                .andExpect(content().json("{\"discountXaf\":null,\"rides\":null,\"endsAt\":null,\"invite\":false}", org.springframework.test.json.JsonCompareMode.STRICT));
+        mvc.perform(get("/api/v1/me/referral-advantage")).andExpect(status().isUnauthorized());
+        mvc.perform(withClient(get("/api/v1/me/referral-advantage?account=x"))).andExpect(status().isBadRequest());
+        verify(service, times(2)).advantage(any(), any());
+        mvc(null).perform(withClient(get("/api/v1/me/referral-advantage"))).andExpect(status().isServiceUnavailable());
+    }
+
     private MockHttpServletRequestBuilder invitation(String body) {
         return withClient(post("/api/v1/me/referral-invitation")).contentType(MediaType.APPLICATION_JSON).content(body);
     }

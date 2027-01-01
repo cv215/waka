@@ -1675,7 +1675,7 @@ class AdmissionReviewMySqlVerificationTest {
         // 16 December 2026: both wait for a second person and give nothing yet; PromotionApprovalMySqlVerificationTest
         // proves who may accept them, here they are simply accepted by somebody else.
         assertEquals("pending", welcome.state());
-        assertTrue(offers.offers(rider.token, client).isEmpty(), "an offer that waits is offered to nobody");
+        assertTrue(offers.offers(rider.token, client, false).isEmpty(), "an offer that waits is offered to nobody");
         assertEquals(com.waka.finance.PromotionException.Code.CODE_NOT_RECOGNIZED, clientRefused.apply(() -> offers.claim(rider.token, client, "LANCEMENT")));
         jdbc.update("DELETE FROM promotion_code_failure WHERE gate_hash=?", gate);
         assertEquals(2, jdbc.update("UPDATE promotion SET state='active',decided_by=?,decided_at=created_at WHERE gate_hash=? AND state='pending'",
@@ -1685,12 +1685,12 @@ class AdmissionReviewMySqlVerificationTest {
                 + "(SELECT id FROM admin_session WHERE gate_hash=?)", Integer.class, gate));
 
         // The client sees the welcome offer; a code waits until it is typed. Wrong codes are counted.
-        assertEquals(List.of(welcome.id()), offers.offers(rider.token, client).stream().map(com.waka.finance.PromotionService.OfferView::id).toList());
+        assertEquals(List.of(welcome.id()), offers.offers(rider.token, client, false).stream().map(com.waka.finance.PromotionService.OfferView::id).toList());
         assertEquals(com.waka.finance.PromotionException.Code.CODE_NOT_RECOGNIZED, clientRefused.apply(() -> offers.claim(rider.token, client, "BIENVENUE")));
         assertEquals(com.waka.finance.PromotionException.Code.INVALID_REQUEST, clientRefused.apply(() -> offers.claim(rider.token, client, "x'; DROP")));
         assertTrue(offers.claim(rider.token, client, " lancement ").created());
         assertFalse(offers.claim(rider.token, client, "LANCEMENT").created(), "the same code again changes nothing");
-        assertEquals(2, offers.offers(rider.token, client).size());
+        assertEquals(2, offers.offers(rider.token, client, false).size());
 
         // Credit for the rides.
         com.waka.finance.Ledger.post(jdbc, gate, "topup:" + rider.account, clock.instant(),
@@ -1723,7 +1723,7 @@ class AdmissionReviewMySqlVerificationTest {
 
         // Second ride: one ride finished, the welcome offer is over for him; the typed code gives 300 F. Cancelled after
         // payment: the client gets back what he paid, the 300 F return to the promotion account and to the budget.
-        assertEquals(List.of(launch.id()), offers.offers(rider.token, client).stream().map(com.waka.finance.PromotionService.OfferView::id).toList());
+        assertEquals(List.of(launch.id()), offers.offers(rider.token, client, false).stream().map(com.waka.finance.PromotionService.OfferView::id).toList());
         var second = newRide.get();
         assertEquals(300, rides.ride(rider.token, client, second.reservationId()).discountXaf());
         pay.pay(rider.token, client, UUID.randomUUID(), "ride", second.reservationId(), "credit", null, null);
@@ -1746,7 +1746,7 @@ class AdmissionReviewMySqlVerificationTest {
 
         // Paused, the code gives nothing; ended, it cannot come back. Each change is audited.
         assertEquals("paused", offers.change(agent.token, client, promoToken, launch.id(), "pause").state());
-        assertTrue(offers.offers(rider.token, client).isEmpty());
+        assertTrue(offers.offers(rider.token, client, false).isEmpty());
         var fourth = newRide.get();
         assertEquals(0, rides.ride(rider.token, client, fourth.reservationId()).discountXaf());
         rides.cancelByClient(rider.token, client, fourth.reservationId());

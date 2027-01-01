@@ -285,7 +285,7 @@ class MonthlyOffersMySqlVerificationTest {
 
         assertEquals(new MonthlyOffers.Offer(100, 2, 2, END), monthly.mine(aminata.token, aminata.client).offer());
         assertEquals(new MonthlyOffers.Offer(50, 1, 1, END), monthly.mine(brice.token, brice.client).offer(), "each their own");
-        assertTrue(offers.offers(aminata.token, aminata.client).isEmpty(), "the installed apps refuse a kind they do not know");
+        assertTrue(offers.offers(aminata.token, aminata.client, false).isEmpty(), "the installed apps refuse a kind they do not know");
 
         // Two rides at -100 F; the driver and the commission are those of a ride without an offer; the third costs its price.
         long before = earnings(paul), revenue = revenue(), credit = Ledger.balance(jdbc, gate, Ledger.account(aminata.account.toString()));

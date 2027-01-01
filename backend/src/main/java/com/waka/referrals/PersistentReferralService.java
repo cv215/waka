@@ -106,6 +106,27 @@ public final class PersistentReferralService {
         return new InvitationView(open, open && count("SELECT COUNT(*) FROM sponsor_question WHERE gate_hash=? AND account_id=?", actor) == 0);
     }
 
+    /**
+     * K117 (founder, 31 December 2026). {@code discountXaf} less on each of {@code rides} first rides in town for somebody who
+     * gives their sponsor's code, while the team runs that offer; all null otherwise. {@code invite}: it runs, this account
+     * finished a first ride without trouble and sponsors nobody yet, so it is time to offer it its own link.
+     */
+    public record AdvantageView(Integer discountXaf, Integer rides, Instant endsAt, boolean invite) { }
+
+    public AdvantageView advantage(char[] token, String client) {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
+            String actor = session.accountId().toString();
+            var offer = com.waka.finance.PromotionService.referred(jdbc, gate, session.serverTime().truncatedTo(ChronoUnit.MICROS));
+            if (offer == null) return new Outcome<>(new AdvantageView(null, null, null, false), null);
+            // A ride that went well: its arrival is settled, and the client reported nothing on it.
+            boolean invite = count("SELECT COUNT(*) FROM ride_reservation r WHERE r.gate_hash=? AND r.client_account_id=? AND r.state='finished' "
+                    + "AND r.arrival_held IS NULL AND (r.arrival_answer IS NULL OR r.arrival_answer='yes') AND NOT EXISTS (SELECT 1 FROM incident i "
+                    + "WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id AND i.reporter_account_id=r.client_account_id)", actor) > 0
+                    && count("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND referrer_account_id=?", actor) == 0;
+            return new Outcome<>(new AdvantageView(offer.discountXaf(), offer.rides(), offer.endsAt(), invite), null);
+        }));
+    }
+
     private int count(String sql, String actor) {
         Integer n = jdbc.queryForObject(sql, Integer.class, gate, actor);
         return n == null ? 0 : n;

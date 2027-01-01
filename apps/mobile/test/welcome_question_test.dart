@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/platform/address_code.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/commercial_models.dart';
@@ -249,6 +250,59 @@ void main() {
     await _tap(tester, find.text('Oui, enregistrer'));
     expect(server.commercial, 'Emile M.');
     expect(await scannedCode(), isNull);
+  });
+
+  test('seule l’adresse /inscription ouvre l’inscription', () {
+    for (final path in ['/inscription', '/inscription/', '/Inscription']) { expect(isSignUpPath(path), isTrue, reason: path); }
+    for (final path in ['/', '', '/inscriptions', '/inscription/x', '/x/inscription', '//inscription']) {
+      expect(isSignUpPath(path), isFalse, reason: path);
+    }
+  });
+
+  testWidgets('le lien direct ouvre « Crée ton compte », et le retour mène à l’accueil', (tester) async {
+    final flow = LoginFlow(WelcomeServer(), MemoryStore());
+    addTearDown(flow.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: WelcomePage(flow: flow, signUpFirst: true)));
+    await tester.pumpAndSettle();
+    expect(find.text('Crée ton compte'), findsOneWidget);
+    expect(find.text('Créer un compte'), findsNothing);
+    await _tap(tester, find.byTooltip('Retour'));
+    expect(find.text('Créer un compte'), findsOneWidget);
+  });
+
+  testWidgets('le lien d’un parrain : son code est déjà dans la case, rien ne part sans un oui, puis il est oublié', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'ouimoon.sponsorCode': WelcomeServer.sponsor});
+    final server = await _signUp(tester);
+    await _tap(tester, find.text('Continuer'));
+    expect(tester.widget<TextField>(_codeField).controller!.text, WelcomeServer.sponsor);
+    expect(server.calls, isEmpty);
+    await _tap(tester, _save);
+    expect(server.calls, ['sponsor:BCDFGH78', 'answer:FRIEND']);
+    expect(await sponsorCodeFromLink(), isNull);
+  });
+
+  testWidgets('le lien d’un parrain et « Je n’ai pas de code » : le code n’est plus proposé', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'ouimoon.sponsorCode': WelcomeServer.sponsor});
+    final server = await _signUp(tester);
+    await _tap(tester, find.text('Continuer'));
+    await _tap(tester, find.text('Je n’ai pas de code'));
+    expect(server.calls, isNot(contains('sponsor:BCDFGH78')));
+    expect(await sponsorCodeFromLink(), isNull);
+  });
+
+  testWidgets('le lien d’un parrain n’efface pas le code d’un commercial, qui passe d’abord', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'ouimoon.commercialCode': 'EMBRGA', 'ouimoon.sponsorCode': WelcomeServer.sponsor});
+    await _signUp(tester);
+    await _tap(tester, find.text('Continuer'));
+    expect(tester.widget<TextField>(_codeField).controller!.text, 'EMBRGA');
+    expect(await sponsorCodeFromLink(), WelcomeServer.sponsor);
+  });
+
+  testWidgets('un code abîmé dans le téléphone est ignoré', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'ouimoon.sponsorCode': '<b>BCDFGH</b>'});
+    await _signUp(tester);
+    await _toCode(tester);
+    expect(tester.widget<TextField>(_codeField).controller!.text, isEmpty);
   });
 
   testWidgets('application fermée avant la réponse : la question revient, et jamais après une réponse', (tester) async {

@@ -11,6 +11,7 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../../core/presentation/language_choice.dart';
 import 'monthly_offer_section.dart';
 import 'offer_card.dart';
+import '../../referrals/presentation/referral_advantage.dart' show limitedUntil;
 import '../../identity/data/examiner_client.dart' show refusedSession;
 
 /// « Offres et codes promo » (K43): the launch offers this account may use, and a code to type. The discount is applied
@@ -124,8 +125,8 @@ class _OffersPageState extends State<OffersPage> {
         ],
         if (offers != null)
           for (final offer in offers) ...[
-            OfferCard(title: offer.label, amount: offer.amountText, detail: '${offer.ridesText} · ${_until(offer.endsAt)}',
-                icon: offer.kind == 'code' ? Icons.confirmation_number_outlined : Icons.celebration_outlined),
+            OfferCard(title: offer.label, amount: offer.amountText, detail: offer.kind == 'referred' ? '${offer.townRidesText}. ${limitedUntil(offer.endsAt)}' : '${offer.ridesText} · ${_until(offer.endsAt)}',
+                icon: switch (offer.kind) { 'code' => Icons.confirmation_number_outlined, 'referred' => Icons.card_giftcard_outlined, _ => Icons.celebration_outlined }),
             const SizedBox(height: 12),
           ],
         if (offers != null && (offers.isNotEmpty || monthly)) ...[

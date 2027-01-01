@@ -232,7 +232,7 @@ Future<RidePoint?> devicePosition() async {
 class CityRidePage extends StatefulWidget {
   const CityRidePage({super.key, required this.login, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition,
       this.pollEvery = const Duration(seconds: 4), this.typingDelay = const Duration(milliseconds: 400), this.actions,
-      this.onImmersive, this.onOpenVoyages, this.onOpenOffers, this.topGap = 0,
+      this.onImmersive, this.onRest, this.onOpenVoyages, this.onOpenOffers, this.topGap = 0,
       this.playRingtone = ringtone.playRingtone, this.prepareRingtone = ringtone.prepareRingtone,
       this.phone = const DevicePhoneNotifications()});
   final LoginFlow login;
@@ -240,6 +240,8 @@ class CityRidePage extends StatefulWidget {
   final PhoneNotifications phone;
   /// True while the search or the pin on the map fills the screen: the home hides its tabs, as Uber does.
   final ValueChanged<bool>? onImmersive;
+  /// True on « Où vas-tu ? » with nothing under way nor just ended: the only page where the home may add an invitation.
+  final ValueChanged<bool>? onRest;
   /// The « Pour vous » tiles that lead elsewhere (the Voyages tab, the offers page); hidden when null.
   final VoidCallback? onOpenOffers;
   /// With a route: the trip was too long for a ride, the tab opens on its two towns.
@@ -274,7 +276,9 @@ class _CityRidePageState extends State<CityRidePage> {
   /// Choosing the point by moving the map under a fixed pin; [_centre] is the point under it.
   bool _pinning = false;
   RidePoint? _centre;
-  bool? _immersive;
+  bool? _immersive, _rest;
+  /// The ride or the search in progress was asked at the opening: before the answer, an empty page proves nothing.
+  bool _looked = false;
   final _originFocus = FocusNode(), _destinationFocus = FocusNode();
   List<PlaceSuggestion> _suggestions = const [];
   /// What was written when the search answered no place at all.
@@ -475,7 +479,7 @@ class _CityRidePageState extends State<CityRidePage> {
       final ride = await _gateway.activeRide(session, client);
       if (mounted && ride != null && ride.viewerRole == 'client') {
         SearchPreview.clear();
-        setState(() => _ride = ride);
+        setState(() { _ride = ride; _looked = true; });
         _follow();
         return;
       }
@@ -483,12 +487,13 @@ class _CityRidePageState extends State<CityRidePage> {
       // with « Annuler la recherche », and is followed as before.
       final search = await searchRead;
       if (mounted && search != null) {
-        setState(() => _showSearch(search, resumed: true));
+        setState(() { _showSearch(search, resumed: true); _looked = true; });
         _follow();
         unawaited(_lookAtLock());
         return;
       }
       if (mounted && _search == null) SearchPreview.clear();
+      if (mounted) setState(() => _looked = true);
       // Otherwise the pickup is where the phone is, when it can tell: the page is used meanwhile, a position may take long.
       unawaited(_startHere());
     });
@@ -965,6 +970,7 @@ class _CityRidePageState extends State<CityRidePage> {
     final planning = choosing && _editing && !_pinning;
     // Uber: no tabs from the search to the choice of the car.
     _tellImmersive((choosing && (_editing || _pinning || priced)) || (waiting && !_searchTabs));
+    _tellRest(home && _looked);
     final shown = mapsSetting.shown;
     final preview = waiting && _preview?.map == shown ? _preview : null;
     final trip = waiting ? preview?.route : (_rideFor == shown ? ride?.route : null)
@@ -1184,6 +1190,13 @@ class _CityRidePageState extends State<CityRidePage> {
     if (_immersive == on) return;
     _immersive = on;
     final tell = widget.onImmersive;
+    if (tell != null) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) tell(on); });
+  }
+
+  void _tellRest(bool on) {
+    if (_rest == on) return;
+    _rest = on;
+    final tell = widget.onRest;
     if (tell != null) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) tell(on); });
   }
 

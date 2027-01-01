@@ -23,6 +23,9 @@ class OfferView {
   /// « Sur tes 2 prochaines courses » / « Sur ta prochaine course ».
   String get ridesText => ridesLeft <= 1 ? tr('Sur ta prochaine course') : tr('Sur tes {ridesLeft} prochaines courses', {'ridesLeft': ridesLeft});
 
+  /// The same where the town must be said: the offer of a sponsor's code (K117).
+  String get townRidesText => ridesLeft <= 1 ? tr('Sur ta prochaine course en ville') : tr('Sur tes {ridesLeft} prochaines courses en ville', {'ridesLeft': ridesLeft});
+
   static List<OfferView> parseList(Object? value) {
     try {
       if (value is! List || value.length > 50) throw const FormatException();
@@ -48,7 +51,7 @@ class OfferView {
     final id = value['id'], kind = value['kind'], label = value['label'], discountKind = value['discountKind'];
     final amount = value['discountValue'], cap = value['maxDiscountXaf'], left = value['ridesLeft'], ends = value['endsAt'];
     if (id is! String || !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(id) ||
-        !{'code', 'first_rides'}.contains(kind) || label is! String || label.isEmpty || label.length > 80 ||
+        !{'code', 'first_rides', 'referred'}.contains(kind) || label is! String || label.isEmpty || label.length > 80 ||
         !{'percent', 'amount'}.contains(discountKind) || amount is! int || amount < 1 || amount > 50000 ||
         cap is! int || cap < 1 || cap > 50000 || left is! int || left < 0 || left > 10 || ends is! String || !ends.endsWith('Z')) {
       throw const FormatException();

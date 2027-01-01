@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/app_variant.dart';
 import '../../../core/config/local_api_configuration.dart';
+import '../../../core/platform/address_code.dart' show signUpAskedByAddress;
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/language_step.dart';
 import '../../../core/presentation/ouimoon_launch.dart';
@@ -37,12 +38,15 @@ String get passwordRule => tr('Choisis un mot de passe d’au moins 10 caractèr
 /// to the address and sets a new password. A returning client goes to the map at once. Any unusual session state
 /// (storage to retry, logout to finish, profile to read again…) is left to the full account page, which handles each case.
 class WelcomePage extends StatefulWidget {
-  const WelcomePage({super.key, this.flow, this.home, this.animateLaunch = false});
+  const WelcomePage({super.key, this.flow, this.home, this.animateLaunch = false, this.signUpFirst});
   final LoginFlow? flow;
   final bool animateLaunch;
 
   /// What a signed-in client with a name sees; by default the four tabs (the map first). Tests replace it.
   final Widget Function(BuildContext context, LoginFlow flow)? home;
+
+  /// Opens on « Crée ton compte » for somebody who is not signed in; by default, what the address asks (/inscription).
+  final bool? signUpFirst;
   @override
   State<WelcomePage> createState() => _WelcomePageState();
 }
@@ -77,6 +81,7 @@ class _WelcomePageState extends State<WelcomePage> {
   void initState() {
     super.initState();
     _flow.addListener(_changed);
+    if (widget.signUpFirst ?? signUpAskedByAddress()) _path = _Path.signUp;
     keepCodeFromAddress();
     doesWelcomeWait().then((waits) { if (waits && mounted && !_homeShown) setState(() => _question = true); });
     contactNumberWaiting().then((account) {

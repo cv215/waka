@@ -218,6 +218,28 @@ const english = <String, String>{
   'Enregistrer et continuer': 'Save and continue',
   'Quelqu’un t’a fait découvrir Ouimoon ? Mets son code ici. Cette personne reçoit un bonus sur tes courses, et toi, tu ne paies rien de plus.':
       'Did someone tell you about Ouimoon? Enter their code here. They get a bonus on your rides, and you pay nothing more.',
+  'Quelqu’un t’a fait découvrir Ouimoon ? Mets son code ici. Cette personne reçoit un bonus sur tes courses, et toi, tu paies moins.':
+      'Did someone tell you about Ouimoon? Enter their code here. They get a bonus on your rides, and you pay less.',
+  '{amount} de moins sur ta première course en ville': '{amount} off your first ride in town',
+  '{amount} de moins sur tes {rides} premières courses en ville': '{amount} off each of your first {rides} rides in town',
+  'En ce moment, qui s’inscrit avec ton code paie {amount} de moins sur sa première course en ville.':
+      'Right now, whoever signs up with your code gets {amount} off their first ride in town.',
+  'En ce moment, qui s’inscrit avec ton code paie {amount} de moins sur ses {rides} premières courses en ville.':
+      'Right now, whoever signs up with your code gets {amount} off each of their first {rides} rides in town.',
+  'Offre limitée, jusqu’au {day} au plus tard.': 'Limited offer, until {day} at the latest.',
+  'Leur réduction est limitée : jusqu’au {day} au plus tard.': 'Their discount is limited: until {day} at the latest.',
+  'Sur ta prochaine course en ville': 'On your next ride in town',
+  'Sur tes {ridesLeft} prochaines courses en ville': 'On your next {ridesLeft} rides in town',
+  'Celui de ton parrain ou d’un commercial Ouimoon. Seul celui d’un parrain donne la réduction. Ce choix est définitif.':
+      'From your referrer or an Ouimoon agent. Only a referrer’s code gives the discount. This choice is final.',
+  'Tu paies {advantage}.': 'You get {advantage}.',
+  'Avec un code de parrain : {advantage}.': 'With a referrer’s code: {advantage}.',
+  'À ton tour': 'Your turn',
+  'Partage ton lien et gagne un bonus sur chaque course en ville de tes proches, pendant 12 mois. Eux paient {amount} de moins sur leur première course en ville.':
+      'Share your link and earn a bonus on every ride in town your friends take, for 12 months. They get {amount} off their first ride in town.',
+  'Partage ton lien et gagne un bonus sur chaque course en ville de tes proches, pendant 12 mois. Eux paient {amount} de moins sur leurs {rides} premières courses en ville.':
+      'Share your link and earn a bonus on every ride in town your friends take, for 12 months. They get {amount} off each of their first {rides} rides in town.',
+  'WhatsApp n’a pas pu s’ouvrir. Ton lien est dans Compte, Parrainage.': 'WhatsApp could not open. Your link is in Account, Referrals.',
   'À faire avant ta première course ou ton premier voyage : après, le code ne peut plus être ajouté.':
       'To do before your first ride or trip: after that, the code can no longer be added.',
   'À mettre avant ta première course ou ton premier voyage': 'To enter before your first ride or trip',
@@ -1964,6 +1986,12 @@ const english = <String, String>{
       'Share on WhatsApp',
   'Copier mon code':
       'Copy my code',
+  'Copier mon lien d’inscription':
+      'Copy my sign-up link',
+  'Lien copié.':
+      'Link copied.',
+  'Ton lien ouvre directement l’inscription, avec ton code déjà rempli.':
+      'Your link opens the sign-up directly, with your code already filled in.',
   'Chaque course en ville payée et terminée par la personne parrainée te donne un bonus, pendant 12 mois. Ses voyages entre villes n’en donnent pas, et l’inscription seule ne donne rien.':
       'Every paid and finished ride in town by the referred person gives you a bonus, for 12 months. Their trips between towns give none, and signing up alone gives nothing.',
   'Le parrainage est momentanément indisponible. Réessaie plus tard.':

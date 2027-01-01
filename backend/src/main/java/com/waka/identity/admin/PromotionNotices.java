@@ -79,7 +79,8 @@ public final class PromotionNotices implements PromotionService.Notices {
                 ? offer.discountValue() + " % de réduction, " + francs(offer.maxDiscountXaf()) + " au plus par course"
                 : francs(offer.discountValue()) + " de réduction par course";
         return "« " + offer.label() + " » : " + discount + ", " + offer.ridesPerClient() + (offer.ridesPerClient() == 1 ? " course" : " courses")
-                + " par client.\nBudget payé par Ouimoon : " + francs(offer.budgetXaf()) + " au plus.";
+                + " par client." + ("referred".equals(offer.kind()) ? " Pour ceux qui ont donné le code de leur parrain, sur leurs premières courses en ville." : "")
+                + "\nBudget payé par Ouimoon : " + francs(offer.budgetXaf()) + " au plus.";
     }
 
     private static String francs(long amount) { return NumberFormat.getIntegerInstance(Locale.FRANCE).format(amount) + " F"; }

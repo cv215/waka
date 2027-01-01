@@ -240,6 +240,58 @@ class PromotionApprovalMySqlVerificationTest {
         assertEquals("refused", decide(finances, other.id(), false).state());
     }
 
+    /**
+     * K117 (founder, 31 December 2026: « c'est à activer manuellement dans l'admin »): the offer for those who gave their
+     * sponsor's code. None exists before somebody starts it; the marketing's waits like the others; a fixed amount only.
+     */
+    @Test void theOfferOfTheReferredStartsByHandAndOnlyAsAFixedAmount() {
+        Staff founder = staff(signUp(FOUNDER));
+        Staff marketing = member(founder, PAUL, StaffPost.MARKETING, CHEF);
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM promotion WHERE kind='referred' AND gate_hash=?", Integer.class, gate));
+        assertTrue(offers.list(founder.person.token, client, founder.adminToken).isEmpty(), "nothing starts by itself");
+        java.util.function.BiFunction<Staff, PromotionService.Draft, PromotionService.PromotionView> start =
+                (by, draft) -> offers.create(by.person.token, client, by.adminToken, draft);
+        for (var bad : List.of(referred(null, "percent", 50, null), referred("FILLEUL", "amount", 50, null), referred(null, "amount", 50, 1000),
+                referred(null, "amount", 49, null), referred(null, "amount", -50, null), referred(null, "amount", 50_001, null),
+                referred(null, "amount", 300, null, 1_499))) {
+            assertAdmin(AdminException.Code.INVALID_REQUEST, () -> start.apply(founder, bad), bad.toString());
+        }
+        mailbox.sent.clear();
+        var asked = start.apply(marketing, referred(null, "amount", 50, null));
+        assertEquals("pending", asked.state());
+        assertNull(PromotionService.referred(jdbc, gate, clock.instant()), "an offer that waits is announced to nobody");
+        assertTrue(mailbox.last().text().contains("50 F de réduction par course, 5 courses par client"));
+        assertTrue(mailbox.last().text().contains("donné le code de leur parrain"), "the second person knows who it is for");
+        assertEquals("active", decide(founder, asked.id(), true).state());
+        var mine = start.apply(founder, referred(null, "amount", 100, null));
+        assertEquals("active", mine.state());
+        assertNull(mine.maxUses(), "the administration reads no limit of uses");
+        assertEquals(List.of("referred", "referred"), offers.list(founder.person.token, client, founder.adminToken).stream().map(PromotionService.PromotionView::kind).toList());
+        assertEquals(new PromotionService.Referred(100, 5, mine.endsAt()), PromotionService.referred(jdbc, gate, clock.instant()), "the largest is announced");
+        assertEquals("paused", change(founder, mine.id(), "pause").state());
+        assertEquals(50, PromotionService.referred(jdbc, gate, clock.instant()).discountXaf());
+        assertEquals("ended", change(founder, asked.id(), "end").state());
+        assertNull(PromotionService.referred(jdbc, gate, clock.instant()));
+        assertEquals("active", change(founder, mine.id(), "resume").state());
+        assertEquals(100, PromotionService.referred(jdbc, gate, clock.instant()).discountXaf());
+
+        assertEquals("active", start.apply(founder, referred(null, "amount", 300, null, 1_500)).state(), "one whole person, no less");
+        assertEquals(300, PromotionService.referred(jdbc, gate, clock.instant()).discountXaf());
+
+        // Behind the server, the database: no percentage, and nothing for a server that does not know this offer.
+        for (String change : List.of("discount_kind='percent'", "max_uses=NULL", "max_uses=10", "code='FILLEUL'")) {
+            assertThrows(org.springframework.dao.DataAccessException.class,
+                    () -> jdbc.update("UPDATE promotion SET " + change + " WHERE gate_hash=? AND id=?", gate, mine.id().toString()), change);
+        }
+    }
+
+    private PromotionService.Draft referred(String code, String discount, int value, Integer uses) { return referred(code, discount, value, uses, 50_000); }
+
+    private PromotionService.Draft referred(String code, String discount, int value, Integer uses, long budget) {
+        return new PromotionService.Draft(UUID.randomUUID(), "referred", code, "Offre des filleuls", discount, value, Math.max(value, 50), 5, uses, budget, null,
+                clock.instant().plus(Duration.ofDays(90)));
+    }
+
     /** The grants V84 gave to those already in post are the very ones their post gives today. */
     @Test void thePostGivesTheRightAndTakesItBack() {
         Staff founder = staff(signUp(FOUNDER));

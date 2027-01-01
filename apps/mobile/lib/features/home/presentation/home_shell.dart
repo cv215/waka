@@ -39,6 +39,7 @@ import 'floating_tabs.dart';
 import 'control_bar.dart';
 import 'new_version_bar.dart';
 import '../../rides/application/maps_setting.dart';
+import '../../referrals/presentation/your_turn_bar.dart';
 
 /// Step 3 of the redesign: four tabs at the bottom · Course (the map), Voyages, Activité (in progress and history),
 /// Compte. Each tab keeps its state while another one is shown. Step 4: an approved driver switches the Course tab
@@ -76,6 +77,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   bool _driving = false;
   /// The Trajet search or its pin fills the screen: no tabs and no Client / Chauffeur switch over it (Uber).
   bool _immersive = false;
+  /// « Où vas-tu ? », nothing under way nor just ended.
+  bool _atRest = false;
   /// The driver follows the road: the whole screen is his (founder, 15 December 2026: « comme sur google map »).
   bool _following = false;
 
@@ -280,6 +283,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     final switcher = variant == AppVariant.combined && canDriveCityRides(_access) && login.gateway is DriverRideGateway;
     final driving = driverApp || _driving;
     final full = _tab == 0 && (driving ? _following : _immersive);
+    // « Où vas-tu ? » ends about 190 px under the top of the page, the tabs take about 100 px.
+    final media = MediaQuery.of(context), room = media.size.height - media.padding.vertical - 290;
     return CallHost(login: login, child: PopScope(
       canPop: !_backToRide,
       onPopInvokedWithResult: (didPop, _) { if (!didPop && _backToRide) _select(0); },
@@ -297,6 +302,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
               ? LocationGate(child: widget.driver ?? DriverRidePage(login: login, title: ''))
               : widget.course ?? CityRidePage(login: login, mapBuilder: widget.mapBuilder, readPosition: widget.readPosition,
                   onImmersive: (on) { if (mounted && on != _immersive) setState(() => _immersive = on); },
+                  onRest: (on) { if (mounted && on != _atRest) setState(() => _atRest = on); },
                   onOpenVoyages: login.gateway is VoyageGateway ? _openVoyages : null,
                   onOpenOffers: login.gateway is OfferGateway ? () => Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(builder: (_) => OffersPage(login: login))) : null,
@@ -325,6 +331,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
       bottomNavigationBar: full ? null : Column(mainAxisSize: MainAxisSize.min, children: [
         ReturnBar(login: login, driving: _tab == 0 && driving && canDriveCityRides(_access), padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         AfterRideBar(login: login, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
+        YourTurnBar(login: login, here: _tab == 0 && !driving && _atRest, room: room, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         const ControlBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         const NewVersionBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         FloatingTabs(selected: _tab, onSelected: _select, drive: driverApp),

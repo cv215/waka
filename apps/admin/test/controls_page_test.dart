@@ -118,7 +118,9 @@ void main() {
   test('lecture stricte : rien d’inconnu, rien hors des limites, les parts font le prix', () {
     expect(ControlsView.parse(_controls()).services, hasLength(6));
     final on = SubscriptionControl.parse(_subscription(active: true, starts: '2026-12-21T09:00:00Z', until: '2026-12-28T09:00:00Z'));
-    expect((on.started(_today), on.started(DateTime.utc(2026, 12, 21, 8))), (true, false));
+    expect((on.started(_today), on.started(DateTime.utc(2026, 12, 21, 8))), (true, true), reason: 'allumé tout de suite, téléphone en retard');
+    final planned = SubscriptionControl.parse(_subscription(active: true, starts: '2026-12-22T23:00:00Z', until: '2026-12-29T23:00:00Z'));
+    expect((planned.started(_today), planned.started(DateTime.utc(2026, 12, 23))), (false, true));
     final view = _controls();
     for (final (reason, bad) in <(String, Map<String, Object?>)>[
       ('un champ inconnu', {...view, 'token': 'x'}),
