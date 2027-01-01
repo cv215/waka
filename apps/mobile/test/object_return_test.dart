@@ -46,7 +46,7 @@ mixin ReturnServer implements ReturnGateway {
   String? object = 'bag', endedBy;
   int places = 3, tries = 10, price = 900;
   String changed = '2027-01-01T05:00:00Z';
-  bool none = false, busyFirst = false, seen = true, stillByCode = false, timed = true, second = false;
+  bool none = false, busyFirst = false, seen = true, stillByCode = false, timed = true, second = false, before = false;
   Duration priceLeft = const Duration(minutes: 10), waitLeft = const Duration(minutes: 10);
   PhotoProblem? refusal;
   Completer<void>? holding;
@@ -80,7 +80,8 @@ mixin ReturnServer implements ReturnGateway {
   @override
   Future<List<ReturnView>> myReturns(LoginSession s, String c) async {
     asked.add('read');
-    final list = none ? <Object?>[] : [if (second) {...returnJson(), 'returnId': _other, 'state': 'paid'}, returnJson()];
+    final list = none ? <Object?>[] : [if (second) {...returnJson(), 'returnId': _other, 'state': 'paid'},
+      if (before) {...returnJson(), 'returnId': _other, 'changedAt': _at(const Duration(minutes: -9))}, returnJson()];
     await holding?.future;
     return ReturnView.parseList(list);
   }
@@ -554,6 +555,11 @@ void main() {
     final card = find.byKey(const ValueKey('retour-$_id'));
     Finder inCard(String text) => find.descendant(of: card, matching: find.text(text));
     expect(inCard('Demande terminée'), findsOneWidget);
+    server.before = true;
+    await _told(tester, login);
+    expect(card, findsOneWidget);
+    expect(find.byKey(const ValueKey('retour-$_other')), findsNothing, reason: 'the last one only');
+    server.before = false;
     expect(inCard('Si tu as l’objet, garde-le à l’abri'), findsOneWidget);
     server..state = 'refunded'..endedBy = 'driver'..changed = _at(Duration.zero);
     await _told(tester, login);

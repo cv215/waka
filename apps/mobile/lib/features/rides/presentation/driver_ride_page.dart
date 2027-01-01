@@ -433,9 +433,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
   bool get _backNow => const {'on_way', 'arrived'}.contains(_returns.driven?.state);
   List<ReturnView> get _returnsToDo => [for (final r in _returns.all) if (!r.isClient && returnWaitsForMe(r)) r];
   /// What just happened to one of them, half an hour: his answer was received (he changes it from there), his client gave up, he is
-  /// paid. Then « Activité » keeps it.
-  List<ReturnView> get _returnsTold => [for (final r in _returns.all) if (!r.isClient && !returnWaitsForMe(r)
-      && widget.now().difference(r.changedAt) < const Duration(minutes: 30)) r];
+  /// paid. The last one only; then « Activité » keeps it.
+  ReturnView? get _returnTold {
+    final told = [for (final r in _returns.all) if (!r.isClient && !returnWaitsForMe(r)
+        && widget.now().difference(r.changedAt) < const Duration(minutes: 30)) r]..sort((a, b) => b.changedAt.compareTo(a.changedAt));
+    return told.firstOrNull;
+  }
 
   void _returnsChanged() {
     if (!mounted) return;
@@ -2083,7 +2086,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         const SizedBox(height: 12),
         ..._repairs(theme),
         for (final r in _returnsToDo) _returnCard(theme, r),
-        for (final r in _returnsTold) Padding(padding: const EdgeInsets.only(bottom: 12), child: ReturnCard(login: widget.login, view: r)),
+        if (_returnTold case final r?) Padding(padding: const EdgeInsets.only(bottom: 12), child: ReturnCard(login: widget.login, view: r)),
         // A paid return leaves one thing to do: leave. Going online would bring him no ride.
         if (!_online && _returns.driven == null) ...[
           Center(child: Semantics(button: true, label: tr('Passer en ligne'), child: Material(
