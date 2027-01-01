@@ -115,6 +115,7 @@ Future<bool> sponsorCodeFirst(BuildContext context, LoginFlow login, {required S
     case _Answer.later:
       unawaited(sponsorAnswered(login, 'LATER'));
     case _Answer.none:
+      forgetSponsorCode();
       unawaited(sponsorAnswered(login, 'NONE'));
   }
   return true;
@@ -204,6 +205,13 @@ class _SponsorCodeFormState extends State<SponsorCodeForm> {
   bool _busy = false;
 
   @override
+  void initState() {
+    super.initState();
+    // The code of the link that brought the person here, unless something is already typed.
+    sponsorCodeFromLink().then((code) { if (code != null && mounted && _code.text.isEmpty) _code.text = code; });
+  }
+
+  @override
   void dispose() {
     _code.dispose();
     super.dispose();
@@ -224,6 +232,7 @@ class _SponsorCodeFormState extends State<SponsorCodeForm> {
     try {
       final (session, client) = openSession(widget.login);
       await (widget.login.gateway as ReferralGateway).attachReferrer(session, client, code);
+      forgetSponsorCode();
       if (mounted) widget.onKept();
     } on PhotoProblem catch (problem) {
       if (mounted) setState(() => _error = sponsorError(problem.failure));

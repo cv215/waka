@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
@@ -128,7 +129,21 @@ void main() {
     await tester.pump();
     expect(opened.single.host, 'wa.me');
     expect(opened.single.queryParameters['text'], 'Rejoins Ouimoon avec mon code de parrainage\u00a0: ${ReferralFixture.own}. '
-        'Mets-le avant ta première course ou ton premier voyage, après ce n’est plus possible. https://ouimoon.com');
+        'Mets-le avant ta première course ou ton premier voyage, après ce n’est plus possible. https://ouimoon.com/inscription?c=${ReferralFixture.own}');
+    // The same link alone, for somewhere else than WhatsApp.
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.tap(find.text('Copier mon lien d’inscription'));
+    await tester.pumpAndSettle();
+    expect(copied, 'https://ouimoon.com/inscription?c=${ReferralFixture.own}');
+    expect(find.text('Lien copié.'), findsOneWidget);
+    // The message leaves before the next one may come.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     expect(find.textContaining('avant leur première course ou leur premier voyage'), findsOneWidget);
     expect(find.byType(TextField), findsNothing, reason: 'the code has a page of its own');
     await tester.tap(find.text('Mettre le code de mon parrain'));

@@ -1964,6 +1964,12 @@ const english = <String, String>{
       'Share on WhatsApp',
   'Copier mon code':
       'Copy my code',
+  'Copier mon lien d’inscription':
+      'Copy my sign-up link',
+  'Lien copié.':
+      'Link copied.',
+  'Ton lien ouvre directement l’inscription, avec ton code déjà rempli.':
+      'Your link opens the sign-up directly, with your code already filled in.',
   'Chaque course en ville payée et terminée par la personne parrainée te donne un bonus, pendant 12 mois. Ses voyages entre villes n’en donnent pas, et l’inscription seule ne donne rien.':
       'Every paid and finished ride in town by the referred person gives you a bonus, for 12 months. Their trips between towns give none, and signing up alone gives nothing.',
   'Le parrainage est momentanément indisponible. Réessaie plus tard.':

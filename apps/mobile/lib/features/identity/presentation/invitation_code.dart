@@ -13,13 +13,13 @@ import '../data/referral_models.dart';
 import '../data/vehicle_photo_models.dart';
 import '../data/examiner_client.dart' show refusedSession;
 
-const _codeKey = 'ouimoon.commercialCode';
+const _codeKey = 'ouimoon.commercialCode', _sponsorKey = 'ouimoon.sponsorCode';
 
-/// The commercial's QR code opens the website with his code: kept on this device until it is used, so that signing up
-/// and coming back later never lose it.
+/// The commercial's QR code, or the link a sponsor shares, opens the website with a code: kept on this device until it is
+/// used, so that signing up and coming back later never lose it. Each in its own place: one never erases the other.
 Future<void> keepCodeFromAddress() async {
   final code = takeCodeFromAddress();
-  if (code != null) await writePreference(_codeKey, code);
+  if (code != null) await writePreference(referralCodePattern.hasMatch(code) ? _sponsorKey : _codeKey, code);
 }
 
 Future<String?> scannedCode() async {
@@ -27,6 +27,16 @@ Future<String?> scannedCode() async {
   final code = await readPreference(_codeKey).timeout(const Duration(seconds: 2), onTimeout: () => null);
   return code != null && commercialCodePattern.hasMatch(code) ? code : null;
 }
+
+/// The code of the sponsor whose link opened the website: typed in the box for the person, who still says yes.
+Future<String?> sponsorCodeFromLink() async {
+  final code = await readPreference(_sponsorKey).timeout(const Duration(seconds: 2), onTimeout: () => null)
+      .then<String?>((kept) => kept, onError: (Object _) => null);
+  return code != null && referralCodePattern.hasMatch(code) ? code : null;
+}
+
+/// Kept for good, or refused by the person: never proposed again on this device.
+void forgetSponsorCode() => unawaited(writePreference(_sponsorKey, '').catchError((Object _) {}));
 
 /// Nobody waits for it: a phone whose storage does not answer must still sign out, and still show what was sent.
 void forgetScannedCode() => unawaited(writePreference(_codeKey, '').catchError((Object _) {}));

@@ -76,6 +76,8 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
       final scanned = view.codeOpen ? await scannedCode() : null;
       // « Je n’ai pas de code » is never asked again, even when this question comes back for want of a network.
       final code = scanned != null || await asked;
+      // The link of a sponsor: his code is already in the box, « Enregistrer ce code » stays the person's own choice.
+      final sponsor = scanned == null && code ? await sponsorCodeFromLink() : null;
       if (!mounted) return;
       setState(() {
         _ready = true;
@@ -83,6 +85,9 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
         if (scanned != null) {
           _code.text = scanned;
           _source = 'COMMERCIAL';
+        } else if (sponsor != null) {
+          _code.text = sponsor;
+          _source = 'FRIEND';
         }
       });
     } on Exception {
@@ -136,6 +141,7 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (!commercial) forgetSponsorCode();
     if (!commercial && mounted) sponsorKept(context);
     await _finish(_source ?? (commercial ? 'COMMERCIAL' : 'FRIEND'));
   }
@@ -143,7 +149,10 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
   /// « Je n’ai pas de code »: never asked again. « Plus tard » says nothing to the server: the first ride asks again.
   Future<void> _without({required bool later}) async {
     if (_busy) return;
-    if (!later) unawaited(sponsorAnswered(widget.login, 'NONE'));
+    if (!later) {
+      forgetSponsorCode();
+      unawaited(sponsorAnswered(widget.login, 'NONE'));
+    }
     await _finish(_source ?? 'SKIPPED');
   }
 
