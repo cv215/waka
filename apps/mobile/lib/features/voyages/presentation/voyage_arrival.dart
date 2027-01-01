@@ -14,6 +14,18 @@ String _meetingProblem(PhotoProblem problem) => switch (problem.code) {
   _ => voyageMessage(problem.failure),
 };
 
+/// What the other one asks, answers or changes shows by itself on a page already open: [read] is told each minute, only while the
+/// person looks at this page.
+Timer _eachMinute(State state, void Function(int minute) read) {
+  var minute = 0;
+  return Timer.periodic(const Duration(minutes: 1), (_) {
+    minute++;
+    final app = WidgetsBinding.instance.lifecycleState;
+    if (!state.mounted || app != null && app != AppLifecycleState.resumed) return;
+    if (Visibility.of(state.context) && (ModalRoute.of(state.context)?.isCurrent ?? true)) read(minute);
+  });
+}
+
 /// Words that describe a place; null when the person gave up.
 Future<String?> askPlace(BuildContext context, {required String title, required String help, String initial = ''}) =>
     showDialog<String>(context: context, builder: (_) => _PlaceDialog(title: title, help: help, initial: initial));
@@ -103,11 +115,15 @@ class _SeatMeetingCardState extends State<SeatMeetingCard> {
   String? _message;
   bool _busy = false, _unread = false;
   late final AppLifecycleListener _back;
+  late final Timer _again;
+  Future<void>? _reading;
 
   @override
   void initState() {
     super.initState();
     _back = AppLifecycleListener(onResume: _read);
+    // He waits for an answer: each minute. Else the meeting place alone may still change.
+    _again = _eachMinute(this, (minute) { if (_meeting?.pickup?.state == 'asked' || minute % 5 == 0) _read(); });
     _read();
   }
 
@@ -120,14 +136,17 @@ class _SeatMeetingCardState extends State<SeatMeetingCard> {
   @override
   void dispose() {
     _back.dispose();
+    _again.cancel();
     super.dispose();
   }
 
-  Future<void> _read() => _call((gateway, session, client) => gateway.seatMeeting(session, client, widget.reservationId), quiet: true);
+  Future<void> _read() => _reading = _call((gateway, session, client) => gateway.seatMeeting(session, client, widget.reservationId), quiet: true);
 
   Future<void> _call(Future<SeatMeeting> Function(VoyageArrivalGateway gateway, LoginSession session, String client) ask, {bool quiet = false}) async {
     final gateway = _arrivals(widget.login), session = widget.login.session, client = widget.login.clientInstance;
-    if (_busy || gateway == null || session == null || client == null) return;
+    // A reading under way never swallows what the person touches.
+    if (!quiet) await _reading;
+    if (!mounted || _busy || gateway == null || session == null || client == null) return;
     _busy = true;
     if (!quiet) setState(() => _message = null);
     try {
@@ -223,11 +242,14 @@ class _DriverMeetingsCardState extends State<DriverMeetingsCard> {
   bool _busy = false, _unread = false;
   String get _id => widget.voyage.voyageId;
   late final AppLifecycleListener _back;
+  late final Timer _again;
+  Future<void>? _reading;
 
   @override
   void initState() {
     super.initState();
     _back = AppLifecycleListener(onResume: _read);
+    _again = _eachMinute(this, (_) => _read());
     _read();
   }
 
@@ -240,14 +262,17 @@ class _DriverMeetingsCardState extends State<DriverMeetingsCard> {
   @override
   void dispose() {
     _back.dispose();
+    _again.cancel();
     super.dispose();
   }
 
-  Future<void> _read() => _call((gateway, session, client) => gateway.driverMeetings(session, client, _id), quiet: true);
+  Future<void> _read() => _reading = _call((gateway, session, client) => gateway.driverMeetings(session, client, _id), quiet: true);
 
   Future<void> _call(Future<DriverMeetings> Function(VoyageArrivalGateway gateway, LoginSession session, String client) ask, {bool quiet = false}) async {
     final gateway = _arrivals(widget.login), session = widget.login.session, client = widget.login.clientInstance;
-    if (_busy || gateway == null || session == null || client == null) return;
+    // A reading under way never swallows what the person touches.
+    if (!quiet) await _reading;
+    if (!mounted || _busy || gateway == null || session == null || client == null) return;
     _busy = true;
     if (!quiet) setState(() => _message = null);
     try {
