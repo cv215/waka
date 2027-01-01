@@ -13,6 +13,10 @@ import 'return_words.dart';
 /// Each app speaks to its own side only.
 bool returnHere(ReturnView r) => r.isClient ? appVariant.rides : appVariant.drives;
 
+/// The one the bar speaks of, if any: what waits for this person first, then the one under way.
+ReturnView? returnToSay(Iterable<ReturnView> here, {bool listed = false}) =>
+    here.where(returnWaitsForMe).firstOrNull ?? (listed ? null : here.where((r) => r.goingOn).firstOrNull);
+
 /// A return under way, said above the tabs whatever the tab: the notification that woke the phone leads here. No room at all
 /// the rest of the time. [driving]: the driver's own screen is shown, which already carries his card. [listed]: « Activité » is
 /// shown, and its first card says the same thing: the bar stays only for what waits for the person.
@@ -53,7 +57,7 @@ class _ReturnBarState extends State<ReturnBar> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final here = _returns.all.where((r) => returnHere(r) && !(widget.driving && !r.isClient));
-    final r = here.where(returnWaitsForMe).firstOrNull ?? (widget.listed ? null : here.where((r) => r.goingOn).firstOrNull);
+    final r = returnToSay(here, listed: widget.listed);
     if (r == null) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme, mine = returnWaitsForMe(r);
     final ground = mine ? scheme.inverseSurface : scheme.surfaceContainerHigh, ink = mine ? scheme.onInverseSurface : scheme.onSurface;

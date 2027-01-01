@@ -22,6 +22,7 @@ import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/offer_models.dart';
 import 'package:waka_mobile/features/identity/data/referral_models.dart';
+import 'package:waka_mobile/features/identity/data/return_models.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/identity/presentation/welcome_question.dart';
@@ -29,6 +30,8 @@ import 'package:waka_mobile/features/referrals/presentation/referral_advantage.d
 import 'package:waka_mobile/features/referrals/presentation/referral_page.dart';
 import 'package:waka_mobile/features/referrals/presentation/sponsor_code.dart';
 import 'package:waka_mobile/features/referrals/presentation/your_turn_bar.dart';
+import 'package:waka_mobile/features/returns/application/object_returns.dart';
+import 'package:waka_mobile/features/returns/presentation/return_bar.dart';
 import 'package:waka_mobile/features/rides/application/after_rides.dart';
 import 'package:waka_mobile/features/rides/presentation/after_ride_bar.dart';
 import 'package:waka_mobile/features/rides/presentation/arrival_question.dart';
@@ -81,6 +84,18 @@ class CalledServer extends AdvantageServer implements AfterRideGateway {
   }
   @override
   Future<RingView> ringDriver(LoginSession s, String client, String rideId, String key) => throw UnimplementedError();
+}
+
+/// Something left in the car comes back (K116).
+class ReturnedServer extends AdvantageServer implements ReturnGateway {
+  bool over = false;
+  @override
+  Future<List<ReturnView>> myReturns(LoginSession s, String client) async => ReturnView.parseList([{
+    'returnId': '51111111-2222-4333-8444-555555555555', 'incidentId': '61111111-2222-4333-8444-555555555555', 'reservationKind': 'ride',
+    'reservationId': '33333333-3333-4333-8333-333333333333', 'viewerRole': 'client', 'state': over ? 'delivered' : 'on_way', 'object': 'bag',
+    'askedAt': '2027-01-01T05:00:00Z', 'changedAt': '2027-01-01T05:10:00Z', 'distanceKm': 5, 'minutes': 15, 'priceXaf': 900,
+    if (over) ...{'endedBy': 'code', 'endedAt': '2027-01-01T05:30:00Z'} else ...{'place': {'latitude': 3.89, 'longitude': 11.5}, 'code': '048213'},
+  }]);
 }
 
 /// The home of a client whose first ride ends on the screen.
@@ -423,6 +438,23 @@ void main() {
       rides.seen(rides.waiting!.reservationId);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('appel-apres-course')), findsNothing);
+      expect(_turn, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('un objet qui revient passe d’abord, jamais deux cartes l’une sur l’autre ; fini, la carte se montre', (tester) async {
+      final server = ReturnedServer()..answer = _on(invite: true), flow = await _signedIn(server);
+      await _show(tester, Scaffold(body: const SizedBox.expand(), bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+        ReturnBar(login: flow), YourTurnBar(login: flow),
+      ])), size: const Size(360, 640));
+      expect(find.byKey(const Key('retour-objet')), findsOneWidget);
+      expect(_turn, findsNothing);
+      expect(await readPreference(yourTurnKey(flow.session!.accountId)), isNull, reason: 'pas encore vue');
+      server.over = true;
+      await ObjectReturns.of(flow).read();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('retour-objet')), findsNothing);
       expect(_turn, findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
