@@ -27,7 +27,7 @@ ButtonStyle _actionStyle({bool primary = false}) => TextButton.styleFrom(
     backgroundColor: primary ? AdminColors.ink : AdminColors.chip,
     foregroundColor: primary ? AdminColors.paper : AdminColors.ink,
     side: BorderSide.none,
-    minimumSize: const Size(48, 48));
+    minimumSize: const Size(48, 52)); // as high as the other actions of the row
 
 
 /// Founder, 6 December 2026: a payment dispute is decided within 24 hours. « À décider avant le … » at Douala's time, in
