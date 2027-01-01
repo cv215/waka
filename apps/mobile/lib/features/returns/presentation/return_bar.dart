@@ -14,11 +14,12 @@ import 'return_words.dart';
 bool returnHere(ReturnView r) => r.isClient ? appVariant.rides : appVariant.drives;
 
 /// A return under way, said above the tabs whatever the tab: the notification that woke the phone leads here. No room at all
-/// the rest of the time. [driving]: the driver's own screen is shown, which already carries his card.
+/// the rest of the time. [driving]: the driver's own screen is shown, which already carries his card. [listed]: « Activité » is
+/// shown, and its first card says the same thing: the bar stays only for what waits for the person.
 class ReturnBar extends StatefulWidget {
-  const ReturnBar({super.key, required this.login, this.driving = false, this.padding = EdgeInsets.zero});
+  const ReturnBar({super.key, required this.login, this.driving = false, this.listed = false, this.padding = EdgeInsets.zero});
   final LoginFlow login;
-  final bool driving;
+  final bool driving, listed;
   final EdgeInsets padding;
   @override
   State<ReturnBar> createState() => _ReturnBarState();
@@ -52,7 +53,7 @@ class _ReturnBarState extends State<ReturnBar> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final here = _returns.all.where((r) => returnHere(r) && !(widget.driving && !r.isClient));
-    final r = here.where(returnWaitsForMe).firstOrNull ?? here.where((r) => r.goingOn).firstOrNull;
+    final r = here.where(returnWaitsForMe).firstOrNull ?? (widget.listed ? null : here.where((r) => r.goingOn).firstOrNull);
     if (r == null) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme, mine = returnWaitsForMe(r);
     final ground = mine ? scheme.inverseSurface : scheme.surfaceContainerHigh, ink = mine ? scheme.onInverseSurface : scheme.onSurface;

@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/app_variant.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
+import 'package:waka_mobile/features/home/presentation/activity_tab.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
@@ -21,12 +24,14 @@ import 'package:waka_mobile/features/returns/application/object_returns.dart';
 import 'package:waka_mobile/features/returns/presentation/return_bar.dart';
 import 'package:waka_mobile/features/returns/presentation/return_page.dart';
 import 'package:waka_mobile/features/returns/presentation/return_words.dart' show returnMessage;
+import 'package:waka_mobile/features/rides/presentation/after_ride_bar.dart' show lostItemIcon;
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart' show RidePath;
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 
 import 'city_ride_test.dart' show RideFixture;
 import 'driver_document_test.dart' as fixture;
 import 'driver_ride_test.dart' show DriverFixture, openDrivingPanel;
+import 'after_ride_test.dart' show AfterClient;
 import 'voyages_page_test.dart' show settle;
 
 const _id = '51111111-2222-4333-8444-555555555555', _incident = '61111111-2222-4333-8444-555555555555', _ride = '11111111-2222-4333-8444-555555555555';
@@ -121,6 +126,8 @@ mixin ReturnServer implements ReturnGateway {
 }
 
 class _Client extends RideFixture with ReturnServer { _Client(super.session); }
+/// The 30 minutes after the ride still run.
+class _After extends AfterClient with ReturnServer { _After(super.session); }
 class _Driver extends DriverFixture with ReturnServer { _Driver(super.session) { role = 'driver'; offers = 0; } }
 
 /// What the map was asked to draw.
@@ -514,6 +521,51 @@ void main() {
     await _told(tester, login);
     expect(tester.getSize(find.byType(ReturnBar)).height, 0);
     await _close(tester, login);
+  });
+
+  testWidgets('Activité : la carte du retour et l’envoi d’un message ne se ressemblent pas, et la barre ne répète pas la carte', (tester) async {
+    final before = appVariant;
+    appVariant = AppVariant.client;
+    addTearDown(() => appVariant = before);
+    final (login, server) = await _login(tester, (s) => _After(s)..state = 'paid');
+    Widget page({required bool listed}) => MaterialApp(home: Scaffold(body: ActivityTab(login: login, openRide: () {}),
+        bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [ReturnBar(login: login, listed: listed)])));
+    await tester.pumpWidget(page(listed: true));
+    await settle(tester);
+    final card = find.byKey(const ValueKey('retour-$_id')), write = find.byKey(const ValueKey('apres-$_ride'));
+    expect(find.descendant(of: card, matching: find.byIcon(lostItemIcon)), findsOneWidget);
+    expect(find.descendant(of: write, matching: find.byIcon(Icons.chat_bubble_outline)), findsOneWidget);
+    expect(find.descendant(of: write, matching: find.textContaining('Écris à Samuel jusqu’à')), findsOneWidget);
+    expect(find.text('Objet oublié\u00a0?'), findsNothing);
+    expect(tester.getSize(find.byType(ReturnBar)).height, 0, reason: 'the card says it already');
+    await tester.pumpWidget(page(listed: false));
+    await settle(tester);
+    expect(tester.getSize(find.byType(ReturnBar)).height, greaterThan(40));
+    server.state = 'arrived';
+    await tester.pumpWidget(page(listed: true));
+    await _told(tester, login);
+    expect(tester.getSize(find.byType(ReturnBar)).height, greaterThan(40), reason: 'his driver waits for him');
+    server..state = 'delivered'..endedBy = 'code';
+    await _told(tester, login);
+    expect(find.descendant(of: write, matching: find.byIcon(lostItemIcon)), findsOneWidget);
+    await _close(tester, login);
+  });
+
+  testWidgets('retour payé : partir est la seule chose à faire, et rien ne promet de course', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS; // like the website: nothing is sent behind another app
+    final (login, server) = await _login(tester, (s) => _Driver(s)..state = 'paid', size: const Size(900, 2600));
+    await _driving(tester, login);
+    expect(find.text('Je pars'), findsOneWidget);
+    expect(find.byKey(const Key('en-ligne')), findsNothing);
+    await _tap(tester, find.text('Je pars'));
+    await openDrivingPanel(tester);
+    expect(find.text('Garde cette page devant toi, écran allumé\u00a0: ton client te suit sur la carte.'), findsOneWidget);
+    expect(find.textContaining('sinon, aucune course'), findsNothing);
+    server.state = 'refunded';
+    await _told(tester, login);
+    expect(find.textContaining('ton client te suit'), findsNothing);
+    await _close(tester, login);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('une lecture partie avant une réponse ne remet pas l’ancien état ; un départ oublie tout', (tester) async {
