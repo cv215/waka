@@ -22,7 +22,7 @@ const _unsaidKey = 'ouimoon.sponsorUnsaid';
 /// Why a sponsor's code was not kept, in plain words.
 String sponsorError(PhotoFailure failure) => switch (failure) {
   PhotoFailure.selfReferral => tr('C’est ton propre code : tu ne peux pas être ton propre parrain.'),
-  PhotoFailure.referrerAlreadySet => tr('Un parrain est déjà enregistré. Pour une erreur, contacte l’assistance Ouimoon.'),
+  PhotoFailure.referrerAlreadySet => tr('Un parrain ou un prospecteur est déjà enregistré pour ton compte. Pour une erreur, contacte l’assistance Ouimoon.'),
   PhotoFailure.mutualReferral => tr('Cette personne est déjà ton filleul : vous ne pouvez pas vous parrainer l’un l’autre.'),
   PhotoFailure.referralWindowClosed => tr('Le parrain ne peut plus être ajouté : il se choisit avant ta première course ou ton premier voyage.'),
   _ => commercialCodeError(failure),
@@ -113,7 +113,6 @@ Future<bool> sponsorCodeFirst(BuildContext context, LoginFlow login, {required S
       return false;
     case _Answer.kept:
       await _settle(login);
-      if (context.mounted) sponsorKept(context, advantage);
     case _Answer.later:
       unawaited(sponsorAnswered(login, 'LATER'));
     case _Answer.none:
@@ -127,6 +126,10 @@ Future<bool> sponsorCodeFirst(BuildContext context, LoginFlow login, {required S
 void sponsorKept(BuildContext context, [ReferralAdvantage? advantage]) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
     duration: Duration(seconds: advantage == null ? 4 : 8),
     content: Text([tr('Parrain enregistré.'), if (advantage != null) ...[tr('Tu paies {advantage}.', {'advantage': advantageForMe(advantage)}), advantageUntil(advantage)]].join(' '))));
+
+/// A prospector's code was given in the place of a sponsor's.
+void prospectorKept(BuildContext context, String name) =>
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('Inscrit avec {name}', {'name': name}))));
 
 class _FirstRideSheet extends StatefulWidget {
   const _FirstRideSheet({required this.login, required this.next, required this.trip, required this.advantage});
@@ -159,7 +162,7 @@ class _FirstRideSheetState extends State<_FirstRideSheet> {
             : tr('Tu as une minute ? C’est le moment : dès que ta première course est payée, le code ne peut plus être ajouté.')} ${widget.next}'),
         if (widget.advantage case final advantage?) ...[const SizedBox(height: 12), AdvantageNote.mine(advantage)],
         const SizedBox(height: 16),
-        SponsorCodeForm(login: widget.login, label: tr('Enregistrer et continuer'), onBusy: (busy) => setState(() => _busy = busy),
+        SponsorCodeForm(login: widget.login, label: tr('Enregistrer et continuer'), advantage: widget.advantage, onBusy: (busy) => setState(() => _busy = busy),
             onKept: () => _close(_Answer.kept)),
         const SizedBox(height: 8),
         SponsorChoices(busy: _busy, laterNote: tr('Tu le mettras toi-même dans Compte.'),
@@ -193,11 +196,14 @@ class SponsorChoices extends StatelessWidget {
   }
 }
 
-/// The box and its button, the same everywhere the sponsor's code is given after the sign-up.
+/// The box and its button, the same everywhere a code is given after the sign-up: a sponsor's, or a prospector's. It tells the
+/// person what was kept.
 class SponsorCodeForm extends StatefulWidget {
-  const SponsorCodeForm({super.key, required this.login, required this.label, required this.onKept, this.onBusy});
+  const SponsorCodeForm({super.key, required this.login, required this.label, required this.onKept, this.onBusy, this.advantage});
   final LoginFlow login;
   final String label;
+  /// What a sponsor's code brings now; a prospector's brings nothing.
+  final ReferralAdvantage? advantage;
   final VoidCallback onKept;
   /// The code is leaving for the server, or its answer is there.
   final ValueChanged<bool>? onBusy;
@@ -226,22 +232,29 @@ class _SponsorCodeFormState extends State<SponsorCodeForm> {
   Future<void> _keep() async {
     if (_busy) return;
     final code = cleanCode(_code.text);
-    if (!referralCodePattern.hasMatch(code)) {
-      setState(() => _error = commercialCodePattern.hasMatch(code)
-          ? tr('C’est le code d’un commercial : il s’ajoute à la dernière étape du dossier chauffeur.')
-          : tr('Le code compte 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).'));
+    if (!isInvitationCode(code)) {
+      setState(() => _error = tr('Un code compte 6 ou 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).'));
       return;
     }
+    final prospector = commercialCodePattern.hasMatch(code) && widget.login.gateway is WelcomeGateway;
     FocusScope.of(context).unfocus();
     setState(() { _busy = true; _error = null; });
     widget.onBusy?.call(true);
     try {
-      final (session, client) = openSession(widget.login);
-      await (widget.login.gateway as ReferralGateway).attachReferrer(session, client, code);
-      forgetSponsorCode();
-      if (mounted) widget.onKept();
+      if (prospector) {
+        final name = await keepCommercialCode(context, widget.login, code, codeSide, discount: widget.advantage != null);
+        if (name == null || !mounted) return;
+        prospectorKept(context, name);
+      } else {
+        final (session, client) = openSession(widget.login);
+        await (widget.login.gateway as ReferralGateway).attachReferrer(session, client, code);
+        forgetSponsorCode();
+        if (!mounted) return;
+        sponsorKept(context, widget.advantage);
+      }
+      widget.onKept();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _error = sponsorError(problem.failure));
+      if (mounted) setState(() => _error = prospector ? commercialCodeError(problem.failure, codeSide) : sponsorError(problem.failure));
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -261,7 +274,9 @@ class _SponsorCodeFormState extends State<SponsorCodeForm> {
       textCapitalization: TextCapitalization.characters,
       onChanged: (_) { if (_error != null) setState(() => _error = null); },
       onSubmitted: (_) => _keep(),
-      decoration: InputDecoration(labelText: tr('Code de mon parrain'), counterText: '', helperText: tr('Ce choix est définitif.'),
+      decoration: InputDecoration(labelText: tr('Code de mon parrain'), counterText: '', helperMaxLines: 6,
+          helperText: widget.advantage == null ? tr('Celui de ton parrain ou d’un prospecteur Ouimoon. Ce choix est définitif.')
+              : tr('Celui de ton parrain ou d’un prospecteur Ouimoon. Seul celui d’un parrain donne la réduction. Ce choix est définitif.'),
           errorText: _error, errorMaxLines: 4),
     ),
     const SizedBox(height: 12),
@@ -299,9 +314,8 @@ class _SponsorCodePageState extends State<SponsorCodePage> {
       Text(tr('À faire avant ta première course ou ton premier voyage : après, le code ne peut plus être ajouté.'),
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
       const SizedBox(height: 20),
-      SponsorCodeForm(login: widget.login, label: tr('Enregistrer ce code'), onKept: () {
+      SponsorCodeForm(login: widget.login, label: tr('Enregistrer ce code'), advantage: _advantage, onKept: () {
         unawaited(_settle(widget.login));
-        sponsorKept(context, _advantage);
         if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context, true);
       }),
     ]),

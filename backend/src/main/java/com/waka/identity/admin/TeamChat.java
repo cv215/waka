@@ -420,11 +420,15 @@ public final class TeamChat {
         return people;
     }
 
-    /** The only place that decides who is in which conversation. The team, then the services, then each person. */
+    /**
+     * The only place that decides who is in which conversation. The team, then the services, then each person. K119: a prospector
+     * works in the street, not in the office: he writes to the founder and to the deputy, and is not in the group of the team.
+     */
     private List<Conversation> conversationsOf(Team team, Person me) {
         var everybody = List.copyOf(team.people.values());
         var mine = new ArrayList<Conversation>();
-        if (everybody.size() > 1) mine.add(new Conversation(id("team"), "team", null, everybody));
+        var office = everybody.stream().filter(person -> person.founder || person.post != StaffPost.PROSPECTEUR).toList();
+        if (office.size() > 1 && office.contains(me)) mine.add(new Conversation(id("team"), "team", null, office));
         for (StaffPost post : StaffPost.values()) {
             if (post == StaffPost.SUPPLEANT || !me.principal() && me.post != post) continue;
             var service = everybody.stream().filter(person -> person.post == post).toList();

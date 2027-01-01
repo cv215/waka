@@ -66,8 +66,16 @@ public final class MoneySeals {
         GRANT_ENDED("admin_grant", "id", "revoked_at IS NOT NULL"),
         INVITATION("admin_invitation", "id", "TRUE", "email_mac", "post", "post_level", "invited_by", "CAST(expires_at AS CHAR)"),
         INVITATION_CLOSED("admin_invitation", "id", "state<>'pending'"),
+        /** K119. The commercial whose code the person invited as a prospector receives: never another one's. */
+        PROSPECTOR_INVITED("admin_invitation", "id", "commercial_id IS NOT NULL", "commercial_id"),
         /** Only the last post counts: the one of a former chief, put back by hand, gives nothing. */
         POST("admin_staff_post", "account_id", "TRUE", "post", "post_level", "CAST(assigned_at AS CHAR)"), POST_TURN(null, null, null),
+        /** K119. What the founder changed in what a post opens: a former setting put back by hand opens nothing. */
+        POST_SETTING("admin_post_setting", "id", "TRUE", "added", "removed", "CAST(changed_at AS CHAR)"), POST_SETTING_TURN(null, null, null),
+        /** K119. The rights a member on a break gets back: only the ones of his last break. */
+        PAUSE("admin_staff_post", "account_id", "paused_at IS NOT NULL", "CAST(paused_at AS CHAR)", "COALESCE(paused_grants,'')"), PAUSE_TURN(null, null, null),
+        /** K119. Whose code it is: a prospector reads the names of the people who came with the code of his account only. */
+        PROSPECTOR("commercial", "id", "account_id IS NOT NULL", "account_id"),
         /** With their tokens: one person's token moved to somebody else's row opens nothing. */
         DEVICE("admin_trusted_device", "id", "TRUE", "account_id", "token_hash", "previous_token_hash"),
         ADMIN_SESSION("admin_session", "id", "TRUE", "account_id", "base_session_id", "token_hash"),
@@ -122,7 +130,8 @@ public final class MoneySeals {
         }
         /** The kind that counts the changes of this one, when only the last one counts. */
         private Kind turns() {
-            return switch (this) { case PHONE -> PHONE_TURN; case PASSWORD -> PASSWORD_TURN; case POST -> POST_TURN; default -> null; };
+            return switch (this) { case PHONE -> PHONE_TURN; case PASSWORD -> PASSWORD_TURN; case POST -> POST_TURN;
+                case POST_SETTING -> POST_SETTING_TURN; case PAUSE -> PAUSE_TURN; default -> null; };
         }
         /**
          * The address of an account keeps the seal it always had until the person changes it (K81): only then does its seal

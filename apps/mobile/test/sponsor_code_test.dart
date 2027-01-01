@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/home/presentation/account_tab.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
+import 'package:waka_mobile/features/identity/data/commercial_models.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/referral_models.dart';
@@ -45,6 +46,25 @@ class SponsorServer extends SignUpGateway implements ReferralGateway, SponsorInv
     open = false;
     return LinkageView(DateTime.utc(2026, 12, 30), true);
   }
+}
+
+/// K119 (founder, 1 January 2027): the same server, which knows the prospectors too.
+class _ProspectorServer extends SponsorServer implements WelcomeGateway {
+  String? prospector;
+  @override
+  Future<WelcomeView> welcome(LoginSession s, String client) async => WelcomeView(ask: false, commercial: prospector, codeOpen: open);
+  @override
+  Future<void> answerWelcome(LoginSession s, String client, String source) async {}
+  @override
+  Future<CommercialName> lookCommercial(LoginSession s, String client, String code) async => const CommercialName('Serge N.', 'DOUALA');
+  @override
+  Future<String> attachCommercial(LoginSession s, String client, String code, CodeSide side) async {
+    calls.add('prospector:$code');
+    open = false;
+    return prospector = 'Serge N.';
+  }
+  @override
+  Future<ReferralView> referral(LoginSession s, String client) async => const ReferralView('WAKA2345', false, null);
 }
 
 final _title = find.text('Tu as un code de parrainage\u00a0?');
@@ -107,6 +127,42 @@ void main() {
     expect(server.calls, ['read', 'sponsor:ZZZZZZZZ', 'sponsor:BCDFGH78']);
     expect(find.text('Parrain enregistré.'), findsOneWidget, reason: 'the person sees that it is done');
     await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+
+  testWidgets('le code d’un prospecteur est pris ici aussi, après un oui ; « Non » garde la fenêtre et la course attend', (tester) async {
+    final server = _ProspectorServer(), orders = await _firstRide(tester, server);
+    await _tap(tester, 'Commander');
+    await tester.enterText(_field, 'krt-wpq');
+    // The button turns while the name is shown: time passes instead of waiting for it to stop.
+    Future<void> keep() async {
+      await tester.ensureVisible(find.text('Enregistrer et continuer'));
+      await tester.tap(find.text('Enregistrer et continuer'));
+      for (var i = 0; i < 6; i++) { await tester.pump(const Duration(milliseconds: 100)); }
+    }
+    await keep();
+    expect(find.text('Serge N. · Douala'), findsOneWidget);
+    await _tap(tester, 'Non, corriger');
+    expect(_title, findsOneWidget);
+    expect(server.calls, ['read']);
+    expect(orders, isEmpty);
+    await keep();
+    await _tap(tester, 'Oui, enregistrer');
+    expect(_title, findsNothing);
+    expect(server.calls, ['read', 'prospector:KRTWPQ']);
+    expect(orders, ['ordered']);
+    expect(find.text('Inscrit avec Serge N.'), findsOneWidget);
+    expect(find.text('Parrain enregistré.'), findsNothing);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+
+  testWidgets('« Parrainage » d’une personne inscrite par un prospecteur : elle sait pourquoi elle n’a pas de parrain', (tester) async {
+    final server = _ProspectorServer()..open = false..prospector = 'Serge N.', flow = await _signedIn(server);
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: ReferralPage(login: flow)));
+    await tester.pumpAndSettle();
+    final told = find.textContaining('Tu t’es inscrit avec Serge N.');
+    await tester.scrollUntilVisible(told, 200, scrollable: find.byType(Scrollable).first);
+    expect(told, findsOneWidget);
+    expect(find.text('Mettre le code de mon parrain'), findsNothing);
   });
 
   testWidgets('« Plus tard » et « Je n’ai pas de code » ne se ressemblent pas, et disent ce qu’ils font', (tester) async {

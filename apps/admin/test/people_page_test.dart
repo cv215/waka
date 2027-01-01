@@ -41,7 +41,7 @@ Map<String, Object?> driverJson({String? application, String category = 'private
   'voyagesDriven': 2, 'earningsXaf': 9000, 'earnedXaf': 112000, 'withdrawnXaf': 103000};
 
 Map<String, Object?> sheet(String account, {String? name = 'Marie Ngo', String kind = 'client', Map<String, Object?>? driver,
-    Map<String, Object?>? block, List<Map<String, Object?>>? latest, int? remaining = 59}) => {
+    Map<String, Object?>? block, List<Map<String, Object?>>? latest, int? remaining = 59, Map<String, Object?>? origin}) => {
   'accountId': account, 'name': name, 'shownToDrivers': 'Marie', 'email': 'marie.ngo@gmail.com', 'emailVerified': true,
   'signIn': ['email', 'google'], 'kind': kind, 'registeredAt': '2026-12-18T09:30:00Z', 'lastOpenedAt': '2026-12-21T07:05:00Z',
   'devices': [{'kind': 'iphone_home', 'lastOpenedAt': '2026-12-21T07:05:00Z'}, {'kind': 'computer', 'lastOpenedAt': '2026-12-19T07:05:00Z'}],
@@ -49,7 +49,7 @@ Map<String, Object?> sheet(String account, {String? name = 'Marie Ngo', String k
   'client': {'ridesFinished': 17, 'ridesCancelled': 4, 'voyageSeats': 3, 'spentXaf': 45600, 'heldXaf': 1250, 'creditXaf': 2750, 'earningsXaf': 0},
   'driver': driver, 'withdrawalNumber': {'registered': true, 'lastDigits': '31'}, 'incidents': {'reported': 1, 'against': 2},
   'latest': latest ?? [trip(kind: 'voyage', from: 'Yaoundé, gare de Mvan', to: 'Douala, Akwa', state: 'confirmed'), trip()],
-  'remaining': remaining};
+  'remaining': remaining, 'origin': origin};
 
 http.Response limited(int seconds) => http.Response(jsonEncode({'status': 429, 'code': 'RATE_LIMITED'}), 429,
     headers: {'content-type': 'application/problem+json', 'cache-control': 'no-store', 'retry-after': '$seconds'});
@@ -414,6 +414,69 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       }
     }
+  });
+
+  group('K119 : d’où vient la personne, et le parrain que le fondateur lui donne', () {
+    Map<String, Object?> origin({Map<String, Object?>? sponsor, String? at, bool given = false, String? prospector = 'Serge Ndongo', bool mayGive = true}) => {
+      'sponsor': sponsor, 'sponsoredAt': at, 'given': given, 'prospector': prospector, 'prospectedAt': prospector == null ? null : '2027-01-01T09:00:00Z', 'mayGive': mayGive};
+
+    testWidgets('sans parrain : le code, le nom, puis une seule confirmation', (tester) async {
+      final marie = g.id(), paul = g.id();
+      final (server, _) = await show(tester, ['HABILITATIONS', 'ASSISTANCE'], phone, (server) {
+        server.on('POST $_people', (_) => g.json(200, pageJson([line(marie)])));
+        server.on('GET $_people/$marie', (_) => g.json(200, sheet(marie, origin: origin())));
+        server.on('GET $_people/$marie', (_) => g.json(200, sheet(marie, origin: origin(sponsor: {'accountId': paul, 'name': 'Paul Etoa'}, at: '2027-01-01T18:00:00Z', given: true, mayGive: false))));
+        server.on('POST $_people/$marie/sponsor-lookups', (_) => g.problem(404, 'SPONSOR_NOT_FOUND'));
+        server.on('POST $_people/$marie/sponsor-lookups', (_) => g.json(200, {'accountId': paul, 'name': 'Paul Etoa'}));
+        server.on('POST $_people/$marie/sponsors', (_) => g.json(200, {'accountId': paul, 'name': 'Paul Etoa'}));
+      });
+      await tester.scrollUntilVisible(find.text('Marie Ngo'), 120, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Marie Ngo'));
+      await settle(tester);
+      final give = find.text('Lui donner un parrain');
+      await tester.scrollUntilVisible(give, 120, scrollable: find.byType(Scrollable).last);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Inscrit avec le code de Serge Ndongo'), findsOneWidget);
+      expect(find.text('Aucun parrain.'), findsOneWidget);
+      await tester.tap(give);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'KRTWPQ');
+      await tester.tap(find.text('Voir à qui il est'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('À 6 caractères, c’est un code de prospecteur'), findsOneWidget);
+      expect(server.requests.where((r) => r.url.path.contains('/sponsor')), isEmpty);
+      await tester.enterText(find.byType(TextField), ' abcd efgh ');
+      await tester.tap(find.text('Voir à qui il est'));
+      await settle(tester);
+      expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget, reason: 'aucun parrain n’a ce code');
+      await tester.tap(find.text('Voir à qui il est'));
+      await settle(tester);
+      expect(find.text('Paul Etoa devient le parrain de Marie Ngo.'), findsOneWidget);
+      expect(find.textContaining('C’est définitif'), findsOneWidget);
+      expect(server.requests.where((r) => r.url.path.endsWith('/sponsors')), isEmpty, reason: 'rien n’est donné avant le dernier bouton');
+      await tester.tap(find.text('Donner ce parrain'));
+      await settle(tester);
+      expect(jsonDecode(server.requests.singleWhere((r) => r.url.path.endsWith('/sponsors')).body), {'code': 'ABCDEFGH'});
+      expect(find.textContaining('Parrain : Paul Etoa'), findsOneWidget);
+      expect(find.textContaining('donné par toi'), findsOneWidget);
+      expect(give, findsNothing, reason: 'un parrain ne change plus');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('l’assistance ne voit ni le bloc ni le bouton', (tester) async {
+      final marie = g.id();
+      await show(tester, ['ASSISTANCE'], tall, (server) {
+        server.on('POST $_people', (_) => g.json(200, pageJson([line(marie)])));
+        server.on('GET $_people/$marie', (_) => g.json(200, sheet(marie)));
+      });
+      await tester.scrollUntilVisible(find.text('Marie Ngo'), 120, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Marie Ngo'));
+      await settle(tester);
+      expect(find.text('D’où il vient'), findsNothing);
+      expect(find.text('Lui donner un parrain'), findsNothing);
+    });
   });
 
   testWidgets('dans l’administration : la page est au menu et prend toute la largeur d’un ordinateur', (tester) async {

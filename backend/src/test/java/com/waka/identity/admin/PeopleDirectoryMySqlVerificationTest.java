@@ -230,7 +230,7 @@ class PeopleDirectoryMySqlVerificationTest {
         Login marie = login(phone(20));
         Login colleague = login(phone(3));
         // Every other function together, except the super administrator's: still not this one.
-        for (AdminFunction function : AdminFunction.values()) {
+        for (AdminFunction function : AdminFunction.OFFICE) {
             if (function != AdminFunction.ASSISTANCE && function != AdminFunction.HABILITATIONS) grant(colleague, function);
         }
         char[] colleagueAdmin = openSession(colleague);
@@ -517,6 +517,23 @@ class PeopleDirectoryMySqlVerificationTest {
     }
 
     /** Founder, 21 December 2026, « Éteint au départ », « Essai pour tous »: the sheet says what is true today. */
+    /** K119: where somebody comes from is the founder's to read; the assistance's sheet says nothing of it. */
+    @Test void theFounderAloneReadsWhereSomebodyComesFrom() {
+        Login aminata = registered("aminata.nkoulou@gmail.com", "Aminata Nkoulou"), brice = registered("brice.talla@gmail.com", "Brice Talla");
+        assertNull(people.sheet(agent.token, agent.client, agentAdmin, aminata.account).origin());
+        assertEquals(new GivenSponsors.Origin(null, null, false, null, null, true), people.sheet(founder.token, founder.client, founderAdmin, aminata.account).origin());
+        LocalDateTime at = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        jdbc.update("INSERT INTO referral_link (gate_hash,account_id,referrer_account_id,source,linked_at) VALUES (?,?,?,'self_service',?)", gate,
+                aminata.account.toString(), brice.account.toString(), at);
+        var origin = people.sheet(founder.token, founder.client, founderAdmin, aminata.account).origin();
+        assertEquals(new GivenSponsors.Sponsor(brice.account, "Brice Talla"), origin.sponsor());
+        assertFalse(origin.given());
+        assertFalse(origin.mayGive(), "a sponsor never changes");
+        assertNull(people.sheet(agent.token, agent.client, agentAdmin, aminata.account).origin());
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> people.sponsors().look(agent.token, agent.client, agentAdmin, aminata.account, "ABCDEFGH"));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> people.sponsors().give(agent.token, agent.client, agentAdmin, aminata.account, "ABCDEFGH"));
+    }
+
     @Test void theSheetOfAPrivateDriverFollowsTheSubscription() {
         Login samuel = driver(phone(11), "private", OWN);
         Instant now = clock.instant();

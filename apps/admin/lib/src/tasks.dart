@@ -14,8 +14,11 @@ import 'overview_models.dart' show OverviewPeriod;
 import 'silent_arrivals.dart' show doualaClock;
 
 /// Where a task is handled: one section of the administration per kind of work.
-enum AdminSection { today, tasks, controls, applications, assistance, people, supportMail, finance, promotions, commercials, privacy, statistics, zones, media, team, grants,
-  emailBudget, settings, maps, notes, audit, upcoming, liveRides, messages }
+enum AdminSection { today, tasks, controls, applications, assistance, people, supportMail, finance, promotions, commercials, privacy, statistics, zones, media, team,
+  emailBudget, settings, maps, notes, audit, upcoming, liveRides, messages, prospecting }
+
+/// The section a notification names; null for one this version does not know. K119: the accesses are now on « Équipe ».
+AdminSection? sectionNamed(String? name) => name == 'grants' ? AdminSection.team : AdminSection.values.asNameMap()[name];
 
 /// A payment dispute waiting longer than this brings one line to « À traiter » (decision due at 24 hours).
 const _alertAfter = Duration(hours: 12), _decisionWithin = Duration(hours: 24);

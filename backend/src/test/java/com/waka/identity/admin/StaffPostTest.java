@@ -23,7 +23,7 @@ class StaffPostTest {
                 if (post != SUPPLEANT) assertTrue(java.util.Collections.disjoint(post.functions(level), personByPerson), post + " " + level);
             }
         }
-        assertEquals(java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS)), SUPPLEANT.functions(Level.CHEF));
+        assertEquals(java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS, AdminFunction.PROSPECTION)), SUPPLEANT.functions(Level.CHEF));
         assertFalse(SUPPLEANT.accepts(Level.MEMBRE), "a single deputy level");
         assertTrue(SERVICE_CLIENT.functions(Level.CHEF).contains(AdminFunction.TEAM));
         assertFalse(SERVICE_CLIENT.functions(Level.MEMBRE).contains(AdminFunction.TEAM));
@@ -87,6 +87,23 @@ class StaffPostTest {
         assertFalse(mayManage(SUPPLEANT, Level.CHEF, EXAMINATEUR, Level.MEMBRE), "not the deputy");
         assertFalse(mayManage(EXAMINATEUR, Level.MEMBRE, EXAMINATEUR, Level.MEMBRE), "an examiner member appoints nobody");
         assertFalse(mayManage(EXAMINATEUR, Level.CHEF, SERVICE_CLIENT, Level.MEMBRE), "a chief examiner stays in his service");
+    }
+
+    /** K119 (founder, 1 January 2027): a prospector sees his own people and nothing else, and only two people name one. */
+    @Test void aProspectorHasHisOwnPageOnlyAndIsNamedByTheFounderOrTheDeputy() {
+        assertEquals(java.util.Set.of(AdminFunction.PROSPECTION), PROSPECTEUR.functions(Level.MEMBRE));
+        assertFalse(PROSPECTEUR.accepts(Level.CHEF), "no chief of the prospectors");
+        for (StaffPost post : values()) {
+            assertEquals(post == PROSPECTEUR, post.possible().contains(AdminFunction.PROSPECTION), post + " never opens somebody else's page");
+            assertFalse(post.possible().contains(AdminFunction.HABILITATIONS), post + " never gives the founder's role");
+            for (Level level : Level.values()) {
+                assertEquals(post == SUPPLEANT, mayManage(post, level, PROSPECTEUR, Level.MEMBRE), post + " " + level);
+                assertFalse(mayManage(PROSPECTEUR, Level.MEMBRE, post, level), "a prospector recruits nobody");
+            }
+        }
+        String text = AdminTeam.invitationText(PROSPECTEUR, Level.MEMBRE);
+        assertFalse(text.contains("http"));
+        assertTrue(text.contains("admin.ouimoon.com") && text.contains("Mes inscrits") && text.contains("code de parrainage"));
     }
 
     @Test void theInvitationEmailHasNoLinkAndNamesThePost() {

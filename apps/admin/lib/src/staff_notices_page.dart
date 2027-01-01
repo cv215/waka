@@ -241,7 +241,7 @@ class _NoticesViewState extends State<NoticesView> {
   }
 
   Widget _row(NoticeLine line) {
-    final section = AdminSection.values.asNameMap()[line.section];
+    final section = sectionNamed(line.section);
     final when = waited(line.since, DateTime.now());
     return TaskRow(
       key: ValueKey('notice-${line.key}'),

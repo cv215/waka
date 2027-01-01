@@ -130,7 +130,9 @@ public final class PersistentAdminService {
             if (!"ACTIVE".equals(accountStatus(accountId))) return new Outcome<>(null, AdminException.Code.ACCOUNT_NOT_FOUND);
             if (everGranted()) return new Outcome<>(null, AdminException.Code.BOOTSTRAP_ALREADY_DONE);
             Instant now = now();
-            for (AdminFunction function : EnumSet.copyOf(functions)) {
+            EnumSet<AdminFunction> office = EnumSet.copyOf(functions);
+            office.retainAll(AdminFunction.OFFICE);
+            for (AdminFunction function : office) {
                 insertGrant(UUID.randomUUID().toString(), accountId.toString(), function, FOUNDER_BOOTSTRAP, FOUNDER_BOOTSTRAP, now);
             }
             return new Outcome<>(Boolean.TRUE, null);
@@ -145,7 +147,7 @@ public final class PersistentAdminService {
         if (founderEmail == null || !sessions.hasVerifiedEmail(accountId, founderEmail) || !proven(accountId)) return;
         lockGate();
         if (everGranted()) return;
-        for (AdminFunction function : AdminFunction.values()) {
+        for (AdminFunction function : AdminFunction.OFFICE) {
             insertGrant(UUID.randomUUID().toString(), accountId.toString(), function, FOUNDER_BOOTSTRAP, FOUNDER_BOOTSTRAP, now);
         }
     }
@@ -166,10 +168,12 @@ public final class PersistentAdminService {
                 (rs, n) -> rs.getString(1), gate, accountId.toString());
         if (macs.isEmpty() || !proven(accountId)) return;
         lockGate();
-        record Pending(String id, StaffPost post, StaffPost.Level level, String invitedBy, Instant expires) { }
-        var rows = jdbc.query("SELECT id,post,post_level,invited_by,expires_at FROM admin_invitation WHERE gate_hash=? AND email_mac=? AND state='pending' FOR UPDATE",
+        // K119: somebody on a break waits to be resumed; nothing else brings their place back.
+        if (onBreak(accountId.toString())) return;
+        record Pending(String id, StaffPost post, StaffPost.Level level, String invitedBy, Instant expires, String city, String commercial) { }
+        var rows = jdbc.query("SELECT id,post,post_level,invited_by,expires_at,city,commercial_id FROM admin_invitation WHERE gate_hash=? AND email_mac=? AND state='pending' FOR UPDATE",
                 (rs, n) -> new Pending(rs.getString(1), StaffPost.parse(rs.getString(2)), StaffPost.parseLevel(rs.getString(3)),
-                        rs.getString(4), instant(rs.getObject(5, LocalDateTime.class))), gate, macs.getFirst());
+                        rs.getString(4), instant(rs.getObject(5, LocalDateTime.class)), rs.getString(6), rs.getString(7)), gate, macs.getFirst());
         // An invitation nobody sent from the administration, or closed since, gives nothing.
         if (rows.isEmpty() || MoneySeals.standing(jdbc, gate, MoneySeals.Kind.INVITATION, MoneySeals.Kind.INVITATION_CLOSED,
                 List.of(rows.getFirst().id)).isEmpty()) return;
@@ -187,12 +191,17 @@ public final class PersistentAdminService {
             return;
         }
         String actor = accountId.toString(), reason = POST_REASON + invitation.post.name();
+        // K119: a prospector without a code would be one in name only. The commercial's code promised to him is the one the server
+        // wrote in the invitation.
+        if (invitation.post == StaffPost.PROSPECTEUR && (prospectors == null || invitation.commercial != null
+                && !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PROSPECTOR_INVITED, invitation.id)
+                || !prospectors.arrive(actor, invitation.city, invitation.commercial, invitation.invitedBy, now))) return;
         // A post row left without any function (rights taken away by hand) is replaced by the new post.
         jdbc.update("DELETE FROM admin_staff_post WHERE gate_hash=? AND account_id=?", gate, actor);
         jdbc.update("INSERT INTO admin_staff_post (gate_hash,account_id,post,post_level,invitation_id,assigned_at,assigned_by) VALUES (?,?,?,?,?,?,?)",
                 gate, actor, invitation.post.name(), invitation.level.name(), invitation.id, sql(now), invitation.invitedBy);
         MoneySeals.seal(jdbc, gate, MoneySeals.Kind.POST, actor);
-        for (AdminFunction function : invitation.post.functions(invitation.level)) {
+        for (AdminFunction function : postFunctions(invitation.post, invitation.level)) {
             insertGrantIfMissing(actor, function, invitation.invitedBy, reason, now);
         }
         jdbc.update("UPDATE admin_invitation SET state='accepted',open_marker=NULL,closed_at=?,closed_by=?,accepted_account=? WHERE gate_hash=? AND id=?",
@@ -208,6 +217,7 @@ public final class PersistentAdminService {
      * the answer reveals no invitation. Any other account without a function keeps NOT_AUTHORIZED.
      */
     private AdminException.Code noAccess(String account) {
+        if (onBreak(account)) return AdminException.Code.ACCESS_PAUSED;
         Integer unverified = jdbc.queryForObject("SELECT COUNT(*) FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE' AND email_lookup_mac IS NOT NULL AND email_verified_at IS NULL",
                 Integer.class, gate, account);
         return unverified != null && unverified > 0 ? AdminException.Code.EMAIL_NOT_VERIFIED : AdminException.Code.NOT_AUTHORIZED;
@@ -224,6 +234,62 @@ public final class PersistentAdminService {
         return !rows.isEmpty() && MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.POST, inviter) && StaffPost.mayManage((StaffPost) rows.getFirst()[0], (StaffPost.Level) rows.getFirst()[1], post, level);
     }
 
+    // ---- What a post opens (K119) ----
+
+    /** The setting of a post: « EXAMINATEUR-MEMBRE ». */
+    static String settingOf(StaffPost post, StaffPost.Level level) { return post.name() + "-" + level.name(); }
+
+    /**
+     * What a post opens today: what it opens by itself ({@link StaffPost#functions}), changed by the founder's setting. A
+     * setting the server did not write opens nothing at all, rather than what the founder had closed.
+     */
+    public Set<AdminFunction> postFunctions(StaffPost post, StaffPost.Level level) {
+        EnumSet<AdminFunction> open = EnumSet.noneOf(AdminFunction.class);
+        var settings = jdbc.query("SELECT added,removed FROM admin_post_setting WHERE gate_hash=? AND id=?",
+                (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, settingOf(post, level));
+        if (!settings.isEmpty() && !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.POST_SETTING, settingOf(post, level))) return open;
+        open.addAll(post.functions(level));
+        for (String[] setting : settings) {
+            open.removeAll(functions(setting[1]));
+            open.addAll(functions(setting[0]));
+        }
+        open.retainAll(post.possible());
+        return open;
+    }
+    private static Set<AdminFunction> functions(String names) {
+        EnumSet<AdminFunction> all = EnumSet.noneOf(AdminFunction.class);
+        for (String name : names.split(",")) if (!name.isEmpty()) all.add(AdminFunction.valueOf(name));
+        return all;
+    }
+
+    /**
+     * Whether what the post opens may be given to this member without undoing what was decided about them: an access somebody
+     * took back from the person since they have this post stays taken back. What ended with a post, its setting, a break or the
+     * chief who had lent it is not such a decision. A line reopened by hand in the database is worth nothing, and is never
+     * replaced by a good one.
+     */
+    boolean mayReceive(String account, AdminFunction function) {
+        Integer open = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function=? AND revoked_at IS NULL",
+                Integer.class, gate, account, function.name());
+        if (open == null || open > 0) return false;
+        var last = jdbc.queryForList("SELECT g.revoke_reason FROM admin_grant g JOIN admin_staff_post p ON p.gate_hash=g.gate_hash AND p.account_id=g.account_id "
+                + "WHERE g.gate_hash=? AND g.account_id=? AND g.admin_function=? AND g.revoked_at>=p.assigned_at ORDER BY g.revoked_at DESC,g.granted_at DESC LIMIT 1",
+                String.class, gate, account, function.name());
+        return last.isEmpty() || last.getFirst().startsWith(TEAM_REASON) || last.getFirst().equals("GRANTOR_LOST_ACCESS");
+    }
+
+    /** A member on a break: no access at all until somebody resumes them. */
+    boolean onBreak(String account) {
+        Integer paused = jdbc.queryForObject("SELECT COUNT(*) FROM admin_staff_post WHERE gate_hash=? AND account_id=? AND paused_at IS NOT NULL",
+                Integer.class, gate, account);
+        return paused != null && paused > 0;
+    }
+
+    private volatile Prospectors prospectors;
+    /** The codes of the prospectors, once the profiles are there: without them nobody is named to that post. */
+    void prospectors(Prospectors codes) { this.prospectors = Objects.requireNonNull(codes); }
+    Prospectors prospectors() { return prospectors; }
+
     // ---- Shared with AdminTeam (same package), always inside a transaction opened here ----
 
     JdbcTemplate jdbc() { return jdbc; }
@@ -234,6 +300,12 @@ public final class PersistentAdminService {
     PersistentSessionService sessions() { return sessions; }
     void lockGateShared() { lockGate(); }
     List<AdminFunction> functionsOf(String account) { return activeFunctions(account); }
+    /** The lines of the rights that really open something for this account. */
+    List<UUID> heldBy(String account) {
+        var open = jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL ORDER BY granted_at,id", String.class, gate, account);
+        var standing = standing(open);
+        return open.stream().filter(standing::contains).map(UUID::fromString).toList();
+    }
     /** Runs in its own short transaction (after a commit, for instance when an e-mail could not leave). */
     <T> T inNewTransaction(java.util.function.Supplier<T> work) { return maintenance.execute(status -> { lockGate(); return work.get(); }); }
 
@@ -635,8 +707,10 @@ public final class PersistentAdminService {
      * months. Whoever does not hold HABILITATIONS keeps exactly what was given.
      */
     private List<AdminFunction> everyFunctionOfTheSuperAdministrator(String actor, List<AdminFunction> functions, Instant now) {
-        if (!functions.contains(AdminFunction.HABILITATIONS) || functions.size() >= AdminFunction.values().length) return functions;
-        for (AdminFunction missing : EnumSet.complementOf(EnumSet.copyOf(functions))) {
+        if (!functions.contains(AdminFunction.HABILITATIONS) || functions.containsAll(AdminFunction.OFFICE)) return functions;
+        EnumSet<AdminFunction> wanted = EnumSet.copyOf(AdminFunction.OFFICE);
+        functions.forEach(wanted::remove);
+        for (AdminFunction missing : wanted) {
             insertGrantIfMissing(actor, missing, actor, SUPER_ADMIN_ALL, now);
         }
         auditEvent(now, "ADMIN_SUPER_ADMIN_FUNCTIONS", actor, "HABILITATIONS", "identity_account", actor, SUPER_ADMIN_ALL, null);
@@ -651,16 +725,12 @@ public final class PersistentAdminService {
      * never replaced by a good one.
      */
     private List<AdminFunction> everyFunctionOfTheDeputy(String actor, List<AdminFunction> functions, Instant now) {
-        Set<AdminFunction> wanted = StaffPost.SUPPLEANT.functions(StaffPost.Level.CHEF);
+        Set<AdminFunction> wanted = postFunctions(StaffPost.SUPPLEANT, StaffPost.Level.CHEF);
         if (functions.contains(AdminFunction.HABILITATIONS) || !functions.contains(AdminFunction.TEAM) || functions.containsAll(wanted)
                 || !deputy(actor, true)) return functions;
         int added = 0;
         for (AdminFunction missing : wanted) {
-            if (functions.contains(missing)) continue;
-            Integer known = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant g JOIN admin_staff_post p ON p.gate_hash=g.gate_hash AND p.account_id=g.account_id "
-                    + "WHERE g.gate_hash=? AND g.account_id=? AND g.admin_function=? AND (g.revoked_at IS NULL OR g.revoked_at>=p.assigned_at "
-                    + "AND g.revoke_reason NOT LIKE 'TEAM!_%' ESCAPE '!')", Integer.class, gate, actor, missing.name());
-            if (known == null || known > 0) continue;
+            if (functions.contains(missing) || !mayReceive(actor, missing)) continue;
             String namedBy = jdbc.queryForObject("SELECT assigned_by FROM admin_staff_post WHERE gate_hash=? AND account_id=?", String.class, gate, actor);
             insertGrant(UUID.randomUUID().toString(), actor, missing, namedBy, POST_REASON + StaffPost.SUPPLEANT.name(), now);
             added++;
@@ -747,8 +817,8 @@ public final class PersistentAdminService {
     private static List<AdminFunction> giveable(Giver giver, AdminContext context) {
         return switch (giver) {
             case NOBODY -> List.of();
-            case FOUNDER -> java.util.Arrays.stream(AdminFunction.values()).filter(one -> one != AdminFunction.HABILITATIONS).toList();
-            case DEPUTY -> context.functions().stream().filter(one -> one != AdminFunction.HABILITATIONS && one != AdminFunction.TEAM).toList();
+            case FOUNDER -> AdminFunction.OFFICE.stream().filter(one -> one != AdminFunction.HABILITATIONS).toList();
+            case DEPUTY -> context.functions().stream().filter(one -> AdminFunction.OFFICE.contains(one) && one != AdminFunction.HABILITATIONS && one != AdminFunction.TEAM).toList();
         };
     }
     /** What the deputy never touches: the founder, then another deputy. Null when he may act; the founder may always. */
@@ -756,6 +826,13 @@ public final class PersistentAdminService {
         if (giver == Giver.FOUNDER) return null;
         if (FounderShield.holds(jdbc, gate, account.toString())) return AdminException.Code.SUPER_ADMIN_ONLY;
         return deputy(account.toString(), false) ? AdminException.Code.POST_NOT_ALLOWED : null;
+    }
+
+    /** The same answers for the page of the team, inside its own transaction: what may be given, and to whom. */
+    List<AdminFunction> giveableBy(AdminContext context) { return giveable(giver(context), context); }
+    boolean mayGiveTo(AdminContext context, UUID account) {
+        Giver giver = giver(context);
+        return giver != Giver.NOBODY && !context.accountId().equals(account) && outOfReach(giver, account) == null;
     }
 
     /** The accesses this session may give: none for whoever does not manage them (the page is then not offered). */
@@ -811,13 +888,27 @@ public final class PersistentAdminService {
             var standing = standing(existing.stream().map(one -> one.grantId().toString()).toList());
             existing.removeIf(one -> !standing.contains(one.grantId().toString()));
             if (!existing.isEmpty()) return new Outcome<>(existing.getFirst(), null);
+            if (onBreak(accountId.toString())) return new Outcome<GrantView>(null, AdminException.Code.MEMBER_PAUSED);
             UUID id = UUID.randomUUID();
             Instant now = session.serverTime();
-            insertGrant(id.toString(), accountId.toString(), function, context.accountId().toString(), reasonCode, now);
+            // K119: the founder gives back what the post opens: it belongs to the post again, and leaves with it. Given by the
+            // deputy, it keeps the reason typed, which the founder is told of.
+            StaffPost opener = giver == Giver.FOUNDER ? opens(accountId.toString(), function) : null;
+            String reason = opener == null ? reasonCode : POST_REASON + opener.name();
+            insertGrant(id.toString(), accountId.toString(), function, context.accountId().toString(), reason, now);
             audit(now, "ADMIN_GRANT", context, giver, id, reasonCode);
-            return new Outcome<>(new GrantView(id, accountId, function, now, context.accountId().toString(), reasonCode,
+            return new Outcome<>(new GrantView(id, accountId, function, now, context.accountId().toString(), reason,
                     null, null, null, false), null);
         }, code -> new Outcome<GrantView>(null, code)));
+    }
+
+    /** The post of this account when it opens this access today, or null. */
+    private StaffPost opens(String account, AdminFunction function) {
+        var posts = jdbc.query("SELECT post,post_level FROM admin_staff_post WHERE gate_hash=? AND account_id=?",
+                (rs, n) -> new Object[] { StaffPost.parse(rs.getString(1)), StaffPost.parseLevel(rs.getString(2)) }, gate, account);
+        if (posts.isEmpty() || posts.getFirst()[0] == null || posts.getFirst()[1] == null || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.POST, account)) return null;
+        StaffPost post = (StaffPost) posts.getFirst()[0];
+        return postFunctions(post, (StaffPost.Level) posts.getFirst()[1]).contains(function) ? post : null;
     }
 
     /**

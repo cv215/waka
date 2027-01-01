@@ -105,7 +105,7 @@ class AdminAccessMySqlVerificationTest {
         Login founder = login(contact);
         assertFailure(AdminException.Code.ACCOUNT_NOT_FOUND, () -> admin.bootstrapFounder(UUID.randomUUID(), Set.of(AdminFunction.ADMISSION)));
         admin.bootstrapFounder(founder.account, EnumSet.allOf(AdminFunction.class));
-        assertEquals(AdminFunction.values().length, jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND granted_by='FOUNDER_BOOTSTRAP'", Integer.class, gate));
+        assertEquals(AdminFunction.OFFICE.size(), jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND granted_by='FOUNDER_BOOTSTRAP'", Integer.class, gate));
         assertFailure(AdminException.Code.BOOTSTRAP_ALREADY_DONE, () -> admin.bootstrapFounder(founder.account, Set.of(AdminFunction.AUDIT)));
         clock.advance(61);
         Login other = login(otherContact);
@@ -346,7 +346,7 @@ class AdminAccessMySqlVerificationTest {
         clock.advance(30);
         char[] device;
         try (var grant = admin.open(founder.token, client, current(secret))) {
-            assertEquals(EnumSet.allOf(AdminFunction.class), EnumSet.copyOf(grant.context().functions()));
+            assertEquals(AdminFunction.OFFICE, EnumSet.copyOf(grant.context().functions()));
             device = admin.trustDevice(founder.token, client, grant.token(), "Chrome/140");
         }
         // Two functions created after that day: one nobody has given yet, one a migration wrote by hand (no seal).
@@ -357,7 +357,7 @@ class AdminAccessMySqlVerificationTest {
         String tab = UUID.randomUUID().toString();
         try (var resumed = admin.resume(device, tab)) {
             device = resumed.deviceToken();
-            assertEquals(EnumSet.allOf(AdminFunction.class), EnumSet.copyOf(resumed.admin().context().functions()), "said to the page at once");
+            assertEquals(AdminFunction.OFFICE, EnumSet.copyOf(resumed.admin().context().functions()), "said to the page at once");
             var context = admin.authenticate(resumed.client().token(), tab, resumed.admin().token());
             assertTrue(context.allows(AdminFunction.SUPPORT_MAIL), "and accepted on each request");
             assertTrue(context.allows(AdminFunction.PROMOTION_APPROVAL));
@@ -386,7 +386,7 @@ class AdminAccessMySqlVerificationTest {
         clock.advance(30);
         try (var grant = admin.open(founder.token, client, current(secret))) {
             Set<AdminFunction> given = EnumSet.noneOf(AdminFunction.class);
-            for (AdminFunction function : EnumSet.complementOf(EnumSet.of(AdminFunction.HABILITATIONS))) {
+            for (AdminFunction function : EnumSet.complementOf(EnumSet.of(AdminFunction.HABILITATIONS, AdminFunction.PROSPECTION))) {
                 clock.advance(1);
                 var view = admin.grant(founder.token, client, grant.token(), other.account, function, "NOUVELLE_MISSION");
                 given.add(function);
@@ -395,7 +395,7 @@ class AdminAccessMySqlVerificationTest {
             }
             assertFailure(AdminException.Code.SUPER_ADMIN_ONLY, () -> admin.grant(founder.token, client, grant.token(), other.account,
                     AdminFunction.HABILITATIONS, "NOUVELLE_MISSION"));
-            assertEquals(AdminFunction.values().length - 1, admin.functionsOf(other.account.toString()).size(), "never the last one");
+            assertEquals(AdminFunction.OFFICE.size() - 1, admin.functionsOf(other.account.toString()).size(), "never the last one");
         }
     }
 

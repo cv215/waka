@@ -22,6 +22,7 @@ import 'commercials_test.dart' as sales;
 import 'connection_zones_test.dart' as zones;
 import 'email_budget_test.dart' as budget;
 import 'governance_test.dart' as g;
+import 'team_fixtures.dart' as f;
 import 'maps_page_test.dart' as maps;
 import 'media_test.dart' as media;
 import 'monthly_offers_test.dart' as monthly;
@@ -95,17 +96,15 @@ void main() {
       view('Équipe', ['TEAM', 'HABILITATIONS'], (server, s) {
         final member = g.id();
         _answer(server, 'grants', []);
-        _answer(server, 'team', {
-          'members': [
-            budget.member('SUPER_ADMIN', null, accountId: s.client!.accountId, you: true),
-            budget.member('SERVICE_CLIENT', 'MEMBRE', accountId: member, email: 'membre.service.client@example.org', manageable: true),
-          ],
-          'invitations': [{
+        _answer(server, 'team', f.team([
+            f.member('SUPER_ADMIN', null, accountId: s.client!.accountId, you: true),
+            f.member('SERVICE_CLIENT', 'MEMBRE', accountId: member, email: 'membre.service.client@example.org', manageable: true, accesses: [f.access('ASSISTANCE')]),
+            f.member('PROSPECTEUR', 'MEMBRE', email: 'serge.ndongo@example.org', name: 'Serge Ndongo', manageable: true, pausedAt: g.now(), resumable: true, accesses: []),
+          ], invitations: [{
             'invitationId': g.id(), 'email': 'invitation@example.org', 'post': 'SERVICE_CLIENT', 'level': 'MEMBRE',
             'createdAt': g.now(), 'expiresAt': g.now(), 'state': 'pending', 'cancellable': true,
           }],
-          'assignable': [{'post': 'SERVICE_CLIENT', 'level': 'MEMBRE', 'label': 'Service client'}],
-        });
+          assignable: [f.assignable('SERVICE_CLIENT'), f.assignable('PROSPECTEUR')], giveable: f.everyGiveable, posts: [f.post('SERVICE_CLIENT', 'MEMBRE', ['ASSISTANCE'], people: 1)]));
         return (TeamPage(session: s), [find.byKey(ValueKey('member-$member'))]);
       });
 
@@ -125,7 +124,7 @@ void main() {
         return (ZonesPage(session: s), [find.text('Carte du Cameroun'), find.text('Par région')]);
       });
 
-      view('Commerciaux', ['HABILITATIONS', 'PROMOTION_APPROVAL', 'ADMISSION'], (server, s) {
+      view('Prospecteurs', ['HABILITATIONS', 'PROMOTION_APPROVAL', 'ADMISSION'], (server, s) {
         _answer(server, 'commercials/months/2026-12', sales.month([sales.commercial(toCheck: 2)]));
         return (CommercialsPage(session: s, clock: () => DateTime.utc(2026, 12, 24)), [find.text('Emile Mballa')]);
       });

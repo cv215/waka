@@ -80,6 +80,8 @@ class _ReferralPageState extends State<ReferralPage> {
   SponsorInvitation? _invitation;
   /// K117: what a code brings to who gives it; null while that offer is off.
   ReferralAdvantage? _advantage;
+  /// K119: who signed this person up, « Emile M. »: no sponsor then.
+  String? _prospector;
   PhotoFailure? _failure;
   String? _message;
   bool _busy = false;
@@ -104,9 +106,20 @@ class _ReferralPageState extends State<ReferralPage> {
     final view = await _gateway.referral(session, client);
     final (invitation, advantage) = await (view.attached ? Future<SponsorInvitation?>.value() : sponsorInvitation(widget.login),
         readAdvantage(widget.login)).wait;
+    final prospector = view.attached || invitation?.open != false ? null : await _signedUpWith(session, client);
     if (!mounted) return;
-    setState(() { _view = view; _invitation = invitation; _advantage = advantage; });
+    setState(() { _view = view; _invitation = invitation; _advantage = advantage; _prospector = prospector; });
     _armCountdown();
+  }
+
+  Future<String?> _signedUpWith(LoginSession session, String client) async {
+    final gateway = widget.login.gateway;
+    if (gateway is! WelcomeGateway) return null;
+    try {
+      return (await (gateway as WelcomeGateway).welcome(session, client)).commercial;
+    } on PhotoProblem {
+      return null;
+    }
   }
 
   void _armCountdown() {
@@ -172,6 +185,20 @@ class _ReferralPageState extends State<ReferralPage> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Lien copié.'))));
   }
 
+  List<Widget> _bonuses(ReferralView view, ThemeData theme) => [
+    if (referralBonusText(view) case final bonus?) ...[
+      Text(bonus, key: const Key('bonus-parrainage'), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+    ],
+    if (referralPendingText(view, widget.clock()) case final pending?) ...[
+      Text(pending, key: const Key('bonus-en-attente'), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+    ],
+    Text(referralRuleText(view), key: const Key('regle-bonus'),
+        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+    const SizedBox(height: 6),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final view = _view;
@@ -189,7 +216,13 @@ class _ReferralPageState extends State<ReferralPage> {
           OutlinedButton(onPressed: () => _run(_load), child: Text(tr('Réessayer'))),
           const SizedBox(height: 12),
         ],
-        if (view != null) ...[
+        if (view != null && view.replaced) ...[
+          // K119 (founder, 1 January 2027): « le code de prospect qui dans ce cas remplacera le code de parrainage ».
+          _Replaced(former: view.bonusCount > 0 || view.pendingXaf > 0),
+          const SizedBox(height: 16),
+          ..._bonuses(view, theme),
+        ],
+        if (view != null && !view.replaced) ...[
           // Step 7 of the redesign: the code first, then the two ways to pass it on.
           Container(
             padding: const EdgeInsets.all(18),
@@ -216,19 +249,7 @@ class _ReferralPageState extends State<ReferralPage> {
           Text(tr('Dis-le à tes proches : ton code se met avant leur première course ou leur premier voyage. Après, il est trop tard.'),
               style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
           const SizedBox(height: 10),
-          if (referralBonusText(view) case final bonus?) ...[
-            Text(bonus, key: const Key('bonus-parrainage'),
-                style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-          ],
-          if (referralPendingText(view, widget.clock()) case final pending?) ...[
-            Text(pending, key: const Key('bonus-en-attente'),
-                style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-          ],
-          Text(referralRuleText(view), key: const Key('regle-bonus'),
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-          const SizedBox(height: 6),
+          ..._bonuses(view, theme),
         ],
         Text(tr('Chaque course en ville payée et terminée par la personne parrainée te donne un bonus, pendant 12 mois. Ses voyages entre villes n’en donnent pas, et l’inscription seule ne donne rien.'),
             style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
@@ -237,7 +258,9 @@ class _ReferralPageState extends State<ReferralPage> {
         const SizedBox(height: 8),
         if (view != null && view.attached)
           Text(tr('Un parrain est enregistré pour ton compte. Il ne peut pas être changé librement.')),
-        if (view != null && !view.attached && _invitation?.open == false)
+        if (view != null && !view.attached && _invitation?.open == false && _prospector != null)
+          Text(tr('Tu t’es inscrit avec {name}, prospecteur Ouimoon : tu n’as pas de parrain.', {'name': _prospector!})),
+        if (view != null && !view.attached && _invitation?.open == false && _prospector == null)
           Text(tr('Le parrain se choisit avant ta première course ou ton premier voyage : il ne peut plus être ajouté.')),
         if (view != null && !view.attached && _invitation?.open != false) ListTile(
           contentPadding: EdgeInsets.zero,
@@ -250,6 +273,32 @@ class _ReferralPageState extends State<ReferralPage> {
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!)),
+      ]),
+    );
+  }
+}
+
+/// The prospector's own page: nothing to share here any more, and where the code that counts now is.
+class _Replaced extends StatelessWidget {
+  const _Replaced({required this.former});
+  /// This code already brought somebody: their bonuses go on.
+  final bool former;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(OuimoonRadius.medium), border: Border.all(color: theme.colorScheme.outlineVariant)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.badge_outlined, color: theme.colorScheme.primary),
+        const SizedBox(width: 14),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(tr('Ton code de prospecteur remplace ton code de parrainage'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          Text(tr('Tant que tu es prospecteur, ton code de parrainage ne prend plus personne. Ton code de prospecteur et tes inscrits sont dans l’administration Ouimoon, page « Mes inscrits ».')),
+          if (former) ...[const SizedBox(height: 6), Text(tr('Tes anciens filleuls restent, avec leurs bonus.'))],
+        ])),
       ]),
     );
   }

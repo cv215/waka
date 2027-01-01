@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:waka_admin/src/access_switches.dart';
 import 'package:waka_admin/src/admin_api.dart';
 import 'package:waka_admin/src/admin_theme.dart';
 import 'package:waka_admin/src/agent_session.dart';
-import 'package:waka_admin/src/governance_pages.dart';
 import 'package:waka_admin/src/models.dart';
 import 'package:waka_admin/src/settings_page.dart';
 import 'package:waka_admin/src/withdrawal_minimum_card.dart';
@@ -190,10 +190,11 @@ void main() {
     });
   }
 
-  test('le super administrateur peut donner chaque droit, sauf le sien et « Équipe », qui vient avec un poste', () {
-    expect(grantableFunctions.toSet(), functionLabels.keys.toSet()..removeAll({'HABILITATIONS', 'TEAM'}));
-    expect(grantableFunctions.toSet(), hasLength(grantableFunctions.length));
-    for (final f in grantableFunctions) {
+  test('chaque droit a un nom, une explication et une place dans la liste des accès, sauf le rôle du fondateur', () {
+    final listed = [for (final group in accessGroups.values) ...group];
+    expect(listed.toSet(), functionLabels.keys.toSet()..remove('HABILITATIONS'));
+    expect(listed.toSet(), hasLength(listed.length), reason: 'une seule place chacun');
+    for (final f in listed) {
       expect(functionDetails[f], isNotNull, reason: f);
     }
   });

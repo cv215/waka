@@ -11,6 +11,7 @@ import 'finance_page.dart' show francs;
 import 'models.dart';
 import 'pages.dart' show ReviewPage;
 import 'people.dart';
+import 'person_origin.dart';
 import 'statistics_page.dart' show dayLabel, grouped;
 import 'tasks.dart' show LoadingRows, UrgencyPill, Urgency;
 
@@ -479,6 +480,13 @@ class _PersonSheetViewState extends State<PersonSheetView> {
         AccountSheetCard(key: _accountBlock, session: s, known: sheet.account, onChanged: widget.onChanged),
       ]),
       const SizedBox(height: 12),
+      // K119: whose code they came with, and the sponsor the founder may give.
+      if (sheet.origin != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: PersonOriginCard(session: s, accountId: sheet.accountId,
+          who: sheet.name ?? 'cette personne', origin: sheet.origin!, onGiven: (sponsor) async {
+            await _load();
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$sponsor est maintenant son parrain.')));
+          })),
       // Founder, 26 December 2026: call this person back, for the agents who also examine the files.
       if (s.canExamine && sheet.accountId != s.client?.accountId) Padding(padding: const EdgeInsets.only(bottom: 10), child: ContactNumberCard(
           key: ValueKey('contact-${sheet.accountId}'), session: s, accountId: sheet.accountId, fileState: driver?.fileState)),

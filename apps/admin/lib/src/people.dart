@@ -193,11 +193,41 @@ class PersonTrip {
 /// How the person signs in; « phone »: an account of before the sign-in by e-mail.
 const signInWays = {'email': 'E-mail et mot de passe', 'google': 'Google', 'phone': 'Code reçu par SMS (ancien compte)'};
 
+/// Where somebody comes from (K119), for the founder only. [sponsor]: the name of the sponsor, null without one; [given]: by the
+/// founder, not by the person. [prospector]: whose code they gave, « Serge N. ». [mayGive]: a sponsor may still be given.
+class PersonOrigin {
+  const PersonOrigin(this.sponsorId, this.sponsor, this.sponsoredAt, this.given, this.prospector, this.prospectedAt, this.mayGive);
+  final String? sponsorId, sponsor, prospector;
+  final DateTime? sponsoredAt, prospectedAt;
+  final bool given, mayGive;
+
+  factory PersonOrigin.parse(Object? value) {
+    final m = exact(value, {'sponsor', 'sponsoredAt', 'given', 'prospector', 'prospectedAt', 'mayGive'});
+    final sponsor = m['sponsor'] == null ? null : SponsorName.parse(m['sponsor']), at = _moment(m['sponsoredAt']), came = _moment(m['prospectedAt']);
+    final given = _flag(m['given']), mayGive = _flag(m['mayGive']), prospector = _text(m['prospector'], 200);
+    if ((sponsor == null) != (at == null) || (prospector != null && came == null) || (sponsor == null ? given : mayGive)) throw const ResponseShapeError();
+    return PersonOrigin(sponsor?.accountId, sponsor == null ? null : sponsor.name ?? 'Nom non renseigné', at, given, prospector, came, mayGive);
+  }
+}
+
+/// Whose sponsor code it is, read before giving it.
+class SponsorName {
+  const SponsorName(this.accountId, this.name);
+  final String accountId;
+  final String? name;
+  factory SponsorName.parse(Object? value) {
+    final m = exact(value, {'accountId', 'name'});
+    return SponsorName(uuid(m['accountId']), _text(m['name'], 200));
+  }
+}
+
 /// The whole sheet of one person. [account] is the block of the suspension, the same as in « Assistance ».
 class PersonSheet {
   const PersonSheet(this.accountId, this.name, this.shownToDrivers, this.email, this.emailVerified, this.signIn, this.kind, this.registeredAt,
       this.lastOpenedAt, this.devices, this.account, this.client, this.driver, this.numberRegistered, this.numberEnd, this.reported,
-      this.against, this.latest, this.remaining);
+      this.against, this.latest, this.remaining, {this.origin});
+  /// For the founder only, null for everybody else.
+  final PersonOrigin? origin;
   final String accountId, kind;
   final String? name, shownToDrivers, email;
   final bool emailVerified;
@@ -217,7 +247,7 @@ class PersonSheet {
 
   factory PersonSheet.parse(Object? value) {
     final m = exact(value, {'accountId', 'name', 'shownToDrivers', 'email', 'emailVerified', 'signIn', 'kind', 'registeredAt', 'lastOpenedAt',
-      'devices', 'account', 'client', 'driver', 'withdrawalNumber', 'incidents', 'latest', 'remaining'});
+      'devices', 'account', 'client', 'driver', 'withdrawalNumber', 'incidents', 'latest', 'remaining', 'origin'});
     final account = AccountSheet.parse(m['account']), id = uuid(m['accountId']);
     if (account.accountId != id) throw const ResponseShapeError();
     final signIn = _list(m['signIn'], 3, (way) => _known(way, signInWays.keys));
@@ -230,6 +260,7 @@ class PersonSheet {
         _known(m['kind'], peopleKinds.keys), instant(m['registeredAt']), _moment(m['lastOpenedAt']),
         DeviceSearch.parse({'found': true, 'devices': m['devices']}).devices, account, PersonAsClient.parse(m['client']),
         m['driver'] == null ? null : PersonAsDriver.parse(m['driver']), registered, end as String?, _count(incidents['reported']),
-        _count(incidents['against']), _list(m['latest'], 20, PersonTrip.parse), m['remaining'] == null ? null : _count(m['remaining']));
+        _count(incidents['against']), _list(m['latest'], 20, PersonTrip.parse), m['remaining'] == null ? null : _count(m['remaining']),
+        origin: m['origin'] == null ? null : PersonOrigin.parse(m['origin']));
   }
 }

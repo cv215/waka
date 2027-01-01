@@ -1895,6 +1895,8 @@ Preuves : `KeyFilePiecesMySqlVerificationTest`, `apps/admin/test/key_file_pieces
 
 ### K92 - Les commerciaux et « Comment as-tu connu Ouimoon ? » (24 décembre 2026)
 
+> Depuis le 1er janvier 2027 (K119), les commerciaux sont des **prospecteurs** : un poste de l'équipe, avec un compte Ouimoon. Les codes restent les mêmes. Créer un commercial sans compte n'est plus possible : on invite la personne dans « Équipe ».
+
 Fondateur : à la première ouverture après la création du compte, demander comment la personne a connu Ouimoon, avec une case pour le code. Le code se donne avant l'envoi du dossier, sans correction ensuite. Les comptes sont lus par lui, le suppléant et le responsable des Finances. Aucun montant, aucun paiement automatique.
 
 **Deux codes, une seule case.** Un parrain a 8 caractères (K37, inchangé), un commercial 6, dans le même alphabet. Un commercial n'est pas un parrain : il ne reçoit aucun bonus de parrainage.
@@ -2458,3 +2460,41 @@ Une réponse arrête tout. Un passage chaque minute fait ce qui est dû, une seu
 **Limites connues.** Un téléphone en silencieux ne sonne pas. Un client qui a oublié son téléphone dans la voiture (K116) ne reçoit ni rappel ni message : il garde son délai pour contester. Sur un iPhone où le navigateur répond « refusé » alors que la position se lit quand même, elle n'est pas envoyée : la question compte comme sans position. Un chauffeur à qui l'on dit « l'assistance décide » après un silence peut deviner que le téléphone du client était loin : c'est la règle elle-même, sans distance ni lieu. Le message WhatsApp est en français seulement. Sur le site ouvert, la notification et l'application peuvent sonner l'une après l'autre. Un client sans numéro n'est relancé que par les notifications. Une application fermée, ou pas encore mise à jour, n'envoie pas la position du client : le chauffeur est alors payé une heure après. Le client garde son délai de contestation entier dans tous les cas.
 
 Preuves : `ArrivalQuestionMySqlVerificationTest`, `ForgottenRidesMySqlVerificationTest`, `DriverAlertsTest`, `WhatsAppCloudSenderTest`, `AdminSilentArrivalsControllerTest`, `WhatsAppSettingTest` ; `arrival_question_test.dart` (application) ; `silent_arrivals_test.dart` (administration).
+
+### K119 - Les prospecteurs, et chaque personne et chaque poste réglables (1er janvier 2027)
+
+Fondateur, 1er janvier 2027 : « faut mettre dans l'admin le role de prospect qui doivent deja avoir un compte ouimoon et en plus de ca dans leur espace ils peuvent voir le nom des personnes qu'ils ont enregistré et leur nombre via leur code de prospect qui dans ce cas remplacera le code de parainage [...] les personnes en question n'auront pas de parrains si ils ont rejoins via le code de prospection sauf avis contraire de ma part et permet moi de facilement géré chaque personnes de l'admin et chaque poste à mon bon vouloir ». Par formulaire : clients comptés à part des chauffeurs, espace dans l'administration, parrain donné personne par personne, chaque poste réglable, « Prénom et initiale », et son propre code de parrainage qui ne prend plus personne tant qu'il est prospecteur.
+
+**Le poste.** `PROSPECTEUR`, membre seulement, n'ouvre qu'une fonction, `PROSPECTION`, jamais donnée à part. Il faut un compte Ouimoon avec un nom (`ACCOUNT_REQUIRED`, `ACCOUNT_NAME_MISSING`). L'invitation porte une ville (`city`) ou l'ancien code à reprendre (`commercialId`). Le code a 6 caractères, tiré par le serveur. Il compte tant que la personne est au poste et pas en pause. Dans la messagerie de l'équipe, il n'a que le fondateur et le suppléant, jamais le groupe.
+
+**La personne.**
+- Le premier code gardé compte : prospecteur ou parrain, jamais les deux (`REFERRER_ALREADY_SET`). Un client le donne avant sa première course ou son premier voyage payé, un chauffeur avant d'envoyer son dossier (`WINDOW_CLOSED`).
+- `POST /api/v1/me/commercial`, corps `{"code"[, "side": "DRIVER" | "CLIENT"][, "named": "true" | "false"]}`. `named` : l'application vient de dire ce que le prospecteur verra. Sans lui, la personne est comptée sans son nom ; c'est aussi le cas de tous ceux d'avant.
+- `GET /api/v1/me/welcome?prospecteurs` ajoute `clientOpen`, et `GET /api/v1/me/referral?prospecteurs` ajoute `replaced` (ce compte est au poste de prospecteur). Sans le paramètre, les deux répondent comme avant : une application installée refuse un champ inconnu. Devant un serveur plus ancien, l'application redemande sans lui.
+
+**`GET /api/v1/admin/prospecting`** (`PROSPECTION`, `no-store`) : `{name, city, code, active, drivers, driversSent, driversApproved, clients, clientsRidden, monthDrivers, monthClients, people: [{name, nameKept, side, step, linkedAt}], more}`. Rien dans l'adresse ne dit de qui : toujours ses propres inscrits. Un client qui ouvre un dossier chauffeur passe chez les chauffeurs, sans être compté deux fois.
+
+**« Avis contraire ».** Le fondateur seul : `POST /api/v1/admin/people/{id}/sponsor-lookups` puis `/sponsors`, corps `{"code"}`, réponse `{accountId, name}`. Refus : `SPONSOR_ALREADY_SET` (un parrain ne change jamais), `SPONSOR_RIDE_UNDERWAY`, `SPONSOR_NOT_FOUND`, `SPONSOR_NOT_POSSIBLE` (soi-même, ou l'un l'autre), `SPONSOR_TOO_LATE` (plus de douze mois après la première course). Le fondateur peut choisir n'importe quel compte, y compris celui d'un prospecteur. Le lien porte `source='founder'` et le sceau du serveur. Le parrain touche ses bonus sur les courses suivantes seulement ; l'offre des filleuls (K117) ne s'ouvre pas. La fiche d'une personne montre `origin` au fondateur seul.
+
+**L'équipe.** `GET /api/v1/admin/team` : `{members, invitations, assignable, giveable, posts}`. Un membre porte `pausedAt`, `resumable` et, pour le fondateur, `accesses: [{grantId, function, fromPost}]`.
+
+| Route (sous `/api/v1/admin/team`) | Corps | Qui |
+|---|---|---|
+| `POST /invitations` | `{email, post, level[, city \| commercialId]}` | fondateur, et suppléant dans ses limites |
+| `POST /members/{id}/post-changes` | `{post, level[, city]}` | pareil |
+| `POST /members/{id}/pauses` | `{action: "pause" \| "resume"}` | pareil |
+| `POST /posts` | `{post, level, functions: "A,B", save: "true" \| "false"}` | fondateur |
+
+- **En pause**, la personne perd tout de suite ses accès et sa session ; rien ne lui est envoyé. « Reprendre » rend les mêmes accès, mais pas ceux que son poste n'ouvre plus.
+- **Régler un poste** : `save: "false"` dit d'abord qui gagne et qui perd quoi (`effects`), `save: "true"` l'enregistre pour tous ceux qui ont ce poste. Un accès retiré à une personne reste retiré quand son poste change de réglage. Le rôle du fondateur et ses décisions réservées ne se donnent par aucun poste (`POST_NOT_ALLOWED`).
+- Une ligne écrite à la main dans la base (poste, réglage, pause, code, parrain) ne porte pas le sceau du serveur : elle n'ouvre rien. Chaque geste est au journal.
+
+**Données.** `V136` : `admin_post_setting`, la pause et le poste dans `admin_staff_post`, `commercial.account_id`, `commercial_link.side` et `named`, `referral_link.source='founder'`. Aucun droit, aucun code ni aucun lien n'est créé par la migration. À l'effacement d'un compte de prospecteur, son nom est vidé et son code arrêté ; ses inscrits restent comptés.
+
+**Mise en ligne.** Serveur, administration et site ensemble : l'administration d'avant ne connaît ni le poste ni la fonction. Tout travail en attente sous un numéro inférieur à V136 doit être renuméroté ou passer avant. Une application Android déjà installée garde ses codes et ses pages ; ses textes disent « commercial » jusqu'à la version suivante.
+
+**Retour en arrière.** L'ancienne version refuse la fonction `PROSPECTION` et le poste `PROSPECTEUR` : avant d'y revenir, retirer les prospecteurs et reprendre les personnes en pause.
+
+Limites connues : un prospecteur peut inscrire des comptes vides, c'est pourquoi les clients sont comptés à part, avec la première course faite, et que rien n'est payé par l'application. Un code donné sur une application installée avant cette version compte la personne sans son nom.
+
+Preuves : `ProspectorsMySqlVerificationTest`, `CommercialsMySqlVerificationTest`, `AdminTeamMySqlVerificationTest`, `TeamChatMySqlVerificationTest`, `StaffNoticesMySqlVerificationTest`, `AccountDeletionMySqlVerificationTest`, `ReferralBonusMySqlVerificationTest`, `PeopleDirectoryMySqlVerificationTest`, `AdminTeamControllerTest`, `AdminPeopleControllerTest`, `CommercialControllerTest`, `ReferralControllerTest`, `StaffPostTest` ; `team_test.dart`, `my_people_test.dart`, `commercials_test.dart`, `people_page_test.dart` (administration) ; `welcome_question_test.dart`, `sponsor_code_test.dart`, `referral_page_test.dart`, `referral_advantage_test.dart` (application).

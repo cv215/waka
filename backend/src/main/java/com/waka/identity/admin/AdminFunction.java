@@ -25,10 +25,16 @@ package com.waka.identity.admin;
  * month's discount, the commercials, what a driver gives before sending, the search of a device, the examiner's account).
  * The deputy's post carries them all. HABILITATIONS is what makes the founder: his accesses, his account and his file stay
  * out of everybody's reach (« juste qu'il peut pas me toucher »), so it is never given.
+ * Founder, 1 January 2027 (K119): PROSPECTION, « Mes inscrits », is the space of a prospector: his own code and the people who
+ * came with it, nothing else. It comes with that post only: it is not an access of the office, so nobody gives it one by one,
+ * no other post opens it, and neither the founder nor his deputy holds it ({@link #OFFICE}).
  */
 public enum AdminFunction { ADMISSION, ASSISTANCE, FINANCE, AUDIT, HABILITATIONS, PRIVACY, TEAM, STATISTICS, MEDIA, PROMOTIONS,
     EMAIL_BUDGET, CONNECTION_ZONES, STATISTICS_RESET, SUPPORT_MAIL, PROMOTION_APPROVAL, CONTROLS, LIVE_RIDES, SETTINGS, MAPS,
-    FOUNDER_NOTES, DIRECTION;
+    FOUNDER_NOTES, DIRECTION, PROSPECTION;
+
+    /** Every access of the office: what the founder holds, and what can be given or put in a post. */
+    public static final java.util.Set<AdminFunction> OFFICE = java.util.Collections.unmodifiableSet(java.util.EnumSet.complementOf(java.util.EnumSet.of(PROSPECTION)));
 
     /** Opened by HABILITATIONS alone before K106: the founder keeps them at every moment, also in a session already open. */
     private static final java.util.Set<AdminFunction> FOUNDERS = java.util.EnumSet.of(CONTROLS, LIVE_RIDES, SETTINGS, MAPS, FOUNDER_NOTES, DIRECTION);

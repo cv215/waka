@@ -696,6 +696,30 @@ class StaffNoticesMySqlVerificationTest {
     }
 
     /** Protocol, points 1, 2 and 8: a right taken away closes everything with it; one written by hand opens nothing. */
+    /** K119 « Mettre en pause »: told nothing meanwhile, and his phone is there again when he comes back. */
+    @Test void somebodyOnABreakIsToldNothingAndFindsHisPhoneAgain() {
+        Staff founder = staff(signUp(FOUNDER)), examiner = member(founder, PAUL, StaffPost.EXAMINATEUR, MEMBRE);
+        phone(examiner, "a");
+        notices.run(now());
+        // Something was still to be sent to him when the break started: it does not leave, and his phone is not forgotten.
+        file(signUp(HENRI).account, "submitted");
+        clock.advance(120);
+        notices.run(now());
+        assertTrue(jdbc.update("UPDATE staff_notice_recipient SET push_state='due',push_tries=0,pushed_at=NULL WHERE gate_hash=? AND account_id=?", gate, examiner.id()) > 0);
+        team.pause(founder.person.token, client, founder.adminToken, examiner.person.account, true);
+        phones.sent.clear();
+        file(signUp(ESTHER).account, "submitted");
+        notices.run(now().plus(Duration.ofHours(2)));
+        assertEquals(List.of(), phones.sent);
+        assertEquals(1, rows("staff_push_device", examiner.id()), "kept for his return");
+        assertThrows(AdminException.class, () -> notices.list(examiner.person.token, client, examiner.adminToken));
+        team.pause(founder.person.token, client, founder.adminToken, examiner.person.account, false);
+        Staff back = new Staff(examiner.person, examiner.secret, reopen(examiner.person, examiner.secret));
+        notices.run(now().plus(Duration.ofHours(3)));
+        assertEquals(1, settings(back).devices().size());
+        assertEquals(Map.of("DRIVER_FILE", 2), withoutTeam(told(back)), "what arrived during his break is told to him too");
+    }
+
     @Test void withoutTheRightNothingIsToldAnyMore() {
         LedgerGuard.open(jdbc, manager, gate, new SecureRandom().generateSeed(32), clock);
         Staff founder = staff(signUp(FOUNDER));

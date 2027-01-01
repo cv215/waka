@@ -1,9 +1,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_admin/src/access_switches.dart';
 import 'package:waka_admin/src/admin_theme.dart';
 import 'package:waka_admin/src/cameroon_shapes.dart';
-import 'package:waka_admin/src/governance_pages.dart';
 import 'package:waka_admin/src/models.dart';
 import 'package:waka_admin/src/shell.dart';
 import 'package:waka_admin/src/tasks.dart';
@@ -196,7 +196,7 @@ void main() {
     expect(await of(['CONNECTION_ZONES']), [AdminSection.zones]);
     expect(await of(['STATISTICS', 'MEDIA', 'TEAM']), isNot(contains(AdminSection.zones)));
     expect(await of(['HABILITATIONS', 'CONNECTION_ZONES']), contains(AdminSection.zones));
-    expect(grantableFunctions, contains('CONNECTION_ZONES'));
+    expect(accessGroups.values.any((group) => group.contains('CONNECTION_ZONES')), isTrue, reason: 'elle a sa place parmi les accès');
     expect(functionLabels['CONNECTION_ZONES'], 'Connexions par ville');
     expect(functionDetails['CONNECTION_ZONES'], contains('inscrite au journal'));
   });

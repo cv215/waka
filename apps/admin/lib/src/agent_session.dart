@@ -71,6 +71,19 @@ String messageFor(Object error) {
     'ACCOUNT_BUSY' => 'Ce compte ne peut pas être fermé maintenant : une course, un voyage ou un paiement est en cours, '
         'il reste de l’argent (seule la personne peut y renoncer, depuis l’application) ou le compte est suspendu. '
         'Réponds-lui, puis réessaie plus tard ou clos la demande en « refusée » avec le motif.',
+    // K119 (founder, 1 January 2027): a prospector already has an Ouimoon account, with a name.
+    'ACCOUNT_REQUIRED' => 'Aucun compte Ouimoon ouvert à cette adresse. Un prospecteur crée d’abord son compte dans l’application, '
+        'puis tu le nommes.',
+    'ACCOUNT_NAME_MISSING' => 'Son compte Ouimoon n’a pas de nom. Il l’écrit dans l’application, dans Compte, puis tu le nommes.',
+    'PROSPECTOR_CODE_TAKEN' => 'Ce code ne peut pas aller à ce compte : il est déjà promis à quelqu’un, ou ce compte a déjà le sien.',
+    'MEMBER_PAUSED' => 'Cette personne est en pause. Touche « Reprendre » avant de changer son poste ou ses accès.',
+    'ACCESS_PAUSED' => 'Ton accès à l’administration est en pause. Il reviendra dès que ton responsable y mettra fin.',
+    'FOUNDER_ONLY' => 'Seul le fondateur peut faire ça.',
+    'SPONSOR_NOT_FOUND' => 'Aucun compte ouvert n’a ce code de parrain.',
+    'SPONSOR_ALREADY_SET' => 'Cette personne a déjà un parrain. Il ne change plus.',
+    'SPONSOR_NOT_POSSIBLE' => 'Impossible : c’est son propre code, ou celui de quelqu’un qu’elle parraine déjà.',
+    'SPONSOR_RIDE_UNDERWAY' => 'Une course ou un voyage est en cours pour cette personne. Réessaie quand il sera terminé.',
+    'SPONSOR_TOO_LATE' => 'Trop tard : un an est passé depuis sa première course.',
     'ALREADY_IN_TEAM' => 'Cette adresse fait déjà partie de l’équipe. Pour changer son rôle, utilise « Changer de poste ».',
     'ALREADY_INVITED' => 'Une invitation attend déjà cette adresse. Annule-la d’abord pour en envoyer une autre.',
     'TOO_MANY_INVITATIONS' => 'Trop d’invitations pour aujourd’hui (20 par personne, 2 par adresse). Réessaie demain.',
@@ -134,12 +147,6 @@ class AgentSession extends ChangeNotifier {
   AdminSession? get admin => _admin;
   bool get canExamine => _admin?.functions.contains('ADMISSION') ?? false;
   bool get canManageGrants => _admin?.functions.contains('HABILITATIONS') ?? false;
-  /// Founder, 30 December 2026, about his deputy: « il peut donner des acces à d'autres et en retirer aussi juste qu'il peut
-  /// pas me toucher ». What the server lets this session give: null until it answered. The founder needs no answer.
-  List<String>? _giveable;
-  List<String> get giveable => _admin == null ? const [] : _giveable ?? const [];
-  /// « Accès des agents »: the founder, and the deputy within his limits. The server checks every call again.
-  bool get canGiveAccesses => canManageGrants || giveable.isNotEmpty;
   /// Founder, 30 December 2026 (K106, « permet moi de pouvoir donner vraiment tout les acces »): what he alone opened is an
   /// access he may give; it stays his at every moment, as on the server.
   bool _founders(String function) => canManageGrants || (_admin?.functions.contains(function) ?? false);
@@ -159,8 +166,10 @@ class AgentSession extends ChangeNotifier {
   bool get canManagePromotions => _admin?.functions.contains('PROMOTIONS') ?? false;
   /// Founder, 16 December 2026: accepts or refuses an offer created by someone else (him, the deputy, the chief of finances).
   bool get canApprovePromotions => _admin?.functions.contains('PROMOTION_APPROVAL') ?? false;
-  /// Founder, 24 December 2026: « Commerciaux », for him, the deputy and the chief of finances, whose posts carry this function.
+  /// Founder, 24 December 2026: « Prospecteurs », for him, the deputy and the chief of finances, whose posts carry this function.
   bool get canSeeCommercials => canApprovePromotions;
+  /// K119: « Mes inscrits », the prospector's own page. It comes with that post only: the founder himself has none.
+  bool get canProspect => _admin?.functions.contains('PROSPECTION') ?? false;
   bool get canSeePromotions => canManagePromotions || canApprovePromotions;
   /// Founder, 6 December 2026: the super administrator, and whoever he gave « Budget d'e-mails » to.
   bool get canManageEmailBudget => _admin?.functions.contains('EMAIL_BUDGET') ?? false;
@@ -349,11 +358,9 @@ class AgentSession extends ChangeNotifier {
       }
       _client = client;
       _admin = admin;
-      _giveable = null;
       _trusted = true;
       error = null;
       step = AgentStep.ready;
-      unawaited(readGiveable());
     } on Object {
       // 401: no trusted device (the server has erased the cookie). Network failure: the cookie stays for next time.
       _client = null;
@@ -367,28 +374,11 @@ class AgentSession extends ChangeNotifier {
     }
   }
 
-  /// Asks what this session may give. Only somebody who manages a team is asked about; without an answer the page is not in
-  /// the menu yet, and « Équipe » asks again each time it is read.
-  Future<void> readGiveable() async {
-    final client = _client, admin = _admin;
-    if (client == null || admin == null || canManageGrants || !canManageTeam) return;
-    try {
-      final read = await api.giveable(client, clientRef, admin);
-      if (!identical(admin, _admin)) return;
-      _giveable = read;
-      notifyListeners();
-    } on Object {
-      // Nothing changes on the screen: the next reading of « Équipe » asks again.
-    }
-  }
-
   Future<void> openWithAuthenticator(String code) => _run(() async {
     _requireCode(code);
     try {
-      _giveable = null;
       _admin = await api.openAdmin(_client!, clientRef, code);
       step = AgentStep.ready;
-      unawaited(readGiveable());
       if (rememberDevice && api.remembersDevices) {
         try {
           await api.trustDevice(_client!, clientRef, _admin!);
@@ -515,7 +505,6 @@ class AgentSession extends ChangeNotifier {
     _confirmingAddress = false;
     _client = null;
     _admin = null;
-    _giveable = null;
     enrollment = null;
     rememberDevice = false;
     trustFailed = false;

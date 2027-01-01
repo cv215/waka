@@ -4,6 +4,7 @@ import com.waka.identity.admin.AccountDevices;
 import com.waka.identity.admin.AccountSuspensions;
 import com.waka.identity.admin.AccountSuspensions.AccountSheet;
 import com.waka.identity.admin.AdminException;
+import com.waka.identity.admin.GivenSponsors;
 import com.waka.identity.admin.PeopleDirectory;
 import com.waka.identity.admin.PeopleDirectory.*;
 import com.waka.identity.session.SessionException;
@@ -43,7 +44,7 @@ class AdminPeopleControllerTest {
             new AccountSheet(account, "active", true, false, null, new AccountSuspensions.Engagements(0, 0, 0), null, List.of()),
             new AsClient(4, 1, 2, 3_200, 500, 1_000, 0), new AsDriver("taxi", null, "approved", day, day, new Vehicle("Toyota", "Corolla", 2020, "Jaune", "CE 801-AB", 4),
                     true, day, day, null, 0, 7, 1, 9_000, 12_000, 3_000), new WithdrawalNumber(true, "31"), new Incidents(0, 1),
-            List.of(new Trip("voyage", "driver", day, "Yaoundé, gare de Mvan", "Douala, Akwa", 3, 18_000, "published")), 59);
+            List.of(new Trip("voyage", "driver", day, "Yaoundé, gare de Mvan", "Douala, Akwa", 3, 18_000, "published")), 59, null);
     private PeopleDirectory service;
     private MockMvc mvc;
 
@@ -87,6 +88,31 @@ class AdminPeopleControllerTest {
         verify(service).list(any(), eq(client), any(), eq("all"), eq("Hélène Nkoa"), eq(cursor));
         mvc.perform(asked("{\"filter\":\"all\",\"search\":\"" + longest + "\"}")).andExpect(status().isOk());
         verify(service).list(any(), eq(client), any(), eq("all"), eq(longest), isNull());
+    }
+
+    /** K119: the sponsor the founder gives. The code travels in the body, both proofs are needed, and each refusal has its code. */
+    @Test void aSponsorIsLookedThenGivenByACodeInTheBody() throws Exception {
+        var sponsors = mock(GivenSponsors.class);
+        when(service.sponsors()).thenReturn(sponsors);
+        UUID paul = UUID.randomUUID();
+        when(sponsors.look(any(), any(), any(), eq(account), eq("ABCDEFGH"))).thenReturn(new GivenSponsors.Sponsor(paul, "Paul Etoa"));
+        when(sponsors.give(any(), any(), any(), eq(account), eq("ABCDEFGH"))).thenReturn(new GivenSponsors.Sponsor(paul, "Paul Etoa"))
+                .thenThrow(new AdminException(AdminException.Code.SPONSOR_ALREADY_SET)).thenThrow(new AdminException(AdminException.Code.NOT_AUTHORIZED));
+        for (String route : List.of("/sponsor-lookups", "/sponsors")) {
+            mvc.perform(proofs(post(PEOPLE + "/" + account + route)).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"ABCDEFGH\"}")).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$.name").value("Paul Etoa")).andExpect(jsonPath("$.accountId").value(paul.toString()));
+            clearInvocations(sponsors);
+            for (String bad : List.of("{}", "{\"code\":null}", "{\"code\":[\"ABCDEFGH\"]}", "{\"code\":\"ABCDEFGH\",\"accountId\":\"" + paul + "\"}", "[]")) {
+                mvc.perform(proofs(post(PEOPLE + "/" + account + route)).contentType(MediaType.APPLICATION_JSON).content(bad)).andExpect(status().isBadRequest());
+            }
+            mvc.perform(proofs(post(PEOPLE + "/1" + route)).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"ABCDEFGH\"}")).andExpect(status().isBadRequest());
+            mvc.perform(proofs(get(PEOPLE + "/" + account + route))).andExpect(status().isMethodNotAllowed());
+            mvc.perform(post(PEOPLE + "/" + account + route).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"ABCDEFGH\"}")).andExpect(status().is4xxClientError());
+            verifyNoInteractions(sponsors);
+        }
+        var again = proofs(post(PEOPLE + "/" + account + "/sponsors")).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"ABCDEFGH\"}");
+        mvc.perform(again).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SPONSOR_ALREADY_SET"));
+        mvc.perform(again).andExpect(status().isForbidden());
     }
 
     @Test void anythingElseIsRefusedBeforeTheService() throws Exception {

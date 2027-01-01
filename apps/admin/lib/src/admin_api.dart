@@ -278,14 +278,6 @@ class AdminApi {
     return value;
   }
 
-  /// K105 (founder, 30 December 2026): the accesses this session may give. Empty for whoever does not manage them.
-  Future<List<String>> giveable(ClientSession session, String clientRef, AdminSession admin) async {
-    final functions = exact(await _json('GET', '/api/v1/admin/grants/giveable', 200,
-        session: session, clientRef: clientRef, admin: admin), {'functions'})['functions'];
-    if (functions is! List || functions.any((f) => !adminFunctions.contains(f) || f == 'HABILITATIONS')) throw const ResponseShapeError();
-    return List<String>.unmodifiable(functions);
-  }
-
   Future<List<GrantView>> grants(ClientSession session, String clientRef, AdminSession admin) async =>
       GrantView.parseList(await _json('GET', '/api/v1/admin/grants', 200,
           session: session, clientRef: clientRef, admin: admin, maxBytes: 1048576));
@@ -311,11 +303,14 @@ class AdminApi {
       TeamView.parse(await _json('GET', '/api/v1/admin/team', 200, session: session, clientRef: clientRef, admin: admin,
           maxBytes: 262144));
 
-  /// The person opens an Ouimoon account with this address; the e-mail carries no link and no code.
-  Future<TeamInvitation> invite(ClientSession session, String clientRef, AdminSession admin, String email, AssignablePost post) async {
+  /// The person opens an Ouimoon account with this address; the e-mail carries no link and no code. A prospector (K119) has his
+  /// account already, and receives a code for the town [city] or the one of [commercialId], somebody who had none.
+  Future<TeamInvitation> invite(ClientSession session, String clientRef, AdminSession admin, String email, AssignablePost post,
+      {String? city, String? commercialId}) async {
     if (!emailPattern.hasMatch(email) || email.length > 254) throw const ApiProblem(400, 'EMAIL_INVALID');
     return TeamInvitation.parse(await _json('POST', '/api/v1/admin/team/invitations', 201, session: session, clientRef: clientRef,
-        admin: admin, body: {'email': email, 'post': post.post, 'level': post.level}));
+        admin: admin, body: {'email': email, 'post': post.post, 'level': post.level, 'city': ?city,
+          if (commercialId != null) 'commercialId': uuid(commercialId)}));
   }
 
   Future<TeamInvitation> cancelInvitation(ClientSession session, String clientRef, AdminSession admin, String invitationId) async =>
@@ -323,8 +318,23 @@ class AdminApi {
           session: session, clientRef: clientRef, admin: admin));
 
   Future<TeamMember> changePost(ClientSession session, String clientRef, AdminSession admin, String accountId,
-      AssignablePost post) async => TeamMember.parse(await _json('POST', '/api/v1/admin/team/members/${uuid(accountId)}/post-changes',
-      200, session: session, clientRef: clientRef, admin: admin, body: {'post': post.post, 'level': post.level}));
+      AssignablePost post, {String? city}) async => TeamMember.parse(await _json('POST', '/api/v1/admin/team/members/${uuid(accountId)}/post-changes',
+      200, session: session, clientRef: clientRef, admin: admin, body: {'post': post.post, 'level': post.level, 'city': ?city}));
+
+  /// K119: every access of the member ends at once with his session, or the same ones come back.
+  Future<TeamMember> pauseMember(ClientSession session, String clientRef, AdminSession admin, String accountId, {required bool pause}) async =>
+      TeamMember.parse(await _json('POST', '/api/v1/admin/team/members/${uuid(accountId)}/pauses', 200, session: session,
+          clientRef: clientRef, admin: admin, body: {'action': pause ? 'pause' : 'resume'}));
+
+  /// K119, the founder only: what a post opens from now on. Without [save], only who would gain or lose an access.
+  Future<PostSetting> setPost(ClientSession session, String clientRef, AdminSession admin, AssignablePost post, Iterable<String> functions,
+      {required bool save}) async {
+    if (functions.isEmpty || !functions.every(adminFunctions.contains)) throw const ApiProblem(400, null);
+    final setting = PostSetting.parse(await _json('POST', '/api/v1/admin/team/posts', 200, session: session, clientRef: clientRef, admin: admin,
+        body: {'post': post.post, 'level': post.level, 'functions': functions.join(','), 'save': '$save'}));
+    if (setting.post.post != post || setting.saved != save) throw const ResponseShapeError();
+    return setting;
+  }
 
   Future<TeamMember> removeMember(ClientSession session, String clientRef, AdminSession admin, String accountId) async =>
       TeamMember.parse(await _json('POST', '/api/v1/admin/team/members/${uuid(accountId)}/removals', 200,
@@ -568,24 +578,23 @@ class AdminApi {
       PromotionView.parse(await _json('POST', '/api/v1/admin/promotions/${uuid(id)}/decisions', 200, session: session,
           clientRef: clientRef, admin: admin, body: {'decision': accept ? 'accept' : 'refuse'}));
 
-  /// K92: the commercials and what each brought in [month] (« 2026-12 »).
+  /// K92, K119: the prospectors and what each brought in [month] (« 2026-12 »).
   Future<CommercialMonth> commercials(ClientSession session, String clientRef, AdminSession admin, String month) async {
     if (!RegExp(r'^20\d\d-(0[1-9]|1[0-2])$').hasMatch(month)) throw const ApiProblem(400, null);
     return CommercialMonth.parse(await _json('GET', '/api/v1/admin/commercials/months/$month', 200, session: session, clientRef: clientRef,
         admin: admin, maxBytes: 262144));
   }
 
-  /// The founder only. [id] stays the same when he tries again: the same commercial is found.
-  Future<CommercialView> createCommercial(ClientSession session, String clientRef, AdminSession admin, String id, String name, String city) async =>
-      CommercialView.parse(await _json('POST', '/api/v1/admin/commercials', 200, session: session, clientRef: clientRef, admin: admin,
-          body: {'commercialId': uuid(id), 'name': name, 'city': city}));
+  /// K119: « Mes inscrits », the prospector's own code and people. Nothing says whose: the server starts from the session.
+  Future<MyPeople> myPeople(ClientSession session, String clientRef, AdminSession admin) async =>
+      MyPeople.parse(await _json('GET', '/api/v1/admin/prospecting', 200, session: session, clientRef: clientRef, admin: admin, maxBytes: 262144));
 
-  /// The founder only: the code stops working, or works again.
+  /// The founder only, for somebody of before without an account: the code stops working, or works again.
   Future<CommercialView> changeCommercial(ClientSession session, String clientRef, AdminSession admin, String id, {required bool active}) async =>
       CommercialView.parse(await _json('POST', '/api/v1/admin/commercials/${uuid(id)}/changes', 200, session: session, clientRef: clientRef,
           admin: admin, body: {'action': active ? 'resume' : 'stop'}));
 
-  /// The drivers' names, for the founder and the deputy; true when there are more than those listed.
+  /// The names of one prospector's people, for the founder and the deputy; true when there are more than those listed.
   Future<(List<CommercialDriver>, bool)> commercialDrivers(ClientSession session, String clientRef, AdminSession admin, String id) async =>
       CommercialDriver.parseList(await _json('GET', '/api/v1/admin/commercials/${uuid(id)}/drivers', 200, session: session, clientRef: clientRef,
           admin: admin, maxBytes: 262144));
@@ -831,6 +840,11 @@ class AdminApi {
     if (sheet.accountId != accountId) throw const ResponseShapeError();
     return sheet;
   }
+
+  /// K119, the founder only: whose sponsor code it is and whether this person may still be given it; with [give], gives it for good.
+  Future<SponsorName> sponsor(ClientSession session, String clientRef, AdminSession admin, String accountId, String code, {required bool give}) async =>
+      SponsorName.parse(await _json('POST', '/api/v1/admin/people/${uuid(accountId)}/${give ? 'sponsors' : 'sponsor-lookups'}', 200, session: session,
+          clientRef: clientRef, admin: admin, body: {'code': code}));
 
   /// ADMISSION: the identity videos waiting for a decision, oldest first.
   Future<List<IdentityVideoItem>> identityVideos(ClientSession session, String clientRef, AdminSession admin) async =>

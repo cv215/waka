@@ -46,8 +46,15 @@ class CommercialControllerTest {
         }
         mvc.perform(json(team(post("/api/v1/admin/commercials/" + id + "/changes")), "{\"action\":\"delete\"}")).andExpect(status().isBadRequest());
         mvc.perform(json(team(post("/api/v1/admin/commercials/1/changes")), "{\"action\":\"stop\"}")).andExpect(status().isBadRequest());
-        mvc.perform(json(team(post("/api/v1/admin/commercials")), "{\"commercialId\":\"" + id + "\",\"name\":\"Emile Mbarga\",\"city\":\"DOUALA\",\"code\":\"ABCDEF\"}"))
-                .andExpect(status().isBadRequest());
+        // K119: nobody is created without an account any more.
+        mvc.perform(json(team(post("/api/v1/admin/commercials")), "{\"commercialId\":\"" + id + "\",\"name\":\"Emile Mbarga\",\"city\":\"DOUALA\"}"))
+                .andExpect(status().is4xxClientError());
+        for (String more : new String[] { "\"side\":\"BOTH\"", "\"named\":\"yes\"", "\"commercialId\":\"" + id + "\"" }) {
+            mvc.perform(json(person(post("/api/v1/me/commercial")), "{\"code\":\"ABCDEF\"," + more + "}")).andExpect(status().isBadRequest());
+        }
+        // A prospector says nothing of whose people he reads.
+        mvc.perform(team(get("/api/v1/admin/prospecting?account=" + id))).andExpect(status().isBadRequest());
+        mvc.perform(person(get("/api/v1/admin/prospecting"))).andExpect(status().is4xxClientError());
         // An ordinary session, without the administrative one.
         mvc.perform(person(get("/api/v1/admin/commercials/months/2026-12"))).andExpect(status().is4xxClientError());
         mvc.perform(person(get("/api/v1/admin/commercials/" + id + "/drivers"))).andExpect(status().is4xxClientError());
@@ -56,16 +63,23 @@ class CommercialControllerTest {
 
     @Test void aPersonReadsAShortNameOnlyAndEachRefusalIsDistinct() throws Exception {
         var service = mock(Commercials.class);
-        when(service.welcome(any(), eq(client))).thenReturn(new Commercials.WelcomeView(true, null, null, true));
+        when(service.welcome(any(), eq(client))).thenReturn(new Commercials.WelcomeView(true, null, null, true, false));
         when(service.look(any(), eq(client), eq("ABCDEF"))).thenReturn(new Commercials.CommercialName("Emile M.", "YAOUNDE"));
-        when(service.attach(any(), eq(client), eq("ABCDEF"))).thenReturn(new Commercials.LinkView("Emile M.", now, true))
+        when(service.attach(any(), eq(client), eq("ABCDEF"), eq(Commercials.Side.DRIVER), eq(false))).thenReturn(new Commercials.LinkView("Emile M.", now, true))
                 .thenThrow(new ReferralException(ReferralException.Code.CODE_NOT_RECOGNIZED))
                 .thenThrow(new ReferralException(ReferralException.Code.WINDOW_CLOSED))
                 .thenThrow(new ReferralException(ReferralException.Code.REFERRER_ALREADY_SET))
                 .thenThrow(new ReferralException(ReferralException.Code.TOO_MANY_ATTEMPTS));
         MockMvc mvc = mvc(service);
         mvc.perform(person(get("/api/v1/me/welcome"))).andExpect(status().isOk()).andExpect(jsonPath("$.ask").value(true))
-                .andExpect(jsonPath("$.codeOpen").value(true)).andExpect(header().string("Cache-Control", "no-store"));
+                .andExpect(jsonPath("$.codeOpen").value(true)).andExpect(header().string("Cache-Control", "no-store"))
+                // An app of before K119 reads these four fields and refuses a fifth: the whole question would be lost for it.
+                .andExpect(jsonPath("$.length()").value(4));
+        mvc.perform(person(get("/api/v1/me/welcome?prospecteurs"))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$.clientOpen").value(false));
+        mvc.perform(person(get("/api/v1/me/welcome?autre"))).andExpect(status().isBadRequest());
+        when(service.answer(any(), eq(client), eq("FRIEND"))).thenReturn(new Commercials.WelcomeView(false, "FRIEND", null, true, true));
+        mvc.perform(json(person(post("/api/v1/me/welcome")), "{\"source\":\"FRIEND\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(4));
         String body = "{\"code\":\"ABCDEF\"}";
         mvc.perform(json(person(post("/api/v1/me/commercial/lookups")), body)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Emile M.")).andExpect(jsonPath("$.id").doesNotExist());

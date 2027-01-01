@@ -11,6 +11,7 @@ import 'package:waka_admin/src/tasks.dart';
 
 import 'connection_zones_test.dart' as cz;
 import 'governance_test.dart' as g;
+import 'team_fixtures.dart' as f;
 import 'statistics_test.dart' as st;
 
 /// One minute more than asked: the board reads its clock before the answers are built.
@@ -55,7 +56,7 @@ void main() {
 
     final (_, both, _) = await g.ready(['ADMISSION', 'ASSISTANCE']);
     expect(sectionsFor(both).first, AdminSection.tasks, reason: 'deux travaux : la file commune d’abord');
-    expect(sectionsFor(both), isNot(contains(AdminSection.grants)), reason: 'jamais les accès sans HABILITATIONS');
+    expect(sectionsFor(both), isNot(contains(AdminSection.team)), reason: 'jamais l’équipe sans cet accès');
   });
 
   test('E6 : chaque poste ouvre ses outils, et « Aucun accès pour le moment » seulement sans aucune fonction', () async {
@@ -82,7 +83,7 @@ void main() {
     final s = await session(tester, ['STATISTICS', 'MEDIA', 'TEAM'], (server) {
       server.on('GET /api/v1/admin/statistics', (_) => g.json(200, st.statistics(30)));
       server.on('GET /api/v1/admin/media', (_) => g.json(200, []));
-      server.on('GET /api/v1/admin/team', (_) => g.json(200, {'members': [], 'invitations': [], 'assignable': []}));
+      server.on('GET /api/v1/admin/team', (_) => g.json(200, f.team([])));
     });
     await show(tester, s, const Size(360, 740));
     expect(find.text('Nouveaux inscrits').hitTestable(), findsOneWidget, reason: 'K103 : les chiffres d’abord');
@@ -302,7 +303,7 @@ void main() {
   testWidgets('tableau de bord du fondateur : l’activité du jour, comparée à hier et à la semaine, et le thème sombre à changer', (tester) async {
     final s = await session(tester, ['HABILITATIONS', 'STATISTICS', 'TEAM'], (server) {
       server.on('GET /api/v1/admin/statistics', (_) => g.json(200, st.statistics(7)));
-      server.on('GET /api/v1/admin/team', (_) => g.json(200, {'members': [], 'invitations': []}));
+      server.on('GET /api/v1/admin/team', (_) => g.json(200, f.team([])));
     });
     addTearDown(() { adminDarkMode.value = true; AdminColors.dark = true; });
     tester.view.physicalSize = const Size(1280, 900);

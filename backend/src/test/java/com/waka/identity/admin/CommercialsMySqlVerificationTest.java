@@ -151,7 +151,7 @@ class CommercialsMySqlVerificationTest {
     }
 
     @Test void theQuestionIsAskedOnceToANewAccountOnly() {
-        assertEquals(new Commercials.WelcomeView(true, null, null, true), commercials.welcome(paul.token, client));
+        assertEquals(new Commercials.WelcomeView(true, null, null, true, true), commercials.welcome(paul.token, client));
         assertEquals("FRIEND", commercials.answer(paul.token, client, "FRIEND").source());
         assertEquals("FRIEND", commercials.answer(paul.token, client, "OTHER").source(), "the first answer stays");
         assertFalse(commercials.welcome(paul.token, client).ask());
@@ -165,7 +165,7 @@ class CommercialsMySqlVerificationTest {
 
     @Test void aCommercialIsRecognizedThenKeptOnceForAll() {
         var emile = create("Emile Mbarga", "YAOUNDE");
-        var rose = create("Rose  Nkoulou ", "DOUALA");
+        var rose = create("Rose Nkoulou", "DOUALA");
         assertEquals("Rose Nkoulou", rose.name());
         assertNotEquals(emile.code(), rose.code());
         assertTrue(Commercials.CODE.matcher(emile.code()).matches());
@@ -358,7 +358,6 @@ class CommercialsMySqlVerificationTest {
 
         for (var who : List.of(finances, examiner)) {
             char[] token = who == finances ? financesToken : examinerToken;
-            assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> commercials.create(who.token, client, token, UUID.randomUUID(), "Rose Nkoulou", "DOUALA"));
             assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> commercials.change(who.token, client, token, emile.id(), false));
         }
         // An ordinary person, and a founder's administrative token in somebody else's hands.
@@ -367,30 +366,22 @@ class CommercialsMySqlVerificationTest {
         assertEquals(1, rows("commercial"));
         assertTrue(view(emile.id()).active());
 
-        // The deputy creates one: the journal says by which access.
-        UUID rose = UUID.randomUUID();
-        commercials.create(deputy.token, client, deputyToken, rose, "Rose Nkoulou", "DOUALA");
-        assertEquals(List.of("DIRECTION"), jdbc.queryForList("SELECT actor_scope FROM audit_event WHERE event_type='COMMERCIAL_CREATED' AND object_ref=?",
-                String.class, rose.toString()));
-        assertEquals(List.of("HABILITATIONS"), jdbc.queryForList("SELECT actor_scope FROM audit_event WHERE event_type='COMMERCIAL_CREATED' AND object_ref=?",
+        // The deputy stops one: the journal says by which access.
+        assertFalse(commercials.change(deputy.token, client, deputyToken, emile.id(), false).active());
+        assertEquals(List.of("DIRECTION"), jdbc.queryForList("SELECT actor_scope FROM audit_event WHERE event_type='COMMERCIAL_STOPPED' AND object_ref=?",
                 String.class, emile.id().toString()));
     }
 
-    @Test void creatingAgainCreatesNothingAndWrongNamesAreRefused() {
-        UUID id = UUID.randomUUID();
-        var first = commercials.create(founder.token, client, founderToken, id, "Emile Mbarga", "YAOUNDE");
-        assertEquals(first, commercials.create(founder.token, client, founderToken, id, "Emile Mbarga", "YAOUNDE"));
-        assertAdmin(AdminException.Code.INVALID_REQUEST, () -> commercials.create(founder.token, client, founderToken, id, "Rose Nkoulou", "YAOUNDE"));
-        assertEquals(1, audits("COMMERCIAL_CREATED", founder, id));
-        for (String name : new String[] { null, "", "Emile", "Emile 2", "<b>Emile</b> Mbarga", "Emile Mbarga".repeat(8) }) {
-            assertAdmin(AdminException.Code.INVALID_REQUEST, () -> commercials.create(founder.token, client, founderToken, UUID.randomUUID(), name, "YAOUNDE"));
-        }
-        assertAdmin(AdminException.Code.INVALID_REQUEST, () -> commercials.create(founder.token, client, founderToken, UUID.randomUUID(), "Rose Nkoulou", "PARIS"));
+    /** The commercials of before K119: their code is stopped and given back; nobody creates a new one without an account. */
+    @Test void aCommercialOfBeforeIsStoppedAndGivenBackAndWrongMonthsAreRefused() {
+        var emile = create("Emile Mbarga", "YAOUNDE");
+        UUID id = emile.id();
         assertFalse(commercials.change(founder.token, client, founderToken, id, false).active());
         assertFalse(commercials.change(founder.token, client, founderToken, id, false).active());
         assertEquals(1, audits("COMMERCIAL_STOPPED", founder, id), "the same choice again is not an event");
         assertTrue(commercials.change(founder.token, client, founderToken, id, true).active());
-        assertEquals(first.code(), view(id).code(), "the code never changes");
+        assertEquals(emile.code(), view(id).code(), "the code never changes");
+        assertEquals("NONE", view(id).holder());
         assertAdmin(AdminException.Code.NOT_FOUND, () -> commercials.change(founder.token, client, founderToken, UUID.randomUUID(), true));
         for (String wrong : new String[] { null, "2026", "2026-13", "2026-11", "2026-12-01", "' OR 1" }) {
             assertAdmin(AdminException.Code.INVALID_REQUEST, () -> commercials.month(founder.token, client, founderToken, wrong));
@@ -401,7 +392,15 @@ class CommercialsMySqlVerificationTest {
 
     private void grant(Login who, AdminFunction function) { admin.grant(founder.token, client, founderToken, who.account, function, "STAFFING"); }
     private Commercials.CommercialView create(String name, String city) {
-        return commercials.create(founder.token, client, founderToken, UUID.randomUUID(), name, city);
+        // As the version of before K119 wrote it: a name, a town and a code, without an account.
+        UUID id = UUID.randomUUID();
+        String code = new java.util.Random().ints(6, 0, 32).mapToObj(i -> "" + com.waka.referrals.PersistentReferralService.ALPHABET.charAt(i))
+                .collect(java.util.stream.Collectors.joining());
+        var now = java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC);
+        jdbc.update("INSERT INTO commercial (gate_hash,id,key_id,name_cipher,city,code,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,1,?,?,?)", gate, id.toString(),
+                admin.crypto().keyId(), admin.crypto().encrypt(name.getBytes(StandardCharsets.UTF_8), Prospectors.aad(gate, id.toString())), city, code,
+                founder.account.toString(), now, now);
+        return view(id);
     }
     private Commercials.CommercialView view(UUID id) {
         return commercials.month(founder.token, client, founderToken, month).commercials().stream().filter(c -> c.id().equals(id)).findFirst().orElseThrow();

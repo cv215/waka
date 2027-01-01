@@ -65,7 +65,12 @@ class ReferralControllerTest {
                 // Founder, 6 December 2026: the held bonuses, the next payout (Douala midnight, in UTC) and the window in force.
                 .andExpect(jsonPath("$.pendingXaf").value(45)).andExpect(jsonPath("$.nextPayoutAt").value("2026-10-29T23:00:00Z"))
                 .andExpect(jsonPath("$.validationHours").value(4))
-                .andExpect(jsonPath("$.referees").doesNotExist());
+                .andExpect(jsonPath("$.referees").doesNotExist())
+                // An app of before K119 refuses a field it does not know: its page « Parrainage » would stay empty.
+                .andExpect(jsonPath("$.length()").value(8));
+        mvc.perform(withClient(get("/api/v1/me/referral?prospecteurs"))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(9))
+                .andExpect(jsonPath("$.replaced").value(false));
+        mvc.perform(withClient(get("/api/v1/me/referral?autre"))).andExpect(status().isBadRequest());
     }
 
     /** K109 (founder, 30 December 2026): whether a sponsor's code can still be given, and whether to ask for it. */

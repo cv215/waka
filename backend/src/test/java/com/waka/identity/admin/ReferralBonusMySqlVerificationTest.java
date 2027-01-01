@@ -727,6 +727,23 @@ class ReferralBonusMySqlVerificationTest {
         assertNoMoneyInHolds();
     }
 
+    /** K119: a sponsor the founder gave is no code the person gave: no discount, and the sponsor's bonus as for anybody. */
+    @Test void aSponsorGivenByTheFounderOpensNoDiscountButPaysTheSponsor() {
+        var offers = new PromotionService(sessions, admin, jdbc);
+        Login paul = driver(phone(10), "CE 609-LM");
+        Login aminata = login(phone(20)), brice = login(phone(30));
+        attach(aminata, brice);
+        jdbc.update("UPDATE referral_link SET source='founder' WHERE gate_hash=? AND account_id=?", gate, aminata.account.toString());
+        fund(aminata, 10_000);
+        referredOffer(50, 5, 1_000);
+        assertTrue(offers.offers(aminata.token, aminata.client, true).isEmpty());
+        UUID ride = finished(aminata, paul, Mode.SHARED, 1);
+        assertEquals(0, discount(ride));
+        assertEquals(10_000 - 315, Ledger.balance(jdbc, gate, Ledger.account(aminata.account.toString())));
+        assertArrayEquals(new int[] { 10, 0 }, bonuses(ride));
+        assertNoMoneyInHolds();
+    }
+
     /** « À ton tour »: while the offer runs, after a first ride, and until somebody gave their code. */
     @Test void itIsTimeToShareOnesOwnLinkAfterAFirstRideAndUntilSomebodyGaveIt() {
         Login paul = driver(phone(10), "CE 608-LM");

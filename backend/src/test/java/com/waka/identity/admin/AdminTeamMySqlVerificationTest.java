@@ -113,7 +113,7 @@ class AdminTeamMySqlVerificationTest {
 
     @Test void aChiefRecruitsInTheirServiceOnlyAndTheSuperAdministratorStaysOutOfReach() {
         Staff founder = staff(signUp(FOUNDER));
-        assertEquals(AdminFunction.values().length, admin.authenticate(founder.person.token, client, founder.adminToken).functions().size(),
+        assertEquals(AdminFunction.OFFICE.size(), admin.authenticate(founder.person.token, client, founder.adminToken).functions().size(),
                 "the super administrator holds every function, the new ones too");
 
         var invitation = team.invite(founder.person.token, client, founder.adminToken, " Paul.Etoa@Gmail.com ", StaffPost.SERVICE_CLIENT, CHEF);
@@ -398,7 +398,7 @@ class AdminTeamMySqlVerificationTest {
                 LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), founderAccount.account.toString(), gate, founderAccount.account.toString());
         assertFalse(admin.authenticate(again.token, client, adminToken).functions().contains(AdminFunction.MEDIA));
         char[] next = reopen(again, founder.secret);
-        assertTrue(admin.authenticate(again.token, client, next).functions().containsAll(Set.of(AdminFunction.values())));
+        assertTrue(admin.authenticate(again.token, client, next).functions().containsAll(AdminFunction.OFFICE));
         assertEquals("SUPER_ADMIN_ALL", jdbc.queryForObject("SELECT reason_code FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='MEDIA' AND revoked_at IS NULL",
                 String.class, gate, founderAccount.account.toString()));
     }
@@ -418,8 +418,8 @@ class AdminTeamMySqlVerificationTest {
 
         // What each one may give: the deputy, the accesses he holds; « Équipe » comes with a post; the others, nothing.
         take(founder, grantOf(carineId, "FINANCE"));
-        assertEquals(java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS, AdminFunction.TEAM, AdminFunction.FINANCE)), giveable(carine));
-        assertEquals(AdminFunction.values().length - 1, giveable(founder).size());
+        assertEquals(java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS, AdminFunction.TEAM, AdminFunction.FINANCE, AdminFunction.PROSPECTION)), giveable(carine));
+        assertEquals(AdminFunction.OFFICE.size() - 1, giveable(founder).size());
         assertFalse(giveable(founder).contains(AdminFunction.HABILITATIONS));
         assertEquals(Set.of(), giveable(paul));
         assertEquals(Set.of(), giveable(amina));
@@ -458,12 +458,12 @@ class AdminTeamMySqlVerificationTest {
         // Never the founder: every one of his accesses is refused, and stays.
         assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> give(carine, founderId, AdminFunction.PRIVACY));
         List<UUID> his = active(founderId);
-        assertEquals(AdminFunction.values().length, his.size());
+        assertEquals(AdminFunction.OFFICE.size(), his.size());
         for (UUID one : his) assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> take(carine, one));
         assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> team.remove(carine.person.token, client, carine.adminToken, founderId));
         assertAdmin(AdminException.Code.SUPER_ADMIN_ONLY, () -> team.changePost(carine.person.token, client, carine.adminToken, founderId, StaffPost.DESIGNER, MEMBRE));
         assertEquals(his, active(founderId));
-        assertEquals(AdminFunction.values().length, admin.authenticate(founder.person.token, client, founder.adminToken).functions().size());
+        assertEquals(AdminFunction.OFFICE.size(), admin.authenticate(founder.person.token, client, founder.adminToken).functions().size());
 
         // Takes back: what he gave, and what came with a post.
         assertEquals(carineId.toString(), take(carine, given.grantId()).revokedBy());
@@ -472,7 +472,7 @@ class AdminTeamMySqlVerificationTest {
         assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.authenticate(amina.person.token, client, amina.adminToken));
 
         // A chief who holds almost everything still gives nothing, even with a post written by hand in the database.
-        for (AdminFunction function : AdminFunction.values()) {
+        for (AdminFunction function : AdminFunction.OFFICE) {
             if (function != AdminFunction.HABILITATIONS) give(founder, paulId, function);
         }
         assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> give(paul, carineId, AdminFunction.PRIVACY));
@@ -499,7 +499,7 @@ class AdminTeamMySqlVerificationTest {
     @Test void aDeputyNamedEarlierReceivesTheNewAccessesOnceAndWhatWasTakenBackStaysSo() {
         byte[] seal = new byte[32]; new SecureRandom().nextBytes(seal);
         com.waka.finance.LedgerGuard.open(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()), gate, seal, clock);
-        Set<AdminFunction> all = java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS));
+        Set<AdminFunction> all = java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS, AdminFunction.PROSPECTION));
         Staff founder = staff(signUp(FOUNDER));
         Staff carine = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF), paul = member(founder, PAUL, StaffPost.SERVICE_CLIENT, CHEF);
         UUID carineId = carine.person.account, paulId = paul.person.account;
@@ -560,7 +560,7 @@ class AdminTeamMySqlVerificationTest {
         Staff carine = member(founder, CARINE, StaffPost.MARKETING, CHEF), paul = member(founder, PAUL, StaffPost.SERVICE_CLIENT, CHEF);
         Staff blaise = member(founder, BLAISE, StaffPost.SERVICE_CLIENT, MEMBRE);
         UUID carineId = carine.person.account, blaiseId = blaise.person.account;
-        Set<AdminFunction> all = java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS));
+        Set<AdminFunction> all = java.util.EnumSet.complementOf(java.util.EnumSet.of(AdminFunction.HABILITATIONS, AdminFunction.PROSPECTION));
 
         // As the former version did: the right of the old post ended at the very instant of the new one.
         team.changePost(founder.person.token, client, founder.adminToken, carineId, StaffPost.SUPPLEANT, CHEF);

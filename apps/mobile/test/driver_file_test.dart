@@ -123,7 +123,7 @@ class FileServer extends fixture.Gateway
       throw const PhotoProblem(PhotoFailure.unsupported);
 }
 
-/// The same server, with the question « Un commercial Ouimoon t’a aidé ? » still open.
+/// The same server, with the question « Un prospecteur Ouimoon t’a aidé ? » still open.
 class _CommercialServer extends FileServer implements WelcomeGateway {
   _CommercialServer(super.session);
   @override
@@ -219,7 +219,7 @@ void main() {
     });
   });
 
-  testWidgets('petit téléphone : le code du commercial s’annonce au-dessus du bouton d’envoi, car après c’est trop tard', (tester) async {
+  testWidgets('petit téléphone : le code du prospecteur s’annonce au-dessus du bouton d’envoi, car après c’est trop tard', (tester) async {
     final phone = await _phone(tester, (s) {
       s.vehicle = _car;
       s.photos['PH01'] = randomLoginId();
@@ -233,7 +233,7 @@ void main() {
     });
     await _show(tester, phone, size: const Size(360, 640), theme: buildWakaTheme());
     expect(find.text('Tout est prêt'), findsOneWidget);
-    expect(tester.getRect(find.text('Un commercial Ouimoon t’a aidé\u00a0?')).bottom,
+    expect(tester.getRect(find.text('Un prospecteur Ouimoon t’a aidé\u00a0?')).bottom,
         lessThan(tester.getRect(find.widgetWithText(FilledButton, 'Envoyer mon dossier')).top));
   });
 

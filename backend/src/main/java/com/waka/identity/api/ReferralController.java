@@ -24,13 +24,14 @@ public final class ReferralController {
     private final ObjectProvider<PersistentReferralService> services;
     public ReferralController(ObjectProvider<PersistentReferralService> services) { this.services = services; }
 
+    /** {@code ?prospecteurs}: this app knows that a prospector's own code is replaced (K119). */
     @GetMapping(path = "/api/v1/me/referral", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentReferralService.ReferralView> mine(HttpServletRequest request) throws IOException {
-        MeRequestReader.emptyGet(request);
+        boolean known = MeRequestReader.asked(request, "prospecteurs");
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().mine(token, client)));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> known ? service().mine(token, client) : service().mine(token, client).before()));
         } finally { Arrays.fill(token, '\0'); }
     }
 

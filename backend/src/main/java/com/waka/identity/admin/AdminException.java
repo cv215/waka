@@ -58,7 +58,20 @@ public final class AdminException extends RuntimeException {
         /** Founder, 21 December 2026: a price would leave half to twice the one of 21 December 2026, or a VIP would cost less than a seat. */
         PRICES_OUT_OF_RANGE,
         /** Founder, 25 December 2026: only an ordinary active account, with nothing under way nor money, becomes an examiner's. */
-        EXAMINER_NOT_POSSIBLE }
+        EXAMINER_NOT_POSSIBLE,
+        /** K119: a prospector needs a Ouimoon account first; none has this address. */
+        ACCOUNT_REQUIRED,
+        /** K119: that account has no first and last name yet, and drivers and clients must recognise who stands there. */
+        ACCOUNT_NAME_MISSING,
+        /** K119: the person already has a code, or the code already belongs to somebody else's account. */
+        PROSPECTOR_CODE_TAKEN,
+        /** K119: this member is on a break: resumed first, changed afterwards. */
+        MEMBER_PAUSED,
+        /** K119: said to the person herself, when she opens the administration during her break. */
+        ACCESS_PAUSED,
+        /** K119: the sponsor the founder gives: a code nobody has, a person who already has one, a sponsor that cannot be (the
+         *  person herself, somebody she sponsors, a prospector), a ride under way, or a person whose twelve months are over. */
+        SPONSOR_NOT_FOUND, SPONSOR_ALREADY_SET, SPONSOR_NOT_POSSIBLE, SPONSOR_RIDE_UNDERWAY, SPONSOR_TOO_LATE }
     private final Code code;
     private final long retryAfterSeconds;
     public AdminException(Code code) { this(code, 0); }

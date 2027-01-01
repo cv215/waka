@@ -219,6 +219,40 @@ void main() {
     }, _RealHttp());
   });
 
+  test('un serveur d’avant les prospecteurs refuse « ?prospecteurs » : le parrainage et la question se lisent quand même', () async {
+    final session = (await _signedIn(AdvantageServer())).session!;
+    await HttpOverrides.runWithHttpOverrides(() async {
+      for (final known in [false, true]) {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0), seen = <String>[];
+        server.listen((request) async {
+          final body = await utf8.decodeStream(request);
+          seen.add('${request.uri}${body.isEmpty ? '' : ' $body'}');
+          final refused = request.uri.hasQuery && !known, welcome = request.uri.path.endsWith('welcome');
+          request.response.statusCode = refused ? 400 : 200;
+          request.response.headers.set('Cache-Control', 'no-store');
+          request.response.headers.set('Content-Type', refused ? 'application/problem+json' : 'application/json');
+          request.response.write(jsonEncode(refused ? {'code': 'INVALID_REQUEST'}
+              : request.method == 'POST' ? {'name': 'Serge N.', 'attachedAt': '2027-01-01T18:00:00Z', 'created': true}
+              : welcome ? {'ask': true, 'source': null, 'commercial': null, 'codeOpen': true, if (known) 'clientOpen': false}
+              : {'referralCode': 'WAKA2345', 'referrerAttached': false, 'attachedAt': null, if (known) 'replaced': true}));
+          await request.response.close();
+        });
+        addTearDown(() => server.close(force: true));
+        final client = LoginClient(LocalApiConfiguration.parse(environment: 'dev', baseUrl: 'http://127.0.0.1:${server.port}', releaseMode: false));
+        addTearDown(client.dispose);
+        final id = randomLoginId();
+        expect((await client.referral(session, id)).replaced, known);
+        expect((await client.welcome(session, id)).clientOpen, !known);
+        // « named »: the person has read what the prospector sees of them.
+        expect(await client.attachCommercial(session, id, 'KRTWPQ', CodeSide.client), 'Serge N.');
+        expect(seen, [
+          '/api/v1/me/referral?prospecteurs', if (!known) '/api/v1/me/referral',
+          '/api/v1/me/welcome?prospecteurs', if (!known) '/api/v1/me/welcome',
+          '/api/v1/me/commercial {"code":"KRTWPQ","side":"CLIENT","named":"true"}']);
+      }
+    }, _RealHttp());
+  });
+
   testWidgets('offre éteinte : ni le parrainage, ni le code, ni l’inscription n’en parlent', (tester) async {
     final server = AdvantageServer(), flow = await _signedIn(server);
     Uri? opened;
@@ -257,10 +291,10 @@ void main() {
     expect(find.text('Avec un code de parrain\u00a0: 50\u00a0F de moins sur tes 5 premières courses en ville.'), findsOneWidget);
     expect(find.textContaining('Seul celui d’un parrain donne la réduction.'), findsOneWidget);
 
-    // Sent by a commercial: that code brings no reduction, none is promised.
+    // Sent by a prospector: that code brings no reduction, none is promised.
     await _show(tester, WelcomeQuestion(login: flow, waiting: const SizedBox(), onDone: () {}));
-    await tester.ensureVisible(find.text('Un commercial Ouimoon'));
-    await tester.tap(find.text('Un commercial Ouimoon'));
+    await tester.ensureVisible(find.text('Un prospecteur Ouimoon'));
+    await tester.tap(find.text('Un prospecteur Ouimoon'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Continuer'));
     await tester.tap(find.text('Continuer'));

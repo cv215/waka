@@ -514,8 +514,8 @@ public final class StaffNotices {
         for (var entry : waiting.entrySet()) {
             String account = entry.getKey();
             Member member = member(account);
-            // No function any more: the phones turned on for the team are forgotten with it.
-            if (member == null) jdbc.update("DELETE FROM staff_push_device WHERE gate_hash=? AND account_id=?", gate, account);
+            // No function any more: the phones turned on for the team are forgotten with it. On a break (K119), they are kept.
+            if (member == null && !admin.onBreak(account)) jdbc.update("DELETE FROM staff_push_device WHERE gate_hash=? AND account_id=?", gate, account);
             List<Device> phones = push == null || member == null ? List.of() : devicesOf(account);
             Set<Subject> muted = phones.isEmpty() ? Set.of() : muted(account);
             var kept = entry.getValue().stream().filter(due -> !phones.isEmpty() && due.kind.suits(member)
@@ -701,9 +701,10 @@ public final class StaffNotices {
                 jdbc.update("DELETE FROM staff_notice WHERE gate_hash=? AND id=?", gate, id);
             });
         }
-        // The phones of somebody who left the team go within the hour, even when nothing was due to them.
+        // The phones of somebody who left the team go within the hour, even when nothing was due to them. Somebody on a break (K119)
+        // is told nothing meanwhile, and finds them again.
         for (String account : jdbc.queryForList("SELECT DISTINCT account_id FROM staff_push_device WHERE gate_hash=?", String.class, gate)) {
-            if (member(account) == null) jdbc.update("DELETE FROM staff_push_device WHERE gate_hash=? AND account_id=?", gate, account);
+            if (member(account) == null && !admin.onBreak(account)) jdbc.update("DELETE FROM staff_push_device WHERE gate_hash=? AND account_id=?", gate, account);
         }
     }
 

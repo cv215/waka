@@ -759,7 +759,18 @@ class LoginClient
 
   @override
   Future<ReferralView> referral(LoginSession session, String client) async =>
-      ReferralView.parse(await _photoSend(session, client, 'GET', '/api/v1/me/referral', 200));
+      ReferralView.parse(await _prospectorsKnown((path) => _photoSend(session, client, 'GET', path, 200, badRequest: PhotoFailure.invalid), '/api/v1/me/referral'));
+
+  /// `?prospecteurs` (K119): this app knows the prospectors. A server put back to an older version refuses any parameter
+  /// (400): it still answers what it knew.
+  Future<Object?> _prospectorsKnown(Future<Object?> Function(String path) ask, String path) async {
+    try {
+      return await ask('$path?prospecteurs');
+    } on PhotoProblem catch (e) {
+      if (e.failure != PhotoFailure.invalid) rethrow;
+      return ask(path);
+    }
+  }
 
   /// Naturally idempotent on the server: resending the same code finds the same attachment.
   @override
@@ -786,7 +797,7 @@ class LoginClient
 
   @override
   Future<WelcomeView> welcome(LoginSession session, String client) async =>
-      WelcomeView.parse(await _photoSend(session, client, 'GET', '/api/v1/me/welcome', 200, maxBytes: 4096));
+      WelcomeView.parse(await _prospectorsKnown((path) => _photoSend(session, client, 'GET', path, 200, maxBytes: 4096, badRequest: PhotoFailure.invalid), '/api/v1/me/welcome'));
 
   @override
   Future<void> answerWelcome(LoginSession session, String client, String source) async {
@@ -803,10 +814,10 @@ class LoginClient
   }
 
   @override
-  Future<String> attachCommercial(LoginSession session, String client, String code) async {
+  Future<String> attachCommercial(LoginSession session, String client, String code, CodeSide side) async {
     if (!commercialCodePattern.hasMatch(code)) throw const PhotoProblem(PhotoFailure.invalid);
     return parseCommercialLink(await _photoSend(session, client, 'POST', '/api/v1/me/commercial', 200, maxBytes: 4096,
-        contentType: 'application/json', bytes: _json({'code': code})));
+        contentType: 'application/json', bytes: _json({'code': code, 'side': side.wire, 'named': 'true'})));
   }
 
   /// `?filleuls` (K117): this app knows the offer of those who gave their sponsor's code. A server put back to an older

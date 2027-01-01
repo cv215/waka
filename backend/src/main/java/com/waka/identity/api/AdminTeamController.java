@@ -1,10 +1,13 @@
 package com.waka.identity.api;
 
+import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.AdminTeam;
+import com.waka.identity.admin.Commercials;
 import com.waka.identity.admin.StaffPost;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -43,16 +46,17 @@ public final class AdminTeamController {
     @PostMapping(path = "/api/v1/admin/team/invitations", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<AdminTeam.InvitationView> invite(HttpServletRequest request) throws IOException {
-        Map<String, String> body = LoginRequestReader.emailBody(request, Set.of("email", "post", "level"));
+        Map<String, String> body = LoginRequestReader.searchBody(request, Set.of("email", "post", "level"), Set.of("city", "commercialId"));
         StaffPost post = post(body.get("post"));
         StaffPost.Level level = level(body.get("level"));
-        String email = body.get("email");
+        String email = body.get("email"), city = city(body.get("city"));
+        UUID commercial = body.containsKey("commercialId") ? LoginRequestReader.uuid(body.get("commercialId")) : null;
         char[] token = MeRequestReader.bearer(request);
         char[] adminToken = AdminAccessController.adminToken(request);
         try {
             String client = MeRequestReader.client(request);
             return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-                    .body(AdminAccessController.invoke(() -> team().invite(token, client, adminToken, email, post, level)));
+                    .body(AdminAccessController.invoke(() -> team().invite(token, client, adminToken, email, post, level, city, commercial)));
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
@@ -73,15 +77,16 @@ public final class AdminTeamController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<AdminTeam.MemberView> change(@PathVariable String accountId, HttpServletRequest request) throws IOException {
         UUID id = LoginRequestReader.uuid(accountId);
-        Map<String, String> body = LoginRequestReader.body(request, Set.of("post", "level"));
+        Map<String, String> body = LoginRequestReader.body(request, Set.of("post", "level"), Set.of("city"));
         StaffPost post = post(body.get("post"));
         StaffPost.Level level = level(body.get("level"));
+        String city = city(body.get("city"));
         char[] token = MeRequestReader.bearer(request);
         char[] adminToken = AdminAccessController.adminToken(request);
         try {
             String client = MeRequestReader.client(request);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                    .body(AdminAccessController.invoke(() -> team().changePost(token, client, adminToken, id, post, level)));
+                    .body(AdminAccessController.invoke(() -> team().changePost(token, client, adminToken, id, post, level, city)));
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
@@ -98,6 +103,55 @@ public final class AdminTeamController {
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
+    /** K119. Body {action: pause|resume}: every access of the member ends at once, or the same ones come back. */
+    @PostMapping(path = "/api/v1/admin/team/members/{accountId}/pauses", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AdminTeam.MemberView> pause(@PathVariable String accountId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(accountId);
+        String action = LoginRequestReader.body(request, Set.of("action")).get("action");
+        if (!Set.of("pause", "resume").contains(action)) throw LoginRequestReader.invalid();
+        char[] token = MeRequestReader.bearer(request);
+        char[] adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(AdminAccessController.invoke(() -> team().pause(token, client, adminToken, id, "pause".equals(action))));
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    /**
+     * K119, the founder only. Body {post, level, functions, save}: what the post opens from now on, names separated by commas;
+     * {@code save} « false » only says who would gain or lose an access.
+     */
+    @PostMapping(path = "/api/v1/admin/team/posts", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AdminTeam.PostSetting> setPost(HttpServletRequest request) throws IOException {
+        Map<String, String> body = LoginRequestReader.textBody(request, Set.of("post", "level", "functions", "save"));
+        StaffPost post = post(body.get("post"));
+        StaffPost.Level level = level(body.get("level"));
+        Set<AdminFunction> functions = functions(body.get("functions"));
+        if (!Set.of("true", "false").contains(body.get("save"))) throw LoginRequestReader.invalid();
+        boolean save = Boolean.parseBoolean(body.get("save"));
+        char[] token = MeRequestReader.bearer(request);
+        char[] adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(AdminAccessController.invoke(() -> team().setPost(token, client, adminToken, post, level, functions, save)));
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    private static Set<AdminFunction> functions(String names) {
+        EnumSet<AdminFunction> functions = EnumSet.noneOf(AdminFunction.class);
+        for (String name : names.split(",", -1)) {
+            try { if (!functions.add(AdminFunction.valueOf(name))) throw LoginRequestReader.invalid(); }
+            catch (IllegalArgumentException unknown) { throw LoginRequestReader.invalid(); }
+        }
+        return functions;
+    }
+    private static String city(String value) {
+        if (value != null && !Commercials.CITIES.contains(value)) throw LoginRequestReader.invalid();
+        return value;
+    }
     private static StaffPost post(String value) {
         StaffPost post = StaffPost.parse(value);
         if (post == null) throw LoginRequestReader.invalid();

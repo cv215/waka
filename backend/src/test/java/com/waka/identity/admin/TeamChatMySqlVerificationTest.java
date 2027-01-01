@@ -7,6 +7,7 @@ import com.waka.identity.files.PrivateFileStore;
 import com.waka.identity.files.TeamChatFiles;
 import com.waka.identity.otp.OtpCrypto;
 import com.waka.identity.otp.PersistedOtpProofVerifier;
+import com.waka.identity.profile.PersistentProfileService;
 import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.EmailAccounts;
 import com.waka.identity.session.PersistentSessionService;
@@ -92,6 +93,7 @@ class TeamChatMySqlVerificationTest {
     private Phones phones;
     private StaffNotices notices;
     private TeamChat chat;
+    private PersistentProfileService profiles;
     private String gate;
 
     @BeforeEach void prepare() {
@@ -104,7 +106,7 @@ class TeamChatMySqlVerificationTest {
         jdbc = new JdbcTemplate(source); jdbc.setQueryTimeout(5);
         manager = new DataSourceTransactionManager(source);
         var random = new SecureRandom();
-        byte[][] keys = new byte[14][32];
+        byte[][] keys = new byte[16][32];
         for (byte[] key : keys) random.nextBytes(key);
         clock = new MutableClock(); mailbox = new Mailbox(); phones = new Phones();
         sessions = new PersistentSessionService(jdbc, manager, new PersistedOtpProofVerifier(jdbc, new OtpCrypto(keys[0], keys[1], random), clock),
@@ -118,6 +120,7 @@ class TeamChatMySqlVerificationTest {
         chat = new TeamChat(admin, notices, new TeamChatFiles(new PrivateFileStore(folder, keys[10], keys[11], "cle-locale", random)),
                 new ProfileCrypto(keys[12], keys[13], "cle-locale", random), keys[9], clock);
         chat.useNames(names::get);
+        profiles = new PersistentProfileService(sessions, jdbc, manager, new ProfileCrypto(keys[14], keys[15], "cle-locale", random), Duration.ofMinutes(10), clock);
     }
 
     @AfterEach void cleanOnlyOurRandomNamespace() {
@@ -126,7 +129,7 @@ class TeamChatMySqlVerificationTest {
         for (String table : List.of("admin_invitation", "admin_grant", "staff_push_device", "team_message")) refs.addAll(jdbc.queryForList("SELECT id FROM " + table + " WHERE gate_hash=?", String.class, gate));
         for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
         for (String table : List.of("team_message_told", "team_message_reader", "team_message", "staff_notice_recipient", "staff_notice", "staff_notice_mute", "staff_push_device", "money_seal",
-                "account_deletion", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
+                "account_deletion", "commercial", "identity_profile_command", "identity_profile", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
                 "identity_session_recovery", "identity_session", "identity_account", "identity_google_token_use", "identity_session_gate")) {
             jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
         }
@@ -154,6 +157,32 @@ class TeamChatMySqlVerificationTest {
         assertEquals(id(founder, "direct", "Finances"), id(alone, "direct", "Fondateur"), "one same conversation for both");
         assertTrue(home(founder).removesAny());
         for (Staff other : List.of(deputy, chief, member, alone)) assertFalse(home(other).removesAny());
+    }
+
+    /** K119: a prospector works outside. He writes to the founder and to the deputy; the group of the team never shows him, nor to him. */
+    @Test void aProspectorWritesToTheFounderAndTheDeputyAndIsNotInTheGroup() {
+        Staff founder = staff(signUp(FOUNDER)), deputy = member(founder, PAUL, StaffPost.SUPPLEANT, CHEF), amina = member(founder, AMINA, StaffPost.MARKETING, MEMBRE);
+        Person serge = signUp(DENIS);
+        profiles.patch(serge.token, client, UUID.randomUUID(), 1, "Denis Ngono");
+        team.invite(founder.person.token, client, founder.adminToken, DENIS, StaffPost.PROSPECTEUR, MEMBRE, "DOUALA", null);
+        Staff prospector = staff(serge);
+        fresh();
+        assertEquals(List.of("direct:Fondateur", "direct:Suppléant"), list(prospector));
+        assertEquals(3, conversation(founder, "team", null).people().size(), "the founder, the deputy and Amina");
+        assertEquals(List.of("team:Toute l’équipe", "direct:Fondateur", "direct:Suppléant"), list(amina), "nobody else reaches him");
+        UUID group = id(founder, "team", null), hers = id(amina, "direct", "Fondateur");
+        for (UUID closed : List.of(group, hers)) {
+            assertAdmin(AdminException.Code.NOT_FOUND, () -> read(prospector, closed));
+            assertAdmin(AdminException.Code.NOT_FOUND, () -> send(prospector, closed, "Bonjour à tous"));
+        }
+        send(prospector, id(prospector, "direct", "Fondateur"), "J’ai inscrit trois chauffeurs à Akwa.");
+        assertEquals(1, unread(founder));
+        assertEquals(0, unread(deputy));
+        // On a break: no conversation at all, and nobody writes to him meanwhile.
+        team.pause(founder.person.token, client, founder.adminToken, serge.account, true);
+        fresh();
+        assertThrows(AdminException.class, () -> home(prospector));
+        assertTrue(list(deputy).stream().noneMatch(one -> one.contains("Prospect")), list(deputy).toString());
     }
 
     @Test void everybodyWritesInTheGroupAndEachSeesWhoWroteAndWhatIsNew() {

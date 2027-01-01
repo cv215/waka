@@ -27,7 +27,7 @@ const defaultValidationHours = 4;
 
 class ReferralView {
   const ReferralView(this.code, this.attached, this.attachedAt, {this.bonusesXaf = 0, this.bonusCount = 0, this.pendingXaf = 0,
-      this.nextPayoutAt, this.validationHours = defaultValidationHours});
+      this.nextPayoutAt, this.validationHours = defaultValidationHours, this.replaced = false});
   final String code;
   final bool attached;
   final DateTime? attachedAt;
@@ -42,9 +42,12 @@ class ReferralView {
   final DateTime? nextPayoutAt;
   /// How many hours after a ride its bonus is acquired when nobody claims ([defaultValidationHours] if not sent).
   final int validationHours;
+  /// K119 (founder, 1 January 2027): this person is a prospector; their prospecting code takes the place of this one, which
+  /// takes nobody new. The people it already has stay, with their bonuses.
+  final bool replaced;
 
   static const _fields = {'referralCode', 'referrerAttached', 'attachedAt'};
-  static const _optional = {'bonusesXaf', 'bonusCount', 'pendingXaf', 'nextPayoutAt', 'validationHours'};
+  static const _optional = {'bonusesXaf', 'bonusCount', 'pendingXaf', 'nextPayoutAt', 'validationHours', 'replaced'};
 
   static ReferralView parse(Object? value) {
     try {
@@ -57,12 +60,14 @@ class ReferralView {
       }
       final payout = m.containsKey('nextPayoutAt') ? _instant(m['nextPayoutAt']) : null;
       if (m.containsKey('nextPayoutAt') && payout == null) throw const FormatException();
+      if (m.containsKey('replaced') && m['replaced'] is! bool) throw const FormatException();
       return ReferralView(code, attached, at,
           bonusesXaf: m.containsKey('bonusesXaf') ? _count(m['bonusesXaf']) : 0,
           bonusCount: m.containsKey('bonusCount') ? _count(m['bonusCount']) : 0,
           pendingXaf: m.containsKey('pendingXaf') ? _count(m['pendingXaf']) : 0,
           nextPayoutAt: payout,
-          validationHours: m.containsKey('validationHours') ? _validationHours(m['validationHours']) : defaultValidationHours);
+          validationHours: m.containsKey('validationHours') ? _validationHours(m['validationHours']) : defaultValidationHours,
+          replaced: m['replaced'] == true);
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }

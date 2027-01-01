@@ -377,8 +377,8 @@ abstract interface class WelcomeGateway {
   Future<void> answerWelcome(LoginSession session, String client, String source);
   /// Whose code it is, before it is kept: changes nothing.
   Future<CommercialName> lookCommercial(LoginSession session, String client, String code);
-  /// Keeps the commercial, once for all; his short name.
-  Future<String> attachCommercial(LoginSession session, String client, String code);
+  /// Keeps the prospector, once for all; their short name. Only once the person has read what the prospector sees of them.
+  Future<String> attachCommercial(LoginSession session, String client, String code, CodeSide side);
 }
 
 /// Launch offers (K43): those this account may use, and a code to type.

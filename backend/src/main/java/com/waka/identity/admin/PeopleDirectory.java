@@ -92,10 +92,12 @@ public final class PeopleDirectory {
     public record Trip(String kind, String role, Instant at, String from, String to, int seats, long priceXaf, String state) {
         @Override public String toString() { return "Trip[REDACTED]"; }
     }
-    /** {@code account}: the state and the suspension, exactly as {@link AccountSuspensions#sheet}. {@code driver}: null without any file. */
+    /** {@code account}: the state and the suspension, exactly as {@link AccountSuspensions#sheet}. {@code driver}: null without any file.
+     *  {@code origin}: the sponsor and the prospector (K119), for the founder only, null for everybody else. */
     public record PersonSheet(UUID accountId, String name, String shownToDrivers, String email, boolean emailVerified, List<String> signIn,
             String kind, Instant registeredAt, Instant lastOpenedAt, List<AccountDevices.Seen> devices, AccountSuspensions.AccountSheet account,
-            AsClient client, AsDriver driver, WithdrawalNumber withdrawalNumber, Incidents incidents, List<Trip> latest, Integer remaining) {
+            AsClient client, AsDriver driver, WithdrawalNumber withdrawalNumber, Incidents incidents, List<Trip> latest, Integer remaining,
+            GivenSponsors.Origin origin) {
         @Override public String toString() { return "PersonSheet[REDACTED]"; }
     }
 
@@ -138,6 +140,7 @@ public final class PeopleDirectory {
     private final PersistentProfileService profiles;
     private final PersistentDriverApplicationService applications;
     private final PaymentService payments;
+    private final GivenSponsors sponsors;
     private final int namesRead;
     private final JdbcTemplate jdbc;
     private final String gate;
@@ -151,6 +154,7 @@ public final class PeopleDirectory {
         this.profiles = Objects.requireNonNull(profiles);
         this.applications = Objects.requireNonNull(applications);
         this.payments = Objects.requireNonNull(payments);
+        this.sponsors = new GivenSponsors(admin, profiles);
         if (namesRead < 1) throw new IllegalArgumentException("PEOPLE_NAMES_READ");
         this.namesRead = namesRead;
         this.sessions = admin.sessions();
@@ -379,6 +383,9 @@ public final class PeopleDirectory {
         return sheet;
     }
 
+    /** K119: the sponsor the founder gives somebody, with the same profiles as the sheets. */
+    public GivenSponsors sponsors() { return sponsors; }
+
     private PersonSheet read(UUID accountId, Allowed allowed) {
         String account = accountId.toString();
         var state = suspensions.shown(accountId, allowed.actor(), allowed.founder(), allowed.now());
@@ -402,7 +409,7 @@ public final class PeopleDirectory {
                 kinds(one).getOrDefault(account, "client"), identity.createdAt(), lastOpenings(one).get(account), devices, state,
                 asClient(account, money), asDriver(accountId, money, allowed),
                 new WithdrawalNumber(identity.phone(), identity.phone() ? payments.payoutNumberEnd(accountId) : null), incidents(account),
-                latest(account), allowed.remaining());
+                latest(account), allowed.remaining(), allowed.founder() ? sponsors.of(accountId, allowed.now()) : null);
     }
 
     private AsClient asClient(String account, PaymentService.PersonMoney money) {

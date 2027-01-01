@@ -420,8 +420,9 @@ public final class PromotionService {
                 .map(c -> new Referred(c.discountValue, c.ridesPerClient, c.endsAt)).orElse(null);
     }
 
+    /** K119: a sponsor the founder gave is no code given by the person, so it opens no discount. */
     private static boolean hasSponsor(JdbcTemplate jdbc, String gate, String account) {
-        Integer links = jdbc.queryForObject("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND account_id=?", Integer.class, gate, account);
+        Integer links = jdbc.queryForObject("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND account_id=? AND source='self_service'", Integer.class, gate, account);
         return links != null && links == 1 && MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.REFERRER, account);
     }
 

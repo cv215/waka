@@ -8,10 +8,12 @@ import java.util.Set;
  * receives TEAM to recruit members of their own service. Who may give which post is decided here, on the server only.
  * Founder, 30 December 2026: besides the posts, the deputy gives and takes back accesses one by one, those he holds, to
  * anyone but the founder and himself (PersistentAdminService.Giver); the posts below keep their own rules.
+ * Founder, 1 January 2027 (K119: « chaque poste à mon bon vouloir »): what is written here is what a post opens at the start. He
+ * may change it; what it opens today is read by {@link PersistentAdminService#postFunctions}, never here.
  */
 public enum StaffPost {
     /** K106 (founder, 30 December 2026: « donnes lui les acces deja »): every access there is or will be, but the founder's own. */
-    SUPPLEANT("Administrateur suppléant", EnumSet.complementOf(EnumSet.of(AdminFunction.HABILITATIONS))),
+    SUPPLEANT("Administrateur suppléant", EnumSet.complementOf(EnumSet.of(AdminFunction.HABILITATIONS, AdminFunction.PROSPECTION))),
     EXAMINATEUR("Examinateur", EnumSet.of(AdminFunction.ADMISSION)),
     SERVICE_CLIENT("Service client", EnumSet.of(AdminFunction.ASSISTANCE)),
     FINANCES("Finances", EnumSet.of(AdminFunction.FINANCE)),
@@ -20,7 +22,9 @@ public enum StaffPost {
     PUBLICITAIRE("Publicité", EnumSet.of(AdminFunction.STATISTICS, AdminFunction.MEDIA)),
     DESIGNER("Design", EnumSet.of(AdminFunction.MEDIA)),
     GRAPHISTE("Graphisme", EnumSet.of(AdminFunction.MEDIA)),
-    AUDITEUR("Audit", EnumSet.of(AdminFunction.AUDIT));
+    AUDITEUR("Audit", EnumSet.of(AdminFunction.AUDIT)),
+    /** K119: signs people up in the street; needs a Ouimoon account first, has a code, and sees only the people who came with it. */
+    PROSPECTEUR("Prospecteur", EnumSet.of(AdminFunction.PROSPECTION));
 
     public enum Level { CHEF, MEMBRE }
 
@@ -30,8 +34,16 @@ public enum StaffPost {
 
     public String label() { return label; }
 
-    /** The deputy has a single level; every other post exists as chief or member. */
-    public boolean accepts(Level level) { return this != SUPPLEANT || level == Level.CHEF; }
+    /** The deputy and the prospector have a single level; every other post exists as chief or member. */
+    public boolean accepts(Level level) { return level != (this == SUPPLEANT ? Level.MEMBRE : this == PROSPECTEUR ? Level.CHEF : null); }
+
+    /** What a post may open: every access of the office but the founder's own; the prospector's also has his space, always. */
+    public Set<AdminFunction> possible() {
+        EnumSet<AdminFunction> all = EnumSet.copyOf(AdminFunction.OFFICE);
+        all.remove(AdminFunction.HABILITATIONS);
+        if (this == PROSPECTEUR) all.add(AdminFunction.PROSPECTION);
+        return all;
+    }
 
     public Set<AdminFunction> functions(Level level) {
         EnumSet<AdminFunction> all = EnumSet.copyOf(functions);
@@ -67,6 +79,8 @@ public enum StaffPost {
         // The chief examiner is appointed by the super administrator only; members by him or by a chief examiner.
         // Neither human resources nor the deputy appoint, move or remove an examiner.
         if (post == EXAMINATEUR) return actorPost == EXAMINATEUR && actorLevel == Level.CHEF && level == Level.MEMBRE;
+        // K119: naming a prospector gives a code that counts people; the founder's and his deputy's, never human resources'.
+        if (post == PROSPECTEUR) return actorPost == SUPPLEANT;
         return switch (actorPost) {
             case SUPPLEANT -> true;
             case RH -> actorLevel == Level.CHEF ? !(post == RH && level == Level.CHEF) : level == Level.MEMBRE && post != RH;

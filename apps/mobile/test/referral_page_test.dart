@@ -107,6 +107,34 @@ void main() {
     });
   }
 
+  for (final (size, former) in [(const Size(800, 2000), true), (const Size(320, 2000), false)]) {
+    testWidgets('un prospecteur ne partage plus son code de parrainage (${size.width.toInt()} px) ; ses anciens bonus restent', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final login = (await tester.runAsync(() async {
+        final session = fixture.grant();
+        final store = fixture.MemoryStore();
+        await store.write(LoginSnapshot(randomLoginId(), session: session));
+        final login = LoginFlow(ReferralFixture(session)..bonuses = {'replaced': true, 'bonusesXaf': former ? 1250 : 0, 'bonusCount': former ? 9 : 0}, store);
+        await login.initialize();
+        return login;
+      }))!;
+      await tester.pumpWidget(MaterialApp(home: ReferralPage(login: login, openLink: (_) async => true)));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Ton code de prospecteur remplace ton code de parrainage'), findsOneWidget);
+      for (final gone in ['Partager sur WhatsApp', 'Copier mon code', 'Copier mon lien d’inscription', ReferralFixture.own]) {
+        expect(find.text(gone), findsNothing, reason: gone);
+      }
+      expect(find.text('Tes anciens filleuls restent, avec leurs bonus.'), former ? findsOneWidget : findsNothing);
+      expect(find.byKey(const Key('bonus-parrainage')), former ? findsOneWidget : findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      login.dispose();
+    });
+  }
+
   testWidgets('son propre code est refusé, un code valable est enregistré une fois', (tester) async {
     tester.view.physicalSize = const Size(800, 2000);
     tester.view.devicePixelRatio = 1.0;

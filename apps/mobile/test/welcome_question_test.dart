@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/app_variant.dart';
 import 'package:waka_mobile/core/platform/address_code.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -20,6 +21,9 @@ import 'navigation_test.dart' show SignUpGateway;
 /// Mirrors K92: one answer, one commercial, before the first sending.
 class WelcomeServer extends SignUpGateway implements WelcomeGateway, ReferralGateway, SponsorInvitationGateway {
   bool ask = true, codeOpen = true, failing = false;
+  bool? clientOpen;
+  PhotoFailure? codeRefusal;
+  CodeSide? codeSide;
   SponsorInvitation invitation = const SponsorInvitation(open: true, ask: true);
   Duration delay = Duration.zero;
   String? commercial;
@@ -30,7 +34,7 @@ class WelcomeServer extends SignUpGateway implements WelcomeGateway, ReferralGat
   Future<WelcomeView> welcome(LoginSession s, String client) async {
     if (delay > Duration.zero) await Future<void>.delayed(delay);
     if (failing) throw const PhotoProblem(PhotoFailure.uncertain);
-    return WelcomeView(ask: ask, commercial: commercial, codeOpen: codeOpen && commercial == null);
+    return WelcomeView(ask: ask, commercial: commercial, codeOpen: codeOpen && commercial == null, clientOpen: clientOpen);
   }
   @override
   Future<void> answerWelcome(LoginSession s, String client, String source) async {
@@ -44,8 +48,10 @@ class WelcomeServer extends SignUpGateway implements WelcomeGateway, ReferralGat
     return const CommercialName('Emile M.', 'YAOUNDE');
   }
   @override
-  Future<String> attachCommercial(LoginSession s, String client, String code) async {
+  Future<String> attachCommercial(LoginSession s, String client, String code, CodeSide side) async {
     calls.add('attach:$code');
+    codeSide = side;
+    if (codeRefusal != null) throw PhotoProblem(codeRefusal!);
     return commercial = 'Emile M.';
   }
   @override
@@ -118,7 +124,11 @@ void main() {
   test('lecture stricte des réponses du serveur', () {
     const good = {'ask': true, 'source': null, 'commercial': null, 'codeOpen': true};
     expect(WelcomeView.parse(good).ask, isTrue);
-    for (final bad in [{...good, 'ask': 1}, {...good, 'source': 'RADIO'}, {...good, 'commercial': ''}, {...good, 'phone': '6'}, null]) {
+    // K119: from a server of before, a client has the same moment as a driver; from the new one, his own.
+    expect(WelcomeView.parse(good).openFor(CodeSide.client), isTrue);
+    expect(WelcomeView.parse({...good, 'clientOpen': false}).openFor(CodeSide.client), isFalse);
+    expect(WelcomeView.parse({...good, 'clientOpen': false}).openFor(CodeSide.driver), isTrue);
+    for (final bad in [{...good, 'ask': 1}, {...good, 'source': 'RADIO'}, {...good, 'commercial': ''}, {...good, 'phone': '6'}, {...good, 'clientOpen': null}, {...good, 'clientOpen': 'yes'}, null]) {
       expect(() => WelcomeView.parse(bad), throwsA(isA<PhotoProblem>()), reason: '$bad');
     }
     expect(() => CommercialName.parse({'name': 'Emile M.', 'city': 'PARIS'}), throwsA(isA<PhotoProblem>()));
@@ -206,21 +216,24 @@ void main() {
     final label = find.descendant(of: find.byKey(const Key('invitation-code')), matching: find.text('Le code reçu'));
     expect(label, findsOneWidget);
     expect(tester.renderObject<RenderParagraph>(find.descendant(of: label, matching: find.byType(RichText))).didExceedMaxLines, isFalse);
-    expect(find.textContaining('ton parrain ou d’un commercial Ouimoon'), findsOneWidget, reason: 'both codes are still announced');
+    expect(find.textContaining('ton parrain ou d’un prospecteur Ouimoon'), findsOneWidget, reason: 'both codes are still announced');
   });
 
-  testWidgets('le code d’un commercial : son nom est montré, « Non » n’enregistre rien, « Oui » l’enregistre', (tester) async {
+  testWidgets('le code d’un prospecteur : son nom est montré, « Non » n’enregistre rien, « Oui » l’enregistre', (tester) async {
     final server = await _signUp(tester);
     await _toCode(tester);
     await tester.enterText(_codeField, 'emb rga');
     await _continueToName(tester);
     expect(find.text('Emile M. · Yaoundé'), findsOneWidget);
+    expect(find.textContaining('verra ton prénom, l’initiale de ton nom'), findsOneWidget, reason: 'told before the yes: « named » depends on it');
+    expect(find.textContaining('tu n’auras pas de parrain'), findsOneWidget);
     await _tap(tester, find.text('Non, corriger'));
     expect(server.commercial, isNull);
     expect(_codeTitle, findsOneWidget);
     await _continueToName(tester);
     await _tap(tester, find.text('Oui, enregistrer'));
     expect(server.calls, ['look:EMBRGA', 'look:EMBRGA', 'attach:EMBRGA', 'answer:COMMERCIAL']);
+    expect(server.codeSide, CodeSide.driver);
     expect(_map, findsOneWidget);
   });
 
@@ -250,6 +263,58 @@ void main() {
     await _tap(tester, find.text('Oui, enregistrer'));
     expect(server.commercial, 'Emile M.');
     expect(await scannedCode(), isNull);
+  });
+
+  group('sur le site des clients (1er janvier 2027)', () {
+    setUp(() => appVariant = AppVariant.client);
+    tearDown(() => appVariant = AppVariant.combined);
+
+    testWidgets('le code du QR compte la personne comme cliente, et le lien d’un parrain est oublié', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({'ouimoon.commercialCode': 'EMBRGA', 'ouimoon.sponsorCode': WelcomeServer.sponsor});
+      final server = await _signUp(tester);
+      await _tap(tester, find.text('Continuer'));
+      await _continueToName(tester);
+      await _tap(tester, find.text('Oui, enregistrer'));
+      expect(server.codeSide, CodeSide.client);
+      expect(await sponsorCodeFromLink(), isNull, reason: 'no sponsor can be kept any more');
+    });
+
+    testWidgets('après une première course, le code du QR n’est plus proposé', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({'ouimoon.commercialCode': 'EMBRGA'});
+      await _signUp(tester, before: (s) => s.clientOpen = false);
+      await _toCode(tester);
+      expect(tester.widget<TextField>(_codeField).controller!.text, isEmpty);
+    });
+
+    for (final (refusal, words) in [
+      (PhotoFailure.referralWindowClosed, 'avant ta première course'),
+      (PhotoFailure.selfReferral, 'C’est ton propre code'),
+      (PhotoFailure.referrerAlreadySet, 'Un parrain ou un prospecteur est déjà enregistré'),
+    ]) {
+      testWidgets('refus « ${refusal.name} » : dit sous la case, avec les mots d’un client', (tester) async {
+        await _signUp(tester, before: (s) => s.codeRefusal = refusal);
+        await _toCode(tester);
+        await tester.enterText(_codeField, 'EMBRGA');
+        await _continueToName(tester);
+        await _tap(tester, find.text('Oui, enregistrer'));
+        expect(find.textContaining(words), findsWidgets);
+        expect(find.textContaining('dossier chauffeur'), findsNothing);
+        expect(_map, findsNothing);
+      });
+    }
+
+    for (final size in const [Size(320, 568), Size(844, 390), Size(280, 653)]) {
+      testWidgets('ce que voit le prospecteur se lit en entier sur ${size.width.toInt()} × ${size.height.toInt()}', (tester) async {
+        final server = await _signUp(tester, size: size);
+        await _toCode(tester);
+        await tester.enterText(_codeField, 'EMBRGA');
+        await _continueToName(tester);
+        expect(tester.takeException(), isNull);
+        await tester.ensureVisible(find.text('Une fois enregistré, il ne peut plus être changé.'));
+        await _tap(tester, find.text('Oui, enregistrer'));
+        expect(server.commercial, 'Emile M.');
+      });
+    }
   });
 
   test('seule l’adresse /inscription ouvre l’inscription', () {
@@ -290,7 +355,7 @@ void main() {
     expect(await sponsorCodeFromLink(), isNull);
   });
 
-  testWidgets('le lien d’un parrain n’efface pas le code d’un commercial, qui passe d’abord', (tester) async {
+  testWidgets('le lien d’un parrain n’efface pas le code d’un prospecteur, qui passe d’abord', (tester) async {
     FlutterSecureStorage.setMockInitialValues({'ouimoon.commercialCode': 'EMBRGA', 'ouimoon.sponsorCode': WelcomeServer.sponsor});
     await _signUp(tester);
     await _tap(tester, find.text('Continuer'));
@@ -387,7 +452,7 @@ void main() {
       expect(await key.currentState!.keepTyped(), isTrue);
     });
 
-    testWidgets('dossier déjà envoyé : aucune case ; déjà inscrit : le nom du commercial', (tester) async {
+    testWidgets('dossier déjà envoyé : aucune case ; déjà inscrit : le nom du prospecteur', (tester) async {
       await card(tester, before: (s) => s.codeOpen = false);
       expect(find.byType(TextField), findsNothing);
       await card(tester, before: (s) => s.commercial = 'Emile M.');

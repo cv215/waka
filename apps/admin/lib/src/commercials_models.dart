@@ -1,10 +1,11 @@
 import 'models.dart';
 
-/// K92 (founder, 24 December 2026): who signs drivers up in the street, what each brought, and how people heard about
-/// Ouimoon. No amount anywhere: what a commercial receives is settled outside the administration.
+/// K92 (founder, 24 December 2026), K119 (1 January 2027): who signs people up in the street, the drivers and the clients each
+/// brought, never mixed, and how people heard about Ouimoon. No amount anywhere: what a prospector receives is settled outside
+/// the administration.
 const commercialCities = {'YAOUNDE': 'Yaoundé', 'DOUALA': 'Douala', 'OTHER': 'Autre ville'};
 const welcomeSourceNames = {
-  'COMMERCIAL': 'Un commercial',
+  'COMMERCIAL': 'Un prospecteur',
   'FRIEND': 'Un proche',
   'DRIVER': 'Un chauffeur',
   'FLYER': 'Un flyer ou une affiche',
@@ -16,29 +17,37 @@ const welcomeSourceNames = {
 final _code = RegExp(r'^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$');
 const _categories = {'taxi', 'private'};
 const _states = {'draft', 'submitted', 'correction_requested', 'approved', 'refused', 'replaced', 'withdrawn'};
+/// NONE: a commercial of before, without an account. LEFT: no longer a prospector, his people stay counted.
+const _holders = {'NONE', 'WORKING', 'PAUSED', 'LEFT'};
 
 int _count(Object? value) => value is int && value >= 0 ? value : throw const ResponseShapeError();
 String _name(Object? value) => value is String && value.isNotEmpty && value.length <= 80 ? value : throw const ResponseShapeError();
 bool _flag(Object? value) => value is bool ? value : throw const ResponseShapeError();
 
-/// One commercial: the month's drivers ([registered], [sent], [approved]) and all of them since the start.
+/// One prospector: the month's drivers ([registered], [sent], [approved]) and clients ([clients], [clientsRidden]: of them, after a
+/// first ride), and all of them since the start. [active]: the code counts people today.
 class CommercialView {
   const CommercialView(this.id, this.name, this.city, this.code, this.active, this.registered, this.sent, this.approved, this.toCheck,
-      this.allRegistered, this.allSent, this.allApproved);
-  final String id, name, city, code;
+      this.allRegistered, this.allSent, this.allApproved,
+      {this.holder = 'WORKING', this.clients = 0, this.clientsRidden = 0, this.allClients = 0, this.allClientsRidden = 0});
+  final String id, name, city, code, holder;
   final bool active;
   /// Among the month's approved drivers: how many to look at before paying.
   final int toCheck;
-  final int registered, sent, approved, allRegistered, allSent, allApproved;
+  final int registered, sent, approved, allRegistered, allSent, allApproved, clients, clientsRidden, allClients, allClientsRidden;
+  /// Somebody of before, whose code still waits for an Ouimoon account.
+  bool get withoutAccount => holder == 'NONE';
 
   factory CommercialView.parse(Object? value) {
-    final m = exact(value, {'id', 'name', 'city', 'code', 'active', 'createdAt', 'registered', 'sent', 'approved', 'toCheck', 'allRegistered', 'allSent', 'allApproved'});
+    final m = exact(value, {'id', 'name', 'city', 'code', 'active', 'holder', 'createdAt', 'registered', 'sent', 'approved', 'toCheck', 'allRegistered', 'allSent',
+      'allApproved', 'clients', 'clientsRidden', 'allClients', 'allClientsRidden'});
     instant(m['createdAt']);
     final city = m['city'], code = m['code'];
-    if (!commercialCities.containsKey(city) || code is! String || !_code.hasMatch(code)) throw const ResponseShapeError();
+    if (!commercialCities.containsKey(city) || code is! String || !_code.hasMatch(code) || !_holders.contains(m['holder'])) throw const ResponseShapeError();
     final c = CommercialView(uuid(m['id']), _name(m['name']), city as String, code, _flag(m['active']), _count(m['registered']), _count(m['sent']),
-        _count(m['approved']), _count(m['toCheck']), _count(m['allRegistered']), _count(m['allSent']), _count(m['allApproved']));
-    if (c.registered > c.allRegistered || c.sent > c.allSent || c.approved > c.allApproved || c.allSent > c.allRegistered || c.toCheck > c.approved) throw const ResponseShapeError();
+        _count(m['approved']), _count(m['toCheck']), _count(m['allRegistered']), _count(m['allSent']), _count(m['allApproved']), holder: m['holder'] as String, clients: _count(m['clients']),
+        clientsRidden: _count(m['clientsRidden']), allClients: _count(m['allClients']), allClientsRidden: _count(m['allClientsRidden']));
+    if (c.clients > c.allClients || c.clientsRidden > c.allClientsRidden || c.allClientsRidden > c.allClients || c.registered > c.allRegistered || c.sent > c.allSent || c.approved > c.allApproved || c.allSent > c.allRegistered || c.toCheck > c.approved) throw const ResponseShapeError();
     return c;
   }
 }
@@ -66,9 +75,13 @@ class CommercialMonth {
   }
 }
 
-/// A driver of one commercial. [name] is null when he gave none, or closed his account.
+/// Somebody who came with one prospector, a driver or a client. [name] is null when they gave none, or closed the account.
 class CommercialDriver {
-  const CommercialDriver(this.accountId, this.name, this.category, this.fileState, this.account, this.sameCar, this.linkedAt, this.sentAt, this.approvedAt);
+  const CommercialDriver(this.accountId, this.name, this.category, this.fileState, this.account, this.sameCar, this.linkedAt, this.sentAt, this.approvedAt,
+      {this.client = false, this.firstRideAt});
+  final bool client;
+  /// A client's first ride or voyage.
+  final DateTime? firstRideAt;
   final String accountId;
   final String? name, category, fileState;
   /// open, suspended or closed.
@@ -86,13 +99,17 @@ class CommercialDriver {
   }
 
   factory CommercialDriver.parse(Object? value) {
-    final m = exact(value, {'accountId', 'name', 'category', 'fileState', 'account', 'sameCar', 'linkedAt', 'sentAt', 'approvedAt'});
+    final m = exact(value, {'accountId', 'name', 'category', 'fileState', 'account', 'sameCar', 'linkedAt', 'sentAt', 'approvedAt', 'side', 'firstRideAt'});
     final category = m['category'], state = m['fileState'];
     if ((category == null) != (state == null) || (category != null && (!_categories.contains(category) || !_states.contains(state)))) throw const ResponseShapeError();
     final account = m['account'];
-    if (!{'open', 'suspended', 'closed'}.contains(account)) throw const ResponseShapeError();
+    final client = m['side'] == 'client';
+    if (!{'open', 'suspended', 'closed'}.contains(account) || !{'driver', 'client'}.contains(m['side']) || (client && category != null)) {
+      throw const ResponseShapeError();
+    }
     return CommercialDriver(uuid(m['accountId']), m['name'] == null ? null : _name(m['name']), category as String?, state as String?, account as String, _flag(m['sameCar']), instant(m['linkedAt']),
-        m['sentAt'] == null ? null : instant(m['sentAt']), m['approvedAt'] == null ? null : instant(m['approvedAt']));
+        m['sentAt'] == null ? null : instant(m['sentAt']), m['approvedAt'] == null ? null : instant(m['approvedAt']),
+        client: client, firstRideAt: m['firstRideAt'] == null ? null : instant(m['firstRideAt']));
   }
 
   /// What to look at before paying him; empty when nothing stands out.
@@ -103,7 +120,7 @@ class CommercialDriver {
   ];
 
   /// Where he stands, in one word the founder pays on: approved once is approved for good.
-  String get standing => approvedAt != null ? 'Validé' : switch (fileState) {
+  String get standing => client ? (firstRideAt == null ? 'Inscrit, pas encore de course' : 'Première course faite') : approvedAt != null ? 'Validé' : switch (fileState) {
     null => 'Inscrit, pas de dossier',
     'draft' => 'Dossier commencé',
     'submitted' => 'Dossier à examiner',
@@ -111,4 +128,54 @@ class CommercialDriver {
     'refused' => 'Refusé',
     _ => 'Dossier fermé',
   };
+}
+
+/// One person of « Mes inscrits » (K119), as their prospector sees them: a first name and an initial, never more. [nameKept] is
+/// false for somebody who came before being told that the prospector sees it.
+class MyPerson {
+  const MyPerson(this.name, this.nameKept, this.driver, this.step, this.linkedAt);
+  final String? name;
+  final bool nameKept, driver;
+  final String step;
+  final DateTime linkedAt;
+
+  factory MyPerson.parse(Object? value) {
+    final m = exact(value, {'name', 'nameKept', 'side', 'step', 'linkedAt'});
+    final driver = m['side'] == 'driver', kept = _flag(m['nameKept']);
+    if (!{'driver', 'client'}.contains(m['side']) || !(driver ? const {'registered', 'sent', 'approved'} : const {'registered', 'ridden'}).contains(m['step'])
+        || (m['name'] != null && !kept)) {
+      throw const ResponseShapeError();
+    }
+    return MyPerson(m['name'] == null ? null : _name(m['name']), kept, driver, m['step'] as String, instant(m['linkedAt']));
+  }
+
+  /// Where this person stands.
+  String get standing => switch (step) { 'approved' => 'Validé', 'sent' => 'Dossier envoyé', 'ridden' => 'Première course faite', _ => 'Inscrit' };
+  /// The step the prospector works for is reached.
+  bool get done => step == 'approved' || step == 'ridden';
+}
+
+/// « Mes inscrits »: the prospector's own code, and the people who came with it. [active]: the code counts people today.
+class MyPeople {
+  const MyPeople(this.name, this.city, this.code, this.active, this.drivers, this.driversSent, this.driversApproved, this.clients,
+      this.clientsRidden, this.monthDrivers, this.monthClients, this.people, this.more);
+  final String name, city, code;
+  final bool active, more;
+  final int drivers, driversSent, driversApproved, clients, clientsRidden, monthDrivers, monthClients;
+  final List<MyPerson> people;
+
+  factory MyPeople.parse(Object? value) {
+    final m = exact(value, {'name', 'city', 'code', 'active', 'drivers', 'driversSent', 'driversApproved', 'clients', 'clientsRidden', 'monthDrivers',
+      'monthClients', 'people', 'more'});
+    final city = m['city'], code = m['code'], people = m['people'];
+    if (!commercialCities.containsKey(city) || code is! String || !_code.hasMatch(code) || people is! List || people.length > 300) throw const ResponseShapeError();
+    final mine = MyPeople(_name(m['name']), city as String, code, _flag(m['active']), _count(m['drivers']), _count(m['driversSent']), _count(m['driversApproved']),
+        _count(m['clients']), _count(m['clientsRidden']), _count(m['monthDrivers']), _count(m['monthClients']), List.unmodifiable(people.map(MyPerson.parse)),
+        _flag(m['more']));
+    if (mine.driversSent > mine.drivers || mine.driversApproved > mine.drivers || mine.clientsRidden > mine.clients || mine.monthDrivers > mine.drivers
+        || mine.monthClients > mine.clients) {
+      throw const ResponseShapeError();
+    }
+    return mine;
+  }
 }

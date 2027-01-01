@@ -901,6 +901,9 @@ class AccountDeletionMySqlVerificationTest {
         // Founder, 18 December 2026 (« Oui, le type seulement »): the kinds of device the person opened Ouimoon on.
         jdbc.update("INSERT INTO account_device (gate_hash,account_id,kind,seen_at) VALUES (?,?,'iphone_home',?),(?,?,'computer',?)",
                 gate, account, now, gate, account, now);
+        // K119 (founder, 1 January 2027): he was a prospector; he left the post before asking for the deletion.
+        jdbc.update("INSERT INTO commercial (gate_hash,id,key_id,name_cipher,city,code,active,account_id,created_by,created_at,updated_at) "
+                + "VALUES (?,?,'cle-locale',?,'DOUALA','KRTWPQ',0,?,?,?,?)", gate, UUID.randomUUID().toString(), new byte[40], account, account, now, now);
 
         UUID codeId = emails.startDeletion(paul.token, client);
         emails.confirmDeletion(paul.token, client, codeId, mailbox.code(), 0);
@@ -924,6 +927,8 @@ class AccountDeletionMySqlVerificationTest {
         clock.advance(AccountDeletions.DELAY.toSeconds() + 60);
         assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
         assertEquals("DELETED", status(paul.account), "the account row stays, emptied: the tables that point to it never block the erasure");
+        assertEquals(0, jdbc.queryForObject("SELECT OCTET_LENGTH(name_cipher)+active FROM commercial WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
+                "the prospector's name is gone; whom he brought stays counted");
         assertEquals(0, rows("driver_alert_setting", "account_id", account));
         assertEquals(0, rows("driver_alert_area", "account_id", account));
         assertEquals(0, rows("voyage_request", "client_account_id", account), "the towns the person typed");

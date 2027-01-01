@@ -19,6 +19,7 @@ import 'pages.dart';
 import 'people_page.dart';
 import 'promotions_page.dart';
 import 'maps_page.dart';
+import 'my_people_page.dart';
 import 'settings_page.dart';
 import 'staff_notices.dart';
 import 'staff_notices_page.dart';
@@ -51,14 +52,14 @@ const _infos = {
   AdminSection.supportMail: _Info('Boîte assistance', 'Boîte', Icons.mail_outline, Icons.mail),
   AdminSection.finance: _Info('Argent', 'Argent', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
   AdminSection.promotions: _Info('Offres de lancement', 'Offres', Icons.local_offer_outlined, Icons.local_offer),
-  AdminSection.commercials: _Info('Commerciaux', 'Commerciaux', Icons.handshake_outlined, Icons.handshake),
+  AdminSection.commercials: _Info('Prospecteurs', 'Prospecteurs', Icons.handshake_outlined, Icons.handshake),
+  AdminSection.prospecting: _Info('Mes inscrits', 'Mes inscrits', Icons.how_to_reg_outlined, Icons.how_to_reg),
   AdminSection.privacy: _Info('Données personnelles', 'Données', Icons.shield_outlined, Icons.shield),
   AdminSection.statistics: _Info('Statistiques', 'Statistiques', Icons.insights_outlined, Icons.insights),
   AdminSection.liveRides: _Info('Suivi des courses', 'Courses', Icons.directions_car_outlined, Icons.directions_car),
   AdminSection.zones: _Info('Connexions par ville', 'Villes', Icons.place_outlined, Icons.place),
   AdminSection.media: _Info('Médiathèque', 'Médiathèque', Icons.photo_library_outlined, Icons.photo_library),
   AdminSection.team: _Info('Équipe', 'Équipe', Icons.groups_outlined, Icons.groups),
-  AdminSection.grants: _Info('Accès des agents', 'Accès', Icons.key_outlined, Icons.key),
   AdminSection.emailBudget: _Info('Budget d’e-mails', 'E-mails', Icons.forward_to_inbox_outlined, Icons.forward_to_inbox),
   AdminSection.settings: _Info('Réglages', 'Réglages', Icons.tune_outlined, Icons.tune),
   AdminSection.maps: _Info('Cartes', 'Cartes', Icons.map_outlined, Icons.map),
@@ -73,8 +74,8 @@ const _groups = [
   ('Opérations', [AdminSection.today, AdminSection.tasks, AdminSection.applications, AdminSection.assistance,
     AdminSection.people, AdminSection.supportMail, AdminSection.finance, AdminSection.privacy, AdminSection.messages]),
   ('Activité', [AdminSection.liveRides, AdminSection.statistics, AdminSection.zones, AdminSection.promotions,
-    AdminSection.commercials, AdminSection.media]),
-  ('Administration', [AdminSection.team, AdminSection.grants, AdminSection.controls, AdminSection.settings,
+    AdminSection.prospecting, AdminSection.commercials, AdminSection.media]),
+  ('Administration', [AdminSection.team, AdminSection.controls, AdminSection.settings,
     AdminSection.maps, AdminSection.emailBudget, AdminSection.notes, AdminSection.audit, AdminSection.upcoming]),
 ];
 
@@ -93,6 +94,8 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canManageGrants || kindsOfWork >= 2 || (s.canManageEmailBudget && tools >= 1)) AdminSection.tasks,
     // Founder, 21 December 2026 (« une main mise total sur l'app »): his, and whoever he gave it to since K106.
     if (s.canSwitch) AdminSection.controls,
+    // Founder, 1 January 2027: a prospector opens on the people who came with his code.
+    if (s.canProspect) AdminSection.prospecting,
     if (s.canExamine) AdminSection.applications,
     if (s.canAssist) AdminSection.assistance,
     // Founder, 21 December 2026: the sheets of people, for him and the assistance only.
@@ -108,8 +111,6 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canSeeConnectionZones) AdminSection.zones,
     if (s.canManageMedia) AdminSection.media,
     if (s.canManageTeam) AdminSection.team,
-    // Founder, 30 December 2026: the deputy too, for the accesses he holds and never the founder's.
-    if (s.canGiveAccesses) AdminSection.grants,
     if (s.canManageEmailBudget) AdminSection.emailBudget,
     if (s.canChangeSettings) AdminSection.settings,
     // Founder, 20 December 2026 (« Bouton dans l'admin »): the map of the passengers and the drivers' one.
@@ -206,7 +207,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
   void _follow(String section) {
     if (!mounted) return;
     _touch();
-    final wanted = AdminSection.values.asNameMap()[section];
+    final wanted = sectionNamed(section);
     if (wanted == null || !_sections.contains(wanted)) { _openNotices(); return; }
     _goToWork(wanted);
   }
@@ -297,7 +298,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     final section = await Navigator.of(context).push(list);
     _notices = null;
     if (!mounted) return;
-    final wanted = AdminSection.values.asNameMap()[section];
+    final wanted = sectionNamed(section);
     if (wanted != null && _sections.contains(wanted)) await _goToWork(wanted);
   }
 
@@ -351,13 +352,13 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.finance => FinancePage(session: s),
     AdminSection.promotions => PromotionsPage(session: s),
     AdminSection.commercials => CommercialsPage(session: s),
+    AdminSection.prospecting => MyPeoplePage(session: s),
     AdminSection.privacy => PrivacyPage(session: s),
     AdminSection.statistics => StatisticsPage(session: s),
     AdminSection.liveRides => LiveFleetPage(session: s),
     AdminSection.zones => ZonesPage(session: s),
     AdminSection.media => MediaPage(session: s),
     AdminSection.team => TeamPage(session: s),
-    AdminSection.grants => GrantsPage(session: s),
     AdminSection.emailBudget => EmailBudgetPage(session: s),
     AdminSection.settings => SettingsPage(session: s),
     AdminSection.maps => MapsPage(session: s),

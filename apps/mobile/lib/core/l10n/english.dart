@@ -144,8 +144,24 @@ const english = <String, String>{
   'À photographier': 'To photograph',
   'Écris d’abord l’immatriculation de ta voiture : cette pièce s’y rattache.': 'First enter your car’s registration number: this document is linked to it.',
   'Étape {v1} sur {v2}': 'Step {v1} of {v2}',
-  // « Comment as-tu connu Ouimoon ? » and the commercial's code (24 December 2026).
-  'C’est bien ton commercial ?':
+  // « Comment as-tu connu Ouimoon ? » and the prospector's code (24 December 2026, 1 January 2027).
+  'Dans sa liste, cette personne verra ton prénom, l’initiale de ton nom, la date de ton inscription et où tu en es : première course faite, dossier chauffeur envoyé ou validé. Jamais ton numéro, tes papiers ni tes trajets.':
+      'In their list, this person will see your first name, the initial of your last name, the date you signed up and where you are: first ride taken, driver file sent or approved. Never your number, your documents or your trips.',
+  'Ce code prend la place de celui d’un parrain : tu n’auras pas de parrain, ni la réduction de son code.':
+      'This code takes the place of a referrer’s: you will have no referrer, nor the discount of their code.',
+  'Ce code prend la place de celui d’un parrain : tu n’auras pas de parrain.':
+      'This code takes the place of a referrer’s: you will have no referrer.',
+  'C’est ton propre code : il sert à inscrire d’autres personnes.':
+      'This is your own code: it is for signing up other people.',
+  'Trop tard : ce code s’ajoute avant ta première course ou ton premier voyage.':
+      'Too late: this code is added before your first ride or trip.',
+  'Ton code de prospecteur remplace ton code de parrainage': 'Your agent code replaces your referral code',
+  'Tant que tu es prospecteur, ton code de parrainage ne prend plus personne. Ton code de prospecteur et tes inscrits sont dans l’administration Ouimoon, page « Mes inscrits ».':
+      'While you are an agent, your referral code takes nobody new. Your agent code and the people you signed up are in the Ouimoon administration, page “Mes inscrits”.',
+  'Tes anciens filleuls restent, avec leurs bonus.': 'The people you already referred stay, with their bonuses.',
+  'Tu t’es inscrit avec {name}, prospecteur Ouimoon : tu n’as pas de parrain.':
+      'You signed up with {name}, an Ouimoon agent: you have no referrer.',
+  'C’est bien ton prospecteur ?':
       'Is this your Ouimoon agent?',
   'Une fois enregistré, il ne peut plus être changé.':
       'Once saved, it cannot be changed.',
@@ -153,17 +169,17 @@ const english = <String, String>{
       'No, correct it',
   'Oui, enregistrer':
       'Yes, save',
-  'Un autre commercial est déjà enregistré pour ton compte. Il ne peut plus changer.':
-      'Another agent is already saved for your account. It can no longer change.',
+  'Un parrain ou un prospecteur est déjà enregistré pour ton compte. Il ne peut plus changer.':
+      'A referrer or an agent is already saved for your account. It can no longer change.',
   'Trop tard : ce code s’ajoute avant l’envoi du dossier chauffeur.':
       'Too late: this code is added before the driver file is sent.',
-  'Le code d’un commercial compte 6 caractères (lettres et chiffres). Efface-le si tu n’en as pas.':
+  'Le code d’un prospecteur compte 6 caractères (lettres et chiffres). Efface-le si tu n’en as pas.':
       'An agent’s code has 6 characters (letters and digits). Clear it if you do not have one.',
   'Inscrit avec {name}':
       'Signed up with {name}',
-  'Un commercial Ouimoon t’a aidé ?':
+  'Un prospecteur Ouimoon t’a aidé ?':
       'Did an Ouimoon agent help you?',
-  'Code de ton commercial':
+  'Code de ton prospecteur':
       'Your agent’s code',
   'Facultatif. Il ne pourra plus être ajouté après l’envoi.':
       'Optional. It can no longer be added after sending.',
@@ -173,7 +189,7 @@ const english = <String, String>{
       'Save this code',
   'Comment as-tu connu Ouimoon ?':
       'How did you hear about Ouimoon?',
-  'Un commercial Ouimoon':
+  'Un prospecteur Ouimoon':
       'An Ouimoon agent',
   'Un proche':
       'A friend or relative',
@@ -192,12 +208,10 @@ const english = <String, String>{
   'On t’a donné un code ?':
       'Were you given a code?',
   'Le code reçu': 'The code you were given',
-  'Celui de ton parrain ou d’un commercial Ouimoon. Ce choix est définitif.':
+  'Celui de ton parrain ou d’un prospecteur Ouimoon. Ce choix est définitif.':
       'From your referrer or an Ouimoon agent. This choice is final.',
   'Passer':
       'Skip',
-  'C’est le code d’un commercial : il s’ajoute à la dernière étape du dossier chauffeur.':
-      'This is an agent’s code: it is added at the last step of the driver file.',
   // The sponsor's code, at the sign-up, at the first ride and in its own tab (30 December 2026).
   'Tu as un code de parrainage ?': 'Do you have a referral code?',
   'Mets-le avant ta première course ou ton premier voyage : après, le code d’un parrain ne peut plus être ajouté.':
@@ -209,7 +223,6 @@ const english = <String, String>{
   'Ta réservation continue juste après.': 'Your booking goes on right after.',
   'Tu passes en ligne juste après.': 'You go online right after.',
   'Tu publies ton voyage juste après.': 'You publish your trip right after.',
-  'Ce choix est définitif.': 'This choice is final.',
   'Je n’ai pas de code': 'I don’t have a code',
   'Tu as une minute ? C’est le moment : dès que ta première course est payée, le code ne peut plus être ajouté.':
       'Do you have a minute? Now is the time: once your first ride is paid, the code can no longer be added.',
@@ -230,7 +243,7 @@ const english = <String, String>{
   'Leur réduction est limitée : jusqu’au {day} au plus tard.': 'Their discount is limited: until {day} at the latest.',
   'Sur ta prochaine course en ville': 'On your next ride in town',
   'Sur tes {ridesLeft} prochaines courses en ville': 'On your next {ridesLeft} rides in town',
-  'Celui de ton parrain ou d’un commercial Ouimoon. Seul celui d’un parrain donne la réduction. Ce choix est définitif.':
+  'Celui de ton parrain ou d’un prospecteur Ouimoon. Seul celui d’un parrain donne la réduction. Ce choix est définitif.':
       'From your referrer or an Ouimoon agent. Only a referrer’s code gives the discount. This choice is final.',
   'Tu paies {advantage}.': 'You get {advantage}.',
   'Avec un code de parrain : {advantage}.': 'With a referrer’s code: {advantage}.',
@@ -1964,16 +1977,14 @@ const english = <String, String>{
       'This is your own code: you cannot be your own referrer.',
   'Ce code n’est pas reconnu. Vérifie-le auprès de la personne qui te l’a donné.':
       'This code is not recognised. Check it with the person who gave it to you.',
-  'Un parrain est déjà enregistré. Pour une erreur, contacte l’assistance Ouimoon.':
-      'A referrer is already saved. For a mistake, contact Ouimoon support.',
+  'Un parrain ou un prospecteur est déjà enregistré pour ton compte. Pour une erreur, contacte l’assistance Ouimoon.':
+      'A referrer or an agent is already saved for your account. For a mistake, contact Ouimoon support.',
   'Cette personne est déjà ton filleul : vous ne pouvez pas vous parrainer l’un l’autre.':
       'This person is already someone you referred: you cannot refer each other.',
   'Le parrain ne peut plus être ajouté : il se choisit avant ta première course ou ton premier voyage.':
       'The referrer can no longer be added: it is chosen before your first ride or trip.',
   'Trop de codes non reconnus. Réessaie dans 24 heures.':
       'Too many unrecognised codes. Try again in 24 hours.',
-  'Le code compte 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).':
-      'The code has 8 characters (letters and digits, without 0, O, 1 or I).',
   'La réponse n’est pas arrivée. Réessaie : le même code ne crée pas de doublon.':
       'The answer did not arrive. Try again: the same code does not create a duplicate.',
   'WhatsApp n’a pas pu s’ouvrir : copie ton code.':

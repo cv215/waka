@@ -47,13 +47,13 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
   String? _source, _error, _codeError;
 
   static List<(String, String)> get _sources => [
-    if (appVariant == AppVariant.driver) ('COMMERCIAL', tr('Un commercial Ouimoon')),
+    if (appVariant == AppVariant.driver) ('COMMERCIAL', tr('Un prospecteur Ouimoon')),
     ('FRIEND', tr('Un proche')),
     ('DRIVER', tr('Un chauffeur Ouimoon')),
     ('FLYER', tr('Un flyer ou une affiche')),
     ('SOCIAL', tr('Les réseaux sociaux')),
     ('SEARCH', tr('Une recherche internet')),
-    if (appVariant != AppVariant.driver) ('COMMERCIAL', tr('Un commercial Ouimoon')),
+    if (appVariant != AppVariant.driver) ('COMMERCIAL', tr('Un prospecteur Ouimoon')),
     ('OTHER', tr('Autre')),
   ];
 
@@ -78,7 +78,7 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
       final view = await _gateway.welcome(session, client).timeout(const Duration(seconds: 5));
       if (!mounted) return;
       if (!view.ask) return _done();
-      final scanned = view.codeOpen ? await scannedCode() : null;
+      final scanned = view.openFor(codeSide) ? await scannedCode() : null;
       // « Je n’ai pas de code » is never asked again, even when this question comes back for want of a network.
       final code = scanned != null || await asked;
       // The link of a sponsor: his code is already in the box, « Enregistrer ce code » stays the person's own choice.
@@ -137,13 +137,13 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
     setState(() { _busy = true; _codeError = null; });
     try {
       if (commercial) {
-        if (await keepCommercialCode(context, widget.login, code) == null) return;
+        if (await keepCommercialCode(context, widget.login, code, codeSide, discount: _advantage != null) == null) return;
       } else {
         final (session, client) = openSession(widget.login);
         await (widget.login.gateway as ReferralGateway).attachReferrer(session, client, code);
       }
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _codeError = commercial ? commercialCodeError(problem.failure) : sponsorError(problem.failure));
+      if (mounted) setState(() => _codeError = commercial ? commercialCodeError(problem.failure, codeSide) : sponsorError(problem.failure));
       return;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -222,7 +222,7 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
     _title(theme, appVariant == AppVariant.driver ? tr('On t’a donné un code ?') : tr('Tu as un code de parrainage ?')),
     const SizedBox(height: 12),
     Text(tr('Mets-le avant ta première course ou ton premier voyage : après, le code d’un parrain ne peut plus être ajouté.'), style: theme.textTheme.bodyLarge),
-    // Nothing is promised to who comes from a commercial: that code brings no reduction.
+    // Nothing is promised to who comes from a prospector: that code brings no reduction.
     if (_advantage case final advantage? when _source != 'COMMERCIAL') ...[const SizedBox(height: 16), AdvantageNote.mine(advantage)],
     const SizedBox(height: 20),
     TextField(
@@ -236,8 +236,8 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
       onSubmitted: (_) => _keep(),
       decoration: InputDecoration(labelText: tr('Le code reçu'), counterText: '',
           helperText: _advantage != null && _source != 'COMMERCIAL'
-              ? tr('Celui de ton parrain ou d’un commercial Ouimoon. Seul celui d’un parrain donne la réduction. Ce choix est définitif.')
-              : tr('Celui de ton parrain ou d’un commercial Ouimoon. Ce choix est définitif.'), helperMaxLines: 6, errorText: _codeError, errorMaxLines: 4),
+              ? tr('Celui de ton parrain ou d’un prospecteur Ouimoon. Seul celui d’un parrain donne la réduction. Ce choix est définitif.')
+              : tr('Celui de ton parrain ou d’un prospecteur Ouimoon. Ce choix est définitif.'), helperMaxLines: 6, errorText: _codeError, errorMaxLines: 4),
     ),
     const Spacer(),
     const SizedBox(height: 24),

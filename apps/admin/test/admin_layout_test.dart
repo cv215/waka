@@ -5,11 +5,11 @@ import 'package:waka_admin/src/agent_session.dart';
 import 'package:waka_admin/src/finance_page.dart';
 import 'package:waka_admin/src/assistance_pages.dart';
 import 'package:waka_admin/src/statistics_page.dart';
-import 'package:waka_admin/src/governance_pages.dart';
 import 'package:waka_admin/src/pages.dart';
 
 import 'finance_test.dart' as finance;
 import 'governance_test.dart' as g;
+import 'team_fixtures.dart' as f;
 import 'staff_notices_test.dart' show realTypeface, settle;
 import 'statistics_test.dart' as stats;
 import 'workspace_test.dart' as w;
@@ -95,7 +95,7 @@ void main() {
       server.on('GET /api/v1/admin/finance/overview', (_) => g.json(200, finance.overview(credit: 184000)));
       server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));
       server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
-      server.on('GET /api/v1/admin/team', (_) => g.json(200, {'members': [], 'invitations': [], 'assignable': []}));
+      server.on('GET /api/v1/admin/team', (_) => g.json(200, f.team([])));
       server.on('GET /api/v1/admin/statistics', (_) => g.json(200, stats.statistics(7)));
     });
     await mount(tester, Workspace(session: s), size: const Size(390, 844), scale: 1);
@@ -183,7 +183,7 @@ void main() {
       server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));
       server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
       server.on('GET /api/v1/admin/finance/overview', (_) => g.json(200, finance.overview(credit: 12345678)));
-      server.on('GET /api/v1/admin/team', (_) => g.json(200, {'members': [], 'invitations': [], 'assignable': []}));
+      server.on('GET /api/v1/admin/team', (_) => g.json(200, f.team([])));
       server.on('GET /api/v1/admin/work-items', (_) => g.json(200, {
         'items': [w.application('private', const Duration(days: 3))], 'next': null,
       }));
@@ -249,37 +249,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('12\u202f346\u202f703\u00a0F').hitTestable(), findsOneWidget);
     expect(server.requests.where((r) => r.url.path.endsWith('/resets')), isEmpty);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('320 px : tous les droits à donner restent lisibles avant de confirmer ou annuler', (tester) async {
-    final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
-    server.on('GET /api/v1/admin/grants', (_) => g.json(200, []));
-    await mount(tester, GrantsPage(session: s));
-    final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
-    await tester.enterText(find.byType(TextField), g.id());
-    for (final code in grantableFunctions) {
-      final check = find.widgetWithText(CheckboxListTile, functionLabels[code]!);
-      await tester.scrollUntilVisible(check, 120, scrollable: list);
-      await tester.pumpAndSettle();
-      await tester.tap(check);
-      await tester.pumpAndSettle();
-    }
-    final grant = find.text('Donner ces accès');
-    await tester.scrollUntilVisible(grant, 120, scrollable: list);
-    await tester.pumpAndSettle();
-    await tester.tap(grant);
-    await tester.pumpAndSettle();
-    for (final code in grantableFunctions) {
-      expect(find.text('• ${functionLabels[code]}'), findsOneWidget);
-    }
-    final last = find.text('• ${functionLabels[grantableFunctions.last]}');
-    await tester.ensureVisible(last);
-    await tester.pumpAndSettle();
-    expect(last.hitTestable(), findsOneWidget);
-    await tester.tap(find.text('Annuler'));
-    await tester.pumpAndSettle();
-    expect(server.requests.where((r) => r.method == 'POST' && r.url.path.endsWith('/grants')), isEmpty);
     expect(tester.takeException(), isNull);
   });
 }

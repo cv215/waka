@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/app_variant.dart';
 import '../../../core/platform/address_code.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/preference_store.dart';
@@ -46,10 +47,16 @@ String cleanCode(String typed) => typed.replaceAll(RegExp(r'[\s-]'), '').toUpper
 
 String _cityName(String city) => switch (city) { 'YAOUNDE' => 'Yaoundé', 'DOUALA' => 'Douala', _ => '' };
 
-/// Why a commercial's code was not kept, in plain words.
-String commercialCodeError(PhotoFailure failure) => switch (failure) {
+/// The side of this app: « Ouimoon » counts clients, « Ouimoon Chauffeur » drivers. Where both are together (a local trial),
+/// the driver's moment, which lasts the longest.
+CodeSide get codeSide => appVariant == AppVariant.client ? CodeSide.client : CodeSide.driver;
+
+/// Why a prospector's code was not kept, in plain words.
+String commercialCodeError(PhotoFailure failure, [CodeSide side = CodeSide.driver]) => switch (failure) {
   PhotoFailure.codeNotRecognized => tr('Ce code n’est pas reconnu. Vérifie-le auprès de la personne qui te l’a donné.'),
-  PhotoFailure.referrerAlreadySet => tr('Un autre commercial est déjà enregistré pour ton compte. Il ne peut plus changer.'),
+  PhotoFailure.referrerAlreadySet => tr('Un parrain ou un prospecteur est déjà enregistré pour ton compte. Il ne peut plus changer.'),
+  PhotoFailure.selfReferral => tr('C’est ton propre code : il sert à inscrire d’autres personnes.'),
+  PhotoFailure.referralWindowClosed when side == CodeSide.client => tr('Trop tard : ce code s’ajoute avant ta première course ou ton premier voyage.'),
   PhotoFailure.referralWindowClosed => tr('Trop tard : ce code s’ajoute avant l’envoi du dossier chauffeur.'),
   PhotoFailure.tooManyAttempts => tr('Trop de codes non reconnus. Réessaie dans 24 heures.'),
   PhotoFailure.denied => refusedSession(),
@@ -65,19 +72,26 @@ String commercialCodeError(PhotoFailure failure) => switch (failure) {
 }
 
 /// Shows whose code it is, then keeps it once the person said yes: nobody can correct it afterwards (founder, 24 December
-/// 2026). Null when the person said no. Throws [PhotoProblem].
-Future<String?> keepCommercialCode(BuildContext context, LoginFlow login, String code) async {
+/// 2026), and the prospector reads a first name (1 January 2027, « Prénom et initiale »): both are said before the yes. Null
+/// when the person said no. [discount]: a sponsor's code would bring a reduction now, this one does not. Throws [PhotoProblem].
+Future<String?> keepCommercialCode(BuildContext context, LoginFlow login, String code, CodeSide side, {bool discount = false}) async {
   final gateway = login.gateway as WelcomeGateway;
   final (session, client) = openSession(login);
   final who = await gateway.lookCommercial(session, client, code);
   if (!context.mounted) return null;
   final city = _cityName(who.city);
   final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-    title: Text(tr('C’est bien ton commercial ?')),
+    scrollable: true,
+    title: Text(tr('C’est bien ton prospecteur ?')),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(city.isEmpty ? who.name : '${who.name} · $city', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 8),
-      Text(tr('Une fois enregistré, il ne peut plus être changé.')),
+      const SizedBox(height: 12),
+      Text(tr('Dans sa liste, cette personne verra ton prénom, l’initiale de ton nom, la date de ton inscription et où tu en es : première course faite, dossier chauffeur envoyé ou validé. Jamais ton numéro, tes papiers ni tes trajets.')),
+      const SizedBox(height: 12),
+      Text(discount ? tr('Ce code prend la place de celui d’un parrain : tu n’auras pas de parrain, ni la réduction de son code.')
+          : tr('Ce code prend la place de celui d’un parrain : tu n’auras pas de parrain.')),
+      const SizedBox(height: 12),
+      Text(tr('Une fois enregistré, il ne peut plus être changé.'), style: const TextStyle(fontWeight: FontWeight.w600)),
     ]),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Non, corriger'))),
@@ -85,12 +99,14 @@ Future<String?> keepCommercialCode(BuildContext context, LoginFlow login, String
     ],
   ));
   if (yes != true) return null;
-  final name = await gateway.attachCommercial(session, client, code);
+  final name = await gateway.attachCommercial(session, client, code, side);
   forgetScannedCode();
+  // No sponsor can be kept any more.
+  forgetSponsorCode();
   return name;
 }
 
-/// « Code de ton commercial », at the last step of the driver's file: the last moment to give it. Nothing is shown when no
+/// « Code de ton prospecteur », at the last step of the driver's file: the last moment to give it. Nothing is shown when no
 /// code can be given any more. When the server cannot say, the box is there all the same and the server decides.
 class CommercialCodeCard extends StatefulWidget {
   const CommercialCodeCard({super.key, required this.login});
@@ -144,7 +160,7 @@ class CommercialCodeCardState extends State<CommercialCodeCard> {
     if (_busy) return false;
     final code = cleanCode(_code.text);
     if (!commercialCodePattern.hasMatch(code)) {
-      setState(() => _error = tr('Le code d’un commercial compte 6 caractères (lettres et chiffres). Efface-le si tu n’en as pas.'));
+      setState(() => _error = tr('Le code d’un prospecteur compte 6 caractères (lettres et chiffres). Efface-le si tu n’en as pas.'));
       return false;
     }
     // The same refused code again would use up one more of the day's five tries.
@@ -154,7 +170,7 @@ class CommercialCodeCardState extends State<CommercialCodeCard> {
     }
     setState(() { _busy = true; _error = null; });
     try {
-      final name = await keepCommercialCode(context, widget.login, code);
+      final name = await keepCommercialCode(context, widget.login, code, CodeSide.driver);
       if (mounted && name != null) setState(() => _name = name);
       return name != null;
     } on PhotoProblem catch (problem) {
@@ -168,7 +184,8 @@ class CommercialCodeCardState extends State<CommercialCodeCard> {
 
   /// The way out goes with the refusal: a code is never required.
   String _hint(PhotoFailure failure) => switch (failure) {
-    PhotoFailure.codeNotRecognized || PhotoFailure.referralWindowClosed || PhotoFailure.referrerAlreadySet || PhotoFailure.tooManyAttempts =>
+    PhotoFailure.codeNotRecognized || PhotoFailure.referralWindowClosed || PhotoFailure.referrerAlreadySet || PhotoFailure.tooManyAttempts ||
+        PhotoFailure.selfReferral =>
         '${commercialCodeError(failure)} ${tr('Pour envoyer sans code, vide la case.')}',
     _ => commercialCodeError(failure),
   };
@@ -185,7 +202,7 @@ class CommercialCodeCardState extends State<CommercialCodeCard> {
     }
     if (_view?.codeOpen != true) return const SizedBox.shrink();
     return Padding(padding: const EdgeInsets.only(top: 24), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(tr('Un commercial Ouimoon t’a aidé ?'), style: theme.textTheme.titleMedium),
+      Text(tr('Un prospecteur Ouimoon t’a aidé ?'), style: theme.textTheme.titleMedium),
       const SizedBox(height: 8),
       TextField(
         key: const Key('commercial-code'),
@@ -195,7 +212,7 @@ class CommercialCodeCardState extends State<CommercialCodeCard> {
         autocorrect: false,
         textCapitalization: TextCapitalization.characters,
         onChanged: (_) { if (_error != null) setState(() => _error = null); },
-        decoration: InputDecoration(labelText: tr('Code de ton commercial'), counterText: '', errorText: _error, errorMaxLines: 5,
+        decoration: InputDecoration(labelText: tr('Code de ton prospecteur'), counterText: '', errorText: _error, errorMaxLines: 5,
             helperText: tr('Facultatif. Il ne pourra plus être ajouté après l’envoi.'), helperMaxLines: 2),
       ),
       const SizedBox(height: 8),
@@ -204,5 +221,5 @@ class CommercialCodeCardState extends State<CommercialCodeCard> {
   }
 }
 
-/// Any code typed at the welcome question: a sponsor's (eight characters) or a commercial's (six).
+/// Any code somebody was given: a sponsor's (eight characters) or a prospector's (six).
 bool isInvitationCode(String code) => commercialCodePattern.hasMatch(code) || referralCodePattern.hasMatch(code);

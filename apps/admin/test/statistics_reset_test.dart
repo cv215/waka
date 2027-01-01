@@ -12,6 +12,7 @@ import 'package:waka_admin/src/zones_page.dart';
 
 import 'connection_zones_test.dart' as cz;
 import 'email_budget_test.dart' as eb;
+import 'team_fixtures.dart' as f;
 import 'governance_test.dart' as g;
 import 'statistics_test.dart' as st;
 
@@ -169,22 +170,25 @@ void main() {
   testWidgets('équipe : le fondateur confie la remise à zéro depuis la fiche, après confirmation', (tester) async {
     final (server, s, own) = (await tester.runAsync(() => g.ready(['HABILITATIONS', 'TEAM'])))!;
     final bruno = g.id();
-    server.on('GET /api/v1/admin/team', (_) => g.json(200, {'members': [
-      eb.member('SUPER_ADMIN', null, accountId: own, you: true),
-      eb.member('MARKETING', 'MEMBRE', accountId: bruno, email: 'bruno.mbarga@gmail.com', manageable: true),
-    ], 'invitations': [], 'assignable': []}));
+    server.on('GET /api/v1/admin/team', (_) => g.json(200, f.team([
+      f.member('SUPER_ADMIN', null, accountId: own, you: true),
+      f.member('MARKETING', 'MEMBRE', accountId: bruno, email: 'bruno.mbarga@gmail.com', manageable: true, accesses: [f.access('STATISTICS')]),
+    ], giveable: f.everyGiveable)));
     server.on('GET /api/v1/admin/grants', (_) => g.json(200, <Object?>[]));
     server.on('POST /api/v1/admin/grants', (_) => g.json(201, g.grantJson(bruno, 'STATISTICS_RESET')));
     await eb.phone(tester, TeamPage(session: s));
     await eb.openCard(tester, bruno);
-    final tile = find.byKey(const ValueKey('extra-STATISTICS_RESET'));
+    final tile = find.byKey(const ValueKey('access-STATISTICS_RESET'));
     await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(tile).value, isFalse);
     expect(find.text('Remise à zéro des statistiques'), findsOneWidget);
     await tester.tap(tile);
     await tester.pumpAndSettle();
-    expect(find.text('Donner « Remise à zéro des statistiques » ?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Donner l’accès'));
+    await tester.tap(find.text('Enregistrer'));
+    await eb.settle(tester);
+    expect(find.text('Gagne : Remise à zéro des statistiques.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer').last);
     await eb.settle(tester);
     final given = server.requests.lastWhere((r) => r.method == 'POST' && r.url.path == '/api/v1/admin/grants');
     expect(jsonDecode(given.body), {'accountId': bruno, 'function': 'STATISTICS_RESET', 'reasonCode': 'NOUVELLE_MISSION'});
@@ -194,13 +198,13 @@ void main() {
   testWidgets('équipe : un responsable d’équipe ne voit pas l’interrupteur', (tester) async {
     final (server, s, own) = (await tester.runAsync(() => g.ready(['TEAM', 'STATISTICS', 'STATISTICS_RESET'])))!;
     final bruno = g.id();
-    server.on('GET /api/v1/admin/team', (_) => g.json(200, {'members': [
-      eb.member('MARKETING', 'CHEF', accountId: own, email: 'paul.etoa@gmail.com', you: true),
-      eb.member('MARKETING', 'MEMBRE', accountId: bruno, email: 'bruno.mbarga@gmail.com', manageable: true),
-    ], 'invitations': [], 'assignable': []}));
+    server.on('GET /api/v1/admin/team', (_) => g.json(200, f.team([
+      f.member('MARKETING', 'CHEF', accountId: own, email: 'paul.etoa@gmail.com', you: true),
+      f.member('MARKETING', 'MEMBRE', accountId: bruno, email: 'bruno.mbarga@gmail.com', manageable: true),
+    ])));
     await eb.phone(tester, TeamPage(session: s));
     await eb.openCard(tester, bruno);
-    expect(find.byKey(const ValueKey('extra-STATISTICS_RESET')), findsNothing, reason: 'même s’il détient l’accès, il ne le donne pas');
+    expect(find.byKey(const ValueKey('access-STATISTICS_RESET')), findsNothing, reason: 'même s’il détient l’accès, il ne le donne pas');
     expect(server.requests.where((r) => r.url.path == '/api/v1/admin/grants'), isEmpty);
   });
 

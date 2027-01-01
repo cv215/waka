@@ -403,7 +403,7 @@ class EmailAccountsMySqlVerificationTest {
         char[] founder = open(FOUNDER);
         assertAdmin(AdminException.Code.ENROLLMENT_REQUIRED, () -> admin.open(founder, client, "123456"));
         assertNotNull(admin.enroll(founder, client).secret(), "the second factor is still required");
-        assertEquals(AdminFunction.values().length, jdbc.queryForObject(
+        assertEquals(AdminFunction.OFFICE.size(), jdbc.queryForObject(
                 "SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND granted_by='FOUNDER_BOOTSTRAP'", Integer.class, gate));
         assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(amina, client), "still nobody else");
 

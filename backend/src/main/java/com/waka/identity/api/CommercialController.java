@@ -33,10 +33,11 @@ public final class CommercialController {
 
     // ---- The person ----
 
+    /** {@code ?prospecteurs}: this app knows that a client may give a code too (K119). */
     @GetMapping(path = "/api/v1/me/welcome", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Commercials.WelcomeView> welcome(HttpServletRequest request) throws IOException {
-        MeRequestReader.emptyGet(request);
-        return person(request, HttpStatus.OK, (token, client) -> service().welcome(token, client));
+        boolean known = MeRequestReader.asked(request, "prospecteurs");
+        return person(request, HttpStatus.OK, (token, client) -> known ? service().welcome(token, client) : service().welcome(token, client).before());
     }
 
     /** Body {source}; the first answer stays. */
@@ -44,7 +45,7 @@ public final class CommercialController {
     public ResponseEntity<Commercials.WelcomeView> answer(HttpServletRequest request) throws IOException {
         String source = LoginRequestReader.body(request, Set.of("source")).get("source");
         if (!Commercials.SOURCES.contains(source)) throw LoginRequestReader.invalid();
-        return person(request, HttpStatus.OK, (token, client) -> service().answer(token, client, source));
+        return person(request, HttpStatus.OK, (token, client) -> service().answer(token, client, source).before());
     }
 
     /** Body {code}: whose code it is, « Paul E. ». Changes nothing. */
@@ -54,11 +55,18 @@ public final class CommercialController {
         return person(request, HttpStatus.OK, (token, client) -> service().look(token, client, code));
     }
 
-    /** Body {code}: kept for good. The same code again: the same answer, {@code created} false. */
+    /**
+     * Body {code}, and since K119 {side: DRIVER|CLIENT, named: true}: kept for good. The same code again: the same answer,
+     * {@code created} false. {@code named}: the app told the person that the prospector sees their first name and initial.
+     */
     @PostMapping(path = "/api/v1/me/commercial", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Commercials.LinkView> attach(HttpServletRequest request) throws IOException {
-        String code = code(request);
-        return person(request, HttpStatus.OK, (token, client) -> service().attach(token, client, code));
+        Map<String, String> body = LoginRequestReader.body(request, Set.of("code"), Set.of("side", "named"));
+        String code = body.get("code"), side = body.getOrDefault("side", "DRIVER"), named = body.getOrDefault("named", "false");
+        if (!Commercials.CODE.matcher(code).matches() || !Set.of("DRIVER", "CLIENT").contains(side) || !Set.of("true", "false").contains(named)) {
+            throw LoginRequestReader.invalid();
+        }
+        return person(request, HttpStatus.OK, (token, client) -> service().attach(token, client, code, Commercials.Side.valueOf(side), "true".equals(named)));
     }
 
     // ---- The team ----
@@ -70,15 +78,7 @@ public final class CommercialController {
         return team(request, (token, client, adminToken) -> service().month(token, client, adminToken, month));
     }
 
-    /** Body {commercialId, name, city}; the founder only. */
-    @PostMapping(path = ADMIN, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Commercials.CommercialView> create(HttpServletRequest request) throws IOException {
-        Map<String, String> b = LoginRequestReader.body(request, Set.of("commercialId", "name", "city"));
-        UUID id = LoginRequestReader.uuid(b.get("commercialId"));
-        return team(request, (token, client, adminToken) -> service().create(token, client, adminToken, id, b.get("name"), b.get("city")));
-    }
-
-    /** Body {action: stop|resume}; the founder only. */
+    /** Body {action: stop|resume}, for a commercial of before; the founder only. */
     @PostMapping(path = ADMIN + "/{commercialId}/changes", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Commercials.CommercialView> change(@PathVariable String commercialId, HttpServletRequest request) throws IOException {
         UUID id = LoginRequestReader.uuid(commercialId);
@@ -87,12 +87,19 @@ public final class CommercialController {
         return team(request, (token, client, adminToken) -> service().change(token, client, adminToken, id, "resume".equals(action)));
     }
 
-    /** The drivers' names: the founder and the deputy. */
+    /** The names of somebody's people, drivers and clients: the founder and the deputy. */
     @GetMapping(path = ADMIN + "/{commercialId}/drivers", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Commercials.DriversView> drivers(@PathVariable String commercialId, HttpServletRequest request) throws IOException {
         MeRequestReader.emptyGet(request);
         UUID id = LoginRequestReader.uuid(commercialId);
         return team(request, (token, client, adminToken) -> service().drivers(token, client, adminToken, id));
+    }
+
+    /** « Mes inscrits » (K119): the prospector's own code and people; nothing in the address says whose. */
+    @GetMapping(path = "/api/v1/admin/prospecting", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Commercials.MyPeople> mine(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        return team(request, (token, client, adminToken) -> service().mine(token, client, adminToken));
     }
 
     // ---- Helpers ----

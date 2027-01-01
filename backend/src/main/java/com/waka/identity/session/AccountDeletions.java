@@ -202,6 +202,8 @@ public final class AccountDeletions {
         // K92 (24 December 2026): how the person heard about Ouimoon.
         jdbc.update("DELETE FROM account_welcome WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM sponsor_question WHERE gate_hash=? AND account_id=?", gate, account);
+        // K119: the prospecting code of this account counts nobody any more, and its name goes; the people counted stay.
+        jdbc.update("UPDATE commercial SET active=0,name_cipher='',updated_at=? WHERE gate_hash=? AND account_id=?", sql(at), gate, account);
         // K88 (founder, 22 December 2026): the agreement to « Mes offres sur mesure » goes, and the month's offer is over.
         jdbc.update("DELETE FROM personal_offer_consent WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("UPDATE monthly_offer SET withdrawn_at=? WHERE gate_hash=? AND account_id=? AND withdrawn_at IS NULL", sql(at), gate, account);

@@ -254,7 +254,7 @@ public final class MediaLibrary {
         StaffPost post = (StaffPost) posts.getFirst()[0];
         StaffPost.Level level = (StaffPost.Level) posts.getFirst()[1];
         if (post == StaffPost.SUPPLEANT) return "DEPUTY";
-        if (level == StaffPost.Level.CHEF && post.functions(level).contains(AdminFunction.MEDIA)) return "CHIEF";
+        if (level == StaffPost.Level.CHEF && admin.postFunctions(post, level).contains(AdminFunction.MEDIA)) return "CHIEF";
         return null;
     }
 

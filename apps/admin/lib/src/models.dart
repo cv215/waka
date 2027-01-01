@@ -88,10 +88,11 @@ class Enrollment {
 /// (« Connexions par ville »), given the same way. The founder's decision of 13 December 2026 adds STATISTICS_RESET
 /// (« Remise à zéro des statistiques »), given the same way, and SUPPORT_MAIL (« Boîte assistance »), given by him or by the
 /// chief of the customer service to the members of his service. The founder's decision of 16 December 2026 adds
-/// PROMOTION_APPROVAL (« Accord des offres »), held by him, the deputy and the chief of finances.
+/// PROMOTION_APPROVAL (« Accord des offres »), held by him, the deputy and the chief of finances. K119 (founder, 1 January 2027)
+/// adds PROSPECTION (« Mes inscrits »), which comes with the post of prospector only.
 const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA',
     'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES', 'STATISTICS_RESET', 'SUPPORT_MAIL', 'PROMOTION_APPROVAL',
-    'CONTROLS', 'LIVE_RIDES', 'SETTINGS', 'MAPS', 'FOUNDER_NOTES', 'DIRECTION'};
+    'CONTROLS', 'LIVE_RIDES', 'SETTINGS', 'MAPS', 'FOUNDER_NOTES', 'DIRECTION', 'PROSPECTION'};
 
 /// K42 posts, as the server names them, with the words shown to the team.
 const staffPosts = {
@@ -105,6 +106,7 @@ const staffPosts = {
   'DESIGNER': 'Design',
   'GRAPHISTE': 'Graphisme',
   'AUDITEUR': 'Audit',
+  'PROSPECTEUR': 'Prospecteur',
 };
 const staffLevels = {'CHEF', 'MEMBRE'};
 final emailPattern = RegExp(r'^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$');
@@ -115,31 +117,64 @@ String? _optionalEmail(Object? value) {
   return value;
 }
 
-/// One person of the team. [post] is SUPER_ADMIN for the super administrator, who has no level and is never manageable.
+/// One access of a member (K119). [fromPost]: it came with the post and leaves with it. On a break: one that comes back.
+class TeamAccess {
+  const TeamAccess(this.grantId, this.function, this.fromPost);
+  final String grantId, function;
+  final bool fromPost;
+  factory TeamAccess.parse(Object? value) {
+    final m = exact(value, {'grantId', 'function', 'fromPost'});
+    if (!adminFunctions.contains(m['function']) || m['fromPost'] is! bool) throw const ResponseShapeError();
+    return TeamAccess(uuid(m['grantId']), m['function'] as String, m['fromPost'] as bool);
+  }
+}
+
+/// One person of the team. [post] is SUPER_ADMIN for the super administrator, who has no level and is never manageable, and
+/// NONE for somebody who only holds accesses given one by one.
 class TeamMember {
   const TeamMember(this.accountId, this.email, this.post, this.level, this.since, this.secondFactorActive,
-      this.lastAdminSessionAt, this.you, this.manageable, this.emailBudgetGrantId);
+      this.lastAdminSessionAt, this.you, this.manageable, this.emailBudgetGrantId,
+      {this.name, this.pausedAt, this.resumable = false, this.accesses});
+  /// Somebody who has nothing yet, to give a first access without a post.
+  const TeamMember.stranger(String accountId)
+      : this(accountId, null, noPost, null, null, false, null, false, false, null, accesses: const []);
+  static const noPost = 'NONE';
   final String accountId, post;
-  final String? email, level;
+  final String? email, level, name;
+  /// K119: the accesses held, or those that come back after the break; null when the reader may not change them.
+  final List<TeamAccess>? accesses;
+  /// On a break since then: no access and no session until resumed. [resumable]: by this reader.
+  final DateTime? pausedAt;
+  final bool resumable;
   /// Review 5, L7: the member's active direct « Budget d'e-mails » grant, a UUID like a grant's id in GET /grants; null
   /// when there is none. The Team switch reads it here, so it no longer depends on the 200 newest grants.
   final String? emailBudgetGrantId;
   final DateTime? since, lastAdminSessionAt;
   final bool secondFactorActive, you, manageable;
   bool get superAdmin => post == 'SUPER_ADMIN';
+  bool get withoutPost => post == noPost;
+  bool get prospector => post == 'PROSPECTEUR';
+  bool get paused => pausedAt != null;
+  /// Who it is, in the clearest words known here.
+  String get who => name ?? email ?? 'Compte ${accountId.substring(0, 8)}…';
   factory TeamMember.parse(Object? value) {
     final m = exact(value, {'accountId', 'email', 'post', 'level', 'since', 'secondFactorActive', 'lastAdminSessionAt', 'you',
-      'manageable', 'emailBudgetGrantId'});
-    final post = m['post'], level = m['level'];
-    final superAdmin = post == 'SUPER_ADMIN';
-    if (!(superAdmin || staffPosts.containsKey(post)) || (superAdmin ? level != null : !staffLevels.contains(level)) ||
+      'manageable', 'emailBudgetGrantId', 'name', 'pausedAt', 'resumable', 'accesses'});
+    final post = m['post'], level = m['level'], name = m['name'], accesses = m['accesses'];
+    final superAdmin = post == 'SUPER_ADMIN', bare = superAdmin || post == noPost;
+    if (!(bare || staffPosts.containsKey(post)) || (bare ? level != null : !staffLevels.contains(level)) ||
+        (name != null && (name is! String || name.trim().isEmpty || name.length > 200)) || m['resumable'] is! bool ||
+        (bare && m['pausedAt'] != null) || (m['resumable'] == true && m['pausedAt'] == null) ||
+        (accesses != null && (superAdmin || accesses is! List || accesses.length > 100)) ||
         m['secondFactorActive'] is! bool || m['you'] is! bool || m['manageable'] is! bool ||
         (superAdmin && m['manageable'] == true)) {
       throw const ResponseShapeError();
     }
     return TeamMember(uuid(m['accountId']), _optionalEmail(m['email']), post as String, level as String?,
         optionalInstant(m['since']), m['secondFactorActive'] as bool, optionalInstant(m['lastAdminSessionAt']), m['you'] as bool,
-        m['manageable'] as bool, m['emailBudgetGrantId'] == null ? null : uuid(m['emailBudgetGrantId']));
+        m['manageable'] as bool, m['emailBudgetGrantId'] == null ? null : uuid(m['emailBudgetGrantId']),
+        name: name as String?, pausedAt: optionalInstant(m['pausedAt']), resumable: m['resumable'] as bool,
+        accesses: accesses == null ? null : List.unmodifiable((accesses as List).map(TeamAccess.parse)));
   }
 }
 
@@ -165,23 +200,80 @@ class TeamInvitation {
 class AssignablePost {
   const AssignablePost(this.post, this.level);
   final String post, level;
-  String get label => post == 'SUPPLEANT' ? staffPosts[post]! : '${staffPosts[post]} · ${level == 'CHEF' ? 'responsable' : 'membre'}';
+  /// The deputy and the prospector have a single level.
+  bool get alone => post == 'SUPPLEANT' || post == 'PROSPECTEUR';
+  String get label => alone ? staffPosts[post]! : '${staffPosts[post]} · ${level == 'CHEF' ? 'responsable' : 'membre'}';
   @override
   bool operator ==(Object other) => other is AssignablePost && other.post == post && other.level == level;
   @override
   int get hashCode => Object.hash(post, level);
 }
 
+List<String> _functionsOf(Object? value) {
+  if (value is! List || value.length > adminFunctions.length || value.toSet().length != value.length
+      || value.any((f) => !adminFunctions.contains(f) || f == 'HABILITATIONS')) {
+    throw const ResponseShapeError();
+  }
+  return List<String>.unmodifiable(value);
+}
+
+/// What a post opens today (K119). [start]: what it opened before the founder changed it; [people]: how many have it.
+class PostView {
+  const PostView(this.post, this.functions, this.start, this.people);
+  final AssignablePost post;
+  final List<String> functions, start;
+  final int people;
+  bool get changed => functions.length != start.length || !start.every(functions.contains);
+  factory PostView.parse(Object? value) {
+    final m = exact(value, {'post', 'level', 'label', 'functions', 'start', 'people'});
+    if (!staffPosts.containsKey(m['post']) || !staffLevels.contains(m['level']) || m['label'] is! String || m['people'] is! int || (m['people'] as int) < 0) {
+      throw const ResponseShapeError();
+    }
+    return PostView(AssignablePost(m['post'] as String, m['level'] as String), _functionsOf(m['functions']), _functionsOf(m['start']), m['people'] as int);
+  }
+}
+
+/// One access that a new setting of a post [opens] or closes, and for how many [people] at once.
+class PostEffect {
+  const PostEffect(this.function, this.opens, this.people);
+  final String function;
+  final bool opens;
+  final int people;
+  factory PostEffect.parse(Object? value) {
+    final m = exact(value, {'function', 'opened', 'people'});
+    if (!adminFunctions.contains(m['function']) || m['opened'] is! bool || m['people'] is! int || (m['people'] as int) < 0) throw const ResponseShapeError();
+    return PostEffect(m['function'] as String, m['opened'] as bool, m['people'] as int);
+  }
+}
+
+/// The answer to a setting; [saved] is false when it was only asked what it would do.
+class PostSetting {
+  const PostSetting(this.post, this.effects, this.saved);
+  final PostView post;
+  final List<PostEffect> effects;
+  final bool saved;
+  factory PostSetting.parse(Object? value) {
+    final m = exact(value, {'post', 'effects', 'saved'});
+    final effects = m['effects'];
+    if (effects is! List || effects.length > adminFunctions.length || m['saved'] is! bool) throw const ResponseShapeError();
+    return PostSetting(PostView.parse(m['post']), List.unmodifiable(effects.map(PostEffect.parse)), m['saved'] as bool);
+  }
+}
+
 class TeamView {
-  const TeamView(this.members, this.invitations, this.assignable);
+  const TeamView(this.members, this.invitations, this.assignable, {this.giveable = const [], this.posts});
+  /// The accesses this reader gives and takes back one by one; none for whoever does not.
+  final List<String> giveable;
+  /// What each post opens, for the founder only.
+  final List<PostView>? posts;
   final List<TeamMember> members;
   final List<TeamInvitation> invitations;
   final List<AssignablePost> assignable;
   factory TeamView.parse(Object? value) {
-    final m = exact(value, {'members', 'invitations', 'assignable'});
-    final members = m['members'], invitations = m['invitations'], assignable = m['assignable'];
+    final m = exact(value, {'members', 'invitations', 'assignable', 'giveable', 'posts'});
+    final members = m['members'], invitations = m['invitations'], assignable = m['assignable'], posts = m['posts'];
     if (members is! List || members.length > 500 || invitations is! List || invitations.length > 200 ||
-        assignable is! List || assignable.length > 40) {
+        assignable is! List || assignable.length > 40 || (posts != null && (posts is! List || posts.length > 40))) {
       throw const ResponseShapeError();
     }
     return TeamView(
@@ -194,6 +286,8 @@ class TeamView {
         }
         return AssignablePost(a['post'] as String, a['level'] as String);
       })),
+      giveable: _functionsOf(m['giveable']),
+      posts: posts == null ? null : List.unmodifiable((posts as List).map(PostView.parse)),
     );
   }
 }

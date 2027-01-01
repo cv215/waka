@@ -1,5 +1,6 @@
 package com.waka.referrals;
 
+import com.waka.identity.admin.Prospectors;
 import com.waka.identity.session.PersistentSessionService;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -36,9 +37,21 @@ public final class PersistentReferralService {
      * the next 04:00 in Douala, when a day's bonuses are paid all together (« Tout le jour versé à 4 h »);
      * {@code validationHours}, the payment-dispute window in force (1 to 4 hours) after which a ride's bonus is acquired.
      * Nothing per ride.
+     * K119: {@code replaced}, the account is a prospector's: this code takes nobody new, its prospecting code does; the people
+     * it already has stay, with their bonuses.
      */
     public record ReferralView(String referralCode, boolean referrerAttached, Instant attachedAt, long bonusesXaf, int bonusCount,
-            long pendingXaf, Instant nextPayoutAt, int validationHours) { }
+            long pendingXaf, Instant nextPayoutAt, int validationHours,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean replaced) {
+        /** For an app of before K119, which refuses a field it does not know. */
+        public ReferralView before() {
+            return new ReferralView(referralCode, referrerAttached, attachedAt, bonusesXaf, bonusCount, pendingXaf, nextPayoutAt, validationHours, null);
+        }
+        public ReferralView(String referralCode, boolean referrerAttached, Instant attachedAt, long bonusesXaf, int bonusCount,
+                long pendingXaf, Instant nextPayoutAt, int validationHours) {
+            this(referralCode, referrerAttached, attachedAt, bonusesXaf, bonusCount, pendingXaf, nextPayoutAt, validationHours, false);
+        }
+    }
     public record LinkageView(Instant attachedAt, boolean created) { }
     private record Outcome<T>(T value, ReferralException.Code refusal) { }
 
@@ -69,7 +82,8 @@ public final class PersistentReferralService {
             Instant now = session.serverTime();
             return new Outcome<>(new ReferralView(code, !link.isEmpty(), link.isEmpty() ? null : link.getFirst(),
                     received.bonusesXaf(), received.bonusCount(), ReferralBonuses.pending(jdbc, gate, actor, now),
-                    ReferralBonuses.nextPayout(now), com.waka.mobility.incident.DisputeWindow.hours(jdbc, gate)), null);
+                    ReferralBonuses.nextPayout(now), com.waka.mobility.incident.DisputeWindow.hours(jdbc, gate),
+                    Prospectors.inPost(jdbc, gate, actor)), null);
         }));
     }
 
@@ -101,8 +115,8 @@ public final class PersistentReferralService {
     }
 
     private InvitationView invitation(String actor) {
-        boolean open = count("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND account_id=?", actor) == 0
-                && ReferralBonuses.firstService(jdbc, gate, actor) == null && !serviceUnderway(actor);
+        boolean open = count("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND account_id=?", actor) == 0 && !prospected(actor)
+                && ReferralBonuses.firstService(jdbc, gate, actor) == null && !serviceUnderway(jdbc, gate, actor);
         return new InvitationView(open, open && count("SELECT COUNT(*) FROM sponsor_question WHERE gate_hash=? AND account_id=?", actor) == 0);
     }
 
@@ -122,10 +136,14 @@ public final class PersistentReferralService {
             boolean invite = count("SELECT COUNT(*) FROM ride_reservation r WHERE r.gate_hash=? AND r.client_account_id=? AND r.state='finished' "
                     + "AND r.arrival_held IS NULL AND (r.arrival_answer IS NULL OR r.arrival_answer='yes') AND NOT EXISTS (SELECT 1 FROM incident i "
                     + "WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id AND i.reporter_account_id=r.client_account_id)", actor) > 0
-                    && count("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND referrer_account_id=?", actor) == 0;
+                    && count("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND referrer_account_id=?", actor) == 0
+                    && !Prospectors.inPost(jdbc, gate, actor);
             return new Outcome<>(new AdvantageView(offer.discountXaf(), offer.rides(), offer.endsAt(), invite), null);
         }));
     }
+
+    /** K119: somebody who came with a prospector's code has no sponsor, unless the founder gives one ({@code GivenSponsors}). */
+    private boolean prospected(String actor) { return count("SELECT COUNT(*) FROM commercial_link WHERE gate_hash=? AND account_id=?", actor) > 0; }
 
     private int count(String sql, String actor) {
         Integer n = jdbc.queryForObject(sql, Integer.class, gate, actor);
@@ -155,11 +173,15 @@ public final class PersistentReferralService {
                     (rs, n) -> new Object[] { rs.getString(1), instant(rs.getObject(2, LocalDateTime.class)) }, gate, actor);
             if (owners.isEmpty()) return notRecognized(actor, now);
             String referrer = owners.getFirst();
+            // K119: a prospector's own code takes nobody; the person is told nothing more than for an unknown one.
+            if (existing.isEmpty() && !referrer.equals(actor) && Prospectors.inPost(jdbc, gate, referrer)) return notRecognized(actor, now);
             if (referrer.equals(actor)) return new Outcome<LinkageView>(null, ReferralException.Code.SELF_REFERRAL);
             if (!existing.isEmpty()) {
                 return referrer.equals(existing.getFirst()[0]) ? new Outcome<>(new LinkageView((Instant) existing.getFirst()[1], false), null)
                         : new Outcome<LinkageView>(null, ReferralException.Code.REFERRER_ALREADY_SET);
             }
+            // K119: the prospector's code took the place of a sponsor's.
+            if (prospected(actor)) return new Outcome<LinkageView>(null, ReferralException.Code.REFERRER_ALREADY_SET);
             // R12: no mutual referral; the would-be referrer must not already be this account's referee.
             Integer mutual = jdbc.queryForObject("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND account_id=? AND referrer_account_id=?",
                     Integer.class, gate, referrer, actor);
@@ -167,7 +189,7 @@ public final class PersistentReferralService {
             // R12: only before any completed paid service, as client or driver: a finished city ride or a boarded voyage.
             if (ReferralBonuses.firstService(jdbc, gate, actor) != null) return new Outcome<LinkageView>(null, ReferralException.Code.WINDOW_CLOSED);
             // Team choice (6 December 2026): nor during a paid service not yet over, whose end would pay the new referrer.
-            if (serviceUnderway(actor)) return new Outcome<LinkageView>(null, ReferralException.Code.WINDOW_CLOSED);
+            if (serviceUnderway(jdbc, gate, actor)) return new Outcome<LinkageView>(null, ReferralException.Code.WINDOW_CLOSED);
             // The referrer's row last; he may have closed since the lookup: then the same answer as an unknown code.
             var status = jdbc.queryForList("SELECT status FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", String.class, gate, referrer);
             if (status.isEmpty() || !"ACTIVE".equals(status.getFirst())) return notRecognized(actor, now);
@@ -188,7 +210,7 @@ public final class PersistentReferralService {
      * Whether the account takes part in a paid service not yet over: a city ride paid and not finished (confirmed,
      * driver arrived, boarded), as client or driver, or a paid voyage seat not yet boarded, as client or as its driver.
      */
-    private boolean serviceUnderway(String account) {
+    public static boolean serviceUnderway(JdbcTemplate jdbc, String gate, String account) {
         Integer n = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?) "
                 + "AND state IN ('confirmed','driver_arrived','boarded')) + (SELECT COUNT(*) FROM voyage_reservation WHERE gate_hash=? "
                 + "AND client_account_id=? AND state='confirmed') + (SELECT COUNT(*) FROM voyage_reservation r JOIN voyage v "
