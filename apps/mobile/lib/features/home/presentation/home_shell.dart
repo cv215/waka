@@ -83,6 +83,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   bool _atRest = false;
   /// The driver follows the road: the whole screen is his (founder, 15 December 2026: « comme sur google map »).
   bool _following = false;
+  /// The driving screen is not there: his position is off, refused or still asked for.
+  bool _unplaced = true;
 
   @override
   void initState() {
@@ -282,7 +284,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   void _showDriving() {
     _select(0);
     // Where one app holds both sides, the first tab must show the driver's.
-    if (appVariant == AppVariant.combined && canDriveCityRides(_access)) setState(() => _driving = true);
+    if (appVariant == AppVariant.combined && canDriveCityRides(_access) && !_driving) setState(() => _driving = _unplaced = true);
   }
 
   void _select(int i) {
@@ -313,10 +315,14 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     }
   }
 
+  Widget _drivingPage(LoginFlow login) => LocationGate(
+      onClosed: (closed) { if (mounted && closed != _unplaced) setState(() => _unplaced = closed); },
+      child: widget.driver ?? DriverRidePage(login: login, title: ''));
+
   /// The driver app's first tab: driving once the account may take city rides, the driver's file before that.
   Widget _driverHome(LoginFlow login) {
     if (canDriveCityRides(_access) && login.gateway is DriverRideGateway) {
-      return LocationGate(child: widget.driver ?? DriverRidePage(login: login, title: ''));
+      return _drivingPage(login);
     }
     if (_access == null && !_accessUnknown) {
       return Center(child: Semantics(label: tr('Chargement'), child: const CircularProgressIndicator()));
@@ -349,7 +355,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
               child: driverApp
               ? _driverHome(login)
               : _driving
-              ? LocationGate(child: widget.driver ?? DriverRidePage(login: login, title: ''))
+              ? _drivingPage(login)
               : widget.course ?? CityRidePage(login: login, mapBuilder: widget.mapBuilder, readPosition: widget.readPosition,
                   onImmersive: (on) { if (mounted && on != _immersive) setState(() => _immersive = on); },
                   onRest: (on) { if (mounted && on != _atRest) setState(() => _atRest = on); },
@@ -368,7 +374,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
                   segments: [ButtonSegment(value: false, label: Text(tr('Client'))), ButtonSegment(value: true, label: Text(tr('Chauffeur')))],
                   selected: {_driving},
                   showSelectedIcon: false,
-                  onSelectionChanged: (s) => setState(() => _driving = s.first),
+                  onSelectionChanged: (s) => setState(() { _driving = s.first; _unplaced = true; }),
                 ))),
               ),
             ))),
@@ -379,7 +385,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         AccountTab(visit: _accountVisit, login: login),
       ])),
       bottomNavigationBar: full ? null : Column(mainAxisSize: MainAxisSize.min, children: [
-        ReturnBar(login: login, driving: _tab == 0 && driving && canDriveCityRides(_access), listed: _tab == 2, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
+        ReturnBar(login: login, driving: _tab == 0 && driving && canDriveCityRides(_access) && !_unplaced, listed: _tab == 2,
+            drives: driverApp || variant.drives && _access != null && _access!.access != 'none', padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         AfterRideBar(login: login, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         YourTurnBar(login: login, here: _tab == 0 && !driving && _atRest, room: room, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         const ControlBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),

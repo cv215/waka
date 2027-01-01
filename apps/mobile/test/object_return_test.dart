@@ -7,7 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/app_variant.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
+import 'package:waka_mobile/core/presentation/driving_tab.dart' show showDrivingTab;
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
+import 'package:waka_mobile/features/home/data/connection_zone.dart' show LocationAccess, locationAccess;
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
@@ -50,6 +52,8 @@ mixin ReturnServer implements ReturnGateway {
   Duration priceLeft = const Duration(minutes: 10), waitLeft = const Duration(minutes: 10);
   PhotoProblem? refusal;
   Completer<void>? holding;
+  /// Readings of the list that get no answer, one after the other.
+  int unanswered = 0;
 
   Map<String, Object?> returnJson() {
     final client = role == 'client', paid = const {'paid', 'on_way', 'arrived', 'disputed', 'delivered', 'refunded'}.contains(state);
@@ -83,6 +87,7 @@ mixin ReturnServer implements ReturnGateway {
     final list = none ? <Object?>[] : [if (second) {...returnJson(), 'returnId': _other, 'state': 'paid'},
       if (before) {...returnJson(), 'returnId': _other, 'changedAt': _at(const Duration(minutes: -9))}, returnJson()];
     await holding?.future;
+    if (unanswered > 0) { unanswered--; throw const PhotoProblem(PhotoFailure.uncertain); }
     return ReturnView.parseList(list);
   }
   @override
@@ -139,6 +144,15 @@ class _Client extends RideFixture with ReturnServer {
 /// The 30 minutes after the ride still run.
 class _After extends AfterClient with ReturnServer { _After(super.session); }
 class _Driver extends DriverFixture with ReturnServer { _Driver(super.session) { role = 'driver'; offers = 0; } }
+/// The same, whose server says by itself that something moved.
+class _ToldDriver extends _Driver implements ChangesGateway {
+  _ToldDriver(super.session);
+  final _answers = <Completer<ChangesView>>[];
+  int _word = 0;
+  @override
+  Future<ChangesView> changes(LoginSession session, String client, String? since) => (_answers..add(Completer())).last.future;
+  void tell([Set<String> parts = const {}]) => _answers.last.complete(ChangesView('00112233445566aa.${++_word}', parts));
+}
 
 /// What the map was asked to draw.
 String _drawn = '';
@@ -381,7 +395,17 @@ void main() {
     server.refusal = const PhotoProblem(PhotoFailure.invalidResponse, 'POSITION_NEEDED');
     await _tap(tester, find.byKey(const Key('objet-trouve')));
     expect(find.textContaining('a besoin de ta position'), findsOneWidget);
-    await _tap(tester, find.byKey(const Key('objet-trouve')));
+    // The button that repairs it is right there, and his answer leaves by itself once the phone gives the position.
+    final before = locationAccess;
+    var allowed = false;
+    locationAccess = ({bool ask = false}) async => allowed ? LocationAccess.granted : LocationAccess.deniedForever;
+    addTearDown(() => locationAccess = before);
+    await _tap(tester, find.text('Autoriser ma position'));
+    expect(find.text('Autorise la position dans les réglages'), findsOneWidget);
+    expect(find.textContaining('te proposer les clients'), findsOneWidget, reason: 'said to a driver, not to a client');
+    allowed = true;
+    await _tap(tester, find.text('J’ai autorisé'));
+    expect(find.text('Autoriser ma position'), findsNothing);
     expect(server.asked.last, 'answer:true:${_here.toJson()}');
     expect(find.text('Tu as retrouvé le sac'), findsOneWidget);
     await _tap(tester, find.text('Finalement, je ne l’ai pas'));
@@ -437,6 +461,131 @@ void main() {
     expect(_drawn, isNot(contains('suivi')));
     expect(server.driverCalls.last, startsWith('presence:false'));
     await _close(tester, login);
+  });
+
+  testWidgets('sa page est déjà ouverte quand le client cherche son objet : la demande s’y affiche, sans rien toucher', (tester) async {
+    Future<void> opened(LoginFlow login, {required bool online}) async {
+      await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map, readPosition: () async => _here, newRideAlert: () => true,
+          voice: (_) => true, rideAlerts: (_) async => true, pollEvery: const Duration(seconds: 4), presenceEvery: null)));
+      await settle(tester);
+      if (online) await tester.tap(find.byKey(const Key('en-ligne')));
+      await settle(tester);
+      expect(find.byKey(const Key('objet-trouve')), findsNothing);
+    }
+    final (login, server) = await _login(tester, (s) => _ToldDriver(s)..none = true, size: const Size(900, 2600));
+    await opened(login, online: true);
+    server.tell();
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    server..none = false..state = 'asked';
+    server.tell(const {'rides'});
+    await settle(tester);
+    expect(find.byKey(const Key('objet-trouve')), findsOneWidget, reason: 'the server has just said so');
+    await _close(tester, login);
+    // A server that says nothing by itself, or a driver who is not online: two minutes at most, out of the fifteen he has to answer.
+    for (final online in [true, false]) {
+      final (other, silent) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
+      await opened(other, online: online);
+      silent..none = false..state = 'asked';
+      int reads() => silent.asked.where((a) => a == 'read').length;
+      final before = reads();
+      for (var s = 0; s < 124; s += 4) { await tester.pump(const Duration(seconds: 4)); }
+      await settle(tester);
+      expect(find.byKey(const Key('objet-trouve')), findsOneWidget, reason: 'online: $online');
+      expect(reads() - before, lessThan(12), reason: 'not at each reading of his page');
+      await _close(tester, other);
+    }
+  });
+
+  testWidgets('de retour sur l’application, hors ligne : la demande est là tout de suite ; cachée, sa page ne demande rien', (tester) async {
+    void life(List<AppLifecycleState> states) => states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    final (login, server) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
+    // As in the app: the bar above the tabs reads again when the phone wakes, and his page shows the same list.
+    await tester.pumpWidget(MaterialApp(home: Column(children: [ReturnBar(login: login, driving: true), Expanded(child: DriverRidePage(login: login,
+        mapBuilder: _map, readPosition: () async => _here, newRideAlert: () => true, voice: (_) => true, rideAlerts: (_) async => true,
+        pollEvery: const Duration(seconds: 4), presenceEvery: null))])));
+    await settle(tester);
+    int reads() => server.asked.where((a) => a == 'read').length;
+    life(const [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    server..none = false..state = 'asked';
+    final hidden = reads();
+    for (var s = 0; s < 300; s += 20) { await tester.pump(const Duration(seconds: 20)); }
+    expect(reads(), hidden);
+    life(const [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await settle(tester);
+    expect(reads(), hidden + 1);
+    expect(find.byKey(const Key('objet-trouve')), findsOneWidget);
+    await _close(tester, login);
+    // While he follows the road, the bar is not there: his page reads by itself.
+    final (other, road) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
+    await _driving(tester, other);
+    life(const [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    road..none = false..state = 'asked';
+    life(const [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await settle(tester);
+    expect(find.byKey(const Key('objet-trouve')), findsOneWidget);
+    await _close(tester, other);
+  });
+
+  testWidgets('chauffeur sans localisation, ou côté client : la question paraît au-dessus des onglets', (tester) async {
+    final (before, variant) = (locationAccess, appVariant);
+    var allowed = false;
+    locationAccess = ({bool ask = false}) async => allowed ? LocationAccess.granted : LocationAccess.denied;
+    addTearDown(() { locationAccess = before; appVariant = variant; });
+    final bar = find.byKey(const Key('retour-objet'));
+    Future<void> minutes() async {
+      for (var s = 0; s < 124; s += 4) { await tester.pump(const Duration(seconds: 4)); }
+      await settle(tester);
+    }
+    appVariant = AppVariant.driver;
+    final (login, server) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
+    await tester.pumpWidget(MaterialApp(home: HomeShell(login: login, voyages: const Text('voyages'), driver: DriverRidePage(login: login, mapBuilder: _map,
+        readPosition: () async => _here, newRideAlert: () => true, voice: (_) => true, rideAlerts: (_) async => true, pollEvery: null, presenceEvery: null))));
+    await settle(tester);
+    expect(find.text('Autorise ta position pour conduire'), findsOneWidget);
+    expect(bar, findsNothing);
+    server..none = false..state = 'asked';
+    await minutes();
+    expect(bar, findsOneWidget, reason: 'his page is not there to say it');
+    allowed = true;
+    await tester.tap(find.text('J’ai autorisé'));
+    await settle(tester);
+    expect(find.byKey(const Key('objet-trouve')), findsOneWidget);
+    expect(bar, findsNothing, reason: 'his page says it');
+    await _close(tester, login);
+    // The site, on its client side.
+    appVariant = AppVariant.combined;
+    final (other, site) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
+    await tester.pumpWidget(MaterialApp(home: HomeShell(login: other, course: const Text('carte'), voyages: const Text('voyages'), driver: const Text('conduire'))));
+    await settle(tester);
+    site..none = false..state = 'asked';
+    await minutes();
+    expect(bar, findsOneWidget);
+    await tester.tap(find.text('Chauffeur'));
+    await settle(tester);
+    expect(bar, findsNothing);
+    // « Je pars » shows the driver's side, which is already there.
+    showDrivingTab!();
+    await settle(tester);
+    expect(bar, findsNothing, reason: 'his page still says it');
+    await _close(tester, other);
+  });
+
+  testWidgets('sans réseau à l’ouverture, le retour du client est relu de lui-même ; sans retour, plus rien n’est demandé', (tester) async {
+    final (login, server) = await _login(tester, (s) => _Client(s)..access = 'none'..state = 'arrived'..unanswered = 2);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [ReturnBar(login: login)]))));
+    await settle(tester);
+    expect(tester.getSize(find.byType(ReturnBar)).height, 0);
+    for (var s = 0; s < 60; s += 5) { await tester.pump(const Duration(seconds: 5)); }
+    await settle(tester);
+    expect(find.byKey(const Key('retour-objet')), findsOneWidget, reason: 'his driver waits for him ten minutes');
+    await _close(tester, login);
+    final (other, calm) = await _login(tester, (s) => _Client(s)..access = 'none'..none = true..unanswered = 1);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [ReturnBar(login: other)]))));
+    await settle(tester);
+    for (var s = 0; s < 600; s += 20) { await tester.pump(const Duration(seconds: 20)); }
+    expect(calm.asked.where((a) => a == 'read').length, 2, reason: 'a client asks nothing for nothing');
+    await _close(tester, other);
   });
 
   testWidgets('en ligne avant le retour : aucune course ne sonne jusqu’à la remise, puis elles reviennent', (tester) async {

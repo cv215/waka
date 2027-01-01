@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/features/home/presentation/activity_tab.dart';
@@ -38,6 +40,9 @@ class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
   Map<String, Object?>? passengerArrival;
   PhotoProblem? problem;
   bool unread = false;
+  /// Readings of the meeting, and one that takes its time.
+  int reads = 0;
+  Completer<void>? slow;
 
   /// What the driver earns on this seat.
   int share = 10800;
@@ -57,6 +62,7 @@ class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
   Future<VoyageMoney> voyageMoney(LoginSession s, String c) async => VoyageMoney.parse({'totalXaf': 7560, 'seats': 2});
   @override
   Future<SeatMeeting> seatMeeting(LoginSession s, String c, String id) async {
+    reads++;
     if (unread) throw const PhotoProblem(PhotoFailure.unavailable);
     return SeatMeeting.parse(meeting);
   }
@@ -72,7 +78,12 @@ class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
     return SeatMeeting.parse(meeting = {...meeting, 'pickup': pickup('withdrawn', null), 'askable': true});
   }
   @override
-  Future<DriverMeetings> driverMeetings(LoginSession s, String c, String id) async => DriverMeetings.parse(driver);
+  Future<DriverMeetings> driverMeetings(LoginSession s, String c, String id) async {
+    reads++;
+    final answer = DriverMeetings.parse(driver);
+    await slow?.future;
+    return answer;
+  }
   @override
   Future<DriverMeetings> setMeeting(LoginSession s, String c, String id, int index, String place) async {
     calls.add('rendez-vous:$index:$place');
@@ -347,6 +358,57 @@ void main() {
     }
     await settle(tester);
     expect(find.text('Mvan, station Total'), findsOneWidget);
+  });
+
+  testWidgets('« viens me chercher » : la demande et la réponse paraissent sur les pages déjà ouvertes ; cachées, elles ne demandent rien', (tester) async {
+    void life(List<AppLifecycleState> states) => states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    Future<void> minutes(int n) async {
+      for (var s = 0; s < n * 60 + 2; s += 2) { await tester.pump(const Duration(seconds: 2)); }
+      await settle(tester);
+    }
+    const away = [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused];
+    const back = [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed];
+    // The driver, his passengers' page open.
+    final driver = await passengers(tester, (_) {});
+    expect(find.text('Mokolo, portail bleu'), findsNothing);
+    driver.driver = {'meetings': <Object?>[], 'pickups': [driver.pickup('asked', 'Mokolo, portail bleu')]};
+    await minutes(1);
+    expect(find.text('Mokolo, portail bleu'), findsOneWidget);
+    life(away);
+    final hidden = driver.reads;
+    await minutes(3);
+    expect(driver.reads, hidden);
+    life(back);
+    await settle(tester);
+    // A reading under way never swallows what he touches.
+    driver.slow = Completer();
+    await tester.pump(const Duration(minutes: 1));
+    await tester.tap(find.text('Je ne peux pas'));
+    await tester.pump();
+    driver.slow!.complete();
+    driver.slow = null;
+    await settle(tester);
+    expect(driver.calls, ['refus']);
+    expect(find.text('Mokolo, portail bleu'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    // The passenger, who waits for the answer.
+    final seat = await open(tester, (g) {
+      g.meeting = {'place': 'Mvan, devant la pharmacie', 'pickup': g.pickup('asked', 'Mokolo, portail bleu'), 'askable': false};
+      g.reservations.add(reservationJson(g.voyageId, state: 'confirmed'));
+    });
+    await bookings(tester);
+    expect(find.textContaining('En attente de sa réponse'), findsOneWidget);
+    seat.meeting = {...seat.meeting, 'pickup': seat.pickup('refused', null)};
+    await minutes(1);
+    expect(find.textContaining('Il ne peut pas passer te chercher'), findsOneWidget);
+    // Nothing more to wait for: the meeting place alone may still change.
+    final calm = seat.reads;
+    await minutes(4);
+    expect(seat.reads, lessThanOrEqualTo(calm + 1));
+    seat.meeting = {...seat.meeting, 'place': 'Mvan, station Total'};
+    await minutes(5);
+    expect(find.text('Mvan, station Total'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('code donné trop tôt : le vrai motif, et aucun passager à bord', (tester) async {
