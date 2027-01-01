@@ -254,6 +254,8 @@ class ExaminerClient extends LoginClient {
   @override
   Future<List<ArrivalQuestionView>> arrivals(LoginSession session, String client) async => const [];
   @override
+  Future<void> arrivalPosition(LoginSession session, String client, String rideId, RidePoint here) async {}
+  @override
   Future<List<RidePoint>?> driverWay(LoginSession session, String client, String rideId) async => null;
 
   /// No line kept open: the screens read by themselves every few seconds.

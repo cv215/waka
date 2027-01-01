@@ -136,6 +136,11 @@ class DriverAlertsTest {
             assertTrue(new String(FcmPushSender.message("jeton-du-telephone", alert.title(), alert.body(), alert.kind(), "HIGH", alert.ttlSeconds(),
                     java.util.Map.of(), PushSender.channelOf(alert.kind())), StandardCharsets.UTF_8).contains("\"tag\":\"ride_call\""), alert.kind());
         }
+        // The end of a ride rings several times (1 January 2027): one notification on the phone, never a pile of the same question.
+        for (String kind : new String[] { "arrival_question", "ride_end" }) {
+            assertTrue(new String(FcmPushSender.message("jeton-du-telephone", "Titre", "Texte", kind, "HIGH", 240, java.util.Map.of(), PushSender.channelOf(kind)),
+                    StandardCharsets.UTF_8).contains("\"tag\":\"" + kind + "\""), kind);
+        }
         assertFalse(new String(FcmPushSender.message("jeton-du-telephone", "Titre", "Texte"), StandardCharsets.UTF_8).contains("\"tag\""));
         // Rung again, on Android only: the website's worker rings by itself, and would start again from the beginning.
         assertFalse(PushSender.RINGING.contains(PushSender.CALL_AGAIN));
@@ -145,11 +150,11 @@ class DriverAlertsTest {
     }
 
     @Test void onlyTheRidesRingOnThePhoneAndTheWebsiteAgrees() throws Exception {
-        for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found", "client_ring", "ride_call" }) {
+        for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found", "client_ring", "ride_call", "arrival_question", "ride_end" }) {
             assertEquals("ouimoon_course", PushSender.channelOf(kind), kind);
         }
         for (String kind : new String[] { "voyage_match", "voyage_request", "reminder", "ride_wish", "city_moment", "weekly_rides", "voyage_seats",
-                "drivers_nearby", "first_ride", "ride_paid", "ride_cancelled", "ride_reminder", "ride_closed", "voyage_paid", "voyage_cancelled", "no_driver", "ride_message", "missed_call" }) {
+                "drivers_nearby", "first_ride", "ride_paid", "ride_cancelled", "ride_reminder", "ride_closed", "voyage_paid", "voyage_cancelled", "no_driver", "ride_message", "missed_call", "arrival_soon", "ride_waiting", "ride_settled" }) {
             assertEquals("ouimoon_activite", PushSender.channelOf(kind), kind);
         }
         assertTrue(new String(FcmPushSender.message("jeton-du-telephone", "Titre", "Texte"), StandardCharsets.UTF_8).contains("\"channel_id\":\"ouimoon_activite\""));

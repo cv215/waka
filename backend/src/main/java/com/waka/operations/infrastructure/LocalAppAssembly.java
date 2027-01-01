@@ -754,6 +754,29 @@ public class LocalAppAssembly {
             PersistentVoyageService voyages) {
         return new VoyageAssistanceService(sessions, admin, jdbc, voyages);
     }
+    /**
+     * K118 (founder, 1 January 2027): who writes to a client who does not say whether they arrived. Ouimoon writes by itself only
+     * once WAKA_WHATSAPP_TOKEN and WAKA_WHATSAPP_PHONE_ID are set (each message is paid); until then the team does, by hand.
+     */
+    @Bean com.waka.mobility.ride.SilentArrivals silentArrivals(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
+            com.waka.identity.admission.ContactNumbers numbers) {
+        return new com.waka.mobility.ride.SilentArrivals(sessions, admin, jdbc, numbers,
+                whatsApp(System.getenv("WAKA_WHATSAPP_TOKEN"), System.getenv("WAKA_WHATSAPP_PHONE_ID"), System.getenv("WAKA_WHATSAPP_TEMPLATE")),
+                perDay(System.getenv("WAKA_WHATSAPP_PER_DAY")));
+    }
+    static com.waka.notifications.WhatsAppSender whatsApp(String token, String phoneId, String template) {
+        if (token == null || token.isBlank() || phoneId == null || phoneId.isBlank()) return com.waka.notifications.WhatsAppSender.NONE;
+        char[] chars = token.strip().toCharArray();
+        try {
+            return new com.waka.notifications.WhatsAppCloudSender(phoneId, chars,
+                    template == null || template.isBlank() ? com.waka.notifications.WhatsAppCloudSender.TEMPLATE : template.strip());
+        } finally { java.util.Arrays.fill(chars, '\0'); }
+    }
+    static int perDay(String asked) {
+        if (asked == null || asked.isBlank()) return com.waka.mobility.ride.SilentArrivals.WRITTEN_PER_DAY;
+        if (!asked.strip().matches("[0-9]{1,5}")) throw new IllegalStateException("WAKA_WHATSAPP_PER_DAY");
+        return Integer.parseInt(asked.strip());
+    }
     @Bean PersistentIncidentService incidents(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
             PersistentRideService rides, Clock clock) {
         var incidents = new PersistentIncidentService(sessions, admin, jdbc, profileCrypto("incident"), clock);
@@ -1200,7 +1223,15 @@ public class LocalAppAssembly {
         return alerts;
     }
     /** Every minute: the rides nobody ended, two hours later (founder, 15 December 2026). Built after the alerts, which it uses. */
-    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService forgottenRides(PersistentRideService rides, DriverAlerts alerts, Clock clock) {
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService forgottenRides(PersistentRideService rides, DriverAlerts alerts,
+            com.waka.mobility.ride.SilentArrivals silent, Clock clock) {
+        // WhatsApp on its own thread: when it does not answer, the payments of every minute go on. What does not fit is left to the team.
+        ThreadPoolExecutor writing = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(5), r -> {
+            Thread thread = new Thread(r, "waka-whatsapp");
+            thread.setDaemon(true);
+            return thread;
+        }, new ThreadPoolExecutor.DiscardPolicy());
+        writing.allowCoreThreadTimeOut(true);
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "waka-forgotten-rides");
             thread.setDaemon(true);
@@ -1218,8 +1249,23 @@ public class LocalAppAssembly {
             }
             try {
                 var round = rides.settleArrivals(clock.instant());
-                if (round.paid() + round.busy() > 0) OperationalEvents.arrivals(round.paid(), round.busy());
+                if (round.paid() + round.busy() + round.referred() > 0) OperationalEvents.arrivals(round.paid(), round.busy(), round.referred());
                 round.blocked().forEach(ride -> OperationalEvents.forgottenRideBlocked(ride.ride(), ride.reason()));
+            } catch (RuntimeException failure) {
+                OperationalEvents.forgottenRidesFailed(failure.getClass().getSimpleName());
+            }
+            // After what is settled, so nobody is asked about a ride already paid (founder, 1 January 2027).
+            try {
+                var round = rides.chaseArrivals(clock.instant());
+                if (round.rung() + round.checked().size() > 0) OperationalEvents.silentArrivals(round.rung(), round.checked().size());
+                if (!round.checked().isEmpty()) writing.execute(() -> {
+                    try {
+                        int written = silent.write(round.checked(), clock.instant());
+                        if (written > 0) OperationalEvents.silentArrivalsWritten(written);
+                    } catch (RuntimeException failure) {
+                        OperationalEvents.forgottenRidesFailed(failure.getClass().getSimpleName()); // the team has them
+                    }
+                });
             } catch (RuntimeException failure) {
                 OperationalEvents.forgottenRidesFailed(failure.getClass().getSimpleName());
             }

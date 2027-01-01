@@ -28,6 +28,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *   <li>The team (ADMISSION) reads one number at a time, on a press, each reading in the journal: an examiner those of the
  *   files he may open, {@value #DAILY_NUMBERS} people a day; the founder, his deputy and the chief examiner everybody's.
  *   Nobody but the founder reads the number of a member of the team.</li>
+ *   <li>K118 (1 January 2027): the assistance reads the number of a client who does not say whether they arrived, as long as
+ *   the ride waits for them, with the same daily limit and the same journal; the server may write to it itself.</li>
  * </ul>
  */
 public final class ContactNumbers {
@@ -147,25 +149,52 @@ public final class ContactNumbers {
 
     private Shown shown(char[] token, String client, char[] adminToken, java.util.function.Function<PersistentAdminService.AdminContext, String> whose) {
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
-            Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
-            boolean founder = context.allows(AdminFunction.HABILITATIONS);
-            String agent = context.accountId().toString(), account = whose.apply(context);
-            // The number of a colleague is for the founder alone, like his sheet.
-            if (account == null || (!founder && ofTheTeam(account))) return new Out<Shown>(null, AdmissionException.Code.NOT_FOUND);
-            if (!founder && !DailyReadings.counted(jdbc, gate, agent, "number", account, DAILY_NUMBERS, now)) {
-                return new Out<Shown>(null, AdmissionException.Code.TOO_MANY_REQUESTS);
-            }
-            Kept kept = kept(account);
-            jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
-                    sql(now), "CONTACT_NUMBER_READ", agent, "ADMISSION", "identity_account", account, kept == null ? "NONE_GIVEN" : "FOLLOW_UP", "GRANTED",
-                    context.adminSessionId().toString());
-            return new Out<>(kept == null ? new Shown(null, null, null) : new Shown(kept.number, kept.whatsapp, kept.givenAt), null);
+            return readLocked(context, whose.apply(context), "ADMISSION", "FOLLOW_UP", session.serverTime());
         }, code -> new Out<Shown>(null, switch (code) {
             case NOT_AUTHORIZED -> AdmissionException.Code.NOT_AUTHORIZED;
             case INVALID_ADMIN_SESSION -> AdmissionException.Code.INVALID_ADMIN_SESSION;
             default -> AdmissionException.Code.SERVICE_UNAVAILABLE;
         })));
     }
+
+    private Out<Shown> readLocked(PersistentAdminService.AdminContext context, String account, String scope, String reason, Instant at) {
+        Instant now = at.truncatedTo(ChronoUnit.MICROS);
+        boolean founder = context.allows(AdminFunction.HABILITATIONS);
+        String agent = context.accountId().toString();
+        // The number of a colleague is for the founder alone, like his sheet.
+        if (account == null || (!founder && ofTheTeam(account))) return new Out<>(null, AdmissionException.Code.NOT_FOUND);
+        if (!founder && !DailyReadings.counted(jdbc, gate, agent, "number", account, DAILY_NUMBERS, now)) {
+            return new Out<>(null, AdmissionException.Code.TOO_MANY_REQUESTS);
+        }
+        Kept kept = kept(account);
+        jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                sql(now), "CONTACT_NUMBER_READ", agent, scope, "identity_account", account, kept == null ? "NONE_GIVEN" : reason, "GRANTED",
+                context.adminSessionId().toString());
+        return new Out<>(kept == null ? new Shown(null, null, null) : new Shown(kept.number, kept.whatsapp, kept.givenAt), null);
+    }
+
+    /**
+     * K118, inside the transaction of the assistance's own request, which has already checked that this client's ride waits for
+     * them: refused as NOT_FOUND (a colleague) or TOO_MANY_REQUESTS, otherwise read and written to the journal.
+     */
+    public Shown ofSilentClientLocked(PersistentAdminService.AdminContext context, UUID clientAccount, Instant now) {
+        Out<Shown> read = readLocked(context, clientAccount.toString(), "ASSISTANCE", "SILENT_ARRIVAL", now);
+        if (read.refusal != null) throw new AdminException(read.refusal == AdmissionException.Code.TOO_MANY_REQUESTS
+                ? AdminException.Code.TOO_MANY_REQUESTS : AdminException.Code.NOT_FOUND);
+        return read.value;
+    }
+
+    /** K118, for the server itself, never an answer to anybody: the WhatsApp number of an active account; null without one. */
+    public String whatsappOf(UUID account) {
+        Integer active = jdbc.queryForObject("SELECT COUNT(*) FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE'", Integer.class,
+                gate, account.toString());
+        Kept kept = active == null || active == 0 ? null : kept(account.toString());
+        return kept == null || !kept.whatsapp ? null : kept.number;
+    }
+
+    /** The client of a ride {@code r} works for Ouimoon: their number is for the founder alone. */
+    public static final String CLIENT_OF_THE_TEAM = "(EXISTS (SELECT 1 FROM admin_grant g WHERE g.gate_hash=r.gate_hash AND g.account_id=r.client_account_id "
+            + "AND g.revoked_at IS NULL) OR EXISTS (SELECT 1 FROM admin_staff_post p WHERE p.gate_hash=r.gate_hash AND p.account_id=r.client_account_id))";
 
     private boolean ofTheTeam(String account) {
         Integer found = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL)"

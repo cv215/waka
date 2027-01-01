@@ -82,8 +82,8 @@ class MainActivity : FlutterActivity() {
             notifications?.createNotificationChannel(channel)
             // Founder, 15 December 2026: only the rides ring. Same channel as the alerts the server sends (PushSender.java).
             val rides = NotificationChannel(RIDES, if (english) "Your rides" else "Tes courses", NotificationManager.IMPORTANCE_HIGH)
-            rides.description = if (english) "Rings when a ride waits for your answer or your taxi arrives"
-                else "Sonne quand une course attend ta réponse ou quand ton taxi arrive"
+            rides.description = if (english) "Rings when a ride waits for your answer, when your taxi arrives and at the end of a ride"
+                else "Sonne quand une course attend ta réponse, quand ton taxi arrive et à la fin d’une course"
             rides.setSound(ringSound, ringUse)
             rides.enableVibration(true)
             rides.vibrationPattern = PATTERN

@@ -135,7 +135,7 @@ void main() {
     expect(find.text('Argent en sécurité'), findsNothing);
   });
 
-  for (final (state, text) in [('riding', 'Payé à ton chauffeur dès que tu confirmes ton arrivée.'), ('disputed', 'Bloqué par un signalement. L’assistance étudie, puis décide\u00a0: remboursé ou payé au chauffeur.'),
+  for (final (state, text) in [('riding', 'Payé à ton chauffeur dès que tu confirmes ton arrivée.'), ('disputed', 'Bloqué. L’assistance étudie, puis décide\u00a0: remboursé ou payé au chauffeur.'),
       ('leaving', 'Va être payé à ton chauffeur.')]) {
     testWidgets('chaque moment a ses mots : $state', (tester) async {
       await _open(tester, (login) => WalletPage(login: login), before: (s) => s.items = [_item(state: state)]);
@@ -144,7 +144,7 @@ void main() {
     });
   }
 
-  for (final (state, text) in [('leaving', 'Va être payé à ton chauffeur, sauf si tu signales un problème.'), ('disputed', 'Bloqué par un signalement. L’assistance étudie, puis décide\u00a0: remboursé ou payé au chauffeur.')]) {
+  for (final (state, text) in [('leaving', 'Va être payé à ton chauffeur, sauf si tu signales un problème.'), ('disputed', 'Bloqué. L’assistance étudie, puis décide\u00a0: remboursé ou payé au chauffeur.')]) {
     testWidgets('une place de voyage après l’arrivée prévue : $state', (tester) async {
       await _open(tester, (login) => WalletPage(login: login), before: (s) => s.items = [_item(kind: 'voyage', xaf: 6000, state: state)]);
       expect(find.text(text), findsOneWidget);
@@ -312,7 +312,7 @@ void main() {
     server..rideState = 'finished'..rows = [{..._asked(), 'state': 'disputed', 'answerBefore': null}]..items = [_item(xaf: 370, state: 'disputed')];
     await tester.pump(const Duration(seconds: 4));
     await _moments(tester);
-    expect(find.text('Course terminée. L’assistance regarde ton signalement.'), findsOneWidget);
+    expect(find.text('Course terminée. L’assistance regarde ce qui s’est passé.'), findsOneWidget);
     server..rows = []..items = []..givenBack = 370;
     await tester.pump(const Duration(minutes: 1));
     await _moments(tester);

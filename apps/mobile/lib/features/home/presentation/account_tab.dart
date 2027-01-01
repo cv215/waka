@@ -335,7 +335,7 @@ class _AccountTabState extends State<AccountTab> {
           Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 4), child: Semantics(header: true,
               child: Text(tr('Sonnerie d’arrivée du taxi'), style: Theme.of(context).textTheme.titleLarge))),
           Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(
-              tr('Elle sonne deux minutes avant ton chauffeur, puis quand il est là, si l’application est ouverte. Touche une sonnerie pour l’écouter et la choisir.'),
+              tr('Elle sonne deux minutes avant ton chauffeur, puis quand il est là, et à la fin tant que tu ne dis pas si tu es bien arrivé, si l’application est ouverte. Touche une sonnerie pour l’écouter et la choisir.'),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))),
           for (var i = 0; i < ringtone.ringtoneNames.length; i++)
             Semantics(inMutuallyExclusiveGroup: true, checked: choice == i, child: ListTile(

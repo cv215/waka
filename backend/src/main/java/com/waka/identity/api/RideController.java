@@ -256,6 +256,17 @@ public final class RideController {
         return call(request, (token, client) -> service().answerArrival(token, client, id, arrived), HttpStatus.OK);
     }
 
+    /**
+     * Body {latitude, longitude}: where the phone of the ride's client is, near the arrival or just after the end (founder,
+     * 31 December 2026: « GPS du client s'il est au bon endroit »). 204, whether it counts or not.
+     */
+    @PostMapping(path = "/api/v1/rides/{rideId}/arrival-position", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> arrivalPosition(@PathVariable String rideId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(rideId);
+        GeoPoint where = point(read(request, Set.of("latitude", "longitude"), Set.of()), "latitude", "longitude");
+        return call(request, (token, client) -> { service().clientAtArrival(token, client, id, where); return null; }, HttpStatus.NO_CONTENT);
+    }
+
     private interface Call<T> { T apply(char[] token, String client); }
     private <T> ResponseEntity<T> call(HttpServletRequest request, Call<T> call, HttpStatus status) {
         char[] token = MeRequestReader.bearer(request);

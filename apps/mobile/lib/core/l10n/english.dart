@@ -30,8 +30,8 @@ const english = <String, String>{
   'Ton numéro WhatsApp': 'Your WhatsApp number',
   'Numéro WhatsApp': 'WhatsApp number',
   'Numéro de téléphone': 'Phone number',
-  'Pour te joindre si ton inscription est bloquée ou si tu as besoin d’aide. Seule l’équipe Ouimoon peut le voir.':
-      'So we can reach you if your sign-up is stuck or if you need help. Only the Ouimoon team can see it.',
+  'Pour te joindre si ton inscription est bloquée, si tu as besoin d’aide ou pour savoir si tu es bien arrivé après une course. Seule l’équipe Ouimoon peut le voir.':
+      'So we can reach you if your sign-up is stuck, if you need help, or to know whether you arrived safely after a ride. Only the Ouimoon team can see it.',
   'J’utilise WhatsApp sur ce numéro': 'I use WhatsApp on this number',
   'Vérifie ce numéro. Au Cameroun : 9 chiffres, le premier est 6. Ailleurs : + puis l’indicatif du pays.':
       'Check this number. In Cameroon: 9 digits, starting with 6. Elsewhere: + then the country code.',
@@ -260,8 +260,8 @@ const english = <String, String>{
   'Arrivée dans {n} min': 'Arriving in {n} min',
   'Arrivée dans moins d’une minute': 'Arriving in less than a minute',
   'Sonnerie d’arrivée du taxi': 'Taxi arrival ringtone',
-  'Elle sonne deux minutes avant ton chauffeur, puis quand il est là, si l’application est ouverte. Touche une sonnerie pour l’écouter et la choisir.':
-      'It rings two minutes before your driver, then when he is there, if the app is open. Tap a ringtone to hear it and choose it.',
+  'Elle sonne deux minutes avant ton chauffeur, puis quand il est là, et à la fin tant que tu ne dis pas si tu es bien arrivé, si l’application est ouverte. Touche une sonnerie pour l’écouter et la choisir.':
+      'It rings two minutes before your driver, then when he is there, and at the end until you say whether you have arrived, if the app is open. Tap a ringtone to hear it and choose it.',
   'Clochette': 'Little bell',
   'Carillon': 'Chimes',
   'Bip bip': 'Beep beep',
@@ -735,7 +735,7 @@ const english = <String, String>{
       'Ouimoon keeps your money safe: one part goes to your driver when you get in, the rest when you have arrived.',
   'Où va mon argent quand je paie ?':
       'Where does my money go when I pay?',
-  'Il est mis en sécurité chez Ouimoon : tu le vois dans « Mon argent », à part de ton crédit. En ville, ton chauffeur le reçoit seulement à la fin, quand tu dis que tu es bien arrivé. Si tu ne réponds pas, il est payé 10 minutes après, ou plusieurs heures après si la course s’est terminée loin de ton arrivée. Pour un voyage, il reçoit une part quand tu montes et le reste quand tu es arrivé. Si la course ne se fait pas, tout revient dans ton crédit Ouimoon.': 'It is kept safe by Ouimoon: you see it in “My money”, apart from your credit. In town, your driver only gets it at the end, when you say you have arrived. If you do not answer, they are paid 10 minutes later, or several hours later if the ride ended far from your destination. For a trip, they get a part when you board and the rest when you have arrived. If the ride does not happen, everything comes back to your Ouimoon credit.',
+  'Il est mis en sécurité chez Ouimoon : tu le vois dans « Mon argent », à part de ton crédit. En ville, ton chauffeur le reçoit seulement à la fin, quand tu dis que tu es bien arrivé. Si tu ne réponds pas, il est payé 10 minutes après quand ton téléphone est au point d’arrivée. Sinon, il est payé 1 h après, sauf si ton téléphone est loin de l’arrivée : l’assistance décide alors. Pour un voyage, il reçoit une part quand tu montes et le reste quand tu es arrivé. Si la course ne se fait pas, tout revient dans ton crédit Ouimoon.': 'It is kept safe by Ouimoon: you see it in “My money”, apart from your credit. In town, your driver only gets it at the end, when you say you have arrived. If you do not answer, they are paid 10 minutes later when your phone is at the destination. Otherwise they are paid 1 h later, unless your phone is far from the destination: support then decides. For a trip, they get a part when you board and the rest when you have arrived. If the ride does not happen, everything comes back to your Ouimoon credit.',
   'Argent en sécurité':
       'Money kept safe',
   'Ni dans ton crédit, ni chez ton chauffeur.':
@@ -747,8 +747,8 @@ const english = <String, String>{
   'Payé à ton chauffeur dès que tu confirmes ton arrivée.': 'Paid to your driver as soon as you confirm your arrival.',
   'Attend ta réponse : es-tu bien arrivé ?':
       'Waits for your answer: did you arrive?',
-  'Bloqué par un signalement. L’assistance étudie, puis décide : remboursé ou payé au chauffeur.':
-      'Blocked by a report. Support looks into it, then decides: refunded or paid to the driver.',
+  'Bloqué. L’assistance étudie, puis décide : remboursé ou payé au chauffeur.':
+      'Blocked. Support looks into it, then decides: refunded or paid to the driver.',
   'Va être payé à ton chauffeur, sauf si tu signales un problème.':
       'About to be paid to your driver, unless you report a problem.',
   'Va être payé à ton chauffeur.':
@@ -3028,7 +3028,12 @@ const english = <String, String>{
   'Nouvelle course, grand détour pour déposer le client : tu gagnes {driverXaf} francs.': 'New ride, a long detour to drop the customer: you earn {driverXaf} francs.',
   'Vers la destination de {who}': 'Towards {who}’s destination',
   'Ta direction suit celle de ton client : les nouvelles courses vont dans ce sens.': 'Your direction follows your customer’s: new rides go this way.',
-  'Tu es arrivé à la destination de {who}. Tu peux terminer la course.': 'You have reached {who}’s destination. You can end the ride.',
+  'Tu es arrivé à la destination de {who}. Termine la course dès que ton client descend.': 'You have reached {who}’s destination. End the ride as soon as your passenger gets out.',
+  'As-tu oublié de terminer la course ?': 'Did you forget to end the ride?',
+  'As-tu oublié de terminer la course ? Si ton client est descendu, touche « Terminer la course ».': 'Did you forget to end the ride? If your passenger has got out, tap “Finish the ride”.',
+  'As-tu oublié de terminer la course ? Tant qu’elle reste ouverte, ton argent attend.': 'Did you forget to end the ride? As long as it stays open, your money waits.',
+  'Termine la course dès que ton client descend, et rappelle-lui de valider son arrivée : tu es payé aussitôt.': 'End the ride as soon as your passenger gets out, and remind them to confirm their arrival: you are paid at once.',
+  'En descendant, valide ton arrivée : la question s’affiche ici dès que ton chauffeur termine.': 'When you get out, confirm your arrival: the question shows here as soon as your driver ends the ride.',
   '{kind} confirmé : les chauffeurs autour sont prévenus.': '{kind} confirmed: drivers around are alerted.',
   '{kind} signalé. Merci !': '{kind} reported. Thank you!',
   'Merci : c’est noté.': 'Thank you: noted.',
@@ -3279,7 +3284,7 @@ const english = <String, String>{
   'Ouvre les réglages du téléphone, puis Applications, Ouimoon, Notifications.': 'Open your phone’s settings, then Apps, Ouimoon, Notifications.',
   'Autoriser les notifications': 'Allow notifications',
   'Autoriser ma position': 'Allow my location',
-  'Elle sert à trouver ton point de départ et à te montrer la voiture qui arrive.': 'It is used to find your pickup point and to show you the car on its way.',
+  'Elle sert à trouver ton point de départ, à te montrer la voiture qui arrive et, à la fin, à confirmer que tu es bien arrivé.': 'It is used to find your pickup point, to show you the car on its way and, at the end, to confirm that you have arrived.',
   'Si ton application d’e-mail ne s’ouvre pas, écris-nous à {address}.': 'If your email app does not open, write to us at {address}.',
   'Aucune application d’e-mail ne s’est ouverte. Écris-nous à {address}.': 'No email app opened. Write to us at {address}.',
   'Ton compte est suspendu. Pour en savoir plus, écris-nous à {address}.': 'Your account is suspended. To find out more, write to us at {address}.',
@@ -3305,7 +3310,7 @@ const english = <String, String>{
   'Voir ce qui bloque': 'See what is blocking',
   'Voir comment les autoriser': 'See how to allow them',
   'Merci. Ton chauffeur est payé.': 'Thank you. Your driver is paid.',
-  'Course terminée. L’assistance regarde ton signalement.': 'Ride over. Support is looking at your report.',
+  'Course terminée. L’assistance regarde ce qui s’est passé.': 'Ride over. Support is looking at what happened.',
   'Cette course n’attend plus ta réponse. Un problème ? Signale-le dans Activité.': 'This ride no longer needs your answer. A problem? Report it in Activity.',
   'Course du {moment}': 'Ride of {moment}',
   'Dire si je suis bien arrivé': 'Say whether I arrived',
@@ -3319,14 +3324,15 @@ const english = <String, String>{
   'Ton chauffeur a terminé la course.': 'Your driver ended the ride.',
   'Ton chauffeur a terminé la course à {distance} de ton arrivée.': 'Your driver ended the ride {distance} from your destination.',
   'Si tu dis oui, il est payé. Si tu dis non, ton argent reste bloqué et l’assistance regarde.': 'If you say yes, your driver is paid. If you say no, your money stays on hold and support looks into it.',
-  'Tu peux répondre {until}. Ensuite, il est payé.': 'You can answer {until}. After that, your driver is paid.',
+  'Tu peux répondre {until}. Ensuite, il est payé. Si ton téléphone est loin de l’arrivée, l’assistance décide.': 'You can answer {until}. After that, your driver is paid. If your phone is far from the destination, support decides.',
+  'Tu peux répondre {until}. Ensuite, il peut être payé sans ta réponse.': 'You can answer {until}. After that, your driver may be paid without your answer.',
   'Oui, je suis arrivé': 'Yes, I have arrived',
   'Course terminée : ta part attend la décision de l’assistance.': 'Ride ended: your share is waiting for support’s decision.',
   'Course terminée : ta part attend la réponse de ton client, {until} au plus tard.': 'Ride ended: your share is waiting for your passenger’s answer, {until} at the latest.',
   'Terminer loin de l’arrivée ?': 'End far from the destination?',
   'Ta position n’est pas connue.': 'Your location is not known.',
   'Tu es à {distance} de l’arrivée.': 'You are {distance} from the destination.',
-  'Si ton client ne répond pas, tes {driverXaf} F attendront jusqu’à 4 heures, au lieu de 10 minutes.': 'If your passenger does not answer, your {driverXaf} F will wait up to 4 hours instead of 10 minutes.',
+  'Si ton client ne répond pas, tes {driverXaf} F arrivent 1 h après. Si son téléphone est loin de l’arrivée, l’assistance décide.': 'If your passenger does not answer, your {driverXaf} F arrive 1 h later. If their phone is far from the destination, support decides.',
   'Continuer la course': 'Keep driving',
   'Terminer quand même': 'End anyway',
   'Aucun lieu trouvé. Vérifie l’écriture, ou touche l’endroit sur la carte.': 'No place found. Check the spelling, or tap the place on the map.',
@@ -3369,7 +3375,7 @@ const english = <String, String>{
   'Le client n’est pas là': 'The passenger is not there',
   'Attends 5 minutes au point de départ, puis touche « Client absent ». La course est close et le client est remboursé.': 'Wait 5 minutes at the pickup point, then tap “Client absent”. The ride is closed and the passenger is refunded.',
   'Quand suis-je payé ?': 'When am I paid?',
-  'En ville, tu vois ta part dans « Mon argent » dès que ton client a payé : « Versement en attente ». Elle est à toi dès qu’il confirme son arrivée, ou 10 minutes après la fin s’il ne répond pas. Terminée loin de l’arrivée prévue, elle attend plus longtemps, 4 h au plus. Pour un voyage, tu reçois 30 % de ta part dès que le passager est à bord, son code validé, et le reste quand il confirme son arrivée, ou 4 h après s’il ne dit rien ni ne signale rien. Un paiement contesté attend la décision de l’assistance.': 'In town, you see your share in “My money” as soon as your passenger has paid: “Payment pending”. It is yours as soon as they confirm their arrival, or 10 minutes after the end if they do not answer. Finished far from the planned destination, it waits longer, 4 h at most. For a trip between towns, you receive 30% of your share as soon as the passenger is on board with a checked code, and the rest when they confirm their arrival, or 4 h later if they say and report nothing. A disputed payment waits for support’s decision.',
+  'En ville, tu vois ta part dans « Mon argent » dès que ton client a payé : « Versement en attente ». Elle est à toi dès qu’il confirme son arrivée, ou 10 minutes après la fin s’il ne répond pas et que son téléphone est au point d’arrivée. Sinon, elle arrive 1 h après au plus, sauf si son téléphone est loin de l’arrivée : l’assistance décide alors. Termine toujours la course au moment où ton client descend, et rappelle-lui de valider son arrivée. Pour un voyage, tu reçois 30 % de ta part dès que le passager est à bord, son code validé, et le reste quand il confirme son arrivée, ou 4 h après s’il ne dit rien ni ne signale rien. Un paiement contesté attend la décision de l’assistance.': 'In town, you see your share in “My money” as soon as your passenger has paid: “Payment pending”. It is yours as soon as they confirm their arrival, or 10 minutes after the end if they do not answer and their phone is at the destination. Otherwise it arrives within 1 h, unless their phone is far from the destination: support then decides. Always end the ride when your passenger gets out, and remind them to confirm their arrival. For a trip between towns, you receive 30% of your share as soon as the passenger is on board with a checked code, and the rest when they confirm their arrival, or 4 h later if they say and report nothing. A disputed payment waits for support’s decision.',
   'Retirer mes gains': 'Withdraw my earnings',
   'Dans « Mon argent », touche « Retirer vers mon numéro ». Les frais sont affichés avant que tu confirmes.': 'In “My money”, tap “Withdraw to my number”. The fee is shown before you confirm.',
   'Mon dossier attend ou a été refusé': 'My file is waiting or was refused',
@@ -3570,16 +3576,16 @@ const english = <String, String>{
   '{mode} · versés dès que ton client confirme l’arrivée.': '{mode} · paid as soon as your passenger confirms the arrival.',
   'Course en cours': 'Ride under way',
   '{count} courses en cours': '{count} rides under way',
-  'Versé dans un instant.': 'Paid in a moment.',
-  'Course terminée : ta part est versée dans un instant.': 'Ride finished: your share is paid in a moment.',
+  'Le délai est passé : la suite arrive dans un instant.': 'The time to answer is over: you will know in a moment.',
+  'Course terminée : le délai de réponse est passé, la suite arrive dans un instant.': 'Ride finished: the time to answer is over, you will know in a moment.',
   'Versé dès que ton client confirme l’arrivée.': 'Paid as soon as your passenger confirms the arrival.',
   'Versé dès que chaque client confirme son arrivée.': 'Paid as soon as each passenger confirms their arrival.',
   'Course terminée': 'Ride finished',
   '{count} courses terminées': '{count} finished rides',
   'Attend la réponse de ton client, {until} au plus tard.': 'Waiting for your passenger’s answer, {until} at the latest.',
   'Attendent la réponse de tes clients.': 'Waiting for your passengers’ answers.',
-  'Course signalée': 'Reported ride',
-  '{count} courses signalées': '{count} reported rides',
+  'Course chez l’assistance': 'Ride with support',
+  '{count} courses chez l’assistance': '{count} rides with support',
   'Attend la décision de l’assistance.': 'Waiting for support’s decision.',
   'Attendent la décision de l’assistance.': 'Waiting for support’s decision.',
   'Voyages en cours': 'Trips under way',
@@ -3656,7 +3662,8 @@ const english = <String, String>{
   'autorisation retirée': 'authorization withdrawn',
   'Une alerte montre le mode (partagé ou VIP), les places, ta part, le temps jusqu’au client et le détour.':
       'An alert shows the mode (shared or VIP), the seats, your share, the time to the customer and the detour.',
-  'À l’arrivée, touche « Terminer la course » : ta part est versée dès que ton client confirme son arrivée, ou 10 minutes après s’il ne répond pas. Terminée loin de l’arrivée prévue, elle attend jusqu’à 4 h.': 'At the destination, tap “Finish the ride”: your share is paid as soon as your passenger confirms their arrival, or 10 minutes later if they do not answer. Finished far from the planned destination, it waits up to 4 h.',
+  'À l’arrivée, touche « Terminer la course » au moment où ton client descend : ta part est versée dès que ton client confirme son arrivée.': 'At the destination, tap “Finish the ride” when your passenger gets out: your share is paid as soon as your passenger confirms their arrival.',
+  'Il ne répond pas ? Ta part arrive 10 minutes après si son téléphone est au point d’arrivée, 1 h après au plus sinon. Si son téléphone est loin de l’arrivée, l’assistance décide.': 'No answer? Your share arrives 10 minutes later if their phone is at the destination, within 1 h otherwise. If their phone is far from the destination, support decides.',
   'Dans Voyages, touche « Publier un voyage » : départ, escales s’il y en a, arrivée, et l’heure du départ. Ouimoon calcule l’heure d’arrivée à chaque arrêt.':
       'In Trips, tap “Publish a trip”: departure, stopovers if any, arrival, and the departure time. Ouimoon works out the arrival time at each stop.',
   'Ton dossier n’a pas été accepté. Tu peux en commencer un nouveau dans Compte, « Devenir chauffeur ».':

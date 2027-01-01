@@ -654,7 +654,8 @@ List<GuideChapter> driverGuideFor(String category, [WithdrawalFees fees = withdr
         tr('Après 5 minutes d’attente au point de départ, tu peux déclarer « Client absent ». Le client est remboursé.'),
       ]),
       GuideStep(GuideStepId.finish, Icons.flag_outlined, tr('Termine la course'), [
-        tr('À l’arrivée, touche « Terminer la course » : ta part est versée dès que ton client confirme son arrivée, ou 10 minutes après s’il ne répond pas. Terminée loin de l’arrivée prévue, elle attend jusqu’à 4 h.'),
+        tr('À l’arrivée, touche « Terminer la course » au moment où ton client descend : ta part est versée dès que ton client confirme son arrivée.'),
+        tr('Il ne répond pas ? Ta part arrive 10 minutes après si son téléphone est au point d’arrivée, 1 h après au plus sinon. Si son téléphone est loin de l’arrivée, l’assistance décide.'),
         tr('Un souci pendant la course : touche « Signaler un problème ».'),
       ]),
     ]),

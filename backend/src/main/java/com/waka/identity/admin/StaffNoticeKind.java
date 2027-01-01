@@ -74,6 +74,16 @@ enum StaffNoticeKind {
     PAYMENT_DISPUTE(Subject.DISPUTES, AdminFunction.ASSISTANCE, "assistance", "Litige de paiement à traiter", "litiges de paiement à traiter",
             "SELECT id AS ref,updated_at AS since,client_account_id AS a,driver_account_id AS b FROM incident "
                     + "WHERE gate_hash=? AND category='payment' AND state IN ('open','contested')"),
+    /**
+     * K118 (founder, 1 January 2027): a quarter of an hour after a ride, its client still does not say whether they arrived, and
+     * gave a number. The line ends when somebody opens it, when the client answers or when the ride is settled. A colleague's
+     * ride is left to the founder, who reads it in the list: nobody else may open their number.
+     */
+    SILENT_ARRIVAL(Subject.ARRIVALS, AdminFunction.ASSISTANCE, "assistance", "Un client ne répond pas après sa course : écris-lui",
+            "clients ne répondent pas après leur course",
+            "SELECT r.id AS ref,r.arrival_checked_at AS since,r.client_account_id AS a,r.driver_account_id AS b FROM ride_reservation r WHERE r.gate_hash=? AND "
+                    + com.waka.mobility.ride.SilentArrivals.TO_WRITE_TO + " AND NOT " + com.waka.identity.admission.ContactNumbers.CLIENT_OF_THE_TEAM
+                    + " AND EXISTS (SELECT 1 FROM contact_number n WHERE n.gate_hash=r.gate_hash AND n.account_id=r.client_account_id)"),
     VOYAGE_BLOCKED(Subject.VOYAGES, AdminFunction.ASSISTANCE, "assistance", "Embarquement bloqué sur un voyage", "embarquements bloqués",
             "SELECT id AS ref,departure_at AS since,driver_account_id AS a FROM voyage WHERE gate_hash=? AND state='published' "
                     + "AND boarding_failures>=" + PersistentVoyageService.MAX_BOARDING_FAILURES),
@@ -203,7 +213,8 @@ enum StaffNoticeKind {
     enum Subject {
         DANGER("Danger signalé", true), WITHDRAWALS("Retraits d’argent arrêtés", true),
         FILES("Dossiers de chauffeurs", false), PIECES("Pièces, vidéos et voitures à examiner", false),
-        REPORTS("Signalements", false), DISPUTES("Litiges de paiement", false), VOYAGES("Voyages bloqués ou à régler", false),
+        REPORTS("Signalements", false), DISPUTES("Litiges de paiement", false),
+        ARRIVALS("Clients sans réponse après une course", false), VOYAGES("Voyages bloqués ou à régler", false),
         MAIL("E-mails de la boîte assistance", false), PAYMENTS("Paiements et retraits à régler", false),
         REFUNDS("Remboursements à accorder", false), GAPS("Écarts avec SasPay", false), FEES("Frais de SasPay", false), OFFERS("Offres", false),
         PRIVACY("Données personnelles", false), TEAM("Arrivées dans l’équipe", false), ACCESS("Accès et postes changés par d’autres", false),
@@ -295,6 +306,7 @@ enum StaffNoticeKind {
             case DRIVER_REMOVAL -> "retrait" + s + " de chauffeur à décider";
             case REPORT -> "signalement" + s;
             case PAYMENT_DISPUTE -> "litige" + s + " de paiement";
+            case SILENT_ARRIVAL -> "client" + s + " sans réponse";
             case VOYAGE_BLOCKED -> "voyage" + s + " bloqué" + s;
             case VOYAGE_SEAT -> "place" + s + " à régler";
             case SUPPORT_MAIL -> "e-mail" + s;

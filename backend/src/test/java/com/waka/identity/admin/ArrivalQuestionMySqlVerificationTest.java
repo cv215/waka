@@ -6,6 +6,7 @@ import com.waka.geo.GeoPoint;
 import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
+import com.waka.identity.admission.ContactNumbers;
 import com.waka.identity.admission.DocumentCatalog;
 import com.waka.identity.admission.EndDates;
 import com.waka.identity.admission.PersistentDriverApplicationService;
@@ -29,6 +30,7 @@ import com.waka.mobility.quote.PersistentQuoteService;
 import com.waka.mobility.quote.PersistentQuoteService.Mode;
 import com.waka.mobility.ride.PersistentRideService;
 import com.waka.mobility.ride.RideException;
+import com.waka.mobility.ride.SilentArrivals;
 import com.waka.mobility.voyage.PersistentVoyageService;
 import com.waka.notifications.DriverAlerts;
 import com.waka.notifications.NotificationService;
@@ -72,12 +74,17 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Founder, 16 and 29 December 2026 (« Demander au client », « l'arrivé validé par les deux parties »), on the real MySQL: a
  * ride its driver ends keeps its money until the client says whether they arrived. Yes, or no answer in time (ten minutes
- * near the arrival, the time to dispute more than 500 m from it): the driver is paid. No: the assistance decides, and nothing moves before. At 4.5 km the place costs 320 F, 279 F for the driver.
+ * when their phone is at the arrival, an hour otherwise): the driver is paid, unless their phone was elsewhere. No: the
+ * assistance decides, and nothing moves before. At 4.5 km the place costs 320 F, 279 F for the driver.
  */
 @EnabledIfEnvironmentVariable(named = "WAKA_VERIFY_MYSQL", matches = "true")
 class ArrivalQuestionMySqlVerificationTest {
     /** Each person signs in from their own phone (client instance). */
     private record Login(char[] token, UUID account, String client) { }
+    /** Said near the arrival, before the question. */
+    private static final String SOON = "arrival_soon | Valide ton arrivée en descendant | Dès que ton chauffeur termine la course, dis dans Ouimoon si tu es bien arrivé.";
+    /** Said to the driver there. */
+    private static final String GO = "ride_end | Termine la course dès que ton client descend | Touche « Terminer la course » et rappelle-lui de valider son arrivée : tu es payé aussitôt.";
     private static final GeoPoint CENTRE = new GeoPoint(new BigDecimal("3.848"), new BigDecimal("11.502"));
     private static final GeoPoint THERE = new GeoPoint(new BigDecimal("3.87"), new BigDecimal("11.52"));
     /** 488 m and 511 m before the arrival. */
@@ -103,12 +110,16 @@ class ArrivalQuestionMySqlVerificationTest {
     private PersistentVoyageService voyages;
     private com.waka.mobility.incident.PersistentIncidentService incidents;
     private DataSourceTransactionManager manager;
+    private ContactNumbers numbers;
+    private SilentArrivals silent;
     private final FakeProvider provider = new FakeProvider();
     /** What reached each phone: « kind | title | text ». */
     private record Push(String phone, String kind, String title, String body) { }
     /** How long the last notification of each kind waits for a phone that is off. */
     private final java.util.Map<String, Integer> seconds = new java.util.concurrent.ConcurrentHashMap<>();
     private final List<Push> pushes = new CopyOnWriteArrayList<>();
+    /** What left on the threads of the ride alerts, where nothing may wait behind a reminder. */
+    private final java.util.concurrent.atomic.AtomicInteger hurried = new java.util.concurrent.atomic.AtomicInteger();
     private String gate, otpGate;
     private byte[] jpeg;
     private LocalDate nextYear;
@@ -128,7 +139,7 @@ class ArrivalQuestionMySqlVerificationTest {
         jdbc = new JdbcTemplate(source); jdbc.setQueryTimeout(5);
         manager = new DataSourceTransactionManager(source);
         SecureRandom random = new SecureRandom();
-        keys = new byte[26][32];
+        keys = new byte[28][32];
         for (byte[] key : keys) random.nextBytes(key);
         OtpCrypto otpCrypto = new OtpCrypto(keys[0], keys[1], random);
         clock = new MutableClock(); gateway = new CapturingGateway();
@@ -163,11 +174,14 @@ class ArrivalQuestionMySqlVerificationTest {
         notifications = new NotificationService(sessions, jdbc, new ProfileCrypto(keys[19], keys[20], "cle-1", random), keys[21], push, null,
                 new NotificationService.Settings(false, 0, 1000, "https://ouimoon.com"));
         // Wired as in the server (LocalAppAssembly), but sent at once.
-        var alerts = new DriverAlerts(sessions, jdbc, manager, applications, notifications, keys[22], Runnable::run, Runnable::run);
+        var alerts = new DriverAlerts(sessions, jdbc, manager, applications, notifications, keys[22], Runnable::run,
+                alert -> { hurried.incrementAndGet(); alert.run(); });
         rides.useAlerts(alerts);
         voyages.useAlerts(alerts);
         rides.useArrivalReports(incidents::notArrivedLocked);
         incidents.useHeldRides(rides::settleHeldLocked);
+        numbers = new ContactNumbers(sessions, admin, jdbc, new ProfileCrypto(keys[26], keys[27], "cle-1", random));
+        silent = new SilentArrivals(sessions, admin, jdbc, numbers, com.waka.notifications.WhatsAppSender.NONE, SilentArrivals.WRITTEN_PER_DAY);
         referrals = new com.waka.referrals.PersistentReferralService(sessions, jdbc, random, clock);
         emails = new com.waka.identity.session.EmailAccounts(sessions, new ProfileCrypto(keys[23], keys[24], "email-local", random),
                 new com.waka.identity.email.PasswordHasher(1_000, random), message -> { }, com.waka.identity.session.EmailAccounts.Policy.standard(), random);
@@ -186,7 +200,7 @@ class ArrivalQuestionMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("driver_piece_review", "refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area",
+                for (String table : List.of("contact_number", "people_lookup", "driver_piece_review", "refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area",
                         "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim",
                         "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation",
                         "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code",
@@ -228,16 +242,19 @@ class ArrivalQuestionMySqlVerificationTest {
             assertEquals(until, arrivals(paul).getFirst().answerBefore(), "the driver knows until when he waits");
             assertEquals(279, arrivals(paul).getFirst().driverXaf());
             assertEquals(one("ride", ride, 320, "asked"), kept(aminata));
-            assertEquals(List.of("arrival_question | Es-tu bien arrivé ? | Ton chauffeur a terminé la course. Réponds oui ou non dans Ouimoon : sans réponse, il est payé à "
-                    + until.atZone(java.time.ZoneId.of("Africa/Douala")).format(java.time.format.DateTimeFormatter.ofPattern("H' h 'mm")) + "."),
-                    told(aminata));
+            String question = "arrival_question | Es-tu bien arrivé ? | Ton chauffeur a terminé la course. Réponds oui ou non dans Ouimoon : sans réponse, il est payé à "
+                    + at(until) + ".";
+            // Both are reminded within 150 m of the arrival, not yet at 500.
+            boolean there = near == THERE;
+            assertEquals(there ? List.of(SOON, question) : List.of(question), told(aminata));
             assertEquals(600, seconds.get("arrival_question"));
 
             assertEquals("confirmed", answer(aminata, ride, true).state());
             assertEquals(++paid * 279, earnings(paul));
             assertEquals(0, held(ride));
             assertEquals(new PaymentService.HeldView(0, List.of()), kept(aminata));
-            assertEquals(List.of("ride_settled | Ton client est bien arrivé | Tes 279 F sont dans tes gains."), told(paul));
+            String settled = "ride_settled | Ton client est bien arrivé | Tes 279 F sont dans tes gains.";
+            assertEquals(there ? List.of(GO, settled) : List.of(settled), told(paul));
         }
         assertNoMoneyInHolds();
     }
@@ -264,21 +281,22 @@ class ArrivalQuestionMySqlVerificationTest {
         assertEquals(279, earnings(paul));
         assertEquals(List.of(), arrivals(paul));
         assertNoMoneyInHolds();
-        assertEquals(List.of("ride_settled | Ta course est payée | Tes 279 F sont dans tes gains."), told(paul));
+        assertEquals(List.of("ride_settled | Ta course est validée | Tes 279 F sont dans tes gains."), told(paul));
         assertEquals("open", incidents.report(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "payment",
                 "Je suis descendue au marché, loin de chez moi.", true).state());
     }
 
-    /** 500 m still counts as near, 501 m and an unknown position as far; a short time to dispute is never made longer. */
+    /** 500 m still counts as near, 501 m and an unknown position as far. */
     @Test void theTimeToAnswerChangesRightAfterFiveHundredMetres() {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
         fund(aminata, 10_000);
         UUID ride = boarded(aminata, paul);
         end(paul, ride, THERE);
         Instant ended = clock.instant();
-        for (Integer metres : new Integer[] { 0, 500, 501, null }) {
-            jdbc.update("UPDATE ride_reservation SET arrival_distance_m=? WHERE gate_hash=? AND id=?", metres, gate, ride.toString());
-            Duration time = metres != null && metres <= 500 ? Duration.ofMinutes(10) : Duration.ofHours(4);
+        for (Integer metres : new Integer[] { 0, 498, 503, null }) {
+            jdbc.update("UPDATE ride_reservation SET arrival_client_near=NULL,arrival_client_distance_m=NULL,arrival_client_at=NULL WHERE gate_hash=? AND id=?", gate, ride.toString());
+            if (metres != null) rides.clientAtArrival(aminata.token, aminata.client, ride, before(metres));
+            Duration time = metres != null && metres <= 500 ? Duration.ofMinutes(10) : Duration.ofMinutes(60);
             assertEquals(ended.plus(time), arrivals(aminata).getFirst().answerBefore(), metres + " m");
             assertEquals(ended.plus(time), arrivals(paul).getFirst().answerBefore(), metres + " m");
         }
@@ -321,6 +339,510 @@ class ArrivalQuestionMySqlVerificationTest {
         assertEquals(0, earnings(paul));
     }
 
+    // ---- The client's own phone (founder, 31 December 2026: « GPS du client s'il est au bon endroit [...] après 10min ca valide ») ----
+
+    /** The driver's phone no longer shortens the wait: only the client's does, wherever the driver says he is. */
+    @Test void onlyTheClientsPhoneBringsTheTenMinutes() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        UUID there = boarded(aminata, paul);
+        pushes.clear();
+        end(paul, there, SHORT, THERE);
+        assertEquals(clock.instant().plus(Duration.ofMinutes(10)), arrivals(aminata).getFirst().answerBefore(), "she is there, whatever his phone says");
+        assertTrue(told(aminata).getFirst().contains("sans réponse, il est payé à "), told(aminata).toString());
+        answer(aminata, there, true);
+        for (GeoPoint hers : Arrays.asList(CENTRE, null)) {
+            UUID ride = boarded(aminata, paul);
+            pushes.clear();
+            end(paul, ride, THERE, hers);
+            assertEquals(clock.instant().plus(Duration.ofMinutes(60)), arrivals(aminata).getFirst().answerBefore());
+            assertEquals(List.of(SOON, "arrival_question | Es-tu bien arrivé ? | Ton chauffeur a terminé la course. Réponds oui ou non dans Ouimoon avant "
+                    + at(answerEnd(ride)) + "."), told(aminata), "nothing promised: her phone may still say that she is elsewhere");
+            assertEquals(new PersistentRideService.Arrived(0, 0, List.of()), rides.settleArrivals(clock.instant().plus(Duration.ofMinutes(11))));
+            answer(aminata, ride, true);
+        }
+    }
+
+    /** On board, « at the arrival » holds for two minutes; after the end, the first word within ten minutes is the only one. */
+    @Test void whereTheClientIsAtTheEndIsSaidOnce() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        fund(aminata, 10_000);
+        UUID fresh = boarded(aminata, paul);
+        rides.clientAtArrival(aminata.token, aminata.client, fresh, THERE);
+        clock.advance(120);
+        end(paul, fresh, THERE, null);
+        assertEquals(clock.instant().plus(Duration.ofMinutes(10)), arrivals(aminata).getFirst().answerBefore());
+        rides.clientAtArrival(aminata.token, aminata.client, fresh, CENTRE);
+        assertEquals(1, number("arrival_client_near", fresh), "gone since: she was there at the end");
+        answer(aminata, fresh, true);
+
+        UUID old = boarded(aminata, paul);
+        rides.clientAtArrival(aminata.token, aminata.client, old, THERE);
+        clock.advance(121);
+        end(paul, old, THERE, null);
+        Instant ended = clock.instant();
+        assertEquals(ended.plus(Duration.ofMinutes(60)), arrivals(aminata).getFirst().answerBefore(), "too old");
+        clock.advance(300);
+        rides.clientAtArrival(aminata.token, aminata.client, old, THERE);
+        assertEquals(clock.instant().plus(Duration.ofMinutes(10)), arrivals(aminata).getFirst().answerBefore(), "always ten minutes to answer");
+        clock.advance(60);
+        rides.clientAtArrival(aminata.token, aminata.client, old, THERE);
+        assertEquals(ended.plus(Duration.ofMinutes(15)), arrivals(aminata).getFirst().answerBefore(), "said again, never longer");
+        answer(aminata, old, true);
+
+        // Left too early, she walks to her door: that never pays her driver.
+        UUID walked = boarded(aminata, paul);
+        end(paul, walked, CENTRE);
+        clock.advance(480);
+        rides.clientAtArrival(aminata.token, aminata.client, walked, THERE);
+        assertEquals(0, number("arrival_client_near", walked));
+        answer(aminata, walked, true);
+        UUID late = boarded(aminata, paul);
+        end(paul, late, THERE, null);
+        clock.advance(601);
+        rides.clientAtArrival(aminata.token, aminata.client, late, THERE);
+        assertNull(jdbc.queryForObject("SELECT arrival_client_at FROM ride_reservation WHERE gate_hash=? AND id=?", LocalDateTime.class, gate, late.toString()));
+        answer(aminata, late, true);
+
+        // The question rings again: she opens Ouimoon from where she went since. Her driver was at the arrival, so nothing is held against him.
+        UUID gone = boarded(aminata, paul);
+        end(paul, gone, THERE, null);
+        clock.advance(181);
+        rides.clientAtArrival(aminata.token, aminata.client, gone, CENTRE);
+        assertNull(jdbc.queryForObject("SELECT arrival_client_at FROM ride_reservation WHERE gate_hash=? AND id=?", LocalDateTime.class, gate, gone.toString()));
+        clock.advance(60);
+        rides.clientAtArrival(aminata.token, aminata.client, gone, THERE);
+        assertEquals(1, number("arrival_client_near", gone), "« at the arrival » is still believed");
+        answer(aminata, gone, true);
+        // Just after the end, or when he was not there himself: the assistance decides.
+        for (var c : Arrays.asList(new GeoPoint[] { THERE, null }, new GeoPoint[] { CENTRE, null }, new GeoPoint[] { null, null })) {
+            UUID kept = boarded(aminata, paul);
+            end(paul, kept, c[0], null);
+            clock.advance(c[0] == THERE ? 180 : 600);
+            rides.clientAtArrival(aminata.token, aminata.client, kept, CENTRE);
+            assertEquals(0, number("arrival_client_near", kept));
+            answer(aminata, kept, true);
+        }
+    }
+
+    /** Silent, and her phone elsewhere: never paid by itself, the assistance has it (by form: « L'assistance décide »). */
+    @Test void aSilentClientWhoseDriverEndedFarFromHerPhoneIsGivenToTheAssistance() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        record Case(GeoPoint his, String said) { }
+        for (var c : List.of(new Case(THERE, "Le chauffeur a terminé la course à 0 m de l’arrivée."),
+                new Case(CENTRE, "Le chauffeur a terminé la course à 3,2 km de l’arrivée."),
+                new Case(null, "La position du chauffeur n’était pas connue quand il a terminé la course."))) {
+            long earned = earnings(paul);
+            UUID ride = boarded(aminata, paul);
+            end(paul, ride, c.his, CENTRE);
+            Instant until = answerEnd(ride);
+            assertEquals(new PersistentRideService.Arrived(0, 0, List.of()), rides.settleArrivals(until));
+            pushes.clear();
+            assertEquals(new PersistentRideService.Arrived(0, 0, List.of(), 1), rides.settleArrivals(until.plusSeconds(1)));
+            assertEquals(new PersistentRideService.Arrived(0, 0, List.of()), rides.settleArrivals(until.plusSeconds(61)), "given once");
+            assertEquals(1, told(aminata).size());
+            assertEquals(List.of("ride_waiting | Ton client n’a pas répondu | Rien ne montre qu’il est bien arrivé : l’assistance regarde. Tes 279 F attendent sa décision."), told(paul));
+            assertEquals(320, held(ride));
+            assertEquals(1, incidentsOf(ride));
+            assertEquals("disputed", arrivals(aminata).getFirst().state());
+            var queued = incidents.queue(agent.token, agent.client, adminToken).getFirst();
+            assertEquals("Le client n’a pas répondu à la question « Es-tu bien arrivé ? ». Son téléphone était à 3,2 km de l’arrivée. " + c.said
+                    + " L’argent de la course reste bloqué jusqu’à la décision de l’assistance.", queued.messages().getFirst().text());
+            assertEquals(queued.messages().getFirst().text(), incidents.mine(aminata.token, aminata.client).getFirst().messages().getFirst().text(), "her own phone");
+            assertEquals("Le client n’a pas répondu à la question « Es-tu bien arrivé ? ». " + c.said
+                    + " L’argent de la course reste bloqué jusqu’à la décision de l’assistance.",
+                    incidents.mine(paul.token, paul.client).getFirst().messages().getFirst().text(), "he never learns where her phone was");
+            incidents.decide(agent.token, agent.client, adminToken, UUID.randomUUID(), queued.incidentId(), 1, "no_action", "REVIEWED", null);
+            assertEquals(new PersistentRideService.Arrived(1, 0, List.of()), rides.settleArrivals(until.plusSeconds(121)), "decided for the driver");
+            assertEquals(earned + 279, earnings(paul));
+        }
+        assertNoMoneyInHolds();
+        // Three silences are not three complaints of hers: she may still dispute a payment herself.
+        UUID ride = boarded(aminata, paul);
+        end(paul, ride, THERE);
+        assertEquals("open", incidents.report(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "payment", "Je suis descendue au marché, loin de chez moi.", true).state());
+    }
+
+    /** Founder, 1 January 2027: « si il ne réponds tjrs pas l'argent va au chauffeur », wherever the driver's own phone is. */
+    @Test void aSilentClientWhosePlaceIsUnknownNeverKeepsTheDriverWaitingMoreThanAnHour() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        int paid = 0;
+        for (GeoPoint his : Arrays.asList(THERE, CENTRE, null)) {
+            UUID ride = boarded(aminata, paul);
+            end(paul, ride, his, null);
+            Instant until = answerEnd(ride);
+            assertEquals(instant("ended_at", ride).plus(Duration.ofMinutes(60)), until);
+            pushes.clear();
+            assertEquals(new PersistentRideService.Arrived(0, 0, List.of()), rides.settleArrivals(until));
+            assertEquals(new PersistentRideService.Arrived(1, 0, List.of()), rides.settleArrivals(until.plusSeconds(1)));
+            assertEquals(++paid * 279, earnings(paul));
+            assertEquals(0, incidentsOf(ride));
+            assertEquals(List.of("ride_settled | Ta course est validée | Tes 279 F sont dans tes gains."), told(paul));
+            // She keeps the whole time to dispute the payment.
+            assertEquals("open", incidents.report(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "payment",
+                    "Je suis descendue au marché, loin de chez moi.", true).state());
+        }
+        assertNoMoneyInHolds();
+    }
+
+    // ---- The silence (founder, 1 January 2027: « une alerte insistante est envoyé au client [...] une analyse se lance avec un message au chauffeur ») ----
+
+    @Test void theQuestionRingsThreeTimesThenTheDriverLearnsWhenHisMoneyArrives() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        UUID ride = boarded(aminata, paul);
+        pushes.clear();
+        end(paul, ride, THERE, null);
+        Instant ended = clock.instant();
+        String paidAt = at(ended.plus(Duration.ofMinutes(60)));
+        assertEquals(2, told(aminata).size(), "near the arrival, then the question");
+        assertEquals(3600, seconds.get("arrival_question"), "a phone that is off still receives it");
+        pushes.clear();
+        String again = "arrival_question | Es-tu bien arrivé ? | Ton chauffeur attend ta réponse. Réponds oui ou non dans Ouimoon avant " + paidAt + ".";
+        int before = hurried.get();
+        assertTrue(before > 0, "the first question leaves at once");
+        assertEquals(chased(0), rides.chaseArrivals(ended.plusSeconds(299)), "a second too early");
+        assertEquals(chased(1), rides.chaseArrivals(ended.plusSeconds(300)));
+        assertEquals(chased(0), rides.chaseArrivals(ended.plusSeconds(360)), "once");
+        assertEquals(List.of(again), told(aminata));
+        assertEquals(240, seconds.get("arrival_question"));
+        assertEquals(chased(1), rides.chaseArrivals(ended.plusSeconds(600)));
+        assertEquals(chased(0), rides.chaseArrivals(ended.plusSeconds(899)));
+        assertEquals(List.of(again, again), told(aminata));
+        assertEquals(List.of(), told(paul), "nothing to tell him before the quarter of an hour");
+        assertEquals(before, hurried.get(), "a reminder never takes the place of a new ride");
+
+        var looked = rides.chaseArrivals(ended.plusSeconds(900));
+        assertEquals(new PersistentRideService.Chased(0, List.of(new PersistentRideService.Checked(ride, aminata.account))), looked);
+        assertEquals("[Checked[REDACTED]]", looked.checked().toString());
+        assertEquals(List.of("ride_waiting | Ton client n’a pas répondu | On vérifie ta course. Tes 279 F arrivent dans 1 h au plus, à " + paidAt
+                + " au plus tard, sauf s’il répond non."),
+                told(paul));
+        for (int minute = 16; minute <= 61; minute++) assertEquals(chased(0), rides.chaseArrivals(ended.plus(Duration.ofMinutes(minute))));
+        assertEquals(2, told(aminata).size(), "three rings in all, never more");
+        assertEquals(1, told(paul).size());
+        assertEquals(new PersistentRideService.Arrived(1, 0, List.of()), rides.settleArrivals(ended.plusSeconds(3601)));
+        assertEquals(279, earnings(paul));
+    }
+
+    /** With her phone at the arrival he is paid after ten minutes, so the quarter of an hour never comes. */
+    @Test void nearTheArrivalTheQuestionRingsOnceMoreAndSaysWhenHeIsPaid() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        UUID ride = boarded(aminata, paul);
+        end(paul, ride, THERE);
+        Instant ended = clock.instant();
+        pushes.clear();
+        assertEquals(chased(1), rides.chaseArrivals(ended.plusSeconds(300)));
+        for (int seconds : new int[] { 600, 660, 900, 1200 }) assertEquals(chased(0), rides.chaseArrivals(ended.plusSeconds(seconds)));
+        assertEquals(List.of("arrival_question | Es-tu bien arrivé ? | Ton chauffeur attend ta réponse. Réponds oui ou non dans Ouimoon : sans réponse, il est payé à "
+                + at(ended.plusSeconds(600)) + "."), told(aminata));
+        assertEquals(List.of(), told(paul));
+    }
+
+    /** Elsewhere: the driver is promised no money, and nobody tells him where his client is. */
+    @Test void withTheClientsPhoneElsewhereTheDriverIsToldTheAssistanceWillDecide() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        UUID ride = boarded(aminata, paul);
+        end(paul, ride, THERE, CENTRE);
+        Instant ended = clock.instant();
+        pushes.clear();
+        assertEquals(1, rides.chaseArrivals(ended.plusSeconds(900)).checked().size());
+        assertEquals(List.of("ride_waiting | Ton client n’a pas répondu | On vérifie ta course : rien ne montre encore qu’il est arrivé. Sans réponse à "
+                + at(ended.plusSeconds(3600)) + ", l’assistance décide pour tes 279 F."), told(paul));
+        assertEquals(1, told(aminata).size(), "a server stopped meanwhile rings once for the two it missed");
+        assertEquals(2, number("arrival_rings", ride));
+    }
+
+    /** An answer, a dispute or the payment ends it; so does the end of the time to answer. */
+    @Test void nobodyIsAskedAgainOnceTheRideNoLongerWaits() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        var ends = new ArrayList<Instant>();
+        for (String how : List.of("yes", "no", "dispute")) {
+            UUID ride = boarded(aminata, paul);
+            end(paul, ride, THERE, null);
+            ends.add(clock.instant());
+            if ("dispute".equals(how)) incidents.report(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "payment", "Je suis descendue au marché, loin de chez moi.", true);
+            else answer(aminata, ride, "yes".equals(how));
+        }
+        UUID late = boarded(aminata, paul);
+        end(paul, late, THERE, null);
+        pushes.clear();
+        for (int minutes : new int[] { 5, 10, 15, 30 }) {
+            // Only the last one still waits.
+            var round = rides.chaseArrivals(clock.instant().plus(Duration.ofMinutes(minutes)));
+            assertEquals(minutes <= 10 ? 1 : 0, round.rung(), minutes + " min");
+            assertEquals(minutes == 15 ? 1 : 0, round.checked().size(), minutes + " min");
+        }
+        UUID over = boarded(aminata, paul);
+        end(paul, over, THERE, null);
+        assertEquals(chased(0), rides.chaseArrivals(answerEnd(over)), "the time to answer is over: paid in the same minute");
+        // A ride ended before this rule is settled like the others, and its client is not rung again.
+        UUID old = boarded(aminata, paul);
+        end(paul, old, THERE, null);
+        jdbc.update("UPDATE ride_reservation SET arrival_rings=NULL WHERE gate_hash=? AND id IN (?,?)", gate, old.toString(), over.toString());
+        pushes.clear();
+        assertEquals(chased(0), rides.chaseArrivals(clock.instant().plus(Duration.ofMinutes(20))));
+        assertEquals(List.of(), pushes);
+    }
+
+    /** Two rounds at the same moment (two servers during an update): each message leaves once. */
+    @Test void twoRoundsAtTheSameMomentRingOnce() throws Exception {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        UUID ride = boarded(aminata, paul);
+        end(paul, ride, THERE, null);
+        Instant ended = clock.instant();
+        pushes.clear();
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int second : new int[] { 300, 600, 900 }) {
+                var ready = new CountDownLatch(1);
+                var rounds = List.of(pool.submit(() -> { ready.await(); return rides.chaseArrivals(ended.plusSeconds(second)); }),
+                        pool.submit(() -> { ready.await(); return rides.chaseArrivals(ended.plusSeconds(second)); }));
+                ready.countDown();
+                for (var round : rounds) round.get(30, TimeUnit.SECONDS);
+                rides.chaseArrivals(ended.plusSeconds(second + 1));
+            }
+            assertEquals(2, told(aminata).size());
+            assertEquals(1, told(paul).size());
+        } finally { pool.shutdownNow(); }
+    }
+
+    // ---- Before the end (founder, 1 January 2027: « toujours avertir au chauffeur de terminer la course au moment T ») ----
+
+    @Test void atTheArrivalTheDriverIsToldOnceToEndTheRideAndTheClientToAnswer() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        UUID ride = paid(aminata, paul);
+        riders.put(ride, aminata);
+        rides.presence(paul.token, paul.client, true, THERE);
+        assertFalse(pushes.stream().anyMatch(p -> p.kind().equals("ride_end")), "nobody is on board yet");
+        rides.driverAction(paul.token, paul.client, ride, "board", rides.ride(aminata.token, aminata.client, ride).boardingCode());
+        pushes.clear();
+        for (GeoPoint on : List.of(CENTRE, before(160))) { clock.advance(20); rides.presence(paul.token, paul.client, true, on); }
+        assertEquals(List.of(), pushes, "not there yet");
+        for (GeoPoint there : List.of(before(140), THERE, before(140))) { clock.advance(20); rides.presence(paul.token, paul.client, true, there); }
+        assertEquals(List.of(GO), told(paul));
+        assertEquals(List.of(SOON), told(aminata));
+        pushes.clear();
+        for (int metres : new int[] { 490, 510, 900, 2000 }) { clock.advance(20); rides.presence(paul.token, paul.client, true, before(metres)); }
+        assertEquals(List.of("ride_end | As-tu oublié de terminer la course ? | Tu t’éloignes de l’arrivée. Si ton client est descendu, touche « Terminer la course » : sans cela, ton argent attend."), told(paul));
+        assertEquals(List.of(), told(aminata));
+        pushes.clear();
+        end(paul, ride, THERE);
+        assertEquals(List.of("arrival_question"), pushes.stream().map(Push::kind).toList(), "ended: nothing more to remind");
+    }
+
+    /** Passed near without stopping there, or never near: nobody is asked whether he forgot before he has been there. */
+    @Test void aDriverWhoNeverReachedTheArrivalIsNotAskedWhetherHeForgot() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        boarded(aminata, paul);
+        pushes.clear();
+        for (int metres : new int[] { 2000, 700, 300, 700, 2000 }) { clock.advance(20); rides.presence(paul.token, paul.client, true, before(metres)); }
+        assertEquals(List.of(), pushes);
+    }
+
+    // ---- The client who stays silent, written to by hand then by the server (founder, 1 January 2027: « À la main, puis automatique ») ----
+
+    @Test void theAssistanceSeesTheSilentClientsAndReadsANumberOnlyWhileTheRideWaits() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        fund(aminata, 10_000);
+        numbers.give(aminata.token, aminata.client, "650000006", true);
+        UUID ride = boarded(aminata, paul);
+        end(paul, ride, THERE, null);
+        Instant ended = clock.instant();
+        assertEquals(List.of(), silent.waiting(agent.token, agent.client, adminToken), "not before the quarter of an hour");
+        assertEquals(AdminException.Code.NOT_FOUND, notRead(agent, adminToken, ride));
+        rides.chaseArrivals(ended.plusSeconds(900));
+        assertEquals(List.of(new SilentArrivals.SilentRide(ride, ended, ended.plusSeconds(3600), false, null, 0, false, "whatsapp", null, null)),
+                silent.waiting(agent.token, agent.client, adminToken));
+        assertEquals(1, noticesOf(ride));
+
+        var shown = silent.contact(agent.token, agent.client, adminToken, ride);
+        assertEquals(List.of("+237650000006", true), List.of(shown.number(), shown.whatsapp()));
+        var after = silent.waiting(agent.token, agent.client, adminToken).getFirst();
+        assertEquals(List.of(clock.instant(), "team"), List.of(after.contactedAt(), after.contactedBy()));
+        assertEquals(0, noticesOf(ride), "somebody takes care of it");
+        assertEquals("+237650000006", silent.contact(agent.token, agent.client, adminToken, ride).number(), "opened again");
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='CONTACT_NUMBER_READ' AND actor_ref=? AND actor_scope='ASSISTANCE' "
+                + "AND object_ref=? AND reason_code='SILENT_ARRIVAL'", Integer.class, agent.account.toString(), aminata.account.toString()));
+        // Nobody else: not the driver, the client nor an agent of another service.
+        Login marcelle = finance(phone(2));
+        char[] marcelleAdmin = openSession(marcelle);
+        assertEquals(AdminException.Code.NOT_AUTHORIZED, notRead(marcelle, marcelleAdmin, ride));
+        assertThrows(AdminException.class, () -> silent.waiting(marcelle.token, marcelle.client, marcelleAdmin));
+        for (Login other : List.of(paul, aminata)) assertThrows(RuntimeException.class, () -> silent.contact(other.token, other.client, adminToken, ride));
+
+        answer(aminata, ride, true);
+        assertEquals(List.of(), silent.waiting(agent.token, agent.client, adminToken));
+        assertEquals(AdminException.Code.NOT_FOUND, notRead(agent, adminToken, ride), "answered: her number is closed again");
+        assertEquals(AdminException.Code.NOT_FOUND, notRead(agent, adminToken, UUID.randomUUID()));
+    }
+
+    /** Sixty people a day for an agent, the founder apart; a colleague's number and one's own ride stay closed. */
+    @Test void anAgentReadsAFewNumbersADayAndNeverAColleagueOrTheirOwnRide() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20)), solange = assistant(phone(3));
+        char[] solangeAdmin = openSession(solange);
+        fund(aminata, 10_000);
+        fund(solange, 10_000);
+        numbers.give(aminata.token, aminata.client, "650000006", true);
+        numbers.give(solange.token, solange.client, "650000007", true);
+        UUID hers = boarded(solange, paul);
+        end(paul, hers, THERE, CENTRE);
+        rides.chaseArrivals(clock.instant().plusSeconds(900));
+        assertEquals(List.of(), silent.waiting(solange.token, solange.client, solangeAdmin), "her own ride is for somebody else");
+        assertEquals(AdminException.Code.NOT_FOUND, notRead(solange, solangeAdmin, hers));
+        var far = silent.waiting(agent.token, agent.client, adminToken).getFirst();
+        assertEquals(List.of(true, 3152), List.of(far.elsewhere(), far.clientMetres()));
+        // A colleague's number is for the founder alone: no button that is always refused, and no bell for the others.
+        Login brice = assistant(phone(4));
+        char[] briceAdmin = openSession(brice);
+        assertEquals(List.of(), silent.waiting(brice.token, brice.client, briceAdmin));
+        assertEquals(AdminException.Code.NOT_FOUND, notRead(brice, briceAdmin, hers));
+        assertEquals(0, noticesOf(hers));
+        assertEquals("+237650000007", silent.contact(agent.token, agent.client, adminToken, hers).number(), "the founder reads everybody's");
+
+        UUID ride = boarded(aminata, paul);
+        end(paul, ride, THERE, null);
+        rides.chaseArrivals(clock.instant().plusSeconds(900));
+        for (int i = 0; i < ContactNumbers.DAILY_NUMBERS; i++) {
+            jdbc.update("INSERT INTO people_lookup (gate_hash,agent_account_id,kind,opened_account_id,looked_at) VALUES (?,?,'number',?,?)", gate,
+                    solange.account.toString(), UUID.randomUUID().toString(), LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        }
+        assertEquals(AdminException.Code.TOO_MANY_REQUESTS, notRead(solange, solangeAdmin, ride));
+        assertNull(silent.waiting(agent.token, agent.client, adminToken).stream().filter(r -> r.rideId().equals(ride)).findFirst().orElseThrow().contactedAt(),
+                "refused: nobody has written");
+    }
+
+    /** By itself, once an account exists: one message a ride, only to WhatsApp numbers, never past the day's limit. */
+    @Test void theServerWritesOnceToWhoIsOnWhatsAppAndWithinTheDaysLimit() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20)), sandrine = login(phone(21)), marthe = login(phone(22));
+        for (Login who : List.of(aminata, sandrine, marthe)) fund(who, 10_000);
+        numbers.give(aminata.token, aminata.client, "650000006", true);
+        numbers.give(sandrine.token, sandrine.client, "650000007", false);
+        var sent = new ArrayList<String>();
+        var accepts = new AtomicReference<>(true);
+        var writer = new SilentArrivals(sessions, admin, jdbc, numbers, number -> { sent.add(number); return accepts.get(); }, 2);
+        var checked = new ArrayList<PersistentRideService.Checked>();
+        for (Login who : List.of(aminata, sandrine, marthe)) {
+            UUID ride = boarded(who, paul);
+            end(paul, ride, THERE, null);
+            checked.addAll(rides.chaseArrivals(clock.instant().plusSeconds(900)).checked());
+        }
+        assertEquals(3, checked.size());
+        assertEquals(0, silent.write(checked, clock.instant()), "no account at WhatsApp: nothing leaves, the team has them");
+        assertEquals(1, writer.write(checked, clock.instant()));
+        assertEquals(List.of("+237650000006"), sent, "neither a number without WhatsApp nor a person without number");
+        assertEquals(0, writer.write(checked, clock.instant()), "once a ride");
+        assertEquals("auto", byRide(checked.get(0).ride()).contactedBy());
+        assertEquals(List.of("whatsapp", "phone", "none"), checked.stream().map(c -> byRide(c.ride()).contact()).toList());
+        assertEquals(List.of(0, 1, 0), checked.stream().map(c -> noticesOf(c.ride())).toList(), "the team is told of the one who can only be called");
+
+        // WhatsApp refuses it: left to the team, and not counted.
+        accepts.set(false);
+        UUID second = boarded(aminata, paul);
+        end(paul, second, THERE, null);
+        var again = rides.chaseArrivals(clock.instant().plusSeconds(900)).checked();
+        assertEquals(0, writer.write(again, clock.instant()));
+        assertNull(byRide(second).contactedAt());
+        assertEquals(1, noticesOf(second));
+        accepts.set(true);
+        assertEquals(1, writer.write(again, clock.instant()));
+        UUID third = boarded(aminata, paul);
+        end(paul, third, THERE, null);
+        var more = rides.chaseArrivals(clock.instant().plusSeconds(900)).checked();
+        sent.clear();
+        assertEquals(0, writer.write(more, clock.instant()), "two a day here");
+        assertEquals(List.of(), sent);
+        assertEquals(1, writer.write(more, clock.instant().plus(Duration.ofHours(25))));
+        // Answered between the two: nobody is written to for nothing.
+        UUID answered = boarded(aminata, paul);
+        end(paul, answered, THERE, null);
+        var last = rides.chaseArrivals(clock.instant().plusSeconds(900)).checked();
+        answer(aminata, answered, true);
+        sent.clear();
+        assertEquals(0, writer.write(last, clock.instant().plus(Duration.ofHours(60))));
+        assertEquals(List.of(), sent);
+    }
+
+    /** WhatsApp does not answer: two messages lost, and the others are left to the team without waiting for each of them. */
+    @Test void whenWhatsAppDoesNotAnswerTheRestIsLeftToTheTeam() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        fund(aminata, 10_000);
+        numbers.give(aminata.token, aminata.client, "650000006", true);
+        var asked = new ArrayList<String>();
+        var writer = new SilentArrivals(sessions, admin, jdbc, numbers, number -> { asked.add(number); return false; }, 10);
+        var checked = new ArrayList<PersistentRideService.Checked>();
+        for (int i = 0; i < 3; i++) {
+            UUID ride = boarded(aminata, paul);
+            end(paul, ride, THERE, null);
+            checked.addAll(rides.chaseArrivals(clock.instant().plusSeconds(900)).checked());
+        }
+        assertEquals(0, writer.write(checked, clock.instant()));
+        assertEquals(2, asked.size());
+        for (var ride : checked) assertEquals(List.of(1, true), List.of(noticesOf(ride.ride()), byRide(ride.ride()).contactedAt() == null));
+    }
+
+    /** Nobody to write to: in the list, without ringing at the team. */
+    @Test void withoutANumberTheRideIsListedAndNobodyIsCalled() {
+        Login paul = driver(phone(10), "CE 801-AB"), marthe = login(phone(22));
+        fund(marthe, 10_000);
+        for (GeoPoint his : Arrays.asList(THERE, CENTRE, null)) {
+            UUID ride = boarded(marthe, paul);
+            end(paul, ride, his, null);
+            assertEquals(1, rides.chaseArrivals(clock.instant().plusSeconds(900)).checked().size());
+            assertEquals(0, noticesOf(ride));
+            assertEquals("none", byRide(ride).contact());
+        }
+    }
+
+    private SilentArrivals.SilentRide byRide(UUID ride) {
+        return silent.waiting(agent.token, agent.client, adminToken).stream().filter(r -> r.rideId().equals(ride)).findFirst().orElseThrow();
+    }
+    private AdminException.Code notRead(Login who, char[] whoAdmin, UUID ride) {
+        return assertThrows(AdminException.class, () -> silent.contact(who.token, who.client, whoAdmin, ride)).code();
+    }
+    /** What the team's bell counts for this ride. */
+    private int noticesOf(UUID ride) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM (" + StaffNoticeKind.SILENT_ARRIVAL.waiting + ") n WHERE n.ref=?", Integer.class, gate, ride.toString());
+    }
+    private Login assistant(String phone) {
+        Login who = login(phone);
+        admin.grant(agent.token, agent.client, adminToken, who.account, AdminFunction.ASSISTANCE, "STAFFING");
+        return who;
+    }
+    private static PersistentRideService.Chased chased(int rung) { return new PersistentRideService.Chased(rung, List.of()); }
+
+    /** Only the ride's client says where they are; nothing is kept of a place, nor once the money has moved. */
+    @Test void nobodyElseSaysWhereTheClientIs() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20)), sandrine = login(phone(21));
+        fund(aminata, 10_000);
+        UUID ride = boarded(aminata, paul);
+        end(paul, ride, THERE, null);
+        for (Login other : List.of(paul, sandrine)) {
+            assertEquals(RideException.Code.NOT_FOUND, refused(() -> rides.clientAtArrival(other.token, other.client, ride, THERE)));
+        }
+        answer(aminata, ride, true);
+        rides.clientAtArrival(aminata.token, aminata.client, ride, THERE);
+        assertNull(jdbc.queryForObject("SELECT arrival_client_near FROM ride_reservation WHERE gate_hash=? AND id=?", Integer.class, gate, ride.toString()));
+    }
+
     // ---- Far from it: the client is asked ----
 
     @Test void endedTooFarTheMoneyWaitsAndAYesPaysTheDriverAtOnceOnce() {
@@ -339,10 +861,11 @@ class ArrivalQuestionMySqlVerificationTest {
         assertEquals(320, held(ride));
         assertEquals(279, earnings(paul), "the first ride only");
         assertEquals(9_360, credit(aminata));
-        assertEquals(List.of("arrival_question | Es-tu bien arrivé ? | Ton chauffeur a terminé la course à 510 m de ton arrivée. Réponds oui ou non dans Ouimoon."),
-                told(aminata));
-        Instant before = instant("dispute_until", ride);
-        assertEquals(clock.instant().plus(Duration.ofHours(4)), before, "the time to dispute that already exists");
+        Instant before = answerEnd(ride);
+        assertEquals(List.of("arrival_question | Es-tu bien arrivé ? | Ton chauffeur a terminé la course à 510 m de ton arrivée. Réponds oui ou non dans Ouimoon avant "
+                + at(before) + "."), told(aminata));
+        assertEquals(clock.instant().plus(Duration.ofMinutes(60)), before);
+        assertEquals(clock.instant().plus(Duration.ofHours(4)), instant("dispute_until", ride), "the time to dispute is not shortened");
         // Each sees what concerns them: the client never the driver's share, as everywhere.
         assertEquals(List.of(new PersistentRideService.ArrivalView(ride, instant("created_at", ride), "client", "asked", before, 511, 0, null)), arrivals(aminata));
         assertEquals(List.of(new PersistentRideService.ArrivalView(ride, instant("created_at", ride), "driver", "asked", before, 511, 279, null)), arrivals(paul));
@@ -380,9 +903,9 @@ class ArrivalQuestionMySqlVerificationTest {
         rides.driverAction(paul.token, paul.client, old, "finish", null);
         assertEquals(320, held(old));
         assertNull(arrivals(aminata).getFirst().metres());
-        assertEquals(List.of("arrival_question | Es-tu bien arrivé ? | Ton chauffeur a terminé la course. Réponds oui ou non dans Ouimoon."), told(aminata));
-        assertEquals(Duration.between(clock.instant(), instant("dispute_until", old)).toSeconds(), (long) seconds.get("arrival_question"),
-                "the question waits for a phone that is off as long as the client may answer");
+        assertEquals(List.of("arrival_question | Es-tu bien arrivé ? | Ton chauffeur a terminé la course. Réponds oui ou non dans Ouimoon avant "
+                + at(answerEnd(old)) + "."), told(aminata));
+        assertEquals(3600, seconds.get("arrival_question"), "the question waits for a phone that is off as long as the client may answer");
         answer(aminata, old, true);
 
         UUID offline = boarded(aminata, paul);
@@ -392,13 +915,13 @@ class ArrivalQuestionMySqlVerificationTest {
         assertEquals(279, earnings(paul));
     }
 
-    @Test void withoutAnAnswerTheDriverIsPaidWhenTheTimeToDisputeIsOver() {
+    @Test void withoutAnAnswerTheDriverIsPaidWhenTheHourIsOver() {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
         phones(paul, aminata);
         fund(aminata, 10_000);
         UUID ride = boarded(aminata, paul);
-        end(paul, ride, CENTRE);
-        Instant until = instant("dispute_until", ride);
+        end(paul, ride, THERE, null);
+        Instant until = answerEnd(ride);
         pushes.clear();
 
         assertEquals(new PersistentRideService.Arrived(0, 0, List.of()), rides.settleArrivals(until), "the last second still belongs to the client");
@@ -413,7 +936,7 @@ class ArrivalQuestionMySqlVerificationTest {
         assertEquals(new PersistentRideService.Arrived(1, 0, List.of()), rides.settleArrivals(until.plusSeconds(1)));
         assertEquals(279, earnings(paul));
         assertNoMoneyInHolds();
-        assertEquals(List.of("ride_settled | Ta course est payée | Tes 279 F sont dans tes gains."), told(paul));
+        assertEquals(List.of("ride_settled | Ta course est validée | Tes 279 F sont dans tes gains."), told(paul));
         assertEquals(List.of(), told(aminata));
         assertEquals(new PersistentRideService.Arrived(0, 0, List.of()), rides.settleArrivals(until.plus(Duration.ofDays(2))));
         assertEquals(279, earnings(paul));
@@ -437,7 +960,7 @@ class ArrivalQuestionMySqlVerificationTest {
         for (String end : List.of("yes", "no", "round")) {
             UUID ride = boarded(aminata, paul);
             String driverMark = mark(signals, paul), clientMark = mark(signals, aminata);
-            end(paul, ride, CENTRE);
+            end(paul, ride, THERE, null);
             assertEquals(Set.of(com.waka.notifications.ScreenSignals.Part.RIDES), news(signals, aminata, clientMark), "the question waits for her");
             assertEquals(Set.of(com.waka.notifications.ScreenSignals.Part.RIDES), news(signals, paul, driverMark));
 
@@ -511,7 +1034,7 @@ class ArrivalQuestionMySqlVerificationTest {
         assertEquals(new PersistentRideService.Arrived(1, 0, List.of()), rides.settleArrivals(clock.instant()));
         assertEquals(279, earnings(paul));
         assertEquals(9_680, credit(aminata));
-        assertEquals(List.of("ride_settled | Ta course est payée | Tes 279 F sont dans tes gains."), told(paul));
+        assertEquals(List.of("ride_settled | Ta course est validée | Tes 279 F sont dans tes gains."), told(paul));
         assertEquals(List.of(), arrivals(paul));
         assertNoMoneyInHolds();
     }
@@ -603,7 +1126,7 @@ class ArrivalQuestionMySqlVerificationTest {
         for (String category : List.of("safety", "cash_request", "lost_item")) {
             long earned = earnings(paul);
             UUID ride = boarded(aminata, paul);
-            end(paul, ride, CENTRE);
+            end(paul, ride, THERE, null);
             Login reporter = "lost_item".equals(category) ? paul : aminata;
             var before = arrivals(paul);
             incidents.report(reporter.token, reporter.client, UUID.randomUUID(), "ride", ride, category, "Cela s'est passé au carrefour Bastos, vers midi.", false);
@@ -711,7 +1234,7 @@ class ArrivalQuestionMySqlVerificationTest {
         try {
             for (int i = 1; i <= 4; i++) {
                 UUID ride = boarded(aminata, paul);
-                end(paul, ride, CENTRE);
+                end(paul, ride, THERE, null);
                 Instant after = instant("dispute_until", ride).plusSeconds(1);
                 pushes.clear();
                 var ready = new CountDownLatch(1);
@@ -794,10 +1317,10 @@ class ArrivalQuestionMySqlVerificationTest {
         fund(aminata, 10_000);
         fund(sandrine, 10_000);
         UUID broken = boarded(aminata, paul);
-        end(paul, broken, CENTRE);
+        end(paul, broken, THERE, null);
         rides.presence(paul.token, paul.client, false, CENTRE);
         UUID sound = boarded(sandrine, samuel);
-        end(samuel, sound, CENTRE);
+        end(samuel, sound, THERE, null);
         jdbc.update("UPDATE ride_reservation SET commission_xaf=commission_xaf+1,driver_xaf=driver_xaf-1 WHERE gate_hash=? AND id=?", gate, broken.toString());
         Instant at = instant("dispute_until", sound).plusSeconds(1);
         var named = List.of(new PersistentRideService.Blocked(broken, "RIDE_SETTLEMENT_MISMATCH"));
@@ -808,36 +1331,41 @@ class ArrivalQuestionMySqlVerificationTest {
         assertEquals(279, earnings(samuel));
     }
 
-    /** The end the server decides two hours later stays as the founder chose it on 15 December: paid, with time to dispute. */
-    /** Founder, 29 December 2026: « c'est uniquement à l'arrivé validé par les deux parties »: a forgotten ride asks as well. */
+    /** Founder, 29 December 2026: « c'est uniquement à l'arrivé validé par les deux parties »: a forgotten ride asks as well, in the same hour. */
     @Test void aRideTheServerEndsByItselfAsksItsClientToo() {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
         phones(paul, aminata);
         fund(aminata, 10_000);
         UUID forgotten = boarded(aminata, paul);
         pushes.clear();
-        Instant at = instant("boarded_at", forgotten).plus(Duration.ofHours(3));
-        assertEquals(1, rides.closeForgotten(at).finished());
+        Instant closed = instant("boarded_at", forgotten).plus(Duration.ofHours(3));
+        assertEquals(1, rides.closeForgotten(closed).finished());
         assertEquals(0, earnings(paul), "closed two hours after its end, and not paid without its client");
         assertEquals(320, held(forgotten));
         var asked = arrivals(aminata).getFirst();
         assertEquals("asked", asked.state());
         assertNull(asked.metres(), "where the car is now says nothing of the arrival");
-        assertEquals(instant("dispute_until", forgotten), asked.answerBefore(), "hours, not minutes");
+        assertEquals(closed.plus(Duration.ofMinutes(60)), asked.answerBefore());
         assertEquals("asked", arrivals(paul).getFirst().state());
         assertEquals(one("ride", forgotten, 320, "asked"), kept(aminata));
-        assertEquals(List.of("ride_closed | Es-tu bien arrivé ? | Ton chauffeur n’avait pas fermé la course, Ouimoon l’a fait. Réponds oui ou non dans Ouimoon : "
-                + "sans réponse, il est payé dans 4 h."), told(aminata));
+        assertEquals(List.of("arrival_question | Es-tu bien arrivé ? | Ton chauffeur n’avait pas fermé la course, Ouimoon l’a fait. Réponds oui ou non dans Ouimoon : "
+                + "sans réponse, il est payé à " + at(asked.answerBefore()) + "."), told(aminata));
         assertEquals("confirmed", answer(aminata, forgotten, true).state());
         assertEquals(279, earnings(paul));
 
-        // Nobody answers: paid at the end of the time to dispute, once.
+        // Nobody answers: she is asked again like any other, then he is paid. Her phone, two hours later, says nothing of it.
         UUID silent = boarded(aminata, paul);
-        Instant later = instant("boarded_at", silent).plus(Duration.ofHours(3));
-        assertEquals(1, rides.closeForgotten(later).finished());
-        assertEquals(0, rides.settleArrivals(instant("dispute_until", silent)).paid());
-        assertEquals(1, rides.settleArrivals(instant("dispute_until", silent).plusSeconds(1)).paid());
-        assertEquals(0, rides.settleArrivals(instant("dispute_until", silent).plusSeconds(61)).paid());
+        rides.clientAtArrival(aminata.token, aminata.client, silent, THERE);
+        Instant end = instant("boarded_at", silent).plus(Duration.ofHours(3));
+        assertEquals(1, rides.closeForgotten(end).finished());
+        rides.clientAtArrival(aminata.token, aminata.client, silent, CENTRE);
+        pushes.clear();
+        assertEquals(chased(1), rides.chaseArrivals(end.plusSeconds(300)));
+        assertEquals(1, rides.chaseArrivals(end.plusSeconds(900)).checked().size());
+        Instant until = end.plus(Duration.ofMinutes(60));
+        assertEquals(until, arrivals(aminata).getFirst().answerBefore());
+        assertEquals(new PersistentRideService.Arrived(0, 0, List.of()), rides.settleArrivals(until));
+        assertEquals(new PersistentRideService.Arrived(1, 0, List.of()), rides.settleArrivals(until.plusSeconds(1)));
         assertEquals(2 * 279, earnings(paul));
         assertNoMoneyInHolds();
     }
@@ -861,6 +1389,7 @@ class ArrivalQuestionMySqlVerificationTest {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20)), sandrine = login(phone(21));
         fund(aminata, 10_000);
         UUID ride = accepted(aminata, paul);
+        riders.put(ride, aminata);
         assertEquals(new PaymentService.HeldView(0, List.of()), kept(aminata), "nothing paid yet");
         assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "credit", null, null).applied());
         assertEquals(9_680, pay.wallet(aminata.token, aminata.client).creditXaf(), "no longer in the credit");
@@ -901,13 +1430,27 @@ class ArrivalQuestionMySqlVerificationTest {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
         fund(aminata, 10_000);
         UUID ride = boarded(aminata, paul);
-        end(paul, ride, CENTRE);
-        Instant until = instant("dispute_until", ride);
+        end(paul, ride, THERE, null);
+        Instant until = answerEnd(ride);
         clock.set(until.plusSeconds(1));
         Login later = login(phone(20));
         assertEquals(one("ride", ride, 320, "leaving"), kept(later));
         rides.settleArrivals(until.plusSeconds(1));
         assertEquals(new PaymentService.HeldView(0, List.of()), kept(later));
+    }
+
+    /** The same minute when her phone was elsewhere: the assistance will have it, so nobody says that the driver is paid. */
+    @Test void afterTheTimeToAnswerASilentClientElsewhereNeverReadsThatTheDriverIsPaid() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        fund(aminata, 10_000);
+        UUID ride = boarded(aminata, paul);
+        end(paul, ride, THERE, CENTRE);
+        Instant until = answerEnd(ride);
+        clock.set(until.plusSeconds(1));
+        Login later = login(phone(20));
+        assertEquals(one("ride", ride, 320, "disputed"), kept(later));
+        rides.settleArrivals(until.plusSeconds(1));
+        assertEquals(one("ride", ride, 320, "disputed"), kept(later), "and the assistance has it");
     }
 
     /** Disputed from Activity and refused before the end of the time to answer: a « yes » would be refused, so it is not asked. */
@@ -995,12 +1538,29 @@ class ArrivalQuestionMySqlVerificationTest {
     // ---- Arrivals ----
 
     /** The driver touches « Terminer » from there. */
-    private void end(Login driver, UUID ride, GeoPoint where) {
-        rides.presence(driver.token, driver.client, true, where);
+    /** The driver ends the ride there, his client beside him, their app open. */
+    private void end(Login driver, UUID ride, GeoPoint where) { end(driver, ride, where, where); }
+    /** {@code client}: where the client's phone is, null when it says nothing. */
+    private void end(Login driver, UUID ride, GeoPoint where, GeoPoint client) {
+        Login rider = riders.get(ride);
+        if (client != null) rides.clientAtArrival(rider.token, rider.client, ride, client);
+        if (where != null) rides.presence(driver.token, driver.client, true, where);
+        else rides.presence(driver.token, driver.client, false, null);
         assertEquals("finished", rides.driverAction(driver.token, driver.client, ride, "finish", null).state());
+        if (client != null) rides.clientAtArrival(rider.token, rider.client, ride, client);
     }
+    private final Map<UUID, Login> riders = new ConcurrentHashMap<>();
     private PersistentRideService.ArrivalView answer(Login who, UUID ride, boolean arrived) {
         return rides.answerArrival(who.token, who.client, ride, arrived);
+    }
+    /** Until when the client answers without their phone at the arrival: an hour after the end. */
+    private Instant answerEnd(UUID ride) { return instant("ended_at", ride).plus(Duration.ofMinutes(60)); }
+    private static String at(Instant when) {
+        return when.atZone(ZoneId.of("Africa/Douala")).format(java.time.format.DateTimeFormatter.ofPattern("H' h 'mm"));
+    }
+    /** This many metres south of the arrival. */
+    private static GeoPoint before(int metres) {
+        return new GeoPoint(THERE.latitude().subtract(new BigDecimal(metres / 111_195.0).setScale(6, java.math.RoundingMode.HALF_UP)), THERE.longitude());
     }
     private String answered(Login who, UUID ride) { return answered(who, ride, true); }
     private String answered(Login who, UUID ride, boolean arrived) {
@@ -1067,6 +1627,7 @@ class ArrivalQuestionMySqlVerificationTest {
     private UUID boarded(Login rider, Login driver) { return boarded(rider, driver, Mode.SHARED); }
     private UUID boarded(Login rider, Login driver, Mode mode) {
         UUID id = paid(rider, driver, mode);
+        riders.put(id, rider);
         rides.driverAction(driver.token, driver.client, id, "board", rides.ride(rider.token, rider.client, id).boardingCode());
         return id;
     }

@@ -67,6 +67,8 @@ class _ArrivalAsked extends NotificationFixture implements ArrivalGateway {
       '11111111-2222-4333-8444-555555555555', DateTime.now(), 'client', 'asked', DateTime.now().add(const Duration(hours: 4)), 1154, 0, null)];
   @override
   Future<ArrivalQuestionView> answerArrival(LoginSession s, String c, String rideId, bool arrived) => throw UnimplementedError();
+  @override
+  Future<void> arrivalPosition(LoginSession s, String c, String rideId, RidePoint here) async {}
 }
 
 class PhoneFixture implements PhoneNotifications {

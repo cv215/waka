@@ -771,6 +771,9 @@ class AdminIncident {
   final List<(String, String, String?, String?)> messages;
   /// 'ride' or 'voyage'; an answer without it is about a voyage, as before E1.
   final String reservationKind;
+  /// Founder, 1 January 2027: opened by Ouimoon because the client did not answer « Es-tu bien arrivé ? », their phone
+  /// elsewhere. They reported nothing. The words are the first of PersistentIncidentService.notArrivedLocked.
+  bool get bySilence => messages.isNotEmpty && (messages.first.$4?.startsWith('Le client n’a pas répondu à la question « Es-tu bien arrivé ? ».') ?? false);
   /// What the client paid for the reservation and what was already given back; null when the server does not say.
   final int? paidXaf, alreadyRefundedXaf;
   /// Founder, 6 December 2026: a payment dispute is decided within 24 hours of its report. Null for the other kinds, and

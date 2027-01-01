@@ -102,7 +102,7 @@ class _LocationGateState extends State<LocationGate> with WidgetsBindingObserver
           const SizedBox(height: 16),
           Semantics(header: true, child: Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleLarge)),
           const SizedBox(height: 12),
-          Text(!widget.driving ? tr('Elle sert à trouver ton point de départ et à te montrer la voiture qui arrive.')
+          Text(!widget.driving ? tr('Elle sert à trouver ton point de départ, à te montrer la voiture qui arrive et, à la fin, à confirmer que tu es bien arrivé.')
               : tr('Pour conduire avec Ouimoon, ta position est obligatoire : elle sert à te proposer les clients près de toi et à les guider jusqu’à toi. Sans elle, tu gardes tes voyages, ton activité et ton compte.'),
               textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
           const SizedBox(height: 24),

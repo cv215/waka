@@ -15,6 +15,7 @@ import 'incident_context_page.dart';
 import 'models.dart';
 import 'people_page.dart' show PersonSheetView;
 import 'reply_choices.dart';
+import 'silent_arrivals.dart' show SilentArrivals;
 import 'support_mail.dart' show supportMailbox, writeFromSupport;
 import 'unsettled_seats.dart';
 
@@ -505,6 +506,8 @@ class _AssistancePageState extends State<AssistancePage> {
     final reports = _incidents;
     final compact = MediaQuery.sizeOf(context).width < 600;
     return ListView(padding: EdgeInsets.all(compact ? 14 : 22), children: [
+      // First: each of them leaves the list within the hour.
+      SilentArrivals(key: const ValueKey('clients-sans-reponse'), session: s),
       AdminHeading('Incidents', count: reports == null ? null : '${reports.length}',
         trailing: IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load, incidents: true),
             icon: const Icon(Icons.refresh))),
@@ -534,12 +537,12 @@ class _AssistancePageState extends State<AssistancePage> {
           if (i.paidXaf != null)
             Text('Payé par le client : ${francs(i.paidXaf!)} · déjà rendu : ${francs(i.alreadyRefundedXaf!)}',
                 style: theme.textTheme.bodySmall),
-          for (final m in i.messages)
+          for (final (n, m) in i.messages.indexed)
             Container(
               decoration: BoxDecoration(border: Border(left: BorderSide(color: AdminColors.line, width: 2))),
               padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
               child: Text(m.$2 == 'decision' ? '${who(m.$1)} · décision : ${incidentDecisionLabels[m.$3]}${m.$4 == null ? '' : ' · ${m.$4}'}'
-                  : '${who(m.$1)} : ${m.$4 ?? ''}', style: theme.textTheme.bodyMedium),
+                  : '${n == 0 && i.bySilence ? 'Ouimoon' : who(m.$1)} : ${m.$4 ?? ''}', style: theme.textTheme.bodyMedium),
             ),
           if (i.unseenByOther) const AdminNotice('L’autre personne a signalé un danger sur ce trajet : elle ne voit pas ce signalement et n’en est pas prévenue. '
               'Pour la joindre, réponds dans le sien. Ne le dis pas à l’auteur de ce signalement.', icon: Icons.visibility_off_outlined),
@@ -550,7 +553,7 @@ class _AssistancePageState extends State<AssistancePage> {
             if (!i.decisionFinal)
               OutlinedButton.icon(
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => IncidentContextPage(session: s, incidentId: i.incidentId))),
+                    builder: (_) => IncidentContextPage(session: s, incidentId: i.incidentId, bySilence: i.bySilence))),
                 icon: const Icon(Icons.route_outlined),
                 label: Text(compact ? 'Trajet' : 'Voir les comptes et le trajet'),
               ),

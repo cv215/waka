@@ -294,12 +294,18 @@ public final class PersistentIncidentService {
      * Written as their payment dispute, with the distance the server measured, inside the ride service's transaction, the
      * client's account and the ride's row locked. The server asked: no text to type, no acknowledgement, and neither the
      * ten reports a day nor the three disputes a month refuse it ({@link #wait}). Called once per ride, when the client has
-     * no payment dispute on it yet. Null, and nothing written, once a final decision has closed the payment of this ride.
+     * no payment dispute on it yet. Not {@code answered} (31 December 2026): nobody replied in time and the
+     * client's phone was elsewhere, {@code clientMetres} from the arrival; the assistance gets the same dispute, and the
+     * driver reads it without that distance ({@link #HER_PHONE}). Its first sentence is how the administration and the app know
+     * that the client wrote nothing (models.dart, incident_forms.dart): change them together. Null, and
+     * nothing written, once a final decision has closed the payment of this ride.
      */
-    public UUID notArrivedLocked(String rideId, String client, String driver, Integer metres, Instant now) {
+    public UUID notArrivedLocked(String rideId, String client, String driver, Integer metres, Integer clientMetres, boolean answered, Instant now) {
         if (paymentFinal("ride", rideId, null)) return null;
         String id = UUID.randomUUID().toString(), request = arrivalNo(client, rideId);
-        String body = "À la question « Es-tu bien arrivé ? », le client a répondu non. " + (metres == null
+        String body = (answered ? "À la question « Es-tu bien arrivé ? », le client a répondu non. "
+                : "Le client n’a pas répondu à la question « Es-tu bien arrivé ? ». " + HER_PHONE
+                + com.waka.notifications.DriverAlerts.far(Objects.requireNonNull(clientMetres)) + THERE) + (metres == null
                 ? "La position du chauffeur n’était pas connue quand il a terminé la course."
                 : "Le chauffeur a terminé la course à " + com.waka.notifications.DriverAlerts.far(metres) + " de l’arrivée.")
                 + " L’argent de la course reste bloqué jusqu’à la décision de l’assistance.";
@@ -310,6 +316,13 @@ public final class PersistentIncidentService {
                 gate, id, rideId, client, client, driver, request, payload, sql(now), sql(now));
         addMessage(id, client, "client", "report", null, null, body, request, payload, null, now);
         return UUID.fromString(id);
+    }
+
+    /** Around the distance of the client's phone in the sentence above: for the client themself and the assistance only. */
+    private static final String HER_PHONE = "Son téléphone était à ", THERE = " de l’arrivée. ";
+    private static String withoutHerPhone(String sentence) {
+        int from = sentence.indexOf(HER_PHONE), to = from < 0 ? -1 : sentence.indexOf(THERE, from);
+        return to < 0 ? sentence : sentence.substring(0, from) + sentence.substring(to + THERE.length());
     }
 
     private String arrivalNo(String client, String rideId) { return crypto.requestMac(client, "arrival-no-v1", rideId); }
@@ -819,10 +832,10 @@ public final class PersistentIncidentService {
 
     /** Whole seconds until one more report fits in the rolling period (the oldest counted one leaves it), or 0. */
     private long wait(String actor, boolean payments, Duration period, int limit, Instant now) {
-        // A « no » to the server's own question (16 December 2026) is not one of them.
+        // A « no » to the server's own question (16 December 2026), or no answer to it (31 December 2026), is not one of them.
         List<Instant> times = jdbc.query("SELECT created_at FROM incident WHERE gate_hash=? AND reporter_account_id=? AND created_at>? AND emergency=0 "
                 + "AND NOT EXISTS (SELECT 1 FROM ride_reservation r WHERE r.gate_hash=incident.gate_hash AND r.id=incident.ride_reservation_id "
-                + "AND r.arrival_answer='no' AND incident.category='payment' AND incident.reporter_role='client')"
+                + "AND (r.arrival_answer='no' OR r.arrival_referred_at IS NOT NULL) AND incident.category='payment' AND incident.reporter_role='client')"
                 + (payments ? " AND category='payment'" : "") + " ORDER BY created_at",
                 (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, actor, sql(now.minus(period)));
         if (times.size() < limit) return 0;
@@ -984,7 +997,7 @@ public final class PersistentIncidentService {
      * {@code audience}: a party, or null for the assistance. Founder, 31 December 2026 (« les deux parties ne peuvent plus se
      * contacter »): each one writes to the assistance alone, or the follow-up of a report would be a second conversation. The
      * other one sees that something was written, not what; both read the team, and the sentence Ouimoon writes itself when the
-     * client says that they did not arrive.
+     * client says that they did not arrive, or says nothing (then the driver reads it without the place of their phone).
      */
     private List<Message> messages(Row r, String audience) {
         String ours = audience != null && "ride".equals(r.kind) ? firstMessage(r.client, arrivalNo(r.client, r.reservation)) : null;
@@ -995,11 +1008,13 @@ public final class PersistentIncidentService {
                     String author = rs.getString("author_role");
                     boolean theirs = audience != null && !audience.equals(author) && Set.of("client", "driver").contains(author)
                             && (ours == null || !ours.equals(rs.getString("request_mac")));
+                    boolean toDriver = "driver".equals(audience) && ours != null && ours.equals(rs.getString("request_mac"));
                     byte[] cipher = theirs ? null : rs.getBytes("text_cipher");
                     String text = theirs ? FOR_THE_ASSISTANCE : null;
                     if (cipher != null) {
                         if (!crypto.keyId().equals(rs.getString("key_id"))) throw new IncidentException(IncidentException.Code.SERVICE_UNAVAILABLE);
                         text = new String(crypto.decrypt(cipher, aad(r.id, rs.getString("id"), rs.getString("key_id"))), StandardCharsets.UTF_8);
+                        if (toDriver) text = withoutHerPhone(text);
                     }
                     return new Message(rs.getString("kind"), author, rs.getString("decision"), rs.getString("reason_code"),
                             text, rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));

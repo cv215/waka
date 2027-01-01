@@ -275,6 +275,9 @@ abstract interface class ArrivalGateway {
   Future<List<ArrivalQuestionView>> arrivals(LoginSession session, String client);
   /// The client's answer, once; the same answer sent again changes nothing.
   Future<ArrivalQuestionView> answerArrival(LoginSession session, String client, String rideId, bool arrived);
+  /// Founder, 31 December 2026 (« GPS du client s'il est au bon endroit »): where the client's phone is, near the arrival or
+  /// just after the end. The server keeps its distance from the arrival only.
+  Future<void> arrivalPosition(LoginSession session, String client, String rideId, RidePoint here);
 }
 
 /// Founder, 9 December 2026: messages between a ride's client and driver (no phone number circulates), with photos.
