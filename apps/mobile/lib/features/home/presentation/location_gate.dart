@@ -13,10 +13,12 @@ import 'permission_help.dart';
 /// open the phone's settings: in a browser the steps for this very phone are written instead of that button, and
 /// « J'ai autorisé » really reads the position.
 class LocationGate extends StatefulWidget {
-  const LocationGate({super.key, required this.child, this.driving = true});
+  const LocationGate({super.key, required this.child, this.driving = true, this.onClosed});
   final Widget child;
   /// False for a client who repairs his position: nothing is said of driving.
   final bool driving;
+  /// True when this page takes the place of [child]: what the driving screen alone would say is said elsewhere.
+  final ValueChanged<bool>? onClosed;
 
   @override
   State<LocationGate> createState() => _LocationGateState();
@@ -52,7 +54,9 @@ class _LocationGateState extends State<LocationGate> with WidgetsBindingObserver
     if (_busy) return;
     setState(() => _busy = true);
     final access = await locationAccess(ask: ask);
-    if (mounted) setState(() { _access = access; _busy = false; });
+    if (!mounted) return;
+    setState(() { _access = access; _busy = false; });
+    widget.onClosed?.call(access != LocationAccess.granted);
   }
 
   /// « J'ai autorisé »: says so when it is still refused, with what is left to try.

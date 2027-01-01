@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
@@ -12,18 +12,21 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../rides/application/screen_changes.dart';
 
 /// K116 (founder, 31 December 2026): the returns of this account, once for the whole app. Read again when the server says that
-/// something moved, while one goes on and a screen shows it. The rest of the time: once when the app comes back in front, and
-/// what the driver's page asks ([heard]).
+/// something moved, while one goes on and a screen shows it, or while a reading got no answer. The rest of the time: what the
+/// screens ask, and the phone of a driver ([drives], [heard]).
 class ObjectReturns extends ChangeNotifier {
   ObjectReturns._(this._login);
   static final _ofLogin = Expando<ObjectReturns>();
   static ObjectReturns of(LoginFlow login) => _ofLogin[login] ??= ObjectReturns._(login);
 
+  static const _retry = Duration(seconds: 15), _most = Duration(minutes: 1);
+
   final LoginFlow _login;
   List<ReturnView> _all = const [];
   LiveRefresh? _live;
-  AppLifecycleListener? _lifecycle;
-  int _asked = 0, _shown = 0, _readings = 0;
+  Timer? _rounds;
+  /// [_failed]: readings without an answer, one after the other.
+  int _asked = 0, _shown = 0, _readings = 0, _failed = 0;
 
   /// Newest first; those that ended this week too.
   List<ReturnView> get all => _all;
@@ -62,14 +65,29 @@ class ObjectReturns extends ChangeNotifier {
       if (_login.session?.accountId == who.$1.accountId) _show(asked, list);
       return Reading.answered;
     } on PhotoProblem catch (problem) {
-      return Reading.of(problem.failure);
+      final reading = Reading.of(problem.failure);
+      if (reading != Reading.answered && asked == _asked && _login.session?.accountId == who.$1.accountId) {
+        _failed++;
+        _follow();
+      }
+      return reading;
     }
   }
 
   /// A client who looks for something opens a return while the page of his driver is already there: read again, unless one goes
   /// on, which is followed by itself.
   void heard() {
-    if (hasListeners && _all.every((r) => r.over)) unawaited(read());
+    if (hasListeners && _failed == 0 && _all.every((r) => r.over)) unawaited(read());
+  }
+
+  /// The phone of a driver, whatever its screen, as long as one listens: two minutes at most without the word of the server, out
+  /// of the fifteen he has to answer. Nothing leaves a hidden app.
+  void drives() {
+    if (!hasListeners) return;
+    _rounds ??= Timer.periodic(const Duration(minutes: 2), (_) {
+      const away = {AppLifecycleState.hidden, AppLifecycleState.paused, AppLifecycleState.detached};
+      if (!away.contains(WidgetsBinding.instance.lifecycleState)) heard();
+    });
   }
 
   /// One of them alone, as often as its screen needs it (the car on its way).
@@ -101,7 +119,7 @@ class ObjectReturns extends ChangeNotifier {
   void _show(int asked, List<ReturnView> list, {bool whole = true}) {
     if (asked < _shown || !hasListeners) return;
     _shown = asked;
-    if (whole) _readings++;
+    if (whole) { _readings++; _failed = 0; }
     final same = listEquals(list, _all);
     _all = list;
     _follow();
@@ -109,15 +127,15 @@ class ObjectReturns extends ChangeNotifier {
   }
 
   void _follow() {
-    if (!hasListeners || _all.every((r) => r.over)) return _live?.stop();
-    (_live ??= LiveRefresh(login: _login, parts: const {'rides'}, every: const Duration(seconds: 15), quiet: const Duration(minutes: 1),
-        read: (_) => read())).start();
+    if (!hasListeners || _failed == 0 && _all.every((r) => r.over)) return _live?.stop();
+    final live = _live ??= LiveRefresh(login: _login, parts: const {'rides'}, every: _retry, quiet: _most, read: (_) => read());
+    live.start();
+    if (_failed > 0) live.readIn(LiveRefresh.afterRefusals(_failed, _retry, _most));
   }
 
   @override
   void addListener(VoidCallback listener) {
     super.addListener(listener);
-    _lifecycle ??= AppLifecycleListener(onResume: heard);
     _follow();
   }
 
@@ -127,9 +145,9 @@ class ObjectReturns extends ChangeNotifier {
     super.removeListener(listener);
     if (hasListeners) return;
     _live?.stop();
-    _lifecycle?.dispose();
-    _lifecycle = null;
+    _rounds?.cancel();
+    _rounds = null;
     _all = const [];
-    _readings = 0;
+    _readings = _failed = 0;
   }
 }

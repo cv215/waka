@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/app_variant.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
+import 'package:waka_mobile/features/home/data/connection_zone.dart' show LocationAccess, locationAccess;
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
@@ -50,6 +51,8 @@ mixin ReturnServer implements ReturnGateway {
   Duration priceLeft = const Duration(minutes: 10), waitLeft = const Duration(minutes: 10);
   PhotoProblem? refusal;
   Completer<void>? holding;
+  /// Readings of the list that get no answer, one after the other.
+  int unanswered = 0;
 
   Map<String, Object?> returnJson() {
     final client = role == 'client', paid = const {'paid', 'on_way', 'arrived', 'disputed', 'delivered', 'refunded'}.contains(state);
@@ -83,6 +86,7 @@ mixin ReturnServer implements ReturnGateway {
     final list = none ? <Object?>[] : [if (second) {...returnJson(), 'returnId': _other, 'state': 'paid'},
       if (before) {...returnJson(), 'returnId': _other, 'changedAt': _at(const Duration(minutes: -9))}, returnJson()];
     await holding?.future;
+    if (unanswered > 0) { unanswered--; throw const PhotoProblem(PhotoFailure.uncertain); }
     return ReturnView.parseList(list);
   }
   @override
@@ -485,8 +489,10 @@ void main() {
   testWidgets('de retour sur l’application, hors ligne : la demande est là tout de suite ; cachée, sa page ne demande rien', (tester) async {
     void life(List<AppLifecycleState> states) => states.forEach(tester.binding.handleAppLifecycleStateChanged);
     final (login, server) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
-    await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map, readPosition: () async => _here, newRideAlert: () => true,
-        voice: (_) => true, rideAlerts: (_) async => true, pollEvery: const Duration(seconds: 4), presenceEvery: null)));
+    // As in the app: the bar above the tabs reads again when the phone wakes, and his page shows the same list.
+    await tester.pumpWidget(MaterialApp(home: Column(children: [ReturnBar(login: login, driving: true), Expanded(child: DriverRidePage(login: login,
+        mapBuilder: _map, readPosition: () async => _here, newRideAlert: () => true, voice: (_) => true, rideAlerts: (_) async => true,
+        pollEvery: const Duration(seconds: 4), presenceEvery: null))])));
     await settle(tester);
     int reads() => server.asked.where((a) => a == 'read').length;
     life(const [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
@@ -499,6 +505,59 @@ void main() {
     expect(reads(), hidden + 1);
     expect(find.byKey(const Key('objet-trouve')), findsOneWidget);
     await _close(tester, login);
+  });
+
+  testWidgets('chauffeur sans localisation, ou côté client : la question paraît au-dessus des onglets', (tester) async {
+    final (before, variant) = (locationAccess, appVariant);
+    var allowed = false;
+    locationAccess = ({bool ask = false}) async => allowed ? LocationAccess.granted : LocationAccess.denied;
+    addTearDown(() { locationAccess = before; appVariant = variant; });
+    final bar = find.byKey(const Key('retour-objet'));
+    Future<void> minutes() async {
+      for (var s = 0; s < 124; s += 4) { await tester.pump(const Duration(seconds: 4)); }
+      await settle(tester);
+    }
+    appVariant = AppVariant.driver;
+    final (login, server) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
+    await tester.pumpWidget(MaterialApp(home: HomeShell(login: login, voyages: const Text('voyages'), driver: DriverRidePage(login: login, mapBuilder: _map,
+        readPosition: () async => _here, newRideAlert: () => true, voice: (_) => true, rideAlerts: (_) async => true, pollEvery: null, presenceEvery: null))));
+    await settle(tester);
+    expect(find.text('Autorise ta position pour conduire'), findsOneWidget);
+    server..none = false..state = 'asked';
+    await minutes();
+    expect(bar, findsOneWidget, reason: 'his page is not there to say it');
+    allowed = true;
+    await tester.tap(find.text('J’ai autorisé'));
+    await settle(tester);
+    expect(find.byKey(const Key('objet-trouve')), findsOneWidget);
+    expect(bar, findsNothing, reason: 'his page says it');
+    await _close(tester, login);
+    // The site, on its client side.
+    appVariant = AppVariant.combined;
+    final (other, site) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
+    await tester.pumpWidget(MaterialApp(home: HomeShell(login: other, course: const Text('carte'), voyages: const Text('voyages'), driver: const Text('conduire'))));
+    await settle(tester);
+    site..none = false..state = 'asked';
+    await minutes();
+    expect(bar, findsOneWidget);
+    await _close(tester, other);
+  });
+
+  testWidgets('sans réseau à l’ouverture, le retour du client est relu de lui-même ; sans retour, plus rien n’est demandé', (tester) async {
+    final (login, server) = await _login(tester, (s) => _Client(s)..access = 'none'..state = 'arrived'..unanswered = 2);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [ReturnBar(login: login)]))));
+    await settle(tester);
+    expect(tester.getSize(find.byType(ReturnBar)).height, 0);
+    for (var s = 0; s < 60; s += 5) { await tester.pump(const Duration(seconds: 5)); }
+    await settle(tester);
+    expect(find.byKey(const Key('retour-objet')), findsOneWidget, reason: 'his driver waits for him ten minutes');
+    await _close(tester, login);
+    final (other, calm) = await _login(tester, (s) => _Client(s)..access = 'none'..none = true..unanswered = 1);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [ReturnBar(login: other)]))));
+    await settle(tester);
+    for (var s = 0; s < 600; s += 20) { await tester.pump(const Duration(seconds: 20)); }
+    expect(calm.asked.where((a) => a == 'read').length, 2, reason: 'a client asks nothing for nothing');
+    await _close(tester, other);
   });
 
   testWidgets('en ligne avant le retour : aucune course ne sonne jusqu’à la remise, puis elles reviennent', (tester) async {

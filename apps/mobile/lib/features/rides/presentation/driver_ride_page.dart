@@ -333,7 +333,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// longer than the server waits for a position, so that no ride could reach him meanwhile.
   DateTime? _hiddenSince;
   bool _hiddenTooLong = false;
-  Timer? _nearbyTimer, _presence, _gps, _roadTimer, _returnsTimer;
+  Timer? _nearbyTimer, _presence, _gps, _roadTimer;
   /// His rides and the rides offered to him, read when the server tells that they changed.
   LiveRefresh? _live;
   late final _incidents = IncidentSender(widget.login);
@@ -352,13 +352,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     // Opened again on his way back to a client: the road is there at once.
     WidgetsBinding.instance.addPostFrameCallback((_) => _returnsChanged());
     unawaited(_returns.read());
-    // Online or not, without the word of the server: two minutes at most, out of the fifteen he has to answer.
-    if (widget.pollEvery != null) {
-      _returnsTimer = Timer.periodic(const Duration(minutes: 2), (_) {
-        final life = WidgetsBinding.instance.lifecycleState;
-        if (!const {AppLifecycleState.hidden, AppLifecycleState.paused, AppLifecycleState.detached}.contains(life)) _returns.heard();
-      });
-    }
+    if (widget.pollEvery != null) _returns.drives();
     // Back in front (phone unlocked, notification touched, Waze left): the position and the rides at once, not at the
     // next tick, so that a ride still waiting can be accepted.
     _lifecycle = AppLifecycleListener(onHide: () {
@@ -400,7 +394,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _maps.removeListener(_mapChanged);
     _after.removeListener(_afterChanged);
     _returns.removeListener(_returnsChanged);
-    _returnsTimer?.cancel();
     newVersion.busy(this, false);
     _lifecycle.dispose();
     stopDriverVoice();
