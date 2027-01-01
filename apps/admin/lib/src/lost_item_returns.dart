@@ -27,7 +27,7 @@ const _disputes = {
 const _ends = {'code': 'Le client a donné son code.', 'client': 'Le client y a renoncé.', 'driver': 'Le chauffeur a renoncé avant de partir.',
   'assistance': 'Réglé par l’assistance.', 'time': 'Trente jours sans paiement.', 'danger': 'Arrêté : un danger a été signalé entre les deux.',
   'account_closed': 'L’un des deux comptes est fermé.'};
-const _answeredBy = {'driver': 'le chauffeur', 'assistance': 'l’assistance'};
+const _answeredBy = {'driver': 'du chauffeur', 'assistance': 'de l’assistance'};
 
 /// The paid return of something forgotten, as ASSISTANCE follows it: never where anybody is, the code, or who the two are.
 class AdminReturn {
@@ -177,7 +177,7 @@ class _LostItemReturnsSectionState extends State<LostItemReturnsSection> with Au
           '${r.minutes == null ? '' : ', environ ${r.minutes} min'}', style: small),
       Text([
         'Demandé le ${at(r.askedAt)}',
-        if (r.answeredAt != null) 'réponse de ${_answeredBy[r.answeredBy] ?? 'l’un des deux'} le ${at(r.answeredAt!)}',
+        if (r.answeredAt != null) 'réponse ${_answeredBy[r.answeredBy] ?? 'reçue'} le ${at(r.answeredAt!)}',
         if (r.paidAt != null) 'payé le ${at(r.paidAt!)}',
         if (r.leftAt != null) 'parti le ${at(r.leftAt!)}',
         if (r.arrivedAt != null) 'arrivé le ${at(r.arrivedAt!)}',

@@ -96,6 +96,34 @@ void main() {
     }
   });
 
+  testWidgets('un retour qui attend passe avant les signalements, et y reste une fois réglé ; jamais avant une urgence', (tester) async {
+    for (final (waits, emergency) in [(true, false), (false, false), (true, true)]) {
+      var settled = false;
+      final report = _report();
+      final (server, _) = await _open(tester, (server) {
+        server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [report]));
+        if (emergency) {
+          server.on('GET /api/v1/admin/emergency-alerts', (_) => g.json(200, [{'incidentId': report['incidentId'], 'presses': 1, 'firstAt': '2027-01-01T05:00:00Z', 'lastAt': '2027-01-01T05:00:00Z'}]));
+        }
+        server.on(_list, (_) => g.json(200, [settled ? _row('refunded', end: 'assistance') : waits ? _row('disputed', waits: true, decidable: true, dispute: 'client_problem') : _row('on_way')]));
+        server.on('POST /api/v1/admin/returns/$_return/decisions', (_) { settled = true; return g.json(200, _row('refunded', end: 'assistance')); });
+      });
+      double top(String title) => tester.getTopLeft(find.text(title)).dy;
+      expect(top('Objets à rapporter') < top('Incidents'), waits && !emergency, reason: 'attend: $waits, urgence: $emergency');
+      expect(find.textContaining('réponse du chauffeur le'), findsOneWidget);
+      if (waits && !emergency) {
+        await _tap(tester, find.text('Rembourser le client'));
+        await tester.enterText(find.byType(TextField).last, 'RETOUR_NON_FAIT');
+        await tester.pump();
+        await _tap(tester, find.widgetWithText(FilledButton, 'Rembourser'));
+        expect(find.textContaining('rendus au client'), findsOneWidget);
+        expect(top('Objets à rapporter') < top('Incidents'), isTrue, reason: 'what was just said stays in sight');
+      }
+      expect(server.requests, isNotEmpty);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('le client n’a plus de lieu : l’assistance lui en redonne trois', (tester) async {
     final (server, _) = await _open(tester, (server) {
       server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));
