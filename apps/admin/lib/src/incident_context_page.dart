@@ -13,9 +13,11 @@ import 'people_page.dart' show PersonSheetView;
 /// the driver of its trip and opens the sheet of each, where « Suspendre le compte » already is, with its own rights,
 /// limits, reasons and journal. For an « Urgence »: when, where, and who else is in the car.
 class IncidentContextPage extends StatefulWidget {
-  const IncidentContextPage({super.key, required this.session, required this.incidentId});
+  const IncidentContextPage({super.key, required this.session, required this.incidentId, this.bySilence = false});
   final AgentSession session;
   final String incidentId;
+  /// Nobody reported it: the client did not answer ([AdminIncident.bySilence]).
+  final bool bySilence;
   @override
   State<IncidentContextPage> createState() => _IncidentContextPageState();
 }
@@ -122,16 +124,17 @@ class _IncidentContextPageState extends State<IncidentContextPage> {
         if (trip.plannedAt != null) Text('Départ prévu : ${doualaMoment(trip.plannedAt!)}'),
         if (trip.startedAt != null) Text('${read.reservationKind == 'ride' ? 'Client à bord' : 'Voyage parti'} : ${doualaMoment(trip.startedAt!)}'),
         if (trip.endedAt != null) Text('Fin : ${doualaMoment(trip.endedAt!)}'),
-        if (alert == null) Text('Signalé par $who.', style: theme.textTheme.titleSmall),
+        if (alert == null) Text(widget.bySilence ? 'Ouvert par Ouimoon : le client n’a pas dit s’il est arrivé.' : 'Signalé par $who.', style: theme.textTheme.titleSmall),
       ]),
       const SizedBox(height: 12),
-      const AdminNotice('Vérifie qui est en cause. Ne suspends pas la personne qui a signalé.'),
+      AdminNotice(widget.bySilence ? 'Personne n’a signalé de problème. Demande à chacun ce qui s’est passé avant de décider.'
+          : 'Vérifie qui est en cause. Ne suspends pas la personne qui a signalé.'),
       const SizedBox(height: 8),
       Text('Suspension depuis la fiche. Lecture journalisée avec ton compte et l’heure.',
           style: theme.textTheme.bodySmall),
       const SizedBox(height: 10),
       AdminColumns(children: [
-        _party('Client', 'client', read.client, read.reportedBy == 'client', theme),
+        _party('Client', 'client', read.client, read.reportedBy == 'client' && !widget.bySilence, theme),
         _party('Chauffeur', 'chauffeur', read.driver, read.reportedBy == 'driver', theme),
       ]),
       if (_answers?.words != null || _answersUnread) ...[

@@ -16,6 +16,7 @@ import 'lost_item_returns.dart';
 import 'models.dart';
 import 'people_page.dart' show PersonSheetView;
 import 'reply_choices.dart';
+import 'silent_arrivals.dart' show SilentArrivals;
 import 'support_mail.dart' show supportMailbox, writeFromSupport;
 import 'unsettled_seats.dart';
 
@@ -357,7 +358,9 @@ class _AssistancePageState extends State<AssistancePage> {
   /// One of them waits for a call or for the money, and no emergency does: they come before the reports, which can be many. Kept
   /// until the page is left, so that what has just been decided does not jump away.
   bool _returnsFirst = false;
-  final _returnsKey = GlobalKey();
+  /// An « Urgence » is still open: the reports come first, before the clients who do not answer and the objects.
+  bool _emergency = false;
+  final _returnsKey = GlobalKey(), _silentKey = GlobalKey();
   final Map<String, String> _keys = {};
   final _reason = TextEditingController(text: 'PASSENGER_IDENTIFIED');
   /// [_incidentMessage] is shown under the incidents, [_message] under the locked voyages: each next to its action.
@@ -406,8 +409,8 @@ class _AssistancePageState extends State<AssistancePage> {
         _alerts = {for (final alert in alerts) alert.incidentId: alert};
         _alertsMessage = unread;
         _returns = returns;
-        final emergency = incidents.any((i) => i.state != 'decided' && _alerts.containsKey(i.incidentId));
-        _returnsFirst = !emergency && (_returnsFirst || (returns?.any((r) => r.waits) ?? false));
+        _emergency = incidents.any((i) => i.state != 'decided' && _alerts.containsKey(i.incidentId));
+        _returnsFirst = !_emergency && (_returnsFirst || (returns?.any((r) => r.waits) ?? false));
       });
     }
   }
@@ -542,7 +545,10 @@ class _AssistancePageState extends State<AssistancePage> {
         const Divider(height: 32),
       ],
     ];
+    final silent = SilentArrivals(key: _silentKey, session: s);
     return ListView(padding: EdgeInsets.all(compact ? 14 : 22), children: [
+      // First, unless someone calls for help: each of them leaves the list within the hour.
+      if (!_emergency) silent,
       if (_returnsFirst) ...back,
       AdminHeading('Incidents', count: reports == null ? null : '${reports.length}',
         trailing: IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load, incidents: true),
@@ -573,12 +579,12 @@ class _AssistancePageState extends State<AssistancePage> {
           if (i.paidXaf != null)
             Text('Payé par le client : ${francs(i.paidXaf!)} · déjà rendu : ${francs(i.alreadyRefundedXaf!)}',
                 style: theme.textTheme.bodySmall),
-          for (final m in i.messages)
+          for (final (n, m) in i.messages.indexed)
             Container(
               decoration: BoxDecoration(border: Border(left: BorderSide(color: AdminColors.line, width: 2))),
               padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
               child: Text(m.$2 == 'decision' ? '${who(m.$1)} · décision : ${incidentDecisionLabels[m.$3]}${m.$4 == null ? '' : ' · ${m.$4}'}'
-                  : '${who(m.$1)} : ${m.$4 ?? ''}', style: theme.textTheme.bodyMedium),
+                  : '${n == 0 && i.bySilence ? 'Ouimoon' : who(m.$1)} : ${m.$4 ?? ''}', style: theme.textTheme.bodyMedium),
             ),
           if (i.unseenByOther) const AdminNotice('L’autre personne a signalé un danger sur ce trajet : elle ne voit pas ce signalement et n’en est pas prévenue. '
               'Pour la joindre, réponds dans le sien. Ne le dis pas à l’auteur de ce signalement.', icon: Icons.visibility_off_outlined),
@@ -589,7 +595,7 @@ class _AssistancePageState extends State<AssistancePage> {
             if (!i.decisionFinal)
               OutlinedButton.icon(
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => IncidentContextPage(session: s, incidentId: i.incidentId))),
+                    builder: (_) => IncidentContextPage(session: s, incidentId: i.incidentId, bySilence: i.bySilence))),
                 icon: const Icon(Icons.route_outlined),
                 label: Text(compact ? 'Trajet' : 'Voir les comptes et le trajet'),
               ),
@@ -606,6 +612,7 @@ class _AssistancePageState extends State<AssistancePage> {
           ]),
         ])),
       const SizedBox(height: 12),
+      if (_emergency) silent,
       if (!_returnsFirst) ...back,
       UnsettledSeats(key: const ValueKey('voyages-a-regler'), session: s),
       const Divider(height: 32),

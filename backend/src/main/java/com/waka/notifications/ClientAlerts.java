@@ -34,13 +34,29 @@ public interface ClientAlerts {
     default void codeReminder(UUID driver, long driverXaf) { }
     /** The trip should be over and the ride is still open. */
     default void finishReminder(UUID driver, long driverXaf) { }
-    /** Nobody ended the ride two hours after its expected end: it counts as carried out, and its client is asked. */
-    default void rideClosed(UUID client, UUID driver, long driverXaf, int disputeHours) { }
+    // Founder, 1 January 2027 (« toujours avertir au chauffeur de terminer la course au moment T où il dépose le client et au
+    // client de valider la fin de la course car un oubli pourrait entraîner des désagréments »).
+
+    /** The car is at the drop-off, the client on board: the driver ends the ride there, the client then says they arrived. */
+    default void rideEnding(UUID driver, UUID client) { }
+    /** The car left the drop-off again and the ride is still open. */
+    default void rideLeftOpen(UUID driver) { }
+    /** Nobody ended the ride two hours after its expected end: it counts as carried out, and its client is asked {@code until} then. */
+    default void rideClosed(UUID client, UUID driver, long driverXaf, Instant now, Instant until) { }
     /**
      * Founder, 16 and 29 December 2026: the driver ended the ride, {@code metres} from the arrival (null when unknown). The
      * client may answer {@code until} then: a phone switched off meanwhile still receives the question.
      */
     default void arrivalAsked(UUID client, Integer metres, java.time.Instant now, java.time.Instant until) { }
+    /** Still no answer: the same question again, {@code until} then. {@code near}: the client's phone is at the arrival. */
+    default void arrivalAskedAgain(UUID client, Instant now, Instant until, boolean near) { }
+    /**
+     * Still no answer after a quarter of an hour: the driver learns what happens and when his share arrives ({@code until} at
+     * the latest), or, the client's phone being {@code elsewhere}, when the assistance will decide. Never where the client is.
+     */
+    default void arrivalChecked(UUID driver, long driverXaf, Instant now, Instant until, boolean elsewhere) { }
+    /** Nobody answered in time and the client's phone was elsewhere: the assistance decides, the share waits. */
+    default void arrivalUnanswered(UUID client, UUID driver, long driverXaf) { }
     /** The client said they arrived: the driver is paid. */
     default void arrivalConfirmed(UUID driver, long driverXaf) { }
     /** The client said they did not: the assistance decides, the share waits. */

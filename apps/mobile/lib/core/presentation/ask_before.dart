@@ -7,7 +7,7 @@ Future<bool> askBefore(BuildContext context, {required String title, required St
       title: Text(title),
       content: Text(text),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep)),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(act)),
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep, textAlign: TextAlign.center)),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(act, textAlign: TextAlign.center)),
       ],
     )) ?? false;

@@ -99,6 +99,30 @@ void main() {
     expect(server.requests.last.url.path, '/api/v1/admin/people/$driver');
   });
 
+  // Founder, 1 January 2027: nobody answered, the client's phone was elsewhere. They reported nothing.
+  testWidgets('dossier ouvert par un silence : le client n’est montré ni comme auteur ni comme plaignant', (tester) async {
+    phone(tester, const Size(1000, 2400));
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;
+    final silent = g.id();
+    final read = incidentJson(silent, category: 'payment');
+    (read['messages']! as List<Map<String, Object?>>).single['text'] =
+        'Le client n’a pas répondu à la question « Es-tu bien arrivé ? ». Son téléphone était à 2,1 km de l’arrivée.';
+    server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [read]));
+    server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+    server.on('GET /api/v1/admin/emergency-alerts', (_) => g.json(200, []));
+    server.on('GET /api/v1/admin/incidents/$silent/context', (_) => g.json(200, contextJson(silent, driver: {'accountId': g.id(), 'name': 'Paul Etoa', 'state': 'active'})));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AssistancePage(session: s))));
+    await settle(tester);
+    expect(find.textContaining('Ouimoon : Le client n’a pas répondu'), findsOneWidget);
+    expect(find.textContaining('Client : Le client'), findsNothing);
+    await tester.tap(find.text('Voir les comptes et le trajet'));
+    await settle(tester);
+    expect(find.text('Ouvert par Ouimoon : le client n’a pas dit s’il est arrivé.'), findsOneWidget);
+    expect(find.text('Client · a signalé'), findsNothing);
+    expect(find.text('Chauffeur · a signalé'), findsNothing);
+    expect(find.textContaining('Signalé par'), findsNothing);
+  });
+
   testWidgets('signalement hors de portée : le refus est dit, sans plantage sur un petit téléphone', (tester) async {
     phone(tester, const Size(320, 640));
     final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;

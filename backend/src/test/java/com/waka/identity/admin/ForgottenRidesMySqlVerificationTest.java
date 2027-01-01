@@ -207,7 +207,7 @@ class ForgottenRidesMySqlVerificationTest {
 
         assertEquals(closed(0, 0, 0), rides.closeForgotten(end.plus(Duration.ofMinutes(15)).minusSeconds(1)), "a second too early");
         assertEquals(closed(1, 0, 0), rides.closeForgotten(end.plus(Duration.ofMinutes(15))));
-        assertEquals(List.of("ride_reminder | Course terminée ? | Touche « Terminer la course » : tes 279 F sont versés dès que ton client confirme son arrivée."), told(paul));
+        assertEquals(List.of("ride_end | Course terminée ? | Touche « Terminer la course » : tes 279 F sont versés dès que ton client confirme son arrivée."), told(paul));
         assertEquals(List.of(), told(aminata));
         assertEquals(closed(0, 0, 0), rides.closeForgotten(end.plus(Duration.ofMinutes(16))), "reminded once");
         assertEquals(closed(0, 0, 0), rides.closeForgotten(end.plus(Duration.ofHours(2)).minusSeconds(1)));
@@ -222,10 +222,11 @@ class ForgottenRidesMySqlVerificationTest {
         assertEquals(at, instant("ended_at", ride));
         assertEquals(at.plus(Duration.ofHours(4)), instant("dispute_until", ride), "the client's four hours start when it is closed, not before");
         assertEquals(0, earnings(paul), "founder, 29 December 2026: never without the client");
-        assertEquals(List.of("ride_closed | Es-tu bien arrivé ? | Ton chauffeur n’avait pas fermé la course, Ouimoon l’a fait. Réponds oui ou non dans "
-                + "Ouimoon : sans réponse, il est payé dans 4 h."), told(aminata));
+        String until = at.plus(Duration.ofMinutes(60)).atZone(java.time.ZoneId.of("Africa/Douala")).format(java.time.format.DateTimeFormatter.ofPattern("H' h 'mm"));
+        assertEquals(List.of("arrival_question | Es-tu bien arrivé ? | Ton chauffeur n’avait pas fermé la course, Ouimoon l’a fait. Réponds oui ou non dans "
+                + "Ouimoon : sans réponse, il est payé à " + until + "."), told(aminata));
         assertEquals(List.of("ride_closed | Ta course est terminée | Tu ne l’avais pas fermée, Ouimoon l’a fait. Tes 279 F sont versés dès que ton client "
-                + "confirme son arrivée."), told(paul));
+                + "confirme son arrivée, à " + until + " au plus tard, sauf s’il répond non."), told(paul));
         pushes.clear();
         rides.answerArrival(aminata.token, aminata.client, ride, true);
         assertEquals(279, earnings(paul));

@@ -1,19 +1,26 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import '../../../core/platform/ringtone.dart';
+import '../../../core/platform/stay_online.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../home/presentation/activity_detail_page.dart' show activityMoment;
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../incidents/data/permitted_position.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import 'driving_bar.dart' show shortDistance;
+import 'road_reports.dart' show metresBetween;
 
 /// Founder, 16 December 2026 (« Demander au client »), then 29 December 2026 (« c'est uniquement à l'arrivé validé par les
 /// deux parties que l'argent arrive »): a ride its driver ended is paid to him only once the client said they arrived, or
-/// did not answer in time: ten minutes near the arrival, hours far from it. « Non »: the assistance decides.
+/// did not answer in time. « Non »: the assistance decides. 31 December 2026 (« GPS du client s'il est au bon endroit [...]
+/// après 10min ca valide automatiquement »): ten minutes with the client's phone at the arrival. 1 January 2027 (« une alerte
+/// insistante », « son argent arrive sous 1h max »): an hour otherwise, the question coming back with a sound meanwhile.
 
 /// Up to this far from the arrival, the driver ended the ride where he should: its distance says nothing to the client.
 const arrivalMetres = 500.0;
@@ -31,6 +38,48 @@ Future<List<ArrivalQuestionView>?> readArrivals(LoginFlow login) async {
 
 /// Counts the answers given on this phone: a screen opened before one, under the sheet or in another tab, reads again.
 final arrivalAnswers = ValueNotifier<int>(0);
+
+/// Left without an answer while Ouimoon stays on the screen, the question rings again this often, [askedAgainAtMost] times:
+/// what the notifications do when it is closed (founder, 1 January 2027: « une alerte insistante »).
+const askedAgainEvery = Duration(minutes: 5);
+const askedAgainAtMost = 2;
+
+/// The ringtone the client chose, heard when the question comes back. On Android the app in front shows no notification and
+/// plays none of the five ringtones: the phone's own notification sound, and its vibration.
+@visibleForTesting
+void Function() ringForAnswer = () {
+  playRingtone(ringtoneChoice.value);
+  if (!kIsWeb) {
+    const PhoneStayOnline().newRide(tr('Es-tu bien arrivé ?'), tr('Ouvre Ouimoon pour répondre.'), const Duration(seconds: 30));
+  }
+};
+
+void _ring() {
+  final life = WidgetsBinding.instance.lifecycleState;
+  if (life != null && life != AppLifecycleState.resumed) return; // behind, the phone's own notification rings
+  try { ringForAnswer(); } on Object { /* the question is on the screen */ }
+}
+
+/// Where this phone is, without ever asking the person for it: refused, the client simply has longer to answer. A place known
+/// to a few streets only says nothing of the arrival: unknown too, or a phone at the door would be « elsewhere ».
+const placeWithinMetres = 200.0;
+@visibleForTesting
+Future<RidePoint?> Function() clientPlace = () => permittedPosition(within: placeWithinMetres);
+
+/// Tells the server where the client of this ride is; false when it was not said. [arrival]: still on board, only being near
+/// it is worth saying.
+Future<bool> sayClientPlace(LoginFlow login, String rideId, {RidePoint? arrival}) async {
+  final here = await clientPlace();
+  final gateway = login.gateway, session = login.session, client = login.clientInstance;
+  if (here == null || gateway is! ArrivalGateway || session == null || client == null) return false;
+  if (arrival != null && metresBetween(here, arrival) > arrivalMetres) return false;
+  try {
+    await (gateway as ArrivalGateway).arrivalPosition(session, client, rideId, here);
+    return true;
+  } on PhotoProblem {
+    return false; // a server without this call yet, or a lost network: the time to answer stays the long one
+  }
+}
 
 /// The question being read, or on the screen (until its sheet is gone, however it goes).
 bool _reading = false;
@@ -64,11 +113,13 @@ Future<bool> _rideRunning(LoginFlow login) async {
 /// Asks the client about the ride that waits for their answer ([rideId]: that one only), if there is one; one question on
 /// the screen at a time. Not read now, it is asked again at the next opening, and the notification says it too.
 /// Without [rideId], it never covers a ride being ordered or under way (three minutes to pay, the code to show).
-Future<void> askArrival(BuildContext context, LoginFlow login, {String? rideId, bool touched = false}) async {
-  if (_reading || _shown != null) return;
+/// [again]: it is heard (it comes back after staying unanswered, or the ride ends under the client's eyes on Android).
+/// False when something may still be asked and was not: nothing could be read, or another ride is under way.
+Future<bool> askArrival(BuildContext context, LoginFlow login, {String? rideId, bool touched = false, bool again = false}) async {
+  if (_reading || _shown != null) return true;
   _reading = true;
   ArrivalQuestionView? asked;
-  var read = false;
+  var read = false, later = false;
   try {
     final waiting = await readArrivals(login);
     read = waiting != null;
@@ -77,24 +128,26 @@ Future<void> askArrival(BuildContext context, LoginFlow login, {String? rideId, 
           SnackBar(content: Text(tr('Le service est momentanément indisponible. Réessaie plus tard.'))));
     }
     asked = waiting?.where((a) => arrivalAsked(a) && (rideId == null || a.reservationId == rideId)).firstOrNull;
-    if (asked != null && rideId == null && await _rideRunning(login)) asked = null;
+    if (asked != null && rideId == null && await _rideRunning(login)) { asked = null; later = true; }
   } finally {
     _reading = false;
   }
   final question = asked;
-  if (!context.mounted) return;
+  if (!context.mounted) return true;
   if (question == null) {
     // Touched too late (or answered on another phone): never a button that does nothing.
     if (touched && read) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(_tooLate())));
     }
-    return;
+    return read && !later;
   }
+  if (again) _ring();
   final paid = await showModalBottomSheet<bool>(context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true,
       builder: (_) => _ArrivalSheet(login: login, asked: question));
   if (paid == true && context.mounted) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('Merci. Ton chauffeur est payé.'))));
   }
+  return true;
 }
 
 class _ArrivalSheet extends StatefulWidget {
@@ -112,14 +165,57 @@ class _ArrivalSheetState extends State<_ArrivalSheet> {
   /// The dispute the « Non » opened.
   ArrivalQuestionView? _refused;
 
+  late ArrivalQuestionView _asked = widget.asked;
+  Timer? _again, _limit;
+
   @override
   void initState() {
     super.initState();
     _shown = this;
+    // Nobody is looking at it: heard again, as the notifications are on a phone in a pocket.
+    _again = Timer.periodic(askedAgainEvery, (timer) async {
+      if (timer.tick >= askedAgainAtMost) timer.cancel();
+      if (await _stillAsked()) _ring();
+    });
+    _watchLimit();
+    unawaited(_sayPlace());
+  }
+
+  Duration get _left => _asked.answerBefore!.difference(DateTime.now());
+
+  /// Left open past the time to answer: a minute later the server has settled it, and the sheet says so.
+  void _watchLimit() {
+    _limit?.cancel();
+    _limit = Timer((_left.isNegative ? Duration.zero : _left) + const Duration(seconds: 70), () => unawaited(_stillAsked()));
+  }
+
+  /// False once this answer is no longer waited for (given on another phone, or settled): it is said here, and nothing rings.
+  Future<bool> _stillAsked() async {
+    bool done() => !mounted || _refused != null || _closed || _busy;
+    if (done()) return false;
+    final waiting = await readArrivals(widget.login);
+    if (done()) return false;
+    if (waiting == null) return !_left.isNegative;
+    final now = waiting.where((a) => a.reservationId == widget.asked.reservationId && arrivalAsked(a)).firstOrNull;
+    setState(() {
+      if (now == null) { _closed = true; _message = _tooLate(); } else { _asked = now; }
+    });
+    return now != null;
+  }
+
+  /// The ride has just ended: where the client is may leave ten minutes to answer, and the sheet says until when. Later the
+  /// person has gone on, and where they are is nobody's business: the server would not listen to it either.
+  Future<void> _sayPlace() async {
+    if (_left < const Duration(minutes: 45) || !await sayClientPlace(widget.login, widget.asked.reservationId)) return;
+    arrivalAnswers.value++;
+    final now = (await readArrivals(widget.login))?.where((a) => a.reservationId == widget.asked.reservationId && arrivalAsked(a)).firstOrNull;
+    if (mounted && now != null) setState(() { _asked = now; _watchLimit(); });
   }
 
   @override
   void dispose() {
+    _again?.cancel();
+    _limit?.cancel();
     if (_shown == this) {
       _shown = null;
       // Once this frame is over: nothing may rebuild while a page is being taken down.
@@ -174,7 +270,7 @@ class _ArrivalSheetState extends State<_ArrivalSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), asked = widget.asked, metres = asked.metres, said = _refused != null;
+    final theme = Theme.of(context), asked = _asked, metres = asked.metres, said = _refused != null;
     return SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -194,7 +290,11 @@ class _ArrivalSheetState extends State<_ArrivalSheet> {
               ].join(' ')),
         if (!said) ...[
           const SizedBox(height: 8),
-          Text(tr('Tu peux répondre {until}. Ensuite, il est payé.', {'until': disputeUntilText(asked.answerBefore!, DateTime.now())}),
+          // Without the driver's distance, the server may have closed a forgotten ride: where this phone is then counts for
+          // nothing, and someone who never arrived must not believe that silence protects them.
+          Text(metres == null ? tr('Tu peux répondre {until}. Ensuite, il peut être payé sans ta réponse.', {'until': disputeUntilText(asked.answerBefore!, DateTime.now())})
+              : tr('Tu peux répondre {until}. Ensuite, il est payé. Si ton téléphone est loin de l’arrivée, l’assistance décide.',
+                  {'until': disputeUntilText(asked.answerBefore!, DateTime.now())}),
               style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_message!,
@@ -249,7 +349,7 @@ List<({String title, String detail, int xaf})> waitingShares(List<CityRideView> 
   List<ArrivalQuestionView> of(String state) => [for (final w in waiting) if (w.state == state) w];
   int sum(List<ArrivalQuestionView> shares) => shares.fold(0, (total, w) => total + w.driverXaf);
   final asked = of('asked'), disputed = of('disputed');
-  // Nobody answered in time: the server pays within the minute.
+  // Nobody answered in time: the server settles it within the minute, paid or sent to the assistance.
   final soon = asked.isNotEmpty && asked.every(_answerOver);
   return [
     if (going.isNotEmpty) (
@@ -258,12 +358,13 @@ List<({String title, String detail, int xaf})> waitingShares(List<CityRideView> 
       xaf: going.fold(0, (total, r) => total + r.driverXaf)),
     if (asked.isNotEmpty) (
       title: asked.length == 1 ? tr('Course terminée') : tr('{count} courses terminées', {'count': asked.length}),
-      detail: soon ? tr('Versé dans un instant.') : asked.length == 1 && asked.first.answerBefore != null
+      detail: soon ? tr('Le délai est passé : la suite arrive dans un instant.') : asked.length == 1 && asked.first.answerBefore != null
           ? tr('Attend la réponse de ton client, {until} au plus tard.', {'until': disputeUntilText(asked.first.answerBefore!, DateTime.now())})
           : tr('Attendent la réponse de tes clients.'),
       xaf: sum(asked)),
     if (disputed.isNotEmpty) (
-      title: disputed.length == 1 ? tr('Course signalée') : tr('{count} courses signalées', {'count': disputed.length}),
+      // Opened by a « Non », or by a silence: nobody « reported » anything then.
+      title: disputed.length == 1 ? tr('Course chez l’assistance') : tr('{count} courses chez l’assistance', {'count': disputed.length}),
       detail: disputed.length == 1 ? tr('Attend la décision de l’assistance.') : tr('Attendent la décision de l’assistance.'),
       xaf: sum(disputed)),
     if (voyagesXaf > 0) (title: tr('Voyages en cours'), detail: tr('Versé à l’arrivée des passagers.'), xaf: voyagesXaf),
@@ -273,7 +374,7 @@ List<({String title, String detail, int xaf})> waitingShares(List<CityRideView> 
 bool _answerOver(ArrivalQuestionView waiting) => waiting.state == 'asked' && (waiting.answerBefore?.isBefore(DateTime.now()) ?? false);
 
 /// The end of his ride, while the client has not answered.
-String waitingRideText(ArrivalQuestionView waiting) => _answerOver(waiting) ? tr('Course terminée : ta part est versée dans un instant.')
+String waitingRideText(ArrivalQuestionView waiting) => _answerOver(waiting) ? tr('Course terminée : le délai de réponse est passé, la suite arrive dans un instant.')
     : waiting.state == 'disputed' || waiting.answerBefore == null
     ? tr('Course terminée : ta part attend la décision de l’assistance.')
     : tr('Course terminée : ta part attend la réponse de ton client, {until} au plus tard.',

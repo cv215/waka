@@ -98,6 +98,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     _notificationsReady();
     usefulActions.addListener(_usefulAction);
     appLanguage.addListener(_languageChanged);
+    arrivalQuestionGone.addListener(_arrivalLeft);
     WidgetsBinding.instance.addPostFrameCallback((_) => _openingQuestions());
   }
 
@@ -116,6 +117,24 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   void _askArrival() {
     if (!appVariant.rides) return;
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) askArrival(context, widget.login); });
+  }
+
+  /// Closed without an answer, Ouimoon still on the screen: the question comes back (founder, 1 January 2027: « une alerte
+  /// insistante »), twice at most until the next return to the app. Answered, nothing is found to ask and nothing shows.
+  Timer? _arrivalBack;
+  int _arrivalsBack = 0;
+  void _arrivalLeft() {
+    _arrivalBack?.cancel();
+    if (!appVariant.rides || _arrivalsBack >= askedAgainAtMost) return;
+    _arrivalBack = Timer(askedAgainEvery, () async {
+      if (!mounted) return;
+      _arrivalsBack++;
+      // At once: nobody touches the screen, so no frame would come to wait for.
+      if (await askArrival(context, widget.login, again: true)) return;
+      // Not asked (no network, or another ride under way): it does not count, and is tried again.
+      _arrivalsBack--;
+      if (mounted) _arrivalLeft();
+    });
   }
   Timer? _notificationsOffer, _openingOffer;
 
@@ -153,6 +172,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     if (showDrivingTab == _showDriving) showDrivingTab = null;
     usefulActions.removeListener(_usefulAction);
     appLanguage.removeListener(_languageChanged);
+    arrivalQuestionGone.removeListener(_arrivalLeft);
+    _arrivalBack?.cancel();
     _notificationsOffer?.cancel();
     _openingOffer?.cancel();
     _fade.dispose();
@@ -166,6 +187,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     unawaited(mapsSetting.refresh());
     _reportZone(ask: false);
     _reportDevice();
+    _arrivalsBack = 0;
     _askArrival();
   }
 

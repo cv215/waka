@@ -11,6 +11,7 @@ import 'lost_item_returns.dart' show AdminReturn;
 export 'finance_page.dart' show francs;
 import 'models.dart';
 import 'overview_models.dart' show OverviewPeriod;
+import 'silent_arrivals.dart' show doualaClock;
 
 /// Where a task is handled: one section of the administration per kind of work.
 enum AdminSection { today, tasks, controls, applications, assistance, people, supportMail, finance, promotions, commercials, privacy, statistics, zones, media, team, grants,
@@ -248,6 +249,17 @@ class TaskBoard extends ChangeNotifier {
               pill: safety ? 'Urgent' : late ? 'En retard' : contested ? 'Contesté' : waitedShort(i.createdAt, now),
               urgency: safety || late ? Urgency.urgent : contested ? Urgency.soon : byAge(i.createdAt, now), at: i.createdAt,
               first: safety));
+        }
+      }),
+      if (session.canAssist) read('Clients sans réponse', () async {
+        for (final ride in await api.silentArrivals(client, ref, admin)) {
+          // Without a number nobody can be written to: nothing to do at once.
+          final reached = ride.contactedAt != null, mute = ride.contact == 'none';
+          found.add(AdminTask(key: 'silent:${ride.rideId}', section: AdminSection.assistance, icon: Icons.mark_chat_unread_outlined,
+              title: reached ? 'Client sans réponse, déjà contacté' : mute ? 'Client sans réponse et sans numéro' : 'Client sans réponse : écris-lui',
+              detail: ride.elsewhere ? 'Loin de l’arrivée · tu décides à ${doualaClock(ride.answerBefore)}'
+                  : 'Chauffeur payé à ${doualaClock(ride.answerBefore)}',
+              pill: waitedShort(ride.endedAt, now), urgency: reached || mute ? Urgency.normal : Urgency.urgent, at: ride.endedAt));
         }
       }),
       if (session.canAssist) read('Voyages bloqués', () async {

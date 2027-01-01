@@ -58,6 +58,22 @@ class RideArrivalControllerTest {
         verifyNoInteractions(rides);
     }
 
+    /** Founder, 31 December 2026: where the client's phone is, exactly a point; whether it counts is not said. */
+    @Test void theClientsPhoneSaysWhereItIs() throws Exception {
+        String route = "/api/v1/rides/" + ride + "/arrival-position";
+        mvc.perform(post(route).header("Authorization", bearer).header("X-Waka-Client-Instance", client).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"latitude\":3.87,\"longitude\":11.52}")).andExpect(status().isNoContent()).andExpect(content().string(""));
+        verify(rides).clientAtArrival(any(), eq(client), eq(ride), eq(new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.87"), new java.math.BigDecimal("11.52"))));
+        reset(rides);
+        for (String body : new String[] { "{}", "{\"latitude\":3.87}", "{\"latitude\":\"3.87\",\"longitude\":11.52}", "{\"latitude\":3.87,\"longitude\":11.52,\"near\":true}",
+                "{\"latitude\":95,\"longitude\":11.52}" }) {
+            mvc.perform(post(route).header("Authorization", bearer).header("X-Waka-Client-Instance", client).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(post(route).contentType(MediaType.APPLICATION_JSON).content("{\"latitude\":3.87,\"longitude\":11.52}")).andExpect(status().is4xxClientError());
+        verifyNoInteractions(rides);
+    }
+
     @Test void withoutASessionNothingIsReadOrAnswered() throws Exception {
         mvc.perform(get("/api/v1/me/arrivals")).andExpect(status().is4xxClientError());
         mvc.perform(post("/api/v1/rides/" + ride + "/arrival-answer").contentType(MediaType.APPLICATION_JSON).content("{\"arrived\":true}"))

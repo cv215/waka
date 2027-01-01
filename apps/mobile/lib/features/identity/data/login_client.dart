@@ -446,6 +446,13 @@ class LoginClient
   }
 
   @override
+  Future<void> arrivalPosition(LoginSession session, String client, String rideId, RidePoint here) async {
+    if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
+    await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/arrival-position', 204,
+        contentType: 'application/json', bytes: _json(here.toJson()));
+  }
+
+  @override
   Future<List<RidePoint>?> driverWay(LoginSession session, String client, String rideId) async {
     if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
     return parseDriverWay(await _photoSend(session, client, 'GET', '/api/v1/rides/$rideId/driver-way', 200, maxBytes: 32768));

@@ -486,7 +486,7 @@ class StaffNoticesMySqlVerificationTest {
         notices.run(now());
         phone(founder, "a"); phone(examiner, "b");
         phones.sent.clear();
-        assertEquals(19, settings(founder).subjects().size(), "the messages of the team since 31 December 2026, the maps allowance since 19 December 2026, the accesses, the settings and the payment fees since the 30th");
+        assertEquals(20, settings(founder).subjects().size(), "the clients without an answer since 1 January 2027, the messages of the team since 31 December 2026, the maps allowance since 19 December 2026, the accesses, the settings and the payment fees since the 30th");
         assertEquals(List.of("files", "pieces", "messages"), settings(examiner).subjects().stream().map(StaffNotices.SubjectView::code).toList());
         assertAdmin(AdminException.Code.NOT_FOUND, () -> choose(examiner, "refunds", false), "not his work");
         for (String wrong : new String[] { "argent", "FILES", "", "files;" }) assertAdmin(AdminException.Code.INVALID_REQUEST, () -> choose(examiner, wrong, false), wrong);

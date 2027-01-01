@@ -43,7 +43,7 @@ class Server {
     requests.add(request);
     final answers = routes['${request.method} ${request.url.path}'];
     // Every assistance screen reads this list: empty unless the test says otherwise.
-    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/unsettled-voyage-seats') return json(200, []);
+    if (answers == null && request.method == 'GET' && {'/api/v1/admin/unsettled-voyage-seats', '/api/v1/admin/silent-arrivals'}.contains(request.url.path)) return json(200, []);
     // « À traiter » reads the pieces sent after an approval: none unless the test says otherwise.
     if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/monthly-offers') {
       return json(200, {'agreed': 0, 'nextAt': '2027-01-01T05:00:00Z', 'months': []});

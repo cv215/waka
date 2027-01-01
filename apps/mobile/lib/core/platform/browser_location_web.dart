@@ -12,7 +12,8 @@ import 'browser_location_base.dart';
 // time limit is a thousand times too long in a browser, and it takes a lost signal for a refusal.
 
 /// Reads the position; the browser asks its question when it may. Not [precise]: a point of the last minute is enough.
-Future<(BrowserFix, double, double)> readBrowserPosition({Duration timeout = const Duration(seconds: 10), bool precise = true}) {
+/// [within]: a place known to more metres than that is not found.
+Future<(BrowserFix, double, double)> readBrowserPosition({Duration timeout = const Duration(seconds: 10), bool precise = true, double? within}) {
   final answer = Completer<(BrowserFix, double, double)>();
   // Some browsers never answer: nobody waits for ever. Long enough to read the browser's question.
   final late = Timer(timeout + const Duration(seconds: 50), () {
@@ -24,7 +25,8 @@ Future<(BrowserFix, double, double)> readBrowserPosition({Duration timeout = con
   }
   try {
     web.window.navigator.geolocation.getCurrentPosition(
-      ((web.GeolocationPosition p) => done(BrowserFix.found, p.coords.latitude, p.coords.longitude)).toJS,
+      ((web.GeolocationPosition p) => within != null && p.coords.accuracy > within ? done(BrowserFix.notFound)
+          : done(BrowserFix.found, p.coords.latitude, p.coords.longitude)).toJS,
       ((web.GeolocationPositionError e) => done(e.code == 1 ? BrowserFix.refused : BrowserFix.notFound)).toJS,
       web.PositionOptions(enableHighAccuracy: precise, timeout: timeout.inMilliseconds, maximumAge: precise ? 0 : 60000),
     );

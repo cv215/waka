@@ -521,6 +521,7 @@ class _CityRidePageState extends State<CityRidePage> {
     newVersion.busy(this, false);
     _typing?.cancel();
     _live?.stop();
+    _placeAgain?.cancel();
     _arrivalAgain?.cancel();
     arrivalAnswers.removeListener(_arrivalAnswered);
     _after.removeListener(_mapChanged);
@@ -751,9 +752,24 @@ class _CityRidePageState extends State<CityRidePage> {
   /// for a driver every few seconds, for it goes on because it is read.
   LiveRefresh? _live;
 
+  /// On board near the arrival, the phone says so every 45 seconds: closed before the driver ends the ride, the app has then
+  /// already told where its client is (founder, 31 December 2026: « GPS du client s'il est au bon endroit »).
+  Timer? _placeAgain;
+  Future<void> _sayPlace() async {
+    final ride = _ride;
+    if (ride == null) return; // still searching: its ride may come later
+    if (!ride.active) return _placeAgain?.cancel();
+    final car = ride.driverPosition;
+    // The car still far away: the phone's position is not even read.
+    if (ride.state != 'boarded' || car != null && metresBetween(car, ride.dropoff) > 3 * arrivalMetres) return;
+    await sayClientPlace(widget.login, ride.reservationId, arrival: ride.dropoff);
+  }
+
   void _follow() {
     final every = widget.pollEvery;
     if (every == null) return;
+    _placeAgain?.cancel();
+    _placeAgain = Timer.periodic(const Duration(seconds: 45), (_) => unawaited(_sayPlace()));
     (_live ??= LiveRefresh(login: widget.login, parts: const {'rides'}, every: every, always: () => _ride == null,
         read: (_) => _pollOnce())).start();
   }
@@ -777,7 +793,7 @@ class _CityRidePageState extends State<CityRidePage> {
       if (mounted) setState(() { _ride = fresh; _message = null; _failure = null; });
       // Ended by its driver, its money waits for the client (founder, 16 and 29 December 2026).
       if (mounted && ride.active && fresh.state == 'finished') {
-        unawaited(_askArrived(fresh.reservationId));
+        unawaited(_askArrived(fresh.reservationId, ended: true));
         unawaited(_after.expect());
       }
     } else if (_search != null) {
@@ -796,10 +812,12 @@ class _CityRidePageState extends State<CityRidePage> {
   Timer? _arrivalAgain;
   int _arrivalTries = 0;
 
-  Future<void> _askArrived(String rideId, {bool touched = false}) async {
+  /// [ended]: this very moment, under the client's eyes. The website's notification is heard there too; Android shows none
+  /// over the app, which rings by itself.
+  Future<void> _askArrived(String rideId, {bool touched = false, bool ended = false}) async {
     await _readArrived(rideId);
     if (!mounted || !touched && _arrival != 'asked') return;
-    await askArrival(context, widget.login, rideId: rideId, touched: touched);
+    await askArrival(context, widget.login, rideId: rideId, touched: touched, again: ended && !kIsWeb);
     await _readArrived(rideId);
   }
 
@@ -1970,7 +1988,7 @@ class _CityRidePageState extends State<CityRidePage> {
       if (ride.active) Text(rideHeadline(ride, metresLeft: leg?.metres), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24,
           fontFeatures: const [ui.FontFeature.tabularFigures()]))
       // Over: whether it went well is seen before it is read.
-      else OutcomeLine(ended && _arrival == 'disputed' ? tr('Course terminée. L’assistance regarde ton signalement.') : rideHeadline(ride), !ended ? Outcome.bad : _arrival == 'disputed' ? Outcome.waiting : Outcome.good,
+      else OutcomeLine(ended && _arrival == 'disputed' ? tr('Course terminée. L’assistance regarde ce qui s’est passé.') : rideHeadline(ride), !ended ? Outcome.bad : _arrival == 'disputed' ? Outcome.waiting : Outcome.good,
           style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24)),
       // On board, the time left comes first; the sentence that says so stays under it.
       if (ride.state == 'boarded' && ride.etaSeconds != null) Text(rideStateLabel(ride.state), style: muted),
@@ -1980,6 +1998,13 @@ class _CityRidePageState extends State<CityRidePage> {
           color: RidePath.blue, backgroundColor: theme.colorScheme.surfaceContainerHigh,
           minHeight: 5, borderRadius: BorderRadius.circular(4),
         )),
+      // Founder, 1 January 2027 (« avertir [...] au client de valider la fin de la course »): said before getting off.
+      if (ride.state == 'boarded' && ride.driverPosition != null && metresBetween(ride.driverPosition!, ride.dropoff) <= arrivalMetres)
+        Padding(padding: const EdgeInsets.only(top: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(top: 1, right: 8), child: Icon(Icons.where_to_vote_outlined, size: 20, color: theme.colorScheme.onSurface)),
+          Expanded(child: Text(tr('En descendant, valide ton arrivée : la question s’affiche ici dès que ton chauffeur termine.'),
+              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
+        ])),
       // Founder, 16 December 2026: paid, the money stays in sight, kept by Ouimoon; at the top, seen right after paying on
       // a small phone too. Its sum is the price: the line further down says it only with an offer.
       if (kept) HeldForRide(xaf: ride.toPayXaf, onOpen: _openWallet),

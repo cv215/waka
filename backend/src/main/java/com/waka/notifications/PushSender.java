@@ -22,8 +22,13 @@ public interface PushSender {
      * that ring, on the phone's own ride channel ({@link #RIDE_CHANNEL}) and in the website's worker (web/push-sw.js, same
      * list); all the others arrive without a sound. {@code client_ring} (founder, 30 December 2026): « faire sonner le téléphone
      * du chauffeur » for what was left in his car. {@code ride_call} (31 December 2026): a voice call inside Ouimoon.
+     * {@code arrival_question} and {@code ride_end} (1 January 2027: « une alerte insistante est envoyé au client », « toujours
+     * avertir au chauffeur de terminer la course »): the end of a ride, for the client who answers and the driver who ends it.
      */
-    java.util.Set<String> RINGING = java.util.Set.of("ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found", "client_ring", "ride_call");
+    java.util.Set<String> RINGING = java.util.Set.of("ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found", "client_ring", "ride_call",
+            "arrival_question", "ride_end");
+    /** One notification of these at a time on an Android phone: the next one takes the place of the one before, and rings. */
+    java.util.Set<String> REPLACED = java.util.Set.of("arrival_question", "ride_end");
     /** The Android channels, made by the app (MainActivity): the rides ring, the rest is silent. */
     String RIDE_CHANNEL = "ouimoon_course", SILENT_CHANNEL = "ouimoon_activite";
 

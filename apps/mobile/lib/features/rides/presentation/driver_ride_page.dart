@@ -674,13 +674,30 @@ class _DriverRidePageState extends State<DriverRidePage> {
       _say(tr('Tu es arrivé au lieu de remise. Touche « Je suis arrivé ».'));
     }
     for (final ride in _rides) {
+      if (ride.state == 'boarded') _checkEnding(ride, metresBetween(here, ride.dropoff));
       final (key, target) = _nextStop(ride);
       if (key == null || target == null || _arrivalsSaid.contains(key) || metresBetween(here, target) > _stopMetres) continue;
       final who = ride.clientFirstName ?? tr('ton client');
       _arrivalsSaid.add(key);
       _say(withElision(ride.state == 'boarded'
-          ? tr('Tu es arrivé à la destination de {who}. Tu peux terminer la course.', {'who': who})
+          ? tr('Tu es arrivé à la destination de {who}. Termine la course dès que ton client descend.', {'who': who})
           : tr('Tu es arrivé au point de rendez-vous de {who}.', {'who': who}), who));
+    }
+  }
+
+  /// Founder, 1 January 2027 (« toujours avertir au chauffeur de terminer la course au moment T où il dépose le client »): this
+  /// near the drop-off, its card says so; gone again with the ride still open, he is asked once, with the sound, whether he forgot.
+  /// Never more than half of the ride, as the server counts it: a very short one would say it before it starts.
+  static const _endingMetres = 150.0;
+  final Set<String> _ending = {}, _leftOpen = {};
+  void _checkEnding(CityRideView ride, double away) {
+    final id = ride.reservationId;
+    if (away <= math.min(_endingMetres, metresBetween(ride.pickup, ride.dropoff) / 2)) {
+      if (_ending.add(id) && mounted) setState(() {});
+    } else if (_ending.contains(id) && away > arrivalMetres && _leftOpen.add(id)) {
+      if (mounted) setState(() {});
+      try { widget.newRideAlert(); } on Object { /* written on the screen too */ }
+      _say(tr('As-tu oublié de terminer la course ? Si ton client est descendu, touche « Terminer la course ».'));
     }
   }
 
@@ -1307,9 +1324,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
     });
   }
 
-  /// Founder, 16 then 29 December 2026: a ride is paid once its client says they arrived. Ended more than 500 m from the
-  /// arrival, the wait is hours instead of minutes, and the driver knows it before he ends it; the server decides from the
-  /// position just sent.
+  /// Founder, 16, 29, 31 December 2026 then 1 January 2027: a ride is paid once its client says they arrived, or an hour later
+  /// at most when they stay silent, unless their phone is far from the arrival: then the assistance decides, and the driver
+  /// who ends it more than 500 m away knows it before.
   Future<void> _finish(CityRideView ride) async {
     if (widget.login.gateway is! ArrivalGateway) return _act(ride, 'finish');
     if (_online) await _run(() => _sendPresence(true), quiet: true);
@@ -1318,7 +1335,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (away == null || away > arrivalMetres) {
       final ok = await askBefore(context, title: tr('Terminer loin de l’arrivée ?'),
           text: '${away == null ? tr('Ta position n’est pas connue.') : tr('Tu es à {distance} de l’arrivée.', {'distance': shortDistance(away)})} '
-              '${tr('Si ton client ne répond pas, tes {driverXaf} F attendront jusqu’à 4 heures, au lieu de 10 minutes.', {'driverXaf': ride.driverXaf})}',
+              '${tr('Si ton client ne répond pas, tes {driverXaf} F arrivent 1 h après. Si son téléphone est loin de l’arrivée, l’assistance décide.', {'driverXaf': ride.driverXaf})}',
           keep: tr('Continuer la course'), act: tr('Terminer quand même'));
       if (!ok || !_still(ride, const {'boarded'})) return;
     }
@@ -1543,6 +1560,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
               label: Text(tr('Écrire le code du client'))),
           TextButton(onPressed: _busy ? null : () => _confirmAbsent(ride), child: Text(tr('Client absent (après 5 min)'))),
         ],
+        if (ride.state == 'boarded' && _ending.contains(ride.reservationId))
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+              _leftOpen.contains(ride.reservationId) ? tr('As-tu oublié de terminer la course ? Tant qu’elle reste ouverte, ton argent attend.')
+                  : tr('Termine la course dès que ton client descend, et rappelle-lui de valider son arrivée : tu es payé aussitôt.'),
+              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
         if (ride.state == 'boarded')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _finish(ride),
               icon: const Icon(Icons.check_circle_outline), label: Text(tr('Terminer la course')))),
@@ -1998,6 +2020,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
         for (final r in _returnsToDo)
           if (r.state != 'on_way') DrivingNotice(lostItemIcon, returnTitle(r), () => _openPanel(true)),
         if (ended != null) DrivingNotice(Icons.info_outline, _endText(ended), () => _openPanel(true)),
+        // Founder, 1 January 2027 (« toujours avertir au chauffeur de terminer la course »): said once aloud, written until he does.
+        for (final r in _rides)
+          if (r.state == 'boarded' && _leftOpen.contains(r.reservationId))
+            DrivingNotice(Icons.flag_outlined, tr('As-tu oublié de terminer la course ?'), () => _openPanel(true), alert: true),
         for (final r in _rides) ...[
           if (r.state == 'awaiting_payment')
             // With somebody else to take or to set down, he drives on meanwhile.

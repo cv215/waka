@@ -19,6 +19,7 @@ import 'overview_models.dart';
 import 'provider_rates.dart';
 import 'live_fleet.dart';
 import 'people.dart';
+import 'silent_arrivals.dart' show SilentRide;
 import 'staff_notices.dart' show NoticeSettings, StaffNoticePage;
 import 'support_mail.dart';
 import 'team_chat.dart' show ChatHome, ChatMessage, ChatPage;
@@ -435,6 +436,15 @@ class AdminApi {
     if (sheet.accountId != accountId) throw const ResponseShapeError();
     return sheet;
   }
+
+  /// ASSISTANCE (founder, 1 January 2027): the rides whose client does not say whether they arrived.
+  Future<List<SilentRide>> silentArrivals(ClientSession session, String clientRef, AdminSession admin) async =>
+      SilentRide.parseList(await _json('GET', '/api/v1/admin/silent-arrivals', 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// The number of that client, read on a press only, as long as the ride waits: the server writes each reading to the journal.
+  Future<ContactNumber> silentArrivalContact(ClientSession session, String clientRef, AdminSession admin, String rideId) async =>
+      ContactNumber.parse(await _json('GET', '/api/v1/admin/silent-arrivals/${uuid(rideId)}/contact', 200, session: session,
+          clientRef: clientRef, admin: admin));
 
   Future<List<UnsettledSeat>> unsettledSeats(ClientSession session, String clientRef, AdminSession admin) async =>
       UnsettledSeat.parseList(await _json('GET', '/api/v1/admin/unsettled-voyage-seats', 200, session: session, clientRef: clientRef,

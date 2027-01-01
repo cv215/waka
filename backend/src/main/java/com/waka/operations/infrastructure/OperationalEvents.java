@@ -135,9 +135,18 @@ public final class OperationalEvents {
         LOG.warn("MONTHLY_OFFERS_FAILED reason={}", reason);
     }
 
-    /** The rides ended far from their arrival whose driver was paid in this round (16 December 2026). Counts only. */
-    public static void arrivals(int paid, int busy) {
-        LOG.info("ARRIVALS_SETTLED paid={} busy={}", paid, busy);
+    /** The rides ended far from their arrival whose driver was paid, or given to the assistance, in this round (16 and 31 December 2026). Counts only. */
+    public static void arrivals(int paid, int busy, int referred) {
+        LOG.info("ARRIVALS_SETTLED paid={} busy={} referred={}", paid, busy, referred);
+    }
+
+    /** Clients asked again and rides looked into, in this round (1 January 2027). Counts only. */
+    public static void silentArrivals(int rung, int checked) {
+        LOG.info("ARRIVALS_CHASED rung={} checked={}", rung, checked);
+    }
+    /** Messages WhatsApp accepted, each one paid. A count only. */
+    public static void silentArrivalsWritten(int written) {
+        LOG.info("ARRIVALS_WRITTEN written={}", written);
     }
 
     /** A ride whose money the server cannot settle: its number and a code, once an hour until somebody repairs it. */

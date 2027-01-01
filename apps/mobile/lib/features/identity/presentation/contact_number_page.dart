@@ -126,7 +126,7 @@ class _ContactNumberPageState extends State<ContactNumberPage> {
           ),
         )),
         const SizedBox(height: 12),
-        Text(tr('Pour te joindre si ton inscription est bloquée ou si tu as besoin d’aide. Seule l’équipe Ouimoon peut le voir.'),
+        Text(tr('Pour te joindre si ton inscription est bloquée, si tu as besoin d’aide ou pour savoir si tu es bien arrivé après une course. Seule l’équipe Ouimoon peut le voir.'),
             style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
         const SizedBox(height: 16),
         MergeSemantics(child: InkWell(

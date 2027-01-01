@@ -236,6 +236,8 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: DriverGuidePage(category: 'taxi')));
       await tester.pumpAndSettle();
       Future<void> step(String title, List<String> said, List<String> unsaid) async {
+        // The steps opened before push it down: it may not be built yet.
+        await tester.scrollUntilVisible(find.text(title), 200, scrollable: find.byType(Scrollable).first);
         await tester.ensureVisible(find.text(title));
         await tester.pumpAndSettle();
         await tester.tap(find.text(title));
@@ -244,7 +246,7 @@ void main() {
         for (final words in unsaid) { expect(find.textContaining(words), findsNothing, reason: words); }
       }
       await step('Accepte une course', ['les places, ta part'], ['le prix, ta part']);
-      await step('Termine la course', ['ta part est versée dès que ton client confirme son arrivée'], ['ta part arrive tout de suite']);
+      await step('Termine la course', ['ta part est versée dès que ton client confirme son arrivée', '1 h après au plus sinon'], ['ta part arrive tout de suite']);
       await step('Publie un voyage', ['Ouimoon calcule l’heure d’arrivée à chaque arrêt'], ['la date et l’heure de chaque arrêt']);
     });
 

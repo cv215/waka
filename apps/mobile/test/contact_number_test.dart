@@ -79,7 +79,7 @@ final _title = find.text('Ton numéro WhatsApp');
 final _field = find.byKey(const Key('contact-number'));
 final _question = find.text('Comment as-tu connu Ouimoon\u00a0?');
 final _home = find.text('carte de Paul Etoa');
-const _reason = 'Pour te joindre si ton inscription est bloquée ou si tu as besoin d’aide. Seule l’équipe Ouimoon peut le voir.';
+const _reason = 'Pour te joindre si ton inscription est bloquée, si tu as besoin d’aide ou pour savoir si tu es bien arrivé après une course. Seule l’équipe Ouimoon peut le voir.';
 const _wrong = 'Vérifie ce numéro. Au Cameroun\u00a0: 9 chiffres, le premier est 6. Ailleurs\u00a0: + puis l’indicatif du pays.';
 
 Future<void> _tap(WidgetTester tester, Finder what) async {

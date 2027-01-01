@@ -488,6 +488,9 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
 /// What the server writes in place of the other person's words: each one writes to the assistance alone (K113).
 const _forTheAssistance = '[texte réservé à l’assistance]';
 
+/// How PersistentIncidentService opens the report of a client who did not answer, their phone elsewhere.
+const _silence = 'Le client n’a pas répondu à la question « Es-tu bien arrivé ? ».';
+
 /// One line of an incident's follow-up: who wrote it (a role, never a name) and what. Messages of the server (a refund
 /// granted or refused, an amount taken from the earnings) are shown as they come.
 ///
@@ -500,6 +503,8 @@ String incidentLine(IncidentMessage m, {String? category}) {
         : driver ? tr('Le chauffeur a écrit à l’assistance.') : tr('Le client a écrit à l’assistance.');
   }
   final who = switch (m.authorRole) {
+    // Written by the server when nobody answered (1 January 2027): the client said nothing at all.
+    _ when m.text?.startsWith(_silence) ?? false => 'Ouimoon',
     'client' => tr('Client'),
     'driver' => tr('Chauffeur'),
     'assistance' => tr('Assistance Ouimoon'),

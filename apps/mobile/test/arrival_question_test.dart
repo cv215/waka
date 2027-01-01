@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/platform/stay_online.dart';
 import 'package:waka_mobile/core/presentation/language_choice.dart';
 import 'package:waka_mobile/core/presentation/outcome_line.dart';
 import 'package:waka_mobile/features/home/presentation/activity_detail_page.dart' show activityMoment;
@@ -10,15 +12,17 @@ import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/incidents/data/permitted_position.dart';
 import 'package:waka_mobile/features/incidents/presentation/incident_forms.dart' show disputeUntilText;
 import 'package:waka_mobile/features/payments/presentation/wallet_page.dart';
+import 'package:waka_mobile/features/rides/presentation/arrival_question.dart' show askedAgainEvery, clientPlace, placeWithinMetres, ringForAnswer;
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 
 import 'city_ride_test.dart' show fakeRideMap;
 import 'driver_document_test.dart' as fixture;
 import 'driver_ride_test.dart' show DriverFixture, openDrivingPanel;
-import 'voyages_page_test.dart' show settle;
+import 'voyages_page_test.dart' show departure, iso, settle;
 
 const _ride = '11111111-2222-4333-8444-555555555555';
 const _incident = '91111111-2222-4333-8444-555555555555';
@@ -44,6 +48,10 @@ class ArrivalFixture extends DriverFixture implements ArrivalGateway {
 
   @override
   Future<CityRideView?> activeRide(LoginSession s, String c) async => inProgress ? CityRideView.parse(rideJson()) : null;
+  /// Where its car is, for the client; where the ride starts, when it is not the usual place.
+  RidePoint? car, from;
+  @override
+  Map<String, Object?> rideJson() => {...super.rideJson(), if (from case final start?) 'pickup': start.toJson(), if (car case final at?) ...{'driverPosition': at.toJson(), 'driverPositionAt': iso(departure.add(fixOffset))}};
   /// The followed ride as its client reads it, with what he paid; its driver reads his share only.
   bool asClient = false;
   @override
@@ -60,6 +68,14 @@ class ArrivalFixture extends DriverFixture implements ArrivalGateway {
     said.add(arrived);
     rows = arrived ? [] : [_row(id: rideId, state: 'disputed')];
     return ArrivalQuestionView.parse(_row(state: arrived ? 'confirmed' : 'disputed'));
+  }
+  /// Where the client's phone said it was, and what the server then answers.
+  final places = <RidePoint>[];
+  List<Map<String, Object?>>? afterPlace;
+  @override
+  Future<void> arrivalPosition(LoginSession s, String c, String rideId, RidePoint here) async {
+    places.add(here);
+    rows = afterPlace ?? rows;
   }
   @override
   Future<CityRideView> driverRideAction(LoginSession s, String c, String id, String action, String? code) async {
@@ -136,6 +152,89 @@ void main() {
     }
   });
 
+  testWidgets('la question envoie la position du client, et dit alors dix minutes (fondateur, 31 décembre)', (tester) async {
+    addTearDown(() => clientPlace = () async => null);
+    final long = DateTime.now().toUtc().add(const Duration(hours: 4)), short = DateTime.now().toUtc().add(const Duration(minutes: 10));
+    // Refused or unknown: nothing is sent, and the sheet never promises that silence pays.
+    clientPlace = () async => null;
+    var server = await _client(tester, before: (s) => s.rows = [_row(until: long)]);
+    expect(server.places, isEmpty);
+    expect(find.textContaining('Si ton téléphone est loin de l’arrivée, l’assistance décide.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+
+    clientPlace = () async => _arrival;
+    server = await _client(tester, before: (s) => s..rows = [_row(until: long)]..afterPlace = [_row(until: short)]);
+    expect(server.places, [_arrival]);
+    expect(find.textContaining('Ensuite, il est payé.'), findsOneWidget);
+    expect(find.textContaining(disputeUntilText(DateTime.parse('${short.toIso8601String().split('.').first}Z'), DateTime.now())), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+
+    // Opened long after the end: the person has gone on, and their place stays on their phone.
+    server = await _client(tester, before: (s) => s.rows = [_row(until: DateTime.now().toUtc().add(const Duration(minutes: 40)))]);
+    expect(server.places, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('position trop vague : inconnue, jamais « loin » ni « à l’arrivée » ; l’urgence la prend quand même', (tester) async {
+    const phone = MethodChannel('flutter.baseflow.com/geolocator');
+    var metres = 2000.0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, (call) async => switch (call.method) {
+      'checkPermission' => 2,
+      'getCurrentPosition' => {'latitude': _arrival.latitude, 'longitude': _arrival.longitude, 'timestamp': DateTime.now().millisecondsSinceEpoch,
+        'accuracy': metres, 'altitude': 0.0, 'heading': 0.0, 'speed': 0.0, 'speed_accuracy': 0.0, 'altitude_accuracy': 0.0, 'heading_accuracy': 0.0},
+      _ => null,
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, null));
+    expect(await permittedPosition(within: placeWithinMetres), isNull, reason: '« position approximative »');
+    expect((await permittedPosition())?.latitude, _arrival.latitude);
+    metres = 35;
+    expect((await permittedPosition(within: placeWithinMetres))?.latitude, _arrival.latitude);
+  });
+
+  testWidgets('course fermée par Ouimoon, ou distance inconnue : rien ne promet que le silence protège', (tester) async {
+    await _client(tester, before: (s) => s.rows = [_row(metres: null)]);
+    expect(find.textContaining('Ensuite, il peut être payé sans ta réponse.'), findsOneWidget);
+    expect(find.textContaining('l’assistance décide'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // A search may last three minutes: its ride must still say when its client is at the arrival.
+  testWidgets('une longue recherche, puis la course : la proximité de l’arrivée est dite quand même', (tester) async {
+    addTearDown(() => clientPlace = () async => null);
+    clientPlace = () async => _arrival;
+    final server = await _client(tester, before: (s) => s..searchRunning = true..asClient = true..car = _arrival, pollEvery: const Duration(seconds: 4), after: _moments);
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(seconds: 10));
+    }
+    await _moments(tester);
+    expect(server.places, isEmpty);
+    server..searchState = 'matched'..rideState = 'boarded';
+    await tester.pump(const Duration(seconds: 5));
+    await _moments(tester);
+    await tester.pump(const Duration(seconds: 46));
+    await _moments(tester);
+    expect(server.places, [_arrival]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('à bord, seule la proximité de l’arrivée est dite', (tester) async {
+    addTearDown(() => clientPlace = () async => null);
+    // The car still far from the arrival: the phone's position is not even read.
+    for (final (here, near, said, asked) in [(_far, true, 0, 1), (_arrival, true, 1, 1), (_arrival, false, 0, 0)]) {
+      var read = 0;
+      clientPlace = () async { read++; return here; };
+      final server = await _client(tester, before: (s) => s..rideState = 'boarded'..inProgress = true..asClient = true..freshPosition = !near,
+          pollEvery: const Duration(seconds: 4), after: _moments);
+      await tester.pump(const Duration(seconds: 46));
+      await _moments(tester);
+      expect(server.places, hasLength(said));
+      expect(read, asked);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 60));
+      expect(server.places, hasLength(said), reason: 'nothing once the page is gone');
+    }
+  });
+
   testWidgets('à l’ouverture, le client est interrogé ; « Oui » répond une fois et referme', (tester) async {
     final until = DateTime.now().toUtc().add(const Duration(hours: 4));
     final server = await _client(tester, before: (s) => s.rows = [_row(until: until)]);
@@ -149,6 +248,182 @@ void main() {
     expect(server.said, [true]);
     expect(find.text('Es-tu bien arrivé ?'), findsNothing);
     expect(find.text('Merci. Ton chauffeur est payé.'), findsOneWidget);
+  });
+
+  // Founder, 1 January 2027: « une alerte insistante est envoyé au client ».
+  testWidgets('sans réponse, la question sonne encore à l’écran, puis revient avec le son, deux fois au plus', (tester) async {
+    final before = ringForAnswer;
+    var heard = 0;
+    ringForAnswer = () => heard++;
+    addTearDown(() => ringForAnswer = before);
+    final question = find.text('Es-tu bien arrivé\u00a0?');
+    final server = await _client(tester, before: (s) => s.rows = [_row(until: DateTime.now().toUtc().add(const Duration(minutes: 60)))]);
+    expect(question, findsOneWidget);
+    expect(find.textContaining('Ensuite, il est payé. Si ton téléphone est loin de l’arrivée, l’assistance décide.'), findsOneWidget);
+    expect(heard, 0, reason: 'the first time, the notification has rung');
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(askedAgainEvery);
+    }
+    expect(heard, 2, reason: 'left on the screen: twice, then silence');
+    for (final back in [3, 4]) {
+      await tester.tapAt(const Offset(20, 20));
+      await settle(tester);
+      expect(question, findsNothing);
+      await tester.pump(askedAgainEvery - const Duration(seconds: 5));
+      await settle(tester);
+      expect(question, findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      expect(question, findsOneWidget, reason: 'closed without an answer, it comes back');
+      expect(heard, back);
+    }
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    await tester.pump(askedAgainEvery * 2);
+    await settle(tester);
+    expect(question, findsNothing, reason: 'twice at most until he comes back to the app');
+    expect(server.said, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('laissée à l’écran après le délai, ou réglée ailleurs : elle le dit, et ne sonne plus', (tester) async {
+    final before = ringForAnswer;
+    var heard = 0;
+    ringForAnswer = () => heard++;
+    addTearDown(() => ringForAnswer = before);
+    for (final minutes in [1, 60]) {
+      final server = await _client(tester, before: (s) => s.rows = [_row(until: DateTime.now().toUtc().add(Duration(minutes: minutes)))]);
+      expect(find.text('Oui, je suis arrivé'), findsOneWidget);
+      server.rows = [];
+      await tester.pump(minutes == 1 ? const Duration(minutes: 3) : askedAgainEvery);
+      await settle(tester);
+      expect(find.textContaining('Cette course n’attend plus ta réponse.'), findsOneWidget);
+      expect(find.text('Oui, je suis arrivé'), findsNothing);
+      expect(heard, 0);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('rappel tombé pendant une autre course, ou sans réseau : il ne compte pas et revient', (tester) async {
+    final question = find.text('Es-tu bien arrivé\u00a0?');
+    final server = await _client(tester, before: (s) => s.rows = [_row()], after: _moments);
+    expect(question, findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await _moments(tester);
+    Future<void> wait() async {
+      await tester.pump(askedAgainEvery);
+      await _moments(tester);
+    }
+    server.unread = true;
+    await wait();
+    expect(question, findsNothing);
+    server..unread = false..inProgress = true;
+    await wait();
+    expect(question, findsNothing, reason: 'never over another ride');
+    server.inProgress = false;
+    await wait();
+    expect(question, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Android, application ouverte : la fin de la course se fait entendre par le téléphone', (tester) async {
+    final sent = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(PhoneStayOnline.channel, (call) async {
+      if (call.method == 'newRide') sent.add((call.arguments as Map)['title'] as String);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(PhoneStayOnline.channel, null));
+    final server = await _client(tester, pollEvery: const Duration(seconds: 2), before: (s) => s..inProgress = true..rideState = 'boarded');
+    expect(sent, isEmpty);
+    server..rideState = 'finished'..rows = [_row()];
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(sent, ['Es-tu bien arrivé\u00a0?']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('une question répondue ne revient pas et ne sonne plus', (tester) async {
+    final before = ringForAnswer;
+    var heard = 0;
+    ringForAnswer = () => heard++;
+    addTearDown(() => ringForAnswer = before);
+    await _client(tester, before: (s) => s.rows = [_row()]);
+    await tester.tap(find.text('Oui, je suis arrivé'));
+    await settle(tester);
+    await tester.pump(askedAgainEvery * 2);
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    expect(heard, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // Founder, 1 January 2027: « toujours avertir au chauffeur de terminer la course [...] et au client de valider la fin ».
+  for (final near in [true, false]) {
+    testWidgets('à bord, ${near ? 'près de l’arrivée, le client sait qu’il devra le dire' : 'encore loin, rien ne lui est demandé'}', (tester) async {
+      await _client(tester, before: (s) => s..rideState = 'boarded'..inProgress = true..asClient = true..car = near ? const RidePoint(3.8905, 11.5098) : _far,
+          pollEvery: const Duration(seconds: 3), after: _moments);
+      expect(find.text('En descendant, valide ton arrivée\u00a0: la question s’affiche ici dès que ton chauffeur termine.'), near ? findsOneWidget : findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('course très courte : « Termine la course » ne se dit pas avant la moitié du trajet', (tester) async {
+    var here = const RidePoint(3.8924, 11.509); // 120 m before the arrival, of a ride of 200 m
+    final (login, _) = await _login(tester, const Size(900, 2600), (s) { s..rideState = 'boarded'..offers = 0..from = const RidePoint(3.8917, 11.509); s.accepted.add(_ride); });
+    await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: fakeRideMap, readPosition: () async => here,
+        newRideAlert: () => true, pollEvery: const Duration(hours: 1), presenceEvery: const Duration(seconds: 10), followEvery: const Duration(seconds: 10))));
+    await _moments(tester);
+    await openDrivingPanel(tester);
+    final end = find.textContaining('Termine la course dès que ton client descend, et rappelle-lui');
+    await tester.pump(const Duration(seconds: 11));
+    await _moments(tester);
+    expect(end, findsNothing);
+    here = const RidePoint(3.8930, 11.509);
+    await tester.pump(const Duration(seconds: 11));
+    await _moments(tester);
+    expect(end, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('chauffeur à l’arrivée : sa carte lui dit de terminer ; reparti sans le faire, l’oubli sonne une fois', (tester) async {
+    var here = _far, heard = 0;
+    final (login, _) = await _login(tester, const Size(900, 2600), (s) { s..rideState = 'boarded'..offers = 0; s.accepted.add(_ride); });
+    await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: fakeRideMap, readPosition: () async => here,
+        newRideAlert: () { heard++; return true; }, pollEvery: const Duration(hours: 1), presenceEvery: const Duration(seconds: 10), followEvery: const Duration(seconds: 10))));
+    Future<void> at(RidePoint point) async {
+      here = point;
+      await tester.pump(const Duration(seconds: 11));
+      await _moments(tester);
+    }
+    await _moments(tester);
+    await at(_far);
+    await openDrivingPanel(tester);
+    final end = find.text('Termine la course dès que ton client descend, et rappelle-lui de valider son arrivée\u00a0: tu es payé aussitôt.');
+    final forgotten = find.textContaining('As-tu oublié de terminer la course\u00a0?');
+    expect(end, findsNothing);
+    await at(_arrival);
+    expect(end, findsOneWidget);
+    expect(heard, 0);
+    await at(const RidePoint(3.8908, 11.509)); // 300 m away: still looking for a place to stop
+    expect(forgotten, findsNothing);
+    await at(const RidePoint(3.8880, 11.509));
+    expect(forgotten, findsWidgets);
+    expect(end, findsNothing);
+    expect(heard, 1);
+    // While he drives, the panel is closed: the short line stays in the bar, long after the voice and the card of five seconds.
+    await tester.tap(find.byTooltip('Réduire le panneau de conduite'));
+    await _moments(tester);
+    await at(_far);
+    await at(_far);
+    final bar = find.descendant(of: find.byKey(const Key('barre-conduite')), matching: find.text('As-tu oublié de terminer la course\u00a0?'));
+    expect(bar, findsOneWidget);
+    await tester.tap(bar);
+    await _moments(tester);
+    expect(find.textContaining('Tant qu’elle reste ouverte, ton argent attend.'), findsOneWidget);
+    await at(_arrival);
+    await at(_far);
+    expect(heard, 1, reason: 'asked once');
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('« Non » : l’argent reste bloqué, et le client peut dire ce qui s’est passé', (tester) async {
@@ -319,7 +594,7 @@ void main() {
     await tester.tap(find.text('Terminer la course'));
     await settle(tester);
     expect(find.text('Terminer loin de l’arrivée ?'), findsOneWidget);
-    expect(find.textContaining('Si ton client ne répond pas, tes 333\u00a0F attendront jusqu’à 4 heures, au lieu de 10 minutes.'), findsOneWidget);
+    expect(find.textContaining('Si ton client ne répond pas, tes 333\u00a0F arrivent 1 h après. Si son téléphone est loin de l’arrivée, l’assistance décide.'), findsOneWidget);
     await tester.tap(find.text('Continuer la course'));
     await settle(tester);
     expect(server.driverCalls, isNot(contains('action:finish:-')));
@@ -451,7 +726,7 @@ void main() {
     expect(find.text('370\u00a0F en sécurité chez Ouimoon'), findsOneWidget);
     expect(find.textContaining('payés'), findsNothing);
     expect(find.text('Dire si je suis bien arrivé'), findsNothing);
-    expect(_sign(tester, 'Course terminée. L’assistance regarde ton signalement.'), Outcome.waiting);
+    expect(_sign(tester, 'Course terminée. L’assistance regarde ce qui s’est passé.'), Outcome.waiting);
     expect(find.textContaining('Merci d’avoir voyagé'), findsNothing, reason: 'they said they had not arrived');
     // The assistance decided while the screen stayed open: it reads it by itself.
     server.rows = [];
@@ -495,13 +770,13 @@ void main() {
     await openDrivingPanel(tester);
     await tester.tap(find.text('Terminer la course'));
     await settle(tester);
-    expect(find.textContaining('ta part est versée dans un instant.'), findsOneWidget);
+    expect(find.textContaining('le délai de réponse est passé, la suite arrive dans un instant.'), findsOneWidget);
     expect(find.textContaining('Tu as gagné'), findsNothing);
     final (login, _) = await _login(tester, const Size(390, 844), (s) => s.rows = [over]);
     await tester.pumpWidget(MaterialApp(home: WalletPage(login: login)));
     await settle(tester);
     expect(find.text('Versement en attente'), findsOneWidget);
-    expect(find.text('Versé dans un instant.'), findsOneWidget);
+    expect(find.text('Le délai est passé\u00a0: la suite arrive dans un instant.'), findsOneWidget);
   });
 
   testWidgets('trop tard pour répondre : le bouton le dit, sans rester muet', (tester) async {
@@ -563,7 +838,7 @@ void main() {
       expect(find.text('2 courses terminées'), findsOneWidget);
       expect(find.text('Attendent la réponse de tes clients.'), findsOneWidget);
       expect(find.text('474\u00a0F'), findsOneWidget);
-      expect(find.text('2 courses signalées'), findsOneWidget);
+      expect(find.text('2 courses chez l’assistance'), findsOneWidget);
       expect(find.text('Attendent la décision de l’assistance.'), findsOneWidget);
       expect(find.text('528\u00a0F'), findsOneWidget);
       expect(find.text('1\u202f002\u00a0F'), findsOneWidget);

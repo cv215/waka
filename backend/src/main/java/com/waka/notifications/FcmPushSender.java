@@ -228,6 +228,7 @@ public final class FcmPushSender implements PushSender {
                 json.writeStringProperty("channel_id", channel);
                 // « Appel manqué » takes the place of the call that was ringing on the same phone.
                 if (kind.equals("ride_call") || kind.equals("missed_call")) json.writeStringProperty("tag", "ride_call");
+                else if (PushSender.REPLACED.contains(kind)) json.writeStringProperty("tag", kind);
                 json.writeEndObject();
             }
             json.writeEndObject();

@@ -73,7 +73,7 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     static final int CANDIDATES = 60;
     /** Alerts worth a few seconds only: on their own threads, never behind the calls to the drivers around. */
     private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived", "driver_found", "ride_paid", "ride_cancelled",
-            "client_ring", "ride_call", PushSender.CALL_AGAIN, "missed_call", "return_paid", "return_coming");
+            "client_ring", "ride_call", PushSender.CALL_AGAIN, "missed_call", "arrival_question", "ride_end", "return_paid", "return_coming");
     private static final String RETURN_KIND = "lost_item_return";
     /** A cell is 0.01 degree: about 1.1 km in Cameroon. */
     static final int CELLS_PER_DEGREE = 100;
@@ -348,24 +348,53 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     }
     @Override public void finishReminder(UUID driver, long driverXaf) {
         send(driver, new PushSender.Alert("Course terminée ?", "Touche « Terminer la course » : tes " + money(driverXaf) + " sont versés dès que ton client confirme son arrivée.",
-                "ride_reminder", 3600));
+                "ride_end", 3600));
     }
-    @Override public void rideClosed(UUID client, UUID driver, long driverXaf, int disputeHours) {
-        send(client, new PushSender.Alert("Es-tu bien arrivé ?", "Ton chauffeur n’avait pas fermé la course, Ouimoon l’a fait. Réponds oui ou non dans Ouimoon : sans réponse, il est payé dans "
-                + disputeHours + " h.", "ride_closed", disputeHours * 3600));
+    @Override public void rideEnding(UUID driver, UUID client) {
+        send(driver, new PushSender.Alert("Termine la course dès que ton client descend",
+                "Touche « Terminer la course » et rappelle-lui de valider son arrivée : tu es payé aussitôt.", "ride_end", 300));
+        send(client, new PushSender.Alert("Valide ton arrivée en descendant",
+                "Dès que ton chauffeur termine la course, dis dans Ouimoon si tu es bien arrivé.", "arrival_soon", 300));
+    }
+    @Override public void rideLeftOpen(UUID driver) {
+        send(driver, new PushSender.Alert("As-tu oublié de terminer la course ?",
+                "Tu t’éloignes de l’arrivée. Si ton client est descendu, touche « Terminer la course » : sans cela, ton argent attend.", "ride_end", 900));
+    }
+    @Override public void rideClosed(UUID client, UUID driver, long driverXaf, Instant now, Instant until) {
+        send(client, new PushSender.Alert("Es-tu bien arrivé ?", "Ton chauffeur n’avait pas fermé la course, Ouimoon l’a fait. Réponds oui ou non dans Ouimoon : sans réponse, il est payé à "
+                + hour(until) + ".", "arrival_question", worth(now, until)));
         send(driver, new PushSender.Alert("Ta course est terminée", "Tu ne l’avais pas fermée, Ouimoon l’a fait. Tes " + money(driverXaf)
-                + " sont versés dès que ton client confirme son arrivée.", "ride_closed", 86_400));
+                + " sont versés dès que ton client confirme son arrivée, à " + hour(until) + " au plus tard, sauf s’il répond non.", "ride_closed", 86_400));
     }
+    /** As long as an answer is still worth giving, in the limits of an alert. */
+    private static int worth(Instant now, Instant until) { return (int) Math.clamp(Duration.between(now, until).toSeconds(), 10, 86_400); }
     @Override public void rideNeverStarted(UUID client, UUID driver, long refundXaf) {
         send(client, new PushSender.Alert("Course annulée", "Ta montée n’a pas été confirmée. " + returned(refundXaf), "ride_closed", 86_400));
         send(driver, new PushSender.Alert("Course annulée", "Le code du client n’a pas été entré : il récupère son argent.", "ride_closed", 86_400));
     }
     @Override public void arrivalAsked(UUID client, Integer metres, java.time.Instant now, java.time.Instant until) {
-        // Near the arrival the distance says nothing, and the answer is awaited for minutes only.
+        // Near the arrival the driver's distance says nothing. With the client's phone there, silence pays for sure; otherwise
+        // their phone may still say that they are elsewhere, so nothing is promised.
         boolean near = metres != null && metres <= com.waka.mobility.ride.PersistentRideService.ARRIVAL_METRES;
+        boolean soon = !until.isAfter(now.plus(com.waka.mobility.ride.PersistentRideService.NEAR_ANSWER));
         send(client, new PushSender.Alert("Es-tu bien arrivé ?", "Ton chauffeur a terminé la course" + (metres == null || near ? "" : " à " + far(metres)
-                + " de ton arrivée") + ". Réponds oui ou non dans Ouimoon" + (near ? " : sans réponse, il est payé à " + hour(until) + "." : "."),
-                "arrival_question", (int) java.time.Duration.between(now, until).toSeconds()));
+                + " de ton arrivée") + ". " + answer(until, soon), "arrival_question", worth(now, until)));
+    }
+    private static String answer(Instant until, boolean paid) {
+        return "Réponds oui ou non dans Ouimoon" + (paid ? " : sans réponse, il est payé à " : " avant ") + hour(until) + ".";
+    }
+    /**
+     * Dropped after four minutes: a phone switched off meanwhile still receives the first one, and the next one comes by itself.
+     * Not on the threads of the ride alerts: after a stop, hundreds may leave at once, and no new ride is ever lost behind them.
+     */
+    @Override public void arrivalAskedAgain(UUID client, Instant now, Instant until, boolean near) {
+        send(client, new PushSender.Alert("Es-tu bien arrivé ?", "Ton chauffeur attend ta réponse. " + answer(until, near), "arrival_question", 240), sender);
+    }
+    @Override public void arrivalChecked(UUID driver, long driverXaf, Instant now, Instant until, boolean elsewhere) {
+        send(driver, new PushSender.Alert("Ton client n’a pas répondu", elsewhere
+                ? "On vérifie ta course : rien ne montre encore qu’il est arrivé. Sans réponse à " + hour(until) + ", l’assistance décide pour tes " + money(driverXaf) + "."
+                : "On vérifie ta course. Tes " + money(driverXaf) + " arrivent dans 1 h au plus, à " + hour(until) + " au plus tard, sauf s’il répond non.",
+                "ride_waiting", worth(now, until)));
     }
     @Override public void arrivalConfirmed(UUID driver, long driverXaf) {
         send(driver, new PushSender.Alert("Ton client est bien arrivé", "Tes " + money(driverXaf) + " sont dans tes gains.", "ride_settled", 86_400));
@@ -374,8 +403,14 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
         send(driver, new PushSender.Alert("Ton client dit qu’il n’est pas arrivé", "L’assistance regarde. Tes " + money(driverXaf)
                 + " attendent sa décision.", "ride_waiting", 86_400));
     }
+    @Override public void arrivalUnanswered(UUID client, UUID driver, long driverXaf) {
+        send(client, new PushSender.Alert("L’assistance regarde ta course", "Tu n’as pas dit si tu es bien arrivé. Ton argent reste bloqué jusqu’à sa décision.",
+                "ride_waiting", 86_400));
+        send(driver, new PushSender.Alert("Ton client n’a pas répondu", "Rien ne montre qu’il est bien arrivé : l’assistance regarde. Tes " + money(driverXaf)
+                + " attendent sa décision.", "ride_waiting", 86_400));
+    }
     @Override public void arrivalPaid(UUID driver, long driverXaf) {
-        send(driver, new PushSender.Alert("Ta course est payée", "Tes " + money(driverXaf) + " sont dans tes gains.", "ride_settled", 86_400));
+        send(driver, new PushSender.Alert("Ta course est validée", "Tes " + money(driverXaf) + " sont dans tes gains.", "ride_settled", 86_400));
     }
     /** « 510 m », « 3,2 km »: to the nearest ten metres, then to the nearest hundred. */
     public static String far(int metres) {
@@ -768,11 +803,12 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
         }
     }
 
-    private void send(UUID account, PushSender.Alert alert) {
+    private void send(UUID account, PushSender.Alert alert) { send(account, alert, URGENT.contains(alert.kind()) ? urgent : sender); }
+    private void send(UUID account, PushSender.Alert alert, java.util.concurrent.Executor threads) {
         if (!notifications.alertsConfigured()) return;
         long queued = System.nanoTime();
         try {
-            (URGENT.contains(alert.kind()) ? urgent : sender).execute(() -> {
+            threads.execute(() -> {
                 // Waited past its life (Firebase slow): no longer worth showing.
                 if (System.nanoTime() - queued >= TimeUnit.SECONDS.toNanos(alert.ttlSeconds())) return;
                 try { notifications.alert(account, alert); } catch (RuntimeException ignored) { /* one phone never stops the others */ }

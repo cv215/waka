@@ -326,6 +326,10 @@ void main() {
       'Assistance Ouimoon – décision\u00a0: Remboursement à étudier · Retard confirmé par le trajet.',
       'Ouimoon\u00a0: Remboursement accordé\u00a0: 370\u00a0F ajoutés à ton crédit Ouimoon.',
     ]);
+    // Opened after a silence (1 January 2027): the client wrote nothing, and is not shown as its author.
+    expect(incidentLine(IncidentView.parse(_incident('payment', messages: [_message('report', 'client',
+        'Le client n’a pas répondu à la question « Es-tu bien arrivé ? ». Le chauffeur a terminé la course à 40\u00a0m de l’arrivée.')])).messages.single),
+        startsWith('Ouimoon\u00a0: Le client n’a pas répondu'));
     expect(IncidentView.parse(_incident('other', kind: null)).reservationKind, isNull, reason: 'a server that does not say it');
     expect(() => IncidentView.parse(_incident('other', kind: 'taxi')), throwsA(isA<PhotoProblem>()));
     expect(() => IncidentView.parse(_incident('fraud')), throwsA(isA<PhotoProblem>()));
