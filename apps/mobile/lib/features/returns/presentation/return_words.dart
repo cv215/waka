@@ -127,7 +127,7 @@ bool assistanceHelps(PhotoProblem problem) => const {'TOO_MANY_PLACES', 'TOO_MAN
 /// Why the server refused, in words.
 String returnMessage(PhotoProblem problem) => switch (problem.code) {
   'RETURN_CHANGED' => tr('Ce retour vient de changer : regarde où il en est.'),
-  'POSITION_NEEDED' => tr('Ouimoon a besoin de ta position pour calculer ton trajet. Autorise-la, puis réessaie.'),
+  'POSITION_NEEDED' => tr('Ouimoon a besoin de ta position pour calculer ton trajet. Autorise-la, ou va dehors si elle l’est déjà, puis réessaie.'),
   'TOO_MANY_PLACES' => tr('Tu as choisi 3 lieux, c’est le maximum. Écris à l’assistance, elle peut t’en redonner.'),
   'TOO_MANY_PRICES' => tr('Trop de prix demandés pour ce retour. Écris à l’assistance, elle peut t’en redonner.'),
   'PAYMENT_PENDING' => tr('Un paiement de ce retour attend sur ton téléphone. Confirme-le, ou réessaie dans quelques minutes.'),

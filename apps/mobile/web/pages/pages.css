@@ -1,0 +1,94 @@
+/* Pages publiques d'Ouimoon : noir, blanc et Manrope, comme l'application. Claires ou sombres selon le téléphone. */
+@font-face { font-family: Manrope; font-weight: 500; font-display: swap; src: url(manrope-500.woff2) format("woff2"); }
+@font-face { font-family: Manrope; font-weight: 700; font-display: swap; src: url(manrope-700.woff2) format("woff2"); }
+:root { color-scheme: light dark; --encre: #000000; --papier: #ffffff; --doux: #5e5e5e; --trait: #d9d9d9; --bloc: #f6f6f6; }
+@media (prefers-color-scheme: dark) { :root { --encre: #ffffff; --papier: #000000; --doux: #b3b3b3; --trait: #333333; --bloc: #121212; } }
+*, ::before, ::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--papier); color: var(--encre);
+  font: 500 17px/1.6 Manrope, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+h1, h2, h3, p, ol, ul, dl, dd, figure, table { margin: 0; padding: 0; }
+h1, h2, h3, dt, th, b { font-weight: 700; }
+h1 { font-size: 34px; font-size: clamp(30px, 8vw, 58px); line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; }
+h2 { font-size: 26px; font-size: clamp(24px, 5vw, 36px); line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+h3 { font-size: 19px; line-height: 1.35; }
+h1, h2, h3, p, li, dt, dd, th, td { overflow-wrap: break-word; }
+a { color: inherit; text-underline-offset: 3px; }
+a:focus-visible { outline: 3px solid var(--encre); outline-offset: 3px; }
+img { display: block; max-width: 100%; height: auto; }
+.cadre { max-width: 1120px; margin: 0 auto; padding-left: 20px; padding-right: 20px; }
+.doux { color: var(--doux); }
+
+.tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; padding-top: 14px; padding-bottom: 10px; }
+.logo { display: flex; align-items: center; min-height: 44px; }
+.logo svg { width: 132px; height: 30px; overflow: visible; }
+.menu { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.menu a { display: flex; align-items: center; min-height: 44px; font-size: 16px; text-decoration: none; }
+.menu a:hover { text-decoration: underline; }
+.menu a[aria-current] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+
+.haut { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 28px; padding-bottom: 56px; }
+.haut p { font-size: 18px; margin-top: 18px; max-width: 34em; }
+.haut figure img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 12px; background: var(--bloc); }
+.bouton { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 12px 26px; margin-top: 26px; border-radius: 12px;
+  background: var(--encre); color: var(--papier); font-weight: 700; text-decoration: none; text-align: center; }
+.bouton:hover { text-decoration: underline; }
+.bouton:active { opacity: .8; }
+.haut .note { font-size: 15px; margin-top: 12px; color: var(--doux); }
+
+section { padding-top: 52px; padding-bottom: 52px; border-top: 1px solid var(--trait); }
+section > h2 { max-width: 20em; }
+section > .intro { margin-top: 12px; max-width: 38em; color: var(--doux); }
+
+/* Deux choix côte à côte, séparés par un trait. */
+.choix { display: grid; gap: 28px; margin-top: 28px; }
+.choix p { margin-top: 6px; }
+
+/* Les étapes suivent le trajet de l'application : un rond au départ, un carré à l'arrivée. */
+.etapes-et-ecran { display: grid; gap: 40px; margin-top: 30px; }
+.trajet { list-style: none; max-width: 36em; }
+.trajet li { position: relative; padding: 0 0 26px 40px; }
+.trajet li:last-child { padding-bottom: 0; }
+.trajet li::before { content: ""; position: absolute; left: 2px; top: 3px; width: 20px; height: 20px; border: 4px solid var(--encre); border-radius: 50%; background: var(--papier); }
+.trajet li:first-child::before { background: var(--encre); }
+.trajet li:last-child::before { border-radius: 2px; }
+.trajet li::after { content: ""; position: absolute; left: 10.5px; top: 23px; bottom: -3px; width: 3px; background: var(--encre); }
+.trajet li:last-child::after { display: none; }
+.trajet p { margin-top: 2px; color: var(--doux); }
+.ecran { justify-self: center; width: 100%; max-width: 400px; }
+.ecran img { width: 100%; border-radius: 16px; border: 1px solid var(--trait); }
+.ecran figcaption { margin-top: 10px; font-size: 15px; color: var(--doux); }
+
+/* Une liste de faits : une ligne par fait, séparées par un filet. */
+.faits { margin-top: 22px; }
+.faits > div { display: grid; gap: 2px 32px; padding: 18px 0; border-top: 1px solid var(--trait); }
+.faits > div:first-child { border-top: 0; }
+.faits dt { font-size: 18px; }
+.faits dd { color: var(--doux); max-width: 40em; }
+
+table { width: 100%; max-width: 760px; margin-top: 24px; border-collapse: collapse; text-align: left; }
+th, td { padding: 14px 12px 14px 0; border-bottom: 1px solid var(--trait); vertical-align: top; }
+thead th { font-size: 15px; font-weight: 500; color: var(--doux); }
+tbody th { font-weight: 500; }
+tbody td { font-weight: 700; }
+.apres { margin-top: 18px; color: var(--doux); max-width: 40em; }
+
+.questions h3 { margin-top: 28px; }
+.questions p { margin-top: 6px; max-width: 42em; color: var(--doux); }
+
+.fin p { margin-top: 10px; max-width: 36em; color: var(--doux); }
+.pied { border-top: 1px solid var(--trait); padding-top: 20px; padding-bottom: 44px; font-size: 15px; }
+.pied nav { display: flex; flex-wrap: wrap; gap: 0 22px; }
+.pied a { display: flex; align-items: center; min-height: 44px; }
+.pied p { margin-top: 10px; color: var(--doux); }
+.pied p a { display: inline; }
+
+@media (min-width: 780px) {
+  .haut { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; padding-top: 44px; padding-bottom: 76px; }
+  .choix { grid-template-columns: 1fr 1fr; gap: 0; }
+  .choix > div { padding-right: 40px; }
+  .choix > div + div { padding-left: 40px; padding-right: 0; border-left: 1px solid var(--trait); }
+  .etapes-et-ecran { grid-template-columns: 1.15fr 1fr; gap: 64px; align-items: start; }
+  .faits > div { grid-template-columns: 1fr 1.7fr; }
+  section { padding-top: 72px; padding-bottom: 72px; }
+}

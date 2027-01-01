@@ -19,11 +19,12 @@ ReturnView? returnToSay(Iterable<ReturnView> here, {bool listed = false}) =>
 
 /// A return under way, said above the tabs whatever the tab: the notification that woke the phone leads here. No room at all
 /// the rest of the time. [driving]: the driver's own screen is shown, which already carries his card. [listed]: « Activité » is
-/// shown, and its first card says the same thing: the bar stays only for what waits for the person.
+/// shown, and its first card says the same thing: the bar stays only for what waits for the person. [drives]: a driver's phone,
+/// where a client may ask for what he forgot at any time.
 class ReturnBar extends StatefulWidget {
-  const ReturnBar({super.key, required this.login, this.driving = false, this.listed = false, this.padding = EdgeInsets.zero});
+  const ReturnBar({super.key, required this.login, this.driving = false, this.listed = false, this.drives = false, this.padding = EdgeInsets.zero});
   final LoginFlow login;
-  final bool driving, listed;
+  final bool driving, listed, drives;
   final EdgeInsets padding;
   @override
   State<ReturnBar> createState() => _ReturnBarState();
@@ -37,12 +38,19 @@ class _ReturnBarState extends State<ReturnBar> with WidgetsBindingObserver {
     super.initState();
     _returns.addListener(_changed);
     _returns.read();
+    if (widget.drives) _returns.drives();
     WidgetsBinding.instance.addObserver(this);
   }
 
   @override
+  void didUpdateWidget(ReturnBar old) {
+    super.didUpdateWidget(old);
+    if (widget.drives && !old.drives) _returns.drives();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _returns.read();
+    if (state == AppLifecycleState.resumed) _returns.heard();
   }
 
   void _changed() { if (mounted) setState(() {}); }

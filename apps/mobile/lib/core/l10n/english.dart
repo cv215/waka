@@ -3382,7 +3382,7 @@ const english = <String, String>{
   'Annuler et être remboursé': 'Cancel and get a refund',
   'En ville, tu annules sans frais tant que tu n’es pas à bord : l’argent revient dans « Mon argent ». Pour un voyage, tout est rendu jusqu’à 12 h avant le départ ; ensuite 15 % est retenu, puis 30 % à moins de 3 h.': 'In town, you cancel for free until you are on board: the money comes back to “My money”. For a trip, everything is returned up to 12 h before departure; then 15% is kept, then 30% less than 3 h before.',
   'Signaler un problème ou contester un paiement': 'Report a problem or dispute a payment',
-  'Ouvre « Activité », touche la course, puis « Signaler un problème » ou « Contester le paiement ». Ton argent attend alors la décision de l’assistance.': 'Open “Activity”, tap the ride, then “Report a problem” or “Dispute the payment”. Your money then waits for support’s decision.',
+  'Ouvre « Activité » et touche la course ou le voyage. « Signaler un problème » prévient l’assistance. Pour que ton argent attende sa décision, touche « Contester le paiement » : au plus 4 h après la fin d’une course en ville, ou 48 h après ta montée pour un voyage.': 'Open “Activity” and tap the ride or the trip. “Report a problem” tells support. To have your money wait for their decision, tap “Dispute the payment”: within 4 hours of the end of a city ride, or within 48 hours of boarding for a trip.',
   'J’ai oublié un objet dans la voiture': 'I left something in the car',
   'Ouvre « Activité », touche la course, puis « Objet oublié ? ». Pendant 30 minutes, tu peux écrire à ton chauffeur, l’appeler ou faire sonner son téléphone. Ensuite, l’assistance le contacte pour toi : la recherche est gratuite, sans garantie, et le transport du retour est à ta charge.': 'Open “Activity”, touch the ride, then “Left something behind?”. For 30 minutes you can write to your driver, call them or make their phone ring. After that, support contacts them for you: the search is free, with no guarantee, and you pay for the return transport.',
   'Je ne reçois pas de courses': 'I receive no rides',
@@ -4218,8 +4218,8 @@ const english = <String, String>{
   '{money} dans tes gains': '{money} in your earnings',
   'Si tu as l’objet, garde-le à l’abri': 'If you have the item, keep it safe',
   'Ce retour vient de changer : regarde où il en est.': 'This return has just changed: see where it stands.',
-  'Ouimoon a besoin de ta position pour calculer ton trajet. Autorise-la, puis réessaie.':
-      'Ouimoon needs your location to work out your trip. Allow it, then try again.',
+  'Ouimoon a besoin de ta position pour calculer ton trajet. Autorise-la, ou va dehors si elle l’est déjà, puis réessaie.':
+      'Ouimoon needs your location to work out your trip. Allow it, or go outside if it is already allowed, then try again.',
   'Tu as choisi 3 lieux, c’est le maximum. Écris à l’assistance, elle peut t’en redonner.': 'You have chosen 3 places, which is the most. Write to support: they can give you more.',
   'Trop de prix demandés pour ce retour. Écris à l’assistance, elle peut t’en redonner.': 'Too many prices asked for this return. Write to support: they can give you more.',
   'Un paiement de ce retour attend sur ton téléphone. Confirme-le, ou réessaie dans quelques minutes.': 'A payment for this return is waiting on your phone. Confirm it, or try again in a few minutes.',

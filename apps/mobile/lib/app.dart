@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'core/app_variant.dart';
@@ -24,7 +25,7 @@ class WakaApp extends StatelessWidget {
     builder: (context, choice, _) => ValueListenableBuilder<AppLanguage>(
       valueListenable: appLanguage,
       builder: (context, language, _) => MaterialApp(
-        title: appVariant.title,
+        title: kIsWeb ? appVariant.pageTitle : appVariant.title,
         debugShowCheckedModeBanner: false,
         locale: language.locale,
         supportedLocales: [for (final l in AppLanguage.values) l.locale],

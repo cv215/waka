@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +17,7 @@ import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/incidents/data/permitted_position.dart';
 import 'package:waka_mobile/features/incidents/presentation/incident_forms.dart' show disputeUntilText;
 import 'package:waka_mobile/features/payments/presentation/wallet_page.dart';
-import 'package:waka_mobile/features/rides/presentation/arrival_question.dart' show askedAgainEvery, clientPlace, placeWithinMetres, ringForAnswer;
+import 'package:waka_mobile/features/rides/presentation/arrival_question.dart' show askArrival, askedAgainEvery, clientPlace, placeWithinMetres, ringForAnswer;
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 
@@ -43,6 +45,10 @@ class ArrivalFixture extends DriverFixture implements ArrivalGateway {
   PhotoProblem? refusal;
   /// The waiting rides cannot be read.
   bool unread = false;
+  /// How many times they were asked for.
+  int reads = 0;
+  /// A slow network: the answer waits for this.
+  Completer<void>? held;
   /// What the list becomes once the driver ended the ride.
   List<Map<String, Object?>>? afterFinish;
 
@@ -59,6 +65,8 @@ class ArrivalFixture extends DriverFixture implements ArrivalGateway {
       asClient ? CityRideView.parse(rideJson()) : await super.cityRide(s, c, id);
   @override
   Future<List<ArrivalQuestionView>> arrivals(LoginSession s, String c) async {
+    reads++;
+    if (held case final wait?) await wait.future;
     if (unread) throw const PhotoProblem(PhotoFailure.unavailable);
     return ArrivalQuestionView.parseList(rows);
   }
@@ -323,6 +331,217 @@ void main() {
     server.inProgress = false;
     await wait();
     expect(question, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('réseau perdu à l’ouverture ou au retour : la question vient seule dès qu’il revient, sans rien relire ensuite', (tester) async {
+    final server = await _client(tester, before: (s) => s..rows = [_row()]..unread = true);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    final opened = server.reads;
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(server.reads, opened + 1, reason: 'read again, more and more rarely');
+    await tester.pump(const Duration(seconds: 3));
+    expect(server.reads, opened + 1);
+    server.unread = false;
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.tap(find.text('Oui, je suis arrivé'));
+    await settle(tester);
+    expect(server.said, [true]);
+    // Read and answered: nothing is asked of the server again by itself.
+    final answered = server.reads;
+    await tester.pump(const Duration(minutes: 1));
+    expect(server.reads, answered);
+
+    // Back in the app, in a dead zone.
+    void life(AppLifecycleState state) => tester.binding.handleAppLifecycleStateChanged(state);
+    void leave() => [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused].forEach(life);
+    void back() => [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed].forEach(life);
+    leave();
+    server..rows = [_row()]..unread = true;
+    back();
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    // Put away again: the phone's own notification rings, and nothing is read behind.
+    leave();
+    final away = server.reads;
+    await tester.pump(const Duration(minutes: 2));
+    expect(server.reads, away);
+    server.unread = false;
+    back();
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('réseau perdu longtemps : une minute au plus après son retour, la question est là ; l’écran fermé, plus rien n’est lu', (tester) async {
+    final server = await _client(tester, before: (s) => s..rows = [_row()]..unread = true);
+    final opened = server.reads;
+    await tester.pump(const Duration(seconds: 3));
+    for (var second = 0; second < 6 * 60; second += 10) {
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump();
+    }
+    expect(server.reads - opened, inInclusiveRange(8, 12), reason: 'neither forgotten nor hammering the server');
+    server.unread = false;
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+
+    // Signed out, or the app closed, while it waits to read again.
+    final gone = await _client(tester, before: (s) => s..rows = [_row()]..unread = true);
+    await tester.pumpWidget(const SizedBox());
+    final left = gone.reads;
+    await tester.pump(const Duration(minutes: 3));
+    expect(gone.reads, left);
+  });
+
+  testWidgets('la question reprise seule ne s’empile pas sur une feuille ouverte : elle attend qu’elle se ferme', (tester) async {
+    final server = await _client(tester, before: (s) => s..rows = [_row()]..unread = true);
+    final host = tester.element(find.text('voyages', skipOffstage: false));
+    showModalBottomSheet<void>(context: host, useRootNavigator: true, builder: (_) => const Text('bons plans'));
+    await settle(tester);
+    expect(find.text('bons plans'), findsOneWidget);
+    server.unread = false;
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    expect(find.text('bons plans'), findsOneWidget, reason: 'nothing closes what the person reads');
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('une autre course en cours à l’ouverture : la question vient seule une fois qu’elle est finie', (tester) async {
+    final server = await _client(tester, before: (s) => s..rows = [_row(id: _incident)]..inProgress = true, after: _moments);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    server.inProgress = false;
+    await tester.pump(const Duration(seconds: 60));
+    await _moments(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('une feuille ouverte pendant la lecture n’est pas recouverte non plus', (tester) async {
+    final server = await _client(tester, before: (s) => s..rows = [_row()]..unread = true);
+    server..unread = false..held = Completer<void>();
+    await tester.pump(const Duration(seconds: 3));
+    showModalBottomSheet<void>(context: tester.element(find.text('voyages', skipOffstage: false)), useRootNavigator: true, builder: (_) => const Text('bons plans'));
+    await settle(tester);
+    server.held!.complete();
+    server.held = null;
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('rappel de cinq minutes tombé sans réseau : une minute au plus après son retour, la question est là', (tester) async {
+    final question = find.text('Es-tu bien arrivé\u00a0?');
+    final server = await _client(tester, before: (s) => s.rows = [_row()]);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    expect(question, findsNothing);
+    // Back in the app without network just before the reminder, which finds none either.
+    await tester.pump(const Duration(minutes: 4));
+    server.unread = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (var second = 0; second < 90; second += 10) {
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump();
+    }
+    expect(question, findsNothing);
+    server.unread = false;
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(question, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('rappel sans réseau, application jamais quittée : repris dans la minute, avec le son', (tester) async {
+    final before = ringForAnswer;
+    var heard = 0;
+    ringForAnswer = () => heard++;
+    addTearDown(() => ringForAnswer = before);
+    final question = find.text('Es-tu bien arrivé\u00a0?');
+    final server = await _client(tester, before: (s) => s.rows = [_row()]);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    server.unread = true;
+    await tester.pump(askedAgainEvery);
+    await settle(tester);
+    expect(question, findsNothing);
+    server.unread = false;
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(question, findsOneWidget);
+    expect(heard, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('onglet caché quand le rappel tombe : rien n’est lu derrière, et le retour ouvre une seule question', (tester) async {
+    final question = find.text('Es-tu bien arrivé\u00a0?');
+    final server = await _client(tester, before: (s) => s.rows = [_row()]);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused].forEach(tester.binding.handleAppLifecycleStateChanged);
+    final away = server.reads;
+    await tester.pump(askedAgainEvery * 2);
+    expect(server.reads, away);
+    [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed].forEach(tester.binding.handleAppLifecycleStateChanged);
+    await settle(tester);
+    expect(question, findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    expect(question, findsNothing, reason: 'one sheet only');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('bouton touché pendant une lecture lente : il ne reste pas muet, et une seule question s’ouvre', (tester) async {
+    final (login, server) = await _login(tester, const Size(390, 844), (s) => s.rows = [_row()]);
+    late BuildContext host;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) { host = context; return const Text('page'); }))));
+    for (final found in [false, true]) {
+      server..held = Completer<void>()..rows = found ? [_row()] : [];
+      final first = askArrival(host, login);
+      unawaited(askArrival(host, login, rideId: _ride, touched: true));
+      await settle(tester);
+      server.held!.complete();
+      server.held = null;
+      await settle(tester);
+      expect(find.text('Es-tu bien arrivé\u00a0?'), found ? findsOneWidget : findsNothing);
+      expect(find.textContaining('Cette course n’attend plus ta réponse.'), found ? findsNothing : findsOneWidget);
+      if (!found) {
+        expect(await first, isTrue);
+        ScaffoldMessenger.of(host).clearSnackBars();
+        await settle(tester);
+        continue;
+      }
+      await tester.tapAt(const Offset(20, 20));
+      await settle(tester);
+      expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing, reason: 'one sheet only');
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('retour depuis une autre fenêtre : la question est lue aussitôt, sans attendre que l’écran bouge', (tester) async {
+    final server = await _client(tester);
+    final before = server.reads;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50))); // no frame
+    expect(server.reads, before + 1);
     await tester.pumpWidget(const SizedBox());
   });
 

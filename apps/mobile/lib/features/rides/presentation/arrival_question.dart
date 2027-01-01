@@ -82,11 +82,13 @@ Future<bool> sayClientPlace(LoginFlow login, String rideId, {RidePoint? arrival}
 }
 
 /// The question being read, or on the screen (until its sheet is gone, however it goes).
-bool _reading = false;
+Completer<void>? _reading;
 _ArrivalSheetState? _shown;
+/// Opened, and not drawn yet: a hidden tab draws nothing until the person comes back.
+bool _opening = false;
 
 /// On the screen now: nothing else is asked over it.
-bool get arrivalQuestionOpen => _shown != null;
+bool get arrivalQuestionOpen => _opening || _shown != null;
 
 /// Counts the questions that left the screen: what waited behind one may show.
 final arrivalQuestionGone = ValueNotifier<int>(0);
@@ -114,10 +116,16 @@ Future<bool> _rideRunning(LoginFlow login) async {
 /// the screen at a time. Not read now, it is asked again at the next opening, and the notification says it too.
 /// Without [rideId], it never covers a ride being ordered or under way (three minutes to pay, the code to show).
 /// [again]: it is heard (it comes back after staying unanswered, or the ride ends under the client's eyes on Android).
-/// False when something may still be asked and was not: nothing could be read, or another ride is under way.
-Future<bool> askArrival(BuildContext context, LoginFlow login, {String? rideId, bool touched = false, bool again = false}) async {
-  if (_reading || _shown != null) return true;
-  _reading = true;
+/// [free]: false when it must not show now, looked at once it is read.
+/// False when something may still be asked and was not: nothing could be read, another ride is under way, or not [free].
+Future<bool> askArrival(BuildContext context, LoginFlow login, {String? rideId, bool touched = false, bool again = false,
+    bool Function()? free}) async {
+  while (_reading != null) {
+    if (rideId == null) return false; // the reading under way may still be lost
+    await _reading!.future; // a button touched, or the ride that has just ended: never forgotten
+  }
+  if (arrivalQuestionOpen || !context.mounted) return true;
+  final reading = _reading = Completer<void>();
   ArrivalQuestionView? asked;
   var read = false, later = false;
   try {
@@ -130,10 +138,11 @@ Future<bool> askArrival(BuildContext context, LoginFlow login, {String? rideId, 
     asked = waiting?.where((a) => arrivalAsked(a) && (rideId == null || a.reservationId == rideId)).firstOrNull;
     if (asked != null && rideId == null && await _rideRunning(login)) { asked = null; later = true; }
   } finally {
-    _reading = false;
+    _reading = null;
+    reading.complete();
   }
   final question = asked;
-  if (!context.mounted) return true;
+  if (!context.mounted || arrivalQuestionOpen) return true; // it came on the screen while this was read
   if (question == null) {
     // Touched too late (or answered on another phone): never a button that does nothing.
     if (touched && read) {
@@ -141,7 +150,10 @@ Future<bool> askArrival(BuildContext context, LoginFlow login, {String? rideId, 
     }
     return read && !later;
   }
+  if (free != null && !free()) return false;
   if (again) _ring();
+  _opening = true;
+  WidgetsBinding.instance.addPostFrameCallback((_) => _opening = false);
   final paid = await showModalBottomSheet<bool>(context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true,
       builder: (_) => _ArrivalSheet(login: login, asked: question));
   if (paid == true && context.mounted) {

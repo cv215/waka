@@ -29,7 +29,7 @@ class HelpPage extends StatelessWidget {
     (tr('Annuler et être remboursé'),
         tr('En ville, tu annules sans frais tant que tu n’es pas à bord : l’argent revient dans « Mon argent ». Pour un voyage, tout est rendu jusqu’à 12 h avant le départ ; ensuite 15 % est retenu, puis 30 % à moins de 3 h.')),
     (tr('Signaler un problème ou contester un paiement'),
-        tr('Ouvre « Activité », touche la course, puis « Signaler un problème » ou « Contester le paiement ». Ton argent attend alors la décision de l’assistance.')),
+        tr('Ouvre « Activité » et touche la course ou le voyage. « Signaler un problème » prévient l’assistance. Pour que ton argent attende sa décision, touche « Contester le paiement » : au plus 4 h après la fin d’une course en ville, ou 48 h après ta montée pour un voyage.')),
     (tr('J’ai oublié un objet dans la voiture'),
         tr('Ouvre « Activité », touche la course, puis « Objet oublié ? ». Pendant 30 minutes, tu peux écrire à ton chauffeur, l’appeler ou faire sonner son téléphone. Ensuite, l’assistance le contacte pour toi : la recherche est gratuite, sans garantie, et le transport du retour est à ta charge.')),
     ..._account,

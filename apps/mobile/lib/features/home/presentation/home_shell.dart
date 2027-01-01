@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +16,7 @@ import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/presentation/contact_number_offer.dart';
+import '../../identity/presentation/contact_number_page.dart' show contactNumberOpen;
 import '../../notifications/data/phone_notifications.dart';
 import '../../notifications/presentation/notifications_page.dart';
 import '../../offers/presentation/offers_page.dart';
@@ -81,6 +83,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   bool _atRest = false;
   /// The driver follows the road: the whole screen is his (founder, 15 December 2026: « comme sur google map »).
   bool _following = false;
+  /// The driving screen is not there: his position is off, refused or still asked for.
+  bool _unplaced = true;
 
   @override
   void initState() {
@@ -103,7 +107,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   /// The ride first, then (founder, 26 December 2026) the number of an account that gave none, once a week at most. The
   /// screen waits for neither.
   Future<void> _openingQuestions() async {
-    if (mounted && appVariant.rides) await askArrival(context, widget.login);
+    if (mounted && appVariant.rides) await _readArrival();
     if (mounted && widget.askNumber) await offerContactNumber(context, widget.login, free: _nothingShown);
   }
 
@@ -112,28 +116,46 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
 
   /// « Es-tu bien arrivé ? » (founder, 16 December 2026): at the opening and at each return to the app, so that the
   /// notification leads to the question wherever the person was.
-  void _askArrival() {
-    if (!appVariant.rides) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) askArrival(context, widget.login); });
+  ///
+  /// Not read (no network) or left for later (another ride under way, a sheet open), it is asked again by itself, three
+  /// seconds later then more and more rarely, every minute at most: there may be ten minutes only to answer.
+  /// [again]: it comes back with a sound after staying unanswered. [over]: whatever sheet is open.
+  Future<void> _readArrival({bool again = false, bool over = false}) async {
+    _arrivalNext?.cancel();
+    if (again) _arrivalsBack++;
+    if (await askArrival(context, widget.login, again: again, free: over ? null : () => !_sheetOpen())) return;
+    if (again && _arrivalsBack > 0) _arrivalsBack--; // not asked: it does not count
+    if (mounted) _arrivalIn(Duration(seconds: min(60, 3 << min(_arrivalReads++, 5))), again: again);
   }
 
   /// Closed without an answer, Ouimoon still on the screen: the question comes back (founder, 1 January 2027: « une alerte
   /// insistante »), twice at most until the next return to the app. Answered, nothing is found to ask and nothing shows.
-  Timer? _arrivalBack;
-  int _arrivalsBack = 0;
   void _arrivalLeft() {
-    _arrivalBack?.cancel();
-    if (!appVariant.rides || _arrivalsBack >= askedAgainAtMost) return;
-    _arrivalBack = Timer(askedAgainEvery, () async {
-      if (!mounted) return;
-      _arrivalsBack++;
+    _arrivalNext?.cancel();
+    _arrivalReads = 0;
+    if (appVariant.rides && _arrivalsBack < askedAgainAtMost) _arrivalIn(askedAgainEvery, again: true);
+  }
+
+  /// The next time it is asked, one only. Behind, nothing is read: the phone's own notification rings, and the return to
+  /// the app asks at once.
+  Timer? _arrivalNext;
+  int _arrivalReads = 0, _arrivalsBack = 0;
+  void _arrivalIn(Duration wait, {required bool again}) {
+    _arrivalNext?.cancel();
+    _arrivalNext = Timer(wait, () {
+      final life = WidgetsBinding.instance.lifecycleState;
       // At once: nobody touches the screen, so no frame would come to wait for.
-      if (await askArrival(context, widget.login, again: true)) return;
-      // Not asked (no network, or another ride under way): it does not count, and is tried again.
-      _arrivalsBack--;
-      if (mounted) _arrivalLeft();
+      if (mounted && (life == null || life == AppLifecycleState.resumed)) _readArrival(again: again);
     });
   }
+
+  /// A sheet, a window or the number being typed is on the screen: the question waits for its end rather than piling up.
+  bool _sheetOpen() {
+    Route<void>? top;
+    Navigator.of(context).popUntil((route) { top = route; return true; }); // closes nothing: reads the route on top
+    return top is PopupRoute || contactNumberOpen;
+  }
+
   Timer? _notificationsOffer, _openingOffer;
 
   Future<void> _notificationsReady() async {
@@ -171,7 +193,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     usefulActions.removeListener(_usefulAction);
     appLanguage.removeListener(_languageChanged);
     arrivalQuestionGone.removeListener(_arrivalLeft);
-    _arrivalBack?.cancel();
+    _arrivalNext?.cancel();
     _notificationsOffer?.cancel();
     _openingOffer?.cancel();
     _fade.dispose();
@@ -185,8 +207,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     unawaited(mapsSetting.refresh());
     _reportZone(ask: false);
     _reportDevice();
-    _arrivalsBack = 0;
-    _askArrival();
+    _arrivalsBack = _arrivalReads = 0;
+    // At once: back from another window, no frame may come to wait for.
+    if (appVariant.rides) unawaited(_readArrival(over: true));
   }
 
   /// When the app was last asked for its zone; at most once every 10 minutes (the server keeps the same spacing).
@@ -254,7 +277,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   void _showDriving() {
     _select(0);
     // Where one app holds both sides, the first tab must show the driver's.
-    if (appVariant == AppVariant.combined && canDriveCityRides(_access)) setState(() => _driving = true);
+    if (appVariant == AppVariant.combined && canDriveCityRides(_access) && !_driving) setState(() => _driving = _unplaced = true);
   }
 
   void _select(int i) {
@@ -285,10 +308,14 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     }
   }
 
+  Widget _drivingPage(LoginFlow login) => LocationGate(
+      onClosed: (closed) { if (mounted && closed != _unplaced) setState(() => _unplaced = closed); },
+      child: widget.driver ?? DriverRidePage(login: login, title: ''));
+
   /// The driver app's first tab: driving once the account may take city rides, the driver's file before that.
   Widget _driverHome(LoginFlow login) {
     if (canDriveCityRides(_access) && login.gateway is DriverRideGateway) {
-      return LocationGate(child: widget.driver ?? DriverRidePage(login: login, title: ''));
+      return _drivingPage(login);
     }
     if (_access == null && !_accessUnknown) {
       return Center(child: Semantics(label: tr('Chargement'), child: const CircularProgressIndicator()));
@@ -321,7 +348,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
               child: driverApp
               ? _driverHome(login)
               : _driving
-              ? LocationGate(child: widget.driver ?? DriverRidePage(login: login, title: ''))
+              ? _drivingPage(login)
               : widget.course ?? CityRidePage(login: login, mapBuilder: widget.mapBuilder, readPosition: widget.readPosition,
                   onImmersive: (on) { if (mounted && on != _immersive) setState(() => _immersive = on); },
                   onRest: (on) { if (mounted && on != _atRest) setState(() => _atRest = on); },
@@ -340,7 +367,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
                   segments: [ButtonSegment(value: false, label: Text(tr('Client'))), ButtonSegment(value: true, label: Text(tr('Chauffeur')))],
                   selected: {_driving},
                   showSelectedIcon: false,
-                  onSelectionChanged: (s) => setState(() => _driving = s.first),
+                  onSelectionChanged: (s) => setState(() { _driving = s.first; _unplaced = true; }),
                 ))),
               ),
             ))),
@@ -351,7 +378,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         AccountTab(visit: _accountVisit, login: login),
       ])),
       bottomNavigationBar: full ? null : Column(mainAxisSize: MainAxisSize.min, children: [
-        ReturnBar(login: login, driving: _tab == 0 && driving && canDriveCityRides(_access), listed: _tab == 2, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
+        ReturnBar(login: login, driving: _tab == 0 && driving && canDriveCityRides(_access) && !_unplaced, listed: _tab == 2,
+            drives: driverApp || variant.drives && _access != null && _access!.access != 'none', padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         AfterRideBar(login: login, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         YourTurnBar(login: login, here: _tab == 0 && !driving && _atRest, room: room, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         const ControlBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
