@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/app_variant.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
-import 'package:waka_mobile/features/home/presentation/activity_tab.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
