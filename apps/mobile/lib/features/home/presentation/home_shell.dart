@@ -117,23 +117,35 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   /// « Es-tu bien arrivé ? » (founder, 16 December 2026): at the opening and at each return to the app, so that the
   /// notification leads to the question wherever the person was.
   ///
-  /// Not read (no network) or left for later (another ride under way), it is asked again by itself, three seconds later then
-  /// more and more rarely, every minute at most: there may be ten minutes only to answer. Behind, the phone's own
-  /// notification rings, and the return to the app starts again.
-  Timer? _arrivalUnread;
-  int _arrivalReads = 0;
-  Future<void> _readArrival() async {
-    _arrivalUnread?.cancel();
-    if (await askArrival(context, widget.login) || !mounted) return;
-    _readArrivalLater();
+  /// Not read (no network) or left for later (another ride under way, a sheet open), it is asked again by itself, three
+  /// seconds later then more and more rarely, every minute at most: there may be ten minutes only to answer.
+  /// [again]: it comes back with a sound after staying unanswered. [over]: whatever sheet is open.
+  Future<void> _readArrival({bool again = false, bool over = false}) async {
+    _arrivalNext?.cancel();
+    if (again) _arrivalsBack++;
+    if (await askArrival(context, widget.login, again: again, free: over ? null : () => !_sheetOpen())) return;
+    if (again && _arrivalsBack > 0) _arrivalsBack--; // not asked: it does not count
+    if (mounted) _arrivalIn(Duration(seconds: min(60, 3 << min(_arrivalReads++, 5))), again: again);
   }
 
-  void _readArrivalLater() {
-    _arrivalUnread?.cancel();
-    _arrivalUnread = Timer(Duration(seconds: min(60, 3 << min(_arrivalReads++, 5))), () {
+  /// Closed without an answer, Ouimoon still on the screen: the question comes back (founder, 1 January 2027: « une alerte
+  /// insistante »), twice at most until the next return to the app. Answered, nothing is found to ask and nothing shows.
+  void _arrivalLeft() {
+    _arrivalNext?.cancel();
+    _arrivalReads = 0;
+    if (appVariant.rides && _arrivalsBack < askedAgainAtMost) _arrivalIn(askedAgainEvery, again: true);
+  }
+
+  /// The next time it is asked, one only. Behind, nothing is read: the phone's own notification rings, and the return to
+  /// the app asks at once.
+  Timer? _arrivalNext;
+  int _arrivalReads = 0, _arrivalsBack = 0;
+  void _arrivalIn(Duration wait, {required bool again}) {
+    _arrivalNext?.cancel();
+    _arrivalNext = Timer(wait, () {
       final life = WidgetsBinding.instance.lifecycleState;
-      if (!mounted || life != null && life != AppLifecycleState.resumed) return;
-      _sheetOpen() ? _readArrivalLater() : _readArrival();
+      // At once: nobody touches the screen, so no frame would come to wait for.
+      if (mounted && (life == null || life == AppLifecycleState.resumed)) _readArrival(again: again);
     });
   }
 
@@ -144,24 +156,6 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     return top is PopupRoute || contactNumberOpen;
   }
 
-  /// Closed without an answer, Ouimoon still on the screen: the question comes back (founder, 1 January 2027: « une alerte
-  /// insistante »), twice at most until the next return to the app. Answered, nothing is found to ask and nothing shows.
-  Timer? _arrivalBack;
-  int _arrivalsBack = 0;
-  void _arrivalLeft() {
-    _arrivalBack?.cancel();
-    _arrivalUnread?.cancel();
-    if (!appVariant.rides || _arrivalsBack >= askedAgainAtMost) return;
-    _arrivalBack = Timer(askedAgainEvery, () async {
-      if (!mounted) return;
-      _arrivalsBack++;
-      // At once: nobody touches the screen, so no frame would come to wait for.
-      if (await askArrival(context, widget.login, again: true)) return;
-      // Not asked (no network, or another ride under way): it does not count, and is tried again.
-      _arrivalsBack--;
-      if (mounted) _arrivalLeft();
-    });
-  }
   Timer? _notificationsOffer, _openingOffer;
 
   Future<void> _notificationsReady() async {
@@ -199,8 +193,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     usefulActions.removeListener(_usefulAction);
     appLanguage.removeListener(_languageChanged);
     arrivalQuestionGone.removeListener(_arrivalLeft);
-    _arrivalBack?.cancel();
-    _arrivalUnread?.cancel();
+    _arrivalNext?.cancel();
     _notificationsOffer?.cancel();
     _openingOffer?.cancel();
     _fade.dispose();
@@ -216,7 +209,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     _reportDevice();
     _arrivalsBack = _arrivalReads = 0;
     // At once: back from another window, no frame may come to wait for.
-    if (appVariant.rides) unawaited(_readArrival());
+    if (appVariant.rides) unawaited(_readArrival(over: true));
   }
 
   /// When the app was last asked for its zone; at most once every 10 minutes (the server keeps the same spacing).

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +17,7 @@ import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/incidents/data/permitted_position.dart';
 import 'package:waka_mobile/features/incidents/presentation/incident_forms.dart' show disputeUntilText;
 import 'package:waka_mobile/features/payments/presentation/wallet_page.dart';
-import 'package:waka_mobile/features/rides/presentation/arrival_question.dart' show askedAgainEvery, clientPlace, placeWithinMetres, ringForAnswer;
+import 'package:waka_mobile/features/rides/presentation/arrival_question.dart' show askArrival, askedAgainEvery, clientPlace, placeWithinMetres, ringForAnswer;
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 
@@ -45,6 +47,8 @@ class ArrivalFixture extends DriverFixture implements ArrivalGateway {
   bool unread = false;
   /// How many times they were asked for.
   int reads = 0;
+  /// A slow network: the answer waits for this.
+  Completer<void>? held;
   /// What the list becomes once the driver ended the ride.
   List<Map<String, Object?>>? afterFinish;
 
@@ -62,6 +66,7 @@ class ArrivalFixture extends DriverFixture implements ArrivalGateway {
   @override
   Future<List<ArrivalQuestionView>> arrivals(LoginSession s, String c) async {
     reads++;
+    if (held case final wait?) await wait.future;
     if (unread) throw const PhotoProblem(PhotoFailure.unavailable);
     return ArrivalQuestionView.parseList(rows);
   }
@@ -420,6 +425,113 @@ void main() {
     await tester.pump(const Duration(seconds: 60));
     await _moments(tester);
     expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('une feuille ouverte pendant la lecture n’est pas recouverte non plus', (tester) async {
+    final server = await _client(tester, before: (s) => s..rows = [_row()]..unread = true);
+    server..unread = false..held = Completer<void>();
+    await tester.pump(const Duration(seconds: 3));
+    showModalBottomSheet<void>(context: tester.element(find.text('voyages', skipOffstage: false)), useRootNavigator: true, builder: (_) => const Text('bons plans'));
+    await settle(tester);
+    server.held!.complete();
+    server.held = null;
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('rappel de cinq minutes tombé sans réseau : une minute au plus après son retour, la question est là', (tester) async {
+    final question = find.text('Es-tu bien arrivé\u00a0?');
+    final server = await _client(tester, before: (s) => s.rows = [_row()]);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    expect(question, findsNothing);
+    // Back in the app without network just before the reminder, which finds none either.
+    await tester.pump(const Duration(minutes: 4));
+    server.unread = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (var second = 0; second < 90; second += 10) {
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump();
+    }
+    expect(question, findsNothing);
+    server.unread = false;
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(question, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('rappel sans réseau, application jamais quittée : repris dans la minute, avec le son', (tester) async {
+    final before = ringForAnswer;
+    var heard = 0;
+    ringForAnswer = () => heard++;
+    addTearDown(() => ringForAnswer = before);
+    final question = find.text('Es-tu bien arrivé\u00a0?');
+    final server = await _client(tester, before: (s) => s.rows = [_row()]);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    server.unread = true;
+    await tester.pump(askedAgainEvery);
+    await settle(tester);
+    expect(question, findsNothing);
+    server.unread = false;
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(question, findsOneWidget);
+    expect(heard, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('onglet caché quand le rappel tombe : rien n’est lu derrière, et le retour ouvre une seule question', (tester) async {
+    final question = find.text('Es-tu bien arrivé\u00a0?');
+    final server = await _client(tester, before: (s) => s.rows = [_row()]);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused].forEach(tester.binding.handleAppLifecycleStateChanged);
+    final away = server.reads;
+    await tester.pump(askedAgainEvery * 2);
+    expect(server.reads, away);
+    [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed].forEach(tester.binding.handleAppLifecycleStateChanged);
+    await settle(tester);
+    expect(question, findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    expect(question, findsNothing, reason: 'one sheet only');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('bouton touché pendant une lecture lente : il ne reste pas muet, et une seule question s’ouvre', (tester) async {
+    final (login, server) = await _login(tester, const Size(390, 844), (s) => s.rows = [_row()]);
+    late BuildContext host;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) { host = context; return const Text('page'); }))));
+    for (final found in [false, true]) {
+      server..held = Completer<void>()..rows = found ? [_row()] : [];
+      final first = askArrival(host, login);
+      unawaited(askArrival(host, login, rideId: _ride, touched: true));
+      await settle(tester);
+      server.held!.complete();
+      server.held = null;
+      await settle(tester);
+      expect(find.text('Es-tu bien arrivé\u00a0?'), found ? findsOneWidget : findsNothing);
+      expect(find.textContaining('Cette course n’attend plus ta réponse.'), found ? findsNothing : findsOneWidget);
+      if (!found) {
+        expect(await first, isTrue);
+        ScaffoldMessenger.of(host).clearSnackBars();
+        await settle(tester);
+        continue;
+      }
+      await tester.tapAt(const Offset(20, 20));
+      await settle(tester);
+      expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing, reason: 'one sheet only');
+    }
     await tester.pumpWidget(const SizedBox());
   });
 
