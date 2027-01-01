@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
@@ -11,7 +12,8 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../rides/application/screen_changes.dart';
 
 /// K116 (founder, 31 December 2026): the returns of this account, once for the whole app. Read again when the server says that
-/// something moved, while one goes on and a screen shows it; nothing is asked the rest of the time.
+/// something moved, while one goes on and a screen shows it. The rest of the time: once when the app comes back in front, and
+/// what the driver's page asks ([heard]).
 class ObjectReturns extends ChangeNotifier {
   ObjectReturns._(this._login);
   static final _ofLogin = Expando<ObjectReturns>();
@@ -20,6 +22,7 @@ class ObjectReturns extends ChangeNotifier {
   final LoginFlow _login;
   List<ReturnView> _all = const [];
   LiveRefresh? _live;
+  AppLifecycleListener? _lifecycle;
   int _asked = 0, _shown = 0, _readings = 0;
 
   /// Newest first; those that ended this week too.
@@ -61,6 +64,12 @@ class ObjectReturns extends ChangeNotifier {
     } on PhotoProblem catch (problem) {
       return Reading.of(problem.failure);
     }
+  }
+
+  /// A client who looks for something opens a return while the page of his driver is already there: read again, unless one goes
+  /// on, which is followed by itself.
+  void heard() {
+    if (hasListeners && _all.every((r) => r.over)) unawaited(read());
   }
 
   /// One of them alone, as often as its screen needs it (the car on its way).
@@ -108,6 +117,7 @@ class ObjectReturns extends ChangeNotifier {
   @override
   void addListener(VoidCallback listener) {
     super.addListener(listener);
+    _lifecycle ??= AppLifecycleListener(onResume: heard);
     _follow();
   }
 
@@ -117,6 +127,8 @@ class ObjectReturns extends ChangeNotifier {
     super.removeListener(listener);
     if (hasListeners) return;
     _live?.stop();
+    _lifecycle?.dispose();
+    _lifecycle = null;
     _all = const [];
     _readings = 0;
   }

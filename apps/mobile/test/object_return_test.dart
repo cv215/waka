@@ -139,6 +139,15 @@ class _Client extends RideFixture with ReturnServer {
 /// The 30 minutes after the ride still run.
 class _After extends AfterClient with ReturnServer { _After(super.session); }
 class _Driver extends DriverFixture with ReturnServer { _Driver(super.session) { role = 'driver'; offers = 0; } }
+/// The same, whose server says by itself that something moved.
+class _ToldDriver extends _Driver implements ChangesGateway {
+  _ToldDriver(super.session);
+  final _answers = <Completer<ChangesView>>[];
+  int _word = 0;
+  @override
+  Future<ChangesView> changes(LoginSession session, String client, String? since) => (_answers..add(Completer())).last.future;
+  void tell([Set<String> parts = const {}]) => _answers.last.complete(ChangesView('00112233445566aa.${++_word}', parts));
+}
 
 /// What the map was asked to draw.
 String _drawn = '';
@@ -436,6 +445,59 @@ void main() {
     await _told(tester, login);
     expect(_drawn, isNot(contains('suivi')));
     expect(server.driverCalls.last, startsWith('presence:false'));
+    await _close(tester, login);
+  });
+
+  testWidgets('sa page est déjà ouverte quand le client cherche son objet : la demande s’y affiche, sans rien toucher', (tester) async {
+    Future<void> opened(LoginFlow login, {required bool online}) async {
+      await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map, readPosition: () async => _here, newRideAlert: () => true,
+          voice: (_) => true, rideAlerts: (_) async => true, pollEvery: const Duration(seconds: 4), presenceEvery: null)));
+      await settle(tester);
+      if (online) await tester.tap(find.byKey(const Key('en-ligne')));
+      await settle(tester);
+      expect(find.byKey(const Key('objet-trouve')), findsNothing);
+    }
+    final (login, server) = await _login(tester, (s) => _ToldDriver(s)..none = true, size: const Size(900, 2600));
+    await opened(login, online: true);
+    server.tell();
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    server..none = false..state = 'asked';
+    server.tell(const {'rides'});
+    await settle(tester);
+    expect(find.byKey(const Key('objet-trouve')), findsOneWidget, reason: 'the server has just said so');
+    await _close(tester, login);
+    // A server that says nothing by itself, or a driver who is not online: two minutes at most, out of the fifteen he has to answer.
+    for (final online in [true, false]) {
+      final (other, silent) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
+      await opened(other, online: online);
+      silent..none = false..state = 'asked';
+      int reads() => silent.asked.where((a) => a == 'read').length;
+      final before = reads();
+      for (var s = 0; s < 124; s += 4) { await tester.pump(const Duration(seconds: 4)); }
+      await settle(tester);
+      expect(find.byKey(const Key('objet-trouve')), findsOneWidget, reason: 'online: $online');
+      expect(reads() - before, lessThan(12), reason: 'not at each reading of his page');
+      await _close(tester, other);
+    }
+  });
+
+  testWidgets('de retour sur l’application, hors ligne : la demande est là tout de suite ; cachée, sa page ne demande rien', (tester) async {
+    void life(List<AppLifecycleState> states) => states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    final (login, server) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
+    await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map, readPosition: () async => _here, newRideAlert: () => true,
+        voice: (_) => true, rideAlerts: (_) async => true, pollEvery: const Duration(seconds: 4), presenceEvery: null)));
+    await settle(tester);
+    int reads() => server.asked.where((a) => a == 'read').length;
+    life(const [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    server..none = false..state = 'asked';
+    final hidden = reads();
+    for (var s = 0; s < 300; s += 20) { await tester.pump(const Duration(seconds: 20)); }
+    expect(reads(), hidden);
+    life(const [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await settle(tester);
+    expect(reads(), hidden + 1);
+    expect(find.byKey(const Key('objet-trouve')), findsOneWidget);
     await _close(tester, login);
   });
 
