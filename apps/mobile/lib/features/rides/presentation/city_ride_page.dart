@@ -1755,7 +1755,8 @@ class _CityRidePageState extends State<CityRidePage> {
           _people > citySharedMax ? tr('{n} places au plus', {'n': citySharedMax}) : _people == 1 ? tr('une place') : tr('{n} places', {'n': _people}),
           vip: false, closed: _people > citySharedMax),
       const SizedBox(height: 6),
-      // People: [cityPeopleMax] besides the driver, within the legal capacity.
+      // People: what the chosen row sells. Founder, 1 January 2027, a picture of « Partagé » with a 4 under it: three there, a fourth
+      // once the VIP is chosen.
       Row(children: [
         Text(tr('Personnes'), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
         const SizedBox(width: 10),
@@ -1763,7 +1764,7 @@ class _CityRidePageState extends State<CityRidePage> {
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
           child: Row(children: [
-            for (var n = 1; n <= cityPeopleMax; n++)
+            for (var n = 1; n <= (_mode == 'shared' ? citySharedMax : cityPeopleMax); n++)
               Expanded(child: Semantics(
                 button: true,
                 selected: n == _people,
