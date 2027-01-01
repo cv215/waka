@@ -477,11 +477,9 @@ public final class PersistentRideService {
         return new DriverWay(waysToClients.get(com.waka.geo.MapScreen.current()).road(returnId.toString(), car,
                 List.of(new StopView("dropoff", returnId, place)), null, micros(clock.instant())));
     }
+    private static final String BRINGS_BACK = "SELECT 1 FROM lost_item_return WHERE gate_hash=? AND driver_account_id=? AND state IN ('paid','on_way','arrived') LIMIT 1";
     /** Paid to bring something back to a client, and not there yet: until then no other ride is his. */
-    private boolean bringsBack(String driver) {
-        return !jdbc.queryForList("SELECT 1 FROM lost_item_return WHERE gate_hash=? AND driver_account_id=? AND state IN ('paid','on_way','arrived') LIMIT 1",
-                Integer.class, gate, driver).isEmpty();
-    }
+    private boolean bringsBack(String driver) { return !jdbc.queryForList(BRINGS_BACK, Integer.class, gate, driver).isEmpty(); }
 
     private record Carried(String id, UUID client, String state, boolean toTell, byte[] meeting, String keyId, UUID quote) {
         @Override public String toString() { return "Carried[REDACTED]"; }
@@ -2149,13 +2147,14 @@ public final class PersistentRideService {
     private Integer offeredSeats(String driver, Instant now) { return rights(driver, now).seats(); }
     private Rights rights(String driver, Instant now) {
         // Founder, 19 December 2026: a suspended (or closed) account drives nobody, whatever its file says.
-        if (jdbc.queryForList("SELECT 1 FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE'", Integer.class, gate, driver).isEmpty()) {
-            return new Rights(false, null);
-        }
+        // K116: whether he is paid to bring something back is read with it, never one more question to the database.
+        var active = jdbc.queryForList("SELECT EXISTS(" + BRINGS_BACK + ") FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE'", Integer.class,
+                gate, driver, gate, driver);
+        if (active.isEmpty()) return new Rights(false, null);
         var basis = applications.accessBasisLocked(UUID.fromString(driver), now);
         boolean drives = Set.of("active", "provisional").contains(DriverAccessService.evaluate(basis, now).access());
-        // K116: paid to bring something back to a client, he may drive, but his car offers no seat before he has handed it over.
-        return new Rights(drives, drives && !bringsBack(driver) ? basis.offeredSeats() : null);
+        // He may drive, but his car offers no seat before he has handed it over.
+        return new Rights(drives, drives && active.getFirst() == 0 ? basis.offeredSeats() : null);
     }
     /**
      * R13/R15: a driver without direction takes one reservation at a time (shared group or VIP); a driver with a
