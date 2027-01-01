@@ -47,7 +47,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class LostItemReturns implements PersistentIncidentService.Returns {
     /** « Prix gelé » ten minutes; the driver waits ten minutes for his client, then the assistance decides. */
     public static final Duration PRICE_HOLDS = Duration.ofMinutes(10), WAIT = Duration.ofMinutes(10);
-    /** The assistance is told when the driver has not answered, and when the object was not handed over so long after the payment. */
+    /** The assistance is told when the driver has not answered, and when the object was not handed over so long after the payment, the time of the road added. */
     public static final Duration ANSWER_WITHIN = Duration.ofMinutes(15), HANDOVER_WITHIN = Duration.ofHours(2);
     /** Unpaid: where the driver said he was is erased after a day (he is asked again), and the return is over after thirty. */
     public static final Duration START_KEPT = Duration.ofHours(24), OPEN_FOR = Duration.ofDays(30);
@@ -91,13 +91,15 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
     public record AdminReturn(UUID returnId, UUID incidentId, String reservationKind, UUID reservationId, String state, String object, boolean dangerReported,
             boolean waitsForAssistance, boolean decidable, Instant askedAt, Instant answeredAt, String answeredBy, Instant changedAt, Integer distanceMetres,
             Integer minutes, Long priceXaf, Long driverXaf, Long commissionXaf, Instant priceExpiresAt, Instant paidAt, Instant leftAt,
-            Instant arrivedAt, int codeFailures, String disputeReason, String endReason, Instant endedAt) { }
+            Instant arrivedAt, Integer arrivedMetres, boolean placesUsedUp, int codeFailures, String disputeReason, String endReason, Instant endedAt) { }
 
     /** Told once the change is kept, outside any transaction. Never a place, a name, or that a danger was reported. */
     public interface ReturnAlerts {
         /** {@code again}: he had found it a day ago or more, the client comes back. */
         default void returnAsked(UUID driver, boolean again) { }
         default void returnAnswered(UUID client, boolean found) { }
+        /** The assistance lets the client choose other places again. */
+        default void returnPlacesAgain(UUID client) { }
         default void returnPaid(UUID driver, long driverXaf, boolean afterCurrentRide) { }
         default void returnOnWay(UUID client) { }
         default void returnArrived(UUID client) { }
@@ -118,13 +120,15 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
     private record Row(String id, String incident, String kind, String reservation, String client, String driver, String state, String object, Instant createdAt,
             Instant askedAt, Instant answeredAt, String answeredBy, Instant changedAt, String keyId, byte[] start, byte[] place, byte[] code,
             List<String> places, int pricings, Integer metres, Integer seconds, Long price, Long commission, Long driverXaf, Instant priceUntil,
-            int failures, Instant paidAt, Instant leftAt, Instant arrivedAt, Instant endedAt, String dispute, String end) {
+            int failures, Instant paidAt, Instant leftAt, Instant arrivedAt, Integer arrivedMetres, Instant endedAt, String dispute, String end) {
         boolean priced(Instant now) { return "priced".equals(state) && now.isBefore(priceUntil); }
+        /** No other place, or no other price, for this answer of the driver. */
+        boolean exhausted() { return places.size() >= MAX_PLACES || pricings >= MAX_PRICINGS; }
         /** The client's code would end it: his to show, the driver's to type. */
         boolean byCode() { return GOING_ON.contains(state) || "disputed".equals(state) && STILL_BY_CODE.contains(dispute); }
         boolean waits(Instant now) {
             return "disputed".equals(state) || "asked".equals(state) && !now.isBefore(askedAt.plus(ANSWER_WITHIN))
-                    || GOING_ON.contains(state) && !now.isBefore(paidAt.plus(HANDOVER_WITHIN));
+                    || GOING_ON.contains(state) && !now.isBefore(paidAt.plus(HANDOVER_WITHIN).plusSeconds(seconds == null ? 0 : seconds));
         }
         boolean decidable(Instant now) { return waits(now) && paidAt != null; }
         @Override public String toString() { return "Row[REDACTED]"; }
@@ -161,7 +165,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
     // ---- Asked, with the report that says it ----
 
     @Override public void declaredLocked(String incident, String kind, String reservation, String client, String driver, Instant now) {
-        if (!dangerOn(kind, reservation) && live(kind, reservation) == null) open(incident, kind, reservation, client, driver, now);
+        if (!danger(client, driver) && live(kind, reservation) == null) open(incident, kind, reservation, client, driver, now);
     }
 
     private String open(String incident, String kind, String reservation, String client, String driver, Instant now) {
@@ -175,15 +179,16 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
     }
 
     /**
-     * A danger between the two: what is not paid is over, what is paid stops where it is and the assistance decides. Nobody is
-     * told: whoever is concerned must not learn of the report.
+     * A danger between the two, whatever the trip: what is not paid is over, what is paid stops where it is and the assistance
+     * decides. Nobody is told: whoever is concerned must not learn of the report.
      */
-    @Override public void dangerLocked(String kind, String reservation, Instant now) {
-        String id = live(kind, reservation);
-        if (id == null) return;
-        Row r = row(id, true);
-        if (UNPAID.contains(r.state)) end(r, "cancelled", "danger", now);
-        else if (!"delivered".equals(r.state)) dispute(r, "danger", now);
+    @Override public void dangerLocked(String client, String driver, Instant now) {
+        for (String id : jdbc.queryForList("SELECT id FROM lost_item_return WHERE gate_hash=? AND client_account_id=? AND driver_account_id=? AND ended_at IS NULL ORDER BY id",
+                String.class, gate, client, driver)) {
+            Row r = row(id, true);
+            if (UNPAID.contains(r.state)) end(r, "cancelled", "danger", now);
+            else if (r.endedAt == null) dispute(r, "danger", now);
+        }
     }
 
     /** The return under way or carried out of this trip, or null. */
@@ -191,8 +196,19 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
         return jdbc.queryForList("SELECT id FROM lost_item_return WHERE gate_hash=? AND " + column(kind) + "=? AND live_marker=1", String.class, gate, reservation)
                 .stream().findFirst().orElse(null);
     }
-    private boolean dangerOn(String kind, String reservation) {
-        return !jdbc.queryForList("SELECT 1 FROM incident WHERE gate_hash=? AND " + column(kind) + "=? AND category='safety' LIMIT 1", Integer.class, gate, reservation).isEmpty();
+    /** One of these two reported a danger with the other, on this trip or on another one. */
+    private boolean danger(String client, String driver) {
+        return !jdbc.queryForList("SELECT 1 FROM incident WHERE gate_hash=? AND client_account_id=? AND driver_account_id=? AND category='safety' LIMIT 1",
+                Integer.class, gate, client, driver).isEmpty();
+    }
+    /** He is paid to bring something back to somebody else first: one return at a time. */
+    private boolean returning(Row r) {
+        return !jdbc.queryForList("SELECT 1 FROM lost_item_return WHERE gate_hash=? AND driver_account_id=? AND id<>? AND state IN ('paid','on_way','arrived') LIMIT 1",
+                Integer.class, gate, r.driver, r.id).isEmpty();
+    }
+    private boolean elsewhere(Row r) {
+        return !jdbc.queryForList("SELECT 1 FROM lost_item_return WHERE gate_hash=? AND driver_account_id=? AND id<>? AND state IN ('on_way','arrived') LIMIT 1",
+                Integer.class, gate, r.driver, r.id).isEmpty();
     }
     private static String column(String kind) { return "ride".equals(kind) ? "ride_reservation_id" : "voyage_reservation_id"; }
 
@@ -249,6 +265,13 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
     }
 
     private ReturnException.Code answered(Row r, boolean found, GeoPoint position, String by, Instant now, List<Runnable> told) {
+        // The client used his three places or his six prices: whoever called them gives him as many again, from the same start.
+        if (found && "assistance".equals(by) && Set.of("found", "priced").contains(r.state) && r.start != null && r.exhausted()) {
+            jdbc.update("UPDATE lost_item_return SET places=NULL,pricings=0,changed_at=? WHERE gate_hash=? AND id=?", sql(now), gate, r.id);
+            signals.rideOnceKept(UUID.fromString(r.client), UUID.fromString(r.driver));
+            told.add(() -> alerts.returnPlacesAgain(UUID.fromString(r.client)));
+            return null;
+        }
         // The same answer again changes nothing: the start of the trip stays where it was the first time.
         if (found && (GOING_ON.contains(r.state) || Set.of("found", "priced").contains(r.state) && point(r, r.start, "start") != null)
                 || !found && "not_found".equals(r.state)) return null;
@@ -336,9 +359,13 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
         if (r == null || !actor.equals(r.client)) return ReturnException.Code.NOT_FOUND;
         if (!Set.of("found", "priced").contains(r.state)) return ReturnException.Code.RETURN_CHANGED;
         if (!active(r.driver)) return ReturnException.Code.DRIVER_UNAVAILABLE;
+        if (returning(r)) return ReturnException.Code.DRIVER_RETURNING;
         if (r.start == null) return null;
         boolean same = r.priced(now) && point(r, r.place, "place") instanceof GeoPoint kept && near(kept).equals(near(place));
         if (same) return null;
+        // A Mobile Money payment of the price before still waits on his phone: confirmed later, it would pay nothing.
+        if (!jdbc.queryForList("SELECT 1 FROM payment WHERE gate_hash=? AND target_id=? AND account_id=? AND purpose='return' AND state='pending' AND created_at>? LIMIT 1",
+                Integer.class, gate, r.id, r.client, sql(now.minus(com.waka.finance.PaymentService.ONE_PAYMENT_WINDOW))).isEmpty()) return ReturnException.Code.PAYMENT_PENDING;
         if (!r.places.contains(mark(r.id, place)) && r.places.size() >= MAX_PLACES) return ReturnException.Code.TOO_MANY_PLACES;
         return r.pricings >= MAX_PRICINGS ? ReturnException.Code.TOO_MANY_PRICES : null;
     }
@@ -366,13 +393,18 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
                     if (Set.of("on_way", "arrived").contains(r.state)) return null;
                     if (!"paid".equals(r.state)) return ReturnException.Code.RETURN_CHANGED;
                     if (rides.carriesNow(driver)) return ReturnException.Code.RIDE_IN_PROGRESS;
+                    // Two of his clients may have paid at the same moment: the car comes to one of them at a time.
+                    if (elsewhere(r)) return ReturnException.Code.RETURN_IN_PROGRESS;
                     jdbc.update("UPDATE lost_item_return SET state='on_way',left_at=?,changed_at=? WHERE gate_hash=? AND id=?", sql(now), sql(now), gate, r.id);
                     told.add(() -> alerts.returnOnWay(passenger));
                 }
                 case "arrive" -> {
                     if ("arrived".equals(r.state)) return null;
                     if (!"on_way".equals(r.state)) return ReturnException.Code.RETURN_CHANGED;
-                    jdbc.update("UPDATE lost_item_return SET state='arrived',arrived_at=?,changed_at=? WHERE gate_hash=? AND id=?", sql(now), sql(now), gate, r.id);
+                    // How far his phone was from the place, for the assistance alone: what it reads before it decides of the money.
+                    GeoPoint here = rides.positionNow(driver), place = point(r, r.place, "place");
+                    jdbc.update("UPDATE lost_item_return SET state='arrived',arrived_at=?,arrived_metres=?,changed_at=? WHERE gate_hash=? AND id=?", sql(now),
+                            here == null || place == null ? null : (int) Math.round(com.waka.geo.CircleServiceArea.metres(here, place)), sql(now), gate, r.id);
                     told.add(() -> alerts.returnArrived(passenger));
                 }
                 case "give_up" -> {
@@ -502,7 +534,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
                     + "AND (ended_at IS NULL OR ended_at>?) ORDER BY ended_at IS NOT NULL,changed_at DESC,id LIMIT 300", (rs, n) -> row(rs), gate, agent, agent, sql(now.minus(SHOWN)));
             // Asked once for all of them: every phone that writes waits for this transaction.
             var dangers = Set.copyOf(jdbc.queryForList("SELECT DISTINCT r.id FROM lost_item_return r JOIN incident i ON i.gate_hash=r.gate_hash AND i.category='safety' "
-                    + "AND (i.ride_reservation_id=r.ride_reservation_id OR i.voyage_reservation_id=r.voyage_reservation_id) WHERE r.gate_hash=? "
+                    + "AND i.client_account_id=r.client_account_id AND i.driver_account_id=r.driver_account_id WHERE r.gate_hash=? "
                     + "AND (r.ended_at IS NULL OR r.ended_at>?)", String.class, gate, sql(now.minus(SHOWN))));
             return new Out<>(rows.stream().map(r -> adminView(r, dangers.contains(r.id), now)).sorted(java.util.Comparator.comparing(r -> !r.waitsForAssistance())).toList());
         }, code -> new Out<List<AdminReturn>>(code)));
@@ -527,7 +559,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
             Lost trip = lost.getFirst();
             String already = live(trip.kind, trip.reservation);
             if (already != null) return new Out<>(adminView(row(already, false), now));
-            if (dangerOn(trip.kind, trip.reservation)) return new Out<AdminReturn>(ReturnException.Code.DANGER_REPORTED);
+            if (danger(trip.client, trip.driver)) return new Out<AdminReturn>(ReturnException.Code.DANGER_REPORTED);
             // The ride is over; for a voyage somebody was on board, and the agent who calls them knows whether they have arrived.
             if (jdbc.queryForList("ride".equals(trip.kind) ? "SELECT 1 FROM ride_reservation WHERE gate_hash=? AND id=? AND state='finished'"
                     : "SELECT 1 FROM voyage_reservation WHERE gate_hash=? AND id=? AND state='boarded'", Integer.class, gate, trip.reservation).isEmpty()) {
@@ -562,7 +594,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
 
     /**
      * The money of a return that went wrong: « driver » (his 85 %, the rest to Ouimoon) or « client » (everything back to his
-     * credit), once. Only when it is disputed, or not handed over two hours after the payment.
+     * credit), once. Only when it is disputed, or not handed over two hours after the payment, the time of the road added.
      */
     public AdminReturn decide(char[] token, String client, char[] adminToken, UUID returnId, String outcome, String reasonCode) {
         if (returnId == null || !Set.of("driver", "client").contains(outcome == null ? "" : outcome) || !reason(reasonCode)) {
@@ -639,7 +671,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
                 client && (priced || paid) ? minutes(r.seconds) : null,
                 client && (priced || paid) ? r.price : null,
                 client && priced ? r.priceUntil : null,
-                client && (priced || "paid".equals(r.state)) ? rides.carriesNow(driver) : null,
+                client && (priced || "paid".equals(r.state)) ? rides.carriesNow(driver) || returning(r) : null,
                 client && byCode ? text(r, r.code, "code") : null,
                 client && coming ? rides.positionNow(driver) : null,
                 !client && paid ? r.driverXaf : null,
@@ -659,12 +691,16 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
             default -> "assistance";
         };
     }
-    private AdminReturn adminView(Row r, Instant now) { return adminView(r, dangerOn(r.kind, r.reservation), now); }
+    /** code, client, driver, assistance, time, danger or account_closed. */
+    private static String endForAssistance(String end) {
+        return "driver_gave_up".equals(end) ? "driver" : "client_gave_up".equals(end) ? "client" : end;
+    }
+    private AdminReturn adminView(Row r, Instant now) { return adminView(r, danger(r.client, r.driver), now); }
     private AdminReturn adminView(Row r, boolean danger, Instant now) {
         return new AdminReturn(UUID.fromString(r.id), UUID.fromString(r.incident), r.kind, UUID.fromString(r.reservation),
                 "priced".equals(r.state) && !r.priced(now) ? "found" : r.state, r.object, danger, r.waits(now), r.decidable(now), r.askedAt, r.answeredAt,
                 r.answeredBy, r.changedAt, r.metres, minutes(r.seconds), r.price, r.driverXaf, r.commission, r.priceUntil, r.paidAt, r.leftAt, r.arrivedAt,
-                r.failures, r.dispute, r.end, r.endedAt);
+                r.arrivedMetres, UNPAID.contains(r.state) && r.exhausted(), r.failures, r.dispute, endForAssistance(r.end), r.endedAt);
     }
     /** To the kilometre, one at least: nobody works out where the driver is from it. */
     static Integer kilometres(Integer metres) { return metres == null ? null : Math.max(1, (metres + 500) / 1000); }
@@ -689,7 +725,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
                 rs.getBytes("place_cipher"), rs.getBytes("code_cipher"), places == null ? List.of() : List.of(places.split(",")), rs.getInt("pricings"),
                 rs.getObject("distance_metres", Integer.class), rs.getObject("trip_seconds", Integer.class), rs.getObject("price_xaf", Long.class),
                 rs.getObject("commission_xaf", Long.class), rs.getObject("driver_xaf", Long.class), at(rs, "price_expires_at"), rs.getInt("code_failures"),
-                at(rs, "paid_at"), at(rs, "left_at"), at(rs, "arrived_at"), at(rs, "ended_at"), rs.getString("dispute_reason"), rs.getString("end_reason"));
+                at(rs, "paid_at"), at(rs, "left_at"), at(rs, "arrived_at"), rs.getObject("arrived_metres", Integer.class), at(rs, "ended_at"), rs.getString("dispute_reason"), rs.getString("end_reason"));
     }
     private static Instant at(ResultSet rs, String column) throws SQLException {
         LocalDateTime value = rs.getObject(column, LocalDateTime.class);

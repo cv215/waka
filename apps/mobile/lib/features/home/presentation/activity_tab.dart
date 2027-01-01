@@ -118,10 +118,13 @@ class _ActivityTabState extends State<ActivityTab> {
     } on PhotoProblem { /* read again with the list */ }
   }
 
+  /// Something left in the car has its own card once its return is asked for: never a second place to answer.
+  bool _answeredOnItsCard(IncidentView i) => i.category == 'lost_item' && i.messages.every((m) => m.kind != 'decision') && _returns.all.any((r) => r.incidentId == i.incidentId);
+
   /// How the trip went, and what waits for this person about it.
   Widget _line(String kind, String reservationId, String text, Outcome outcome) {
     final sign = followUpSign([for (final i in _followUps)
-      if (i.reservationId == reservationId && (i.reservationKind == null || i.reservationKind == kind)) i], DateTime.now(), read: _answersRead);
+      if (i.reservationId == reservationId && (i.reservationKind == null || i.reservationKind == kind) && !_answeredOnItsCard(i)) i], DateTime.now(), read: _answersRead);
     final line = OutcomeLine(text, outcome);
     if (sign == null) return line;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [line, const SizedBox(height: 2),
@@ -220,7 +223,7 @@ class _ActivityTabState extends State<ActivityTab> {
     final listed = {for (final r in _rides) r.reservationId, for (final r in _driven) r.reservationId,
       for (final t in _trips) if (!t.ahead(now) && !onBoard(t)) t.reservationId};
     final alone = [for (final i in _followUps) if (_read && !listed.contains(i.reservationId))
-      if (followUpSign([i], now, read: _answersRead) case final sign?) (i, sign)];
+      if (!_answeredOnItsCard(i)) if (followUpSign([i], now, read: _answersRead) case final sign?) (i, sign)];
     final back = [for (final r in _returns.all) if (returnHere(r) && !r.over) r];
     return Scaffold(
       appBar: AppBar(title: Text(tr('Activité')), bottom: PreferredSize(preferredSize: const Size.fromHeight(2),

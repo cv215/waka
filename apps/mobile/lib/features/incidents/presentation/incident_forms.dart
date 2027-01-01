@@ -140,7 +140,7 @@ String incidentClass(String category) => const {'payment', 'safety', 'lost_item'
 String? followUpSign(Iterable<IncidentView> incidents, DateTime now, {Set<String> read = const {}}) {
   for (final i in incidents) {
     if (i.category == 'lost_item' && i.state == 'open' && i.messages.every((m) => m.authorRole != i.viewerRole && m.kind != 'decision')) {
-      return i.viewerRole == 'driver' ? tr('Objet oublié : réponds à l’assistance') : tr('Objet trouvé : réponds à l’assistance');
+      return i.viewerRole == 'driver' ? tr('Objet oublié : l’as-tu trouvé ?') : tr('Objet trouvé : réponds à l’assistance');
     }
   }
   final news = [for (final i in incidents)

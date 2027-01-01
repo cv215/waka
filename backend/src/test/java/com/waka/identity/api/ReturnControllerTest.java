@@ -93,7 +93,8 @@ class ReturnControllerTest {
     @Test void eachRefusalHasItsCode() throws Exception {
         Object[][] all = {{ReturnException.Code.INVALID_REQUEST, 400}, {ReturnException.Code.NOT_FOUND, 404}, {ReturnException.Code.RETURN_CHANGED, 409}, {ReturnException.Code.POSITION_NEEDED, 422},
                 {ReturnException.Code.DRIVER_UNAVAILABLE, 409}, {ReturnException.Code.TOO_MANY_PLACES, 429}, {ReturnException.Code.TOO_MANY_PRICES, 429}, {ReturnException.Code.RIDE_IN_PROGRESS, 409},
-                {ReturnException.Code.TOO_EARLY, 409}, {ReturnException.Code.WRONG_CODE, 422}, {ReturnException.Code.CODE_LOCKED, 409}, {ReturnException.Code.DANGER_REPORTED, 409}, {ReturnException.Code.TRIP_NOT_OVER, 409}};
+                {ReturnException.Code.TOO_EARLY, 409}, {ReturnException.Code.WRONG_CODE, 422}, {ReturnException.Code.CODE_LOCKED, 409}, {ReturnException.Code.DANGER_REPORTED, 409}, {ReturnException.Code.TRIP_NOT_OVER, 409},
+                {ReturnException.Code.DRIVER_RETURNING, 409}, {ReturnException.Code.PAYMENT_PENDING, 409}, {ReturnException.Code.RETURN_IN_PROGRESS, 409}};
         org.junit.jupiter.api.Assertions.assertEquals(ReturnException.Code.values().length, all.length);
         for (Object[] one : all) {
             doThrow(new ReturnException((ReturnException.Code) one[0])).when(returns).look(any(), anyString(), any());

@@ -244,10 +244,11 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
       'found' || 'priced' when view.state == 'found' || _choosing => [
         Text(tr('Où veux-tu le retrouver ? Tu vois le prix avant de payer.'), style: body),
         if (view.placesLeft case final left? when left < 3) Padding(padding: const EdgeInsets.only(top: 4),
-            child: Text(left == 0 ? tr('Tu as essayé 3 lieux : reprends l’un d’eux.') : left == 1 ? tr('Encore 1 lieu possible.') : tr('Encore {n} lieux possibles.', {'n': left}), style: theme.textTheme.bodyMedium)),
+            child: Text(left == 0 ? tr('Tu as choisi 3 lieux, c’est le maximum. Écris à l’assistance, elle peut t’en redonner.') : left == 1 ? tr('Encore 1 lieu possible.') : tr('Encore {n} lieux possibles.', {'n': left}), style: theme.textTheme.bodyMedium)),
         const SizedBox(height: 12),
         ReturnPlace(login: widget.login, mapBuilder: widget.mapBuilder, readPosition: widget.readPosition, onChosen: _chosen, busy: _busy,
             typingDelay: widget.typingDelay),
+        if (view.placesLeft == 0) quiet(tr('Écrire à l’assistance'), () => _assistance(view)),
         if (_choosing) quiet(tr('Garder le lieu choisi'), () => setState(() { _choosing = false; _message = null; })),
         if (!_choosing) ...[const SizedBox(height: 16), const ReturnStory(), quiet(tr('Je n’en ai plus besoin'), () => _giveUp(view))],
       ],
@@ -264,7 +265,8 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
         PayDeadline(until: view.priceExpiresAt!, style: theme.textTheme.bodyMedium),
         const SizedBox(height: 16),
         const ReturnGuarantee(),
-        if ((view.placesLeft ?? 0) > 0) quiet(tr('Choisir un autre lieu'), () => setState(() => _choosing = true)),
+        if ((view.placesLeft ?? 0) > 0) quiet(tr('Choisir un autre lieu'), () => setState(() => _choosing = true))
+        else quiet(tr('Un autre lieu ? Écris à l’assistance'), () => _assistance(view)),
         quiet(tr('Je n’en ai plus besoin'), () => _giveUp(view)),
       ],
       'not_found' => [
@@ -295,11 +297,13 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
           'assistance' => tr('L’assistance a décidé de te rembourser. Tes {money} sont dans ton crédit Ouimoon.', {'money': francs(view.priceXaf ?? 0)}),
           _ => tr('Tes {money} sont dans ton crédit Ouimoon.', {'money': francs(view.priceXaf ?? 0)}),
         }, style: body),
-        if (view.endedBy == 'driver') quiet(tr('Écrire à l’assistance'), () => _assistance(view)),
+        if (view.endedBy == 'client') Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Tu as changé d’avis ? L’assistance peut relancer la demande.'), style: body)),
+        if (view.endedBy != 'assistance') quiet(tr('Écrire à l’assistance'), () => _assistance(view)),
       ],
       _ => [
         Text(tr('Tu n’as rien payé.'), style: body),
-        if (view.endedBy != 'client') quiet(tr('Écrire à l’assistance'), () => _assistance(view)),
+        if (view.endedBy == 'client') Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Tu as changé d’avis ? L’assistance peut relancer la demande.'), style: body)),
+        quiet(tr('Écrire à l’assistance'), () => _assistance(view)),
       ],
     };
   }
@@ -337,14 +341,14 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
       for (var i = 1; i < road.length; i++) { metres += metresBetween(road[i - 1], road[i]); }
     }
     final seconds = townTime(metres).inSeconds;
-    return seconds < 60 ? tr('Ton chauffeur arrive dans moins d’une minute') : tr('Ton chauffeur arrive dans {n} min', {'n': (seconds / 60).ceil()});
+    return seconds < 60 ? tr('Ton chauffeur arrive dans moins d’une minute') : tr('Ton chauffeur arrive dans {n}\u00a0min', {'n': (seconds / 60).ceil()});
   }
 
   /// The car comes: the map first, the code always in sight under it.
   Widget _onTheMap(ReturnView view) {
     final theme = Theme.of(context), size = MediaQuery.sizeOf(context), lying = size.width > size.height && size.height < 500;
     final car = view.driverPosition, road = car == null ? null : _way?.from(car), until = view.waitUntil;
-    final map = widget.mapBuilder(context, view.place, null, (_) {}, driver: car, paths: road == null ? null : [RidePath.coming(road)]);
+    final map = SizedBox.expand(child: widget.mapBuilder(context, view.place, null, (_) {}, driver: car, paths: road == null ? null : [RidePath.coming(road)]));
     final words = SingleChildScrollView(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 16, ouimoonEdge, 12), child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       ..._head(view, title: _coming(view, road)),

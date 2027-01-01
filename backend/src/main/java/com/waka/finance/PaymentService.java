@@ -56,7 +56,7 @@ public final class PaymentService {
      * its key, method or device. After this long without an answer, a new payment is allowed again (a ride or voyage
      * hold is far shorter; a late success then goes to the credit, R07).
      */
-    static final java.time.Duration ONE_PAYMENT_WINDOW = java.time.Duration.ofMinutes(15);
+    public static final java.time.Duration ONE_PAYMENT_WINDOW = java.time.Duration.ofMinutes(15);
     /**
      * Functional audit of 21 December 2026 (F2): the payer who gives up a payment still waiting (« Payer autrement »)
      * names it, and a new one starts. At most this many Mobile Money payments of a service wait at the same time in the
@@ -782,11 +782,13 @@ public final class PaymentService {
                         || !PromotionService.covers(jdbc, gate, payer, ride[1]) ? null : ride[0];
             }
             case "voyage" -> seatPayable(target, payer, now);
-            // K116: the return of something forgotten, at the price the server froze, for its ten minutes and an active driver only.
+            // K116: the return of something forgotten, at the price the server froze, for its ten minutes, an active driver who does not
+            // already bring something back to somebody else.
             case "return" -> {
                 Long price = first(jdbc.query("SELECT r.price_xaf FROM lost_item_return r JOIN identity_account d ON d.gate_hash=r.gate_hash "
                         + "AND d.id=r.driver_account_id AND d.status='ACTIVE' WHERE r.gate_hash=? AND r.id=? AND r.client_account_id=? "
-                        + "AND r.state='priced' AND r.price_expires_at>? FOR UPDATE OF r", (rs, n) -> rs.getLong(1), gate, target, payer, sql(now)));
+                        + "AND r.state='priced' AND r.price_expires_at>? AND NOT EXISTS (SELECT 1 FROM lost_item_return o WHERE o.gate_hash=r.gate_hash "
+                        + "AND o.driver_account_id=r.driver_account_id AND o.id<>r.id AND o.state IN ('paid','on_way','arrived')) FOR UPDATE OF r", (rs, n) -> rs.getLong(1), gate, target, payer, sql(now)));
                 yield price == null || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.RETURN, target) ? null : price;
             }
             // The price is the one the founder asks for now (21 December 2026), never the figure of the row alone: a purchase left

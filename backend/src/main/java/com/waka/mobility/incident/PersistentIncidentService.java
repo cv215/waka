@@ -271,7 +271,7 @@ public final class PersistentIncidentService {
             if ("lost_item".equals(category) && toDriver && "ride".equals(reservationKind) && "finished".equals(reservation.state)) {
                 returns.declaredLocked(id, reservationKind, reservation.id, reservation.client, reservation.driver, now);
             }
-            if ("safety".equals(category)) returns.dangerLocked(reservationKind, reservation.id, now);
+            if ("safety".equals(category)) returns.dangerLocked(reservation.client, reservation.driver, now);
             return new Out<>(partyView(row(id), actor, false, false), null);
         }));
         // Founder, 31 December 2026: the two no longer reach each other, so the report itself reaches the other one, at once.
@@ -302,8 +302,8 @@ public final class PersistentIncidentService {
     interface Returns {
         /** The client left something in the car of this trip: its driver is asked whether he found it. */
         default void declaredLocked(String incident, String kind, String reservation, String client, String driver, Instant now) { }
-        /** One of the two reported a danger on this trip: nobody comes back to the other. */
-        default void dangerLocked(String kind, String reservation, Instant now) { }
+        /** One of the two reported a danger: nobody comes back to the other, for this trip or another one. */
+        default void dangerLocked(String client, String driver, Instant now) { }
     }
     private volatile Returns returns = new Returns() { };
     void useReturns(Returns returns) { this.returns = Objects.requireNonNull(returns); }
@@ -351,7 +351,7 @@ public final class PersistentIncidentService {
                 + "VALUES (?,?,?,?,?,?,?,?,?,'safety',1,'open',1,1,?,?,?,?)", gate, id, kind, "voyage".equals(kind) ? reservation : null,
                 "ride".equals(kind) ? reservation : null, actor, role, client, driver, request, payload, sql(now), sql(now));
         addMessage(id, actor, role, "report", null, null, body, request, payload, null, now);
-        returns.dangerLocked(kind, reservation, now);
+        returns.dangerLocked(client, driver, now);
         return id;
     }
 

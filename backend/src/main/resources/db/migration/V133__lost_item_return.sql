@@ -43,6 +43,8 @@ CREATE TABLE lost_item_return (
     paid_at DATETIME(6) NULL,
     left_at DATETIME(6) NULL,
     arrived_at DATETIME(6) NULL,
+    -- How far his phone was from the place when he said he had arrived: for the assistance, never a position.
+    arrived_metres INT UNSIGNED NULL,
     ended_at DATETIME(6) NULL,
     -- Why the assistance decides, and how it ended. For the assistance: the two people only read what concerns them.
     dispute_reason VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NULL,

@@ -249,7 +249,7 @@ class _PayDialogState extends State<PayDialog> {
     'pending' => tr('Confirme le paiement de {chargedXaf} F sur ton téléphone avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…', {'chargedXaf': p.chargedXaf}),
     'succeeded' when p.applied || _topup => _topup ? tr('Recharge reçue : {chargedXaf} F ajoutés à ton crédit Ouimoon.', {'chargedXaf': p.chargedXaf}) : tr('Paiement confirmé.'),
     'succeeded' when _givenUp != null => tr('Ce paiement n’a pas servi : le service était déjà payé, ou le délai était passé. Son argent est dans ton crédit Ouimoon.'),
-    'succeeded' when widget.purpose == 'return' => tr('Paiement reçu après le délai : le prix du retour n’était plus valable. L’argent est dans ton crédit Ouimoon.'),
+    'succeeded' when widget.purpose == 'return' => tr('Ce paiement n’a pas servi : le prix du retour n’était plus valable, ou ton chauffeur n’était plus libre. L’argent est dans ton crédit Ouimoon.'),
     'succeeded' => tr('Paiement reçu après le délai : la réservation n’a pas pu être gardée. L’argent est dans ton crédit Ouimoon.'),
     'failed' => tr('Paiement refusé ou annulé. Aucun argent n’a été pris.'),
     _ => tr('Paiement en vérification par Ouimoon : le montant reçu ne correspond pas. L’assistance te recontactera.'),

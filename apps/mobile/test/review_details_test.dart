@@ -50,7 +50,7 @@ void main() {
         CityRideView.parse({...(RideFixture(fixture.grant())..rideState = state).rideJson(), 'etaSeconds': eta});
     final driver = (townTime(5400).inSeconds / 60).ceil();
     expect(rideHeadline(ride('boarded', 640), metresLeft: 5400), 'Arrivée dans $driver min');
-    expect(rideHeadline(ride('confirmed', 60), metresLeft: 5400), 'Ton chauffeur arrive dans $driver min');
+    expect(rideHeadline(ride('confirmed', 60), metresLeft: 5400), 'Ton chauffeur arrive dans $driver\u00a0min');
     expect(rideHeadline(ride('boarded', 640)), 'Arrivée dans 11 min', reason: 'no road drawn: the time of the server');
     expect(rideHeadline(ride('boarded', null), metresLeft: 5400), rideStateLabel('boarded'), reason: 'an old position promises nothing');
     expect(rideHeadline(ride('driver_arrived', 0), metresLeft: 5400), 'Ton chauffeur est là');

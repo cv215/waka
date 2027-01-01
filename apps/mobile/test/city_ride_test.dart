@@ -340,9 +340,9 @@ void main() {
   test('première ligne du passager : les minutes arrondies au-dessus, moins d’une minute en toutes lettres, sinon rien de changé', () {
     String line(String state, int? seconds) =>
         rideHeadline(CityRideView.parse({...(RideFixture(fixture.grant())..rideState = state).rideJson(), 'etaSeconds': seconds}));
-    expect(line('confirmed', 240), 'Ton chauffeur arrive dans 4 min');
-    expect(line('confirmed', 241), 'Ton chauffeur arrive dans 5 min');
-    expect(line('confirmed', 60), 'Ton chauffeur arrive dans 1 min');
+    expect(line('confirmed', 240), 'Ton chauffeur arrive dans 4\u00a0min');
+    expect(line('confirmed', 241), 'Ton chauffeur arrive dans 5\u00a0min');
+    expect(line('confirmed', 60), 'Ton chauffeur arrive dans 1\u00a0min');
     expect(line('confirmed', 45), 'Ton chauffeur arrive dans moins d’une minute');
     expect(line('confirmed', 0), 'Ton chauffeur arrive dans moins d’une minute');
     expect(line('boarded', 600), 'Arrivée dans 10 min');
@@ -504,7 +504,7 @@ void main() {
     final (_, gateway) = await _open(tester, before: (g) { g.inProgress = true; g.rideState = 'confirmed'; g.wayFails = true; g.etaSeconds = 180; });
     expect(gateway.rideCalls.where((c) => c.startsWith('way')), hasLength(1));
     expect(find.textContaining('vient'), findsNothing);
-    expect(find.textContaining('3 min'), findsWidgets);
+    expect(find.textContaining('3\u00a0min'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -849,11 +849,11 @@ void main() {
   testWidgets('« arrive dans 4 min » se met à jour tout seul, puis à bord « Arrivée dans 10 min »', (tester) async {
     final (_, server) = await _open(tester, pollEvery: const Duration(seconds: 1),
         before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 240; server.way = null; });
-    expect(find.text('Ton chauffeur arrive dans 4 min'), findsOneWidget);
+    expect(find.text('Ton chauffeur arrive dans 4\u00a0min'), findsOneWidget);
     server.etaSeconds = 150;
     await tester.pump(const Duration(seconds: 1));
     await settle(tester);
-    expect(find.text('Ton chauffeur arrive dans 3 min'), findsOneWidget, reason: 'without a touch, at the next reading');
+    expect(find.text('Ton chauffeur arrive dans 3\u00a0min'), findsOneWidget, reason: 'without a touch, at the next reading');
     server.rideState = 'boarded';
     server.etaSeconds = 600;
     server.way = RideFixture.roadOf(4100, aboard: true);
@@ -959,7 +959,7 @@ void main() {
       });
       await _open(tester, size: size, inShell: true, theme: buildWakaTheme(),
           before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 170; server.way = RideFixture.roadOf(1100); });
-      _fullyVisible(tester, 'Ton chauffeur arrive dans 3 min');
+      _fullyVisible(tester, 'Ton chauffeur arrive dans 3\u00a0min');
       _fullyVisible(tester, '370\u00a0F en sécurité chez Ouimoon');
       _fullyVisible(tester, 'Montrer mon QR code');
       _fullyVisible(tester, 'LT 123 AB');

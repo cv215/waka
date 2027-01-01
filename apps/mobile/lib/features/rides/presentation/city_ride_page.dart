@@ -131,7 +131,7 @@ String rideHeadline(CityRideView ride, {double? metresLeft}) {
   if (eta == null || ride.viewerRole != 'client') return rideStateLabel(ride.state);
   final minutes = {'n': (eta / 60).ceil()};
   return switch (ride.state) {
-    'confirmed' => eta < 60 ? tr('Ton chauffeur arrive dans moins d’une minute') : tr('Ton chauffeur arrive dans {n} min', minutes),
+    'confirmed' => eta < 60 ? tr('Ton chauffeur arrive dans moins d’une minute') : tr('Ton chauffeur arrive dans {n}\u00a0min', minutes),
     'boarded' => eta < 60 ? tr('Arrivée dans moins d’une minute') : tr('Arrivée dans {n} min', minutes),
     _ => rideStateLabel(ride.state),
   };

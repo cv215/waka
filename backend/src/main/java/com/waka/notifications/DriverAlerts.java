@@ -256,6 +256,9 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
         return found ? new PushSender.Alert("Ton chauffeur a ton objet", "Choisis où le récupérer et vois le prix du retour dans Ouimoon.", RETURN_KIND, 86_400)
                 : new PushSender.Alert("Ton chauffeur n’a pas trouvé ton objet", "Il a regardé dans sa voiture. L’assistance peut encore t’aider : ouvre Ouimoon.", RETURN_KIND, 86_400);
     }
+    @Override public void returnPlacesAgain(UUID client) {
+        send(client, new PushSender.Alert("Tu peux choisir un autre lieu", "L’assistance a débloqué le retour de ton objet : ouvre Ouimoon pour voir le prix.", RETURN_KIND, 86_400));
+    }
     @Override public void returnPaid(UUID driver, long driverXaf, boolean afterCurrentRide) { send(driver, returnPaidAlert(driverXaf, afterCurrentRide)); }
     static PushSender.Alert returnPaidAlert(long driverXaf, boolean afterCurrentRide) {
         return new PushSender.Alert("Ton client a payé ton retour", "Tu gagnes " + money(driverXaf) + " dès qu’il te donne son code. "
@@ -428,7 +431,7 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     }
     /** Founder, 31 December 2026: the assistance alone reaches the other one, « le service client va contacter le chauffeur ». */
     static PushSender.Alert lostItemAlert(boolean toDriver) {
-        return toDriver ? new PushSender.Alert("Un objet oublié dans ta voiture ?", "Regarde bien, puis réponds à l’assistance : ouvre Ouimoon, dans « Activité ».", ANSWER_KIND, 86_400)
+        return toDriver ? new PushSender.Alert("Un objet oublié dans ta voiture ?", "Regarde bien, puis dis si tu l’as trouvé : ouvre Ouimoon, dans « Activité ».", ANSWER_KIND, 86_400)
                 : new PushSender.Alert("Ton chauffeur a trouvé un objet", "C’est à toi ? Réponds à l’assistance : ouvre Ouimoon, dans « Activité ».", ANSWER_KIND, 86_400);
     }
     static PushSender.Alert refundGrantedAlert(long xaf) {

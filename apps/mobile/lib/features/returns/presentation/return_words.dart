@@ -97,14 +97,16 @@ String returnNext(ReturnView r) => r.isClient
         'paid' => tr('Pars dès que tu peux'),
         'on_way' => tr('Dis quand tu es arrivé'),
         'arrived' => tr('Il te donne son code en échange'),
-        'disputed' => tr('L’argent reste gardé par Ouimoon'),
+        'disputed' => r.byCode ? tr('Il arrive ? Entre son code') : tr('L’argent reste gardé par Ouimoon'),
         'delivered' => tr('{money} dans tes gains', {'money': francs(r.driverXaf ?? 0)}),
         'refunded' => tr('Tu n’as plus rien à faire'),
         _ => tr('Tu n’as plus rien à faire'),
       };
 
 /// Something is expected from this person now.
-bool returnWaitsForMe(ReturnView r) => (r.isClient ? const {'found', 'priced', 'arrived'} : const {'asked', 'paid', 'on_way', 'arrived'}).contains(r.state);
+bool returnWaitsForMe(ReturnView r) => (r.isClient ? const {'found', 'priced', 'arrived'} : const {'asked', 'paid', 'on_way', 'arrived'}).contains(r.state)
+    // The assistance looks at it, but his client's code still ends it: the driver keeps his button at hand.
+    || !r.isClient && r.state == 'disputed' && r.byCode;
 
 Outcome returnOutcome(ReturnView r) => switch (r.state) {
   'found' || 'priced' || 'delivered' => Outcome.good,
@@ -117,9 +119,12 @@ Outcome returnOutcome(ReturnView r) => switch (r.state) {
 String returnMessage(PhotoProblem problem) => switch (problem.code) {
   'RETURN_CHANGED' => tr('Ce retour vient de changer : regarde où il en est.'),
   'POSITION_NEEDED' => tr('Ouimoon a besoin de ta position pour calculer ton trajet. Autorise-la, puis réessaie.'),
-  'TOO_MANY_PLACES' => tr('Tu as déjà essayé 3 lieux. Garde un de ceux-là, ou écris à l’assistance.'),
-  'TOO_MANY_PRICES' => tr('Trop de prix demandés pour ce retour. Écris à l’assistance, elle t’aide.'),
+  'TOO_MANY_PLACES' => tr('Tu as choisi 3 lieux, c’est le maximum. Écris à l’assistance, elle peut t’en redonner.'),
+  'TOO_MANY_PRICES' => tr('Trop de prix demandés pour ce retour. Écris à l’assistance, elle peut t’en redonner.'),
+  'PAYMENT_PENDING' => tr('Un paiement de ce retour attend sur ton téléphone. Confirme-le, ou réessaie dans quelques minutes.'),
+  'DRIVER_RETURNING' => tr('Ton chauffeur rapporte déjà un autre objet. Réessaie dans un moment.'),
   'RIDE_IN_PROGRESS' => tr('Termine d’abord ta course en cours, puis pars.'),
+  'RETURN_IN_PROGRESS' => tr('Termine d’abord l’autre retour, puis pars.'),
   'TOO_EARLY' => tr('Attends ton client 10 minutes avant de le dire absent.'),
   'WRONG_CODE' => tr('Ce code ne correspond pas : demande à ton client le code affiché sur son téléphone.'),
   'CODE_LOCKED' => tr('Trop de codes faux : l’assistance vérifie, puis décide. L’argent reste gardé.'),

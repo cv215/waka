@@ -233,7 +233,7 @@ const english = <String, String>{
   'Rejoins Ouimoon avec mon code de parrainage : {code}. Mets-le avant ta première course ou ton premier voyage, après ce n’est plus possible.':
       'Join Ouimoon with my referral code: {code}. Enter it before your first ride or trip, after that it is no longer possible.',
   // The time left before the taxi and before the destination, and the arrival ringtone (15 December 2026).
-  'Ton chauffeur arrive dans {n} min': 'Your driver is coming in {n} min',
+  'Ton chauffeur arrive dans {n}\u00a0min': 'Your driver is coming in {n}\u00a0min',
   'Ton chauffeur arrive dans moins d’une minute': 'Your driver is coming in less than a minute',
   'Arrivée dans {n} min': 'Arriving in {n} min',
   'Arrivée dans moins d’une minute': 'Arriving in less than a minute',
@@ -1503,7 +1503,7 @@ const english = <String, String>{
       'The driver wrote to support.',
   'Le client conteste la décision.':
       'The passenger disputes the decision.',
-  'Objet oublié : réponds à l’assistance': 'Item left behind: reply to support',
+  'Objet oublié : l’as-tu trouvé ?': 'Item left behind: did you find it?',
   'Objet trouvé : réponds à l’assistance': 'Item found: reply to support',
   'L’assistance t’a répondu': 'Support has replied to you',
   'L’assistance a pris une décision': 'Support has made a decision',
@@ -3972,8 +3972,7 @@ const english = <String, String>{
   'Ton chauffeur les reçoit seulement quand tu as récupéré ton objet. S’il renonce avant de partir, tout revient dans ton crédit Ouimoon.':
       'Your driver only receives it once you have your item back. If they give up before leaving, all of it returns to your Ouimoon credit.',
   'Retour d’un objet, {moment}': 'Return of an item, {moment}',
-  'Paiement reçu après le délai : le prix du retour n’était plus valable. L’argent est dans ton crédit Ouimoon.':
-      'Payment received too late: the return price was no longer valid. The money is in your Ouimoon credit.',
+  'Ce paiement n’a pas servi : le prix du retour n’était plus valable, ou ton chauffeur n’était plus libre. L’argent est dans ton crédit Ouimoon.': 'This payment was not used: the price of the return had run out, or your driver was no longer free. The money is in your Ouimoon credit.',
   'Retour de l’objet': 'Returning the item',
   'Tu es arrivé au lieu de remise. Touche « Je suis arrivé ».': 'You have reached the meeting place. Tap “I have arrived”.',
   'Aucune course ne t’arrive pendant le retour de l’objet.': 'You get no ride while you return the item.',
@@ -4036,7 +4035,6 @@ const english = <String, String>{
   'Je n’en ai plus besoin': 'I no longer need it',
   'Où veux-tu le retrouver ? Tu vois le prix avant de payer.':
       'Where do you want to meet them? You see the price before paying.',
-  'Tu as essayé 3 lieux : reprends l’un d’eux.': 'You have tried 3 places: choose one of them again.',
   'Encore 1 lieu possible.': '1 more place possible.',
   'Encore {n} lieux possibles.': '{n} more places possible.',
   'Garder le lieu choisi': 'Keep the chosen place',
@@ -4164,10 +4162,14 @@ const english = <String, String>{
   'Ce retour vient de changer : regarde où il en est.': 'This return has just changed: see where it stands.',
   'Ouimoon a besoin de ta position pour calculer ton trajet. Autorise-la, puis réessaie.':
       'Ouimoon needs your location to work out your trip. Allow it, then try again.',
-  'Tu as déjà essayé 3 lieux. Garde un de ceux-là, ou écris à l’assistance.':
-      'You have already tried 3 places. Keep one of them, or write to support.',
-  'Trop de prix demandés pour ce retour. Écris à l’assistance, elle t’aide.':
-      'Too many prices asked for this return. Write to support, they will help you.',
+  'Tu as choisi 3 lieux, c’est le maximum. Écris à l’assistance, elle peut t’en redonner.': 'You have chosen 3 places, which is the most. Write to support: they can give you more.',
+  'Trop de prix demandés pour ce retour. Écris à l’assistance, elle peut t’en redonner.': 'Too many prices asked for this return. Write to support: they can give you more.',
+  'Un paiement de ce retour attend sur ton téléphone. Confirme-le, ou réessaie dans quelques minutes.': 'A payment for this return is waiting on your phone. Confirm it, or try again in a few minutes.',
+  'Ton chauffeur rapporte déjà un autre objet. Réessaie dans un moment.': 'Your driver is already bringing something else back. Try again in a while.',
+  'Termine d’abord l’autre retour, puis pars.': 'Finish the other return first, then go.',
+  'Il arrive ? Entre son code': 'Is your client here? Enter the code',
+  'Un autre lieu ? Écris à l’assistance': 'Another place? Write to support',
+  'Tu as changé d’avis ? L’assistance peut relancer la demande.': 'Changed your mind? Support can start the request again.',
   'Termine d’abord ta course en cours, puis pars.': 'Finish your current ride first, then leave.',
   'Attends ton client 10 minutes avant de le dire absent.': 'Wait 10 minutes for your client before saying they are absent.',
   'Ce code ne correspond pas : demande à ton client le code affiché sur son téléphone.':

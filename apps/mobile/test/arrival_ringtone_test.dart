@@ -57,7 +57,7 @@ void main() {
     final (login, server) = await _signedIn(tester,
         before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 240; server.way = null; });
     await _openRide(tester, login, rung);
-    expect(find.text('Ton chauffeur arrive dans 4 min'), findsOneWidget);
+    expect(find.text('Ton chauffeur arrive dans 4\u00a0min'), findsOneWidget);
     expect(rung, isEmpty, reason: 'still four minutes away');
 
     server.etaSeconds = 121;
@@ -94,7 +94,7 @@ void main() {
     });
     await _openRide(tester, login, rung);
     await _nextReading(tester);
-    expect(find.text('Ton chauffeur arrive dans 2 min'), findsOneWidget, reason: '700 m of road at 25 km/h');
+    expect(find.text('Ton chauffeur arrive dans 2\u00a0min'), findsOneWidget, reason: '700 m of road at 25 km/h');
     expect(rung, [0], reason: 'he reads two minutes: the phone rings now');
   });
 

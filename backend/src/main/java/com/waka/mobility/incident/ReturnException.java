@@ -10,8 +10,14 @@ public final class ReturnException extends RuntimeException {
         /** The driver's account is closed or suspended. */
         DRIVER_UNAVAILABLE,
         TOO_MANY_PLACES, TOO_MANY_PRICES,
+        /** The driver already brings something back to somebody else. */
+        DRIVER_RETURNING,
+        /** A payment of this return waits on the client's phone: no other price before it is answered. */
+        PAYMENT_PENDING,
         /** « Juste après sa course en cours »: he ends it first. */
         RIDE_IN_PROGRESS,
+        /** One return at a time: he ends the other one first. */
+        RETURN_IN_PROGRESS,
         /** His client still has some of the ten minutes. */
         TOO_EARLY,
         WRONG_CODE, CODE_LOCKED,

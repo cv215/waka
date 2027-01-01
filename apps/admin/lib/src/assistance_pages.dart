@@ -388,6 +388,9 @@ class _AssistancePageState extends State<AssistancePage> {
     List<AdminReturn>? returns;
     try {
       returns = await s.api.returns(s.client!, s.clientRef, s.admin!);
+    } on ResponseShapeError {
+      // The reports and the emergencies are read all the same: nothing of the returns may hide them.
+      unread = [?unread, 'Les retours d’objets n’ont pas pu être lus : actualise.'].join(' ');
     } on ApiProblem catch (problem) {
       if (problem.status == 401) rethrow;
       if (problem.status != 404) unread = [?unread, 'Les retours d’objets n’ont pas pu être lus : actualise.'].join(' ');

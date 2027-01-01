@@ -13,9 +13,10 @@ import 'governance_test.dart' as g;
 const _list = 'GET /api/v1/admin/returns';
 final _return = g.id(), _incident = g.id();
 
-Map<String, Object?> _row(String state, {bool waits = false, bool decidable = false, bool danger = false, String? dispute, String? end, String? id}) => {
+Map<String, Object?> _row(String state, {bool waits = false, bool decidable = false, bool danger = false, String? dispute, String? end, String? id, bool used = false, int? metres}) => {
   'returnId': id ?? _return, 'incidentId': _incident, 'reservationKind': 'ride', 'reservationId': g.id(), 'state': state, 'object': 'bag', 'dangerReported': danger,
-  'waitsForAssistance': waits, 'decidable': decidable, 'askedAt': '2027-01-01T05:00:00Z', 'changedAt': '2027-01-01T05:20:00Z', 'codeFailures': 0,
+  'waitsForAssistance': waits, 'decidable': decidable, 'askedAt': '2027-01-01T05:00:00Z', 'changedAt': '2027-01-01T05:20:00Z', 'codeFailures': 0, 'placesUsedUp': used,
+  if (state == 'arrived' || dispute == 'client_absent') ...{'arrivedAt': '2027-01-01T05:15:00Z', 'arrivedMetres': ?metres},
   if (decidable || const {'paid', 'on_way', 'arrived', 'delivered', 'refunded'}.contains(state)) ...{'answeredAt': '2027-01-01T05:05:00Z', 'answeredBy': 'driver',
     'distanceMetres': 4500, 'minutes': 15, 'priceXaf': 900, 'driverXaf': 765, 'commissionXaf': 135, 'paidAt': '2027-01-01T05:10:00Z'},
   'disputeReason': ?dispute, 'endReason': ?end, if (end != null) 'endedAt': '2027-01-01T05:20:00Z',
@@ -63,6 +64,52 @@ void main() {
       {...good, 'clientPhone': '690123456'}, {...good, 'position': 'x'}, {...good, 'dangerReported': null}, {...good, 'disputeReason': 'other'}, {...good, 'decidable': 1}]) {
       expect(() => AdminReturn.parse(bad), throwsA(isA<ResponseShapeError>()), reason: '$bad');
     }
+  });
+
+  // The words of the server (endForAssistance, dispute_reason): one it does not know would hide every return.
+  test('chaque fin et chaque litige du serveur se lisent', () {
+    for (final end in ['code', 'client', 'driver', 'assistance', 'time', 'danger', 'account_closed']) {
+      expect(AdminReturn.parse(_row('cancelled', end: end)).endReason, end);
+    }
+    for (final why in ['client_absent', 'driver_problem', 'client_problem', 'code_locked', 'danger']) {
+      expect(AdminReturn.parse(_row('disputed', waits: true, decidable: true, dispute: why)).disputeReason, why);
+    }
+  });
+
+  testWidgets('un retour illisible ne cache ni les signalements ni les urgences', (tester) async {
+    await _open(tester, (server) {
+      server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [_report()]));
+      server.on(_list, (_) => g.json(200, [_row('asked')..['state'] = 'mot inconnu']));
+    });
+    expect(find.textContaining('Un sac noir sous le siège'), findsOneWidget);
+    expect(find.textContaining('Les retours d’objets n’ont pas pu être lus'), findsOneWidget);
+  });
+
+  testWidgets('avant l’argent : à quelle distance il était en disant « Je suis arrivé »', (tester) async {
+    for (final (metres, said) in [(40, 'son téléphone était à 40 m du lieu'), (3240, 'son téléphone était à 3,2 km du lieu'), (null, 'sa position n’était pas connue')]) {
+      await _open(tester, (server) {
+        server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));
+        server.on(_list, (_) => g.json(200, [_row('disputed', waits: true, decidable: true, dispute: 'client_absent', metres: metres)]));
+      });
+      expect(find.textContaining(said), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('le client n’a plus de lieu : l’assistance lui en redonne trois', (tester) async {
+    final (server, _) = await _open(tester, (server) {
+      server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));
+      server.on(_list, (_) => g.json(200, [_row('found', used: true)]));
+      server.on(_list, (_) => g.json(200, [_row('found')]));
+      server.on('POST /api/v1/admin/returns/$_return/answers', (_) => g.json(200, _row('found')));
+    });
+    expect(find.textContaining('n’a plus de lieu ou de prix possible'), findsOneWidget);
+    await _tap(tester, find.text('Répondre pour le chauffeur'));
+    await _tap(tester, find.text('Il a l’objet'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Enregistrer'));
+    expect(jsonDecode(_posts(server, '/answers').single.body as String), {'found': true, 'reasonCode': 'CHAUFFEUR_APPELE'});
+    expect(find.text('C’est fait : le client peut choisir 3 autres lieux.'), findsOneWidget);
+    expect(find.textContaining('n’a plus de lieu ou de prix possible'), findsNothing);
   });
 
   testWidgets('sans réponse du chauffeur : l’équipe appelle, puis répond à sa place, avec ou sans position', (tester) async {

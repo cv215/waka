@@ -185,7 +185,7 @@ public final class ReturnController {
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
             case WRONG_CODE, POSITION_NEEDED -> HttpStatus.UNPROCESSABLE_CONTENT;
             case TOO_MANY_PLACES, TOO_MANY_PRICES -> HttpStatus.TOO_MANY_REQUESTS;
-            case RETURN_CHANGED, DRIVER_UNAVAILABLE, RIDE_IN_PROGRESS, TOO_EARLY, CODE_LOCKED, DANGER_REPORTED, TRIP_NOT_OVER -> HttpStatus.CONFLICT;
+            case RETURN_CHANGED, DRIVER_UNAVAILABLE, DRIVER_RETURNING, PAYMENT_PENDING, RIDE_IN_PROGRESS, RETURN_IN_PROGRESS, TOO_EARLY, CODE_LOCKED, DANGER_REPORTED, TRIP_NOT_OVER -> HttpStatus.CONFLICT;
         };
         return new ProfileHttpException(status, error.code() == ReturnException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name());
     }

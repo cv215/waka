@@ -25,7 +25,8 @@ const _disputes = {
   'danger': 'Un danger a été signalé pendant ce retour.',
 };
 const _ends = {'code': 'Le client a donné son code.', 'client': 'Le client y a renoncé.', 'driver': 'Le chauffeur a renoncé avant de partir.',
-  'assistance': 'Réglé par l’assistance.', 'time': 'Trente jours sans paiement.', 'account_closed': 'L’un des deux comptes est fermé.'};
+  'assistance': 'Réglé par l’assistance.', 'time': 'Trente jours sans paiement.', 'danger': 'Arrêté : un danger a été signalé entre les deux.',
+  'account_closed': 'L’un des deux comptes est fermé.'};
 const _answeredBy = {'driver': 'le chauffeur', 'assistance': 'l’assistance'};
 
 /// The paid return of something forgotten, as ASSISTANCE follows it: never where anybody is, the code, or who the two are.
@@ -33,13 +34,13 @@ class AdminReturn {
   const AdminReturn({required this.returnId, required this.incidentId, required this.reservationKind, required this.reservationId, required this.state,
       required this.dangerReported, required this.waits, required this.decidable, required this.askedAt, required this.changedAt, this.object,
       this.answeredAt, this.answeredBy, this.distanceMetres, this.minutes, this.priceXaf, this.driverXaf, this.commissionXaf, this.priceExpiresAt,
-      this.paidAt, this.leftAt, this.arrivedAt, this.endedAt, this.codeFailures = 0, this.disputeReason, this.endReason});
+      this.paidAt, this.leftAt, this.arrivedAt, this.endedAt, this.arrivedMetres, this.placesUsedUp = false, this.codeFailures = 0, this.disputeReason, this.endReason});
   final String returnId, incidentId, reservationKind, reservationId, state;
   final String? object, answeredBy, disputeReason, endReason;
-  final bool dangerReported, waits, decidable;
+  final bool dangerReported, waits, decidable, placesUsedUp;
   final DateTime askedAt, changedAt;
   final DateTime? answeredAt, priceExpiresAt, paidAt, leftAt, arrivedAt, endedAt;
-  final int? distanceMetres, minutes, priceXaf, driverXaf, commissionXaf;
+  final int? distanceMetres, minutes, priceXaf, driverXaf, commissionXaf, arrivedMetres;
   final int codeFailures;
 
   bool get over => const {'delivered', 'refunded', 'cancelled'}.contains(state);
@@ -48,9 +49,9 @@ class AdminReturn {
 
   factory AdminReturn.parse(Object? value) {
     const needed = {'returnId', 'incidentId', 'reservationKind', 'reservationId', 'state', 'dangerReported', 'waitsForAssistance', 'decidable', 'askedAt',
-      'changedAt', 'codeFailures'};
+      'changedAt', 'codeFailures', 'placesUsedUp'};
     const maybe = {'object', 'answeredAt', 'answeredBy', 'distanceMetres', 'minutes', 'priceXaf', 'driverXaf', 'commissionXaf', 'priceExpiresAt', 'paidAt',
-      'leftAt', 'arrivedAt', 'disputeReason', 'endReason', 'endedAt'};
+      'leftAt', 'arrivedAt', 'arrivedMetres', 'disputeReason', 'endReason', 'endedAt'};
     final m = exact(value, {...needed, if (value is Map) for (final key in maybe) if (value.containsKey(key)) key});
     String one(String key, Iterable<String> of) => of.contains(m[key]) ? m[key] as String : throw const ResponseShapeError();
     String? perhaps(String key, Iterable<String> of) => m.containsKey(key) ? one(key, of) : null;
@@ -69,7 +70,7 @@ class AdminReturn {
         changedAt: instant(m['changedAt']), answeredAt: at('answeredAt'), answeredBy: perhaps('answeredBy', _answeredBy.keys),
         distanceMetres: whole('distanceMetres'), minutes: whole('minutes'), priceXaf: price, driverXaf: driver, commissionXaf: commission,
         priceExpiresAt: at('priceExpiresAt'), paidAt: at('paidAt'), leftAt: at('leftAt'), arrivedAt: at('arrivedAt'), endedAt: at('endedAt'),
-        codeFailures: whole('codeFailures')!, disputeReason: perhaps('disputeReason', _disputes.keys), endReason: perhaps('endReason', _ends.keys));
+        arrivedMetres: whole('arrivedMetres'), placesUsedUp: flag('placesUsedUp'), codeFailures: whole('codeFailures')!, disputeReason: perhaps('disputeReason', _disputes.keys), endReason: perhaps('endReason', _ends.keys));
   }
 
   static List<AdminReturn> parseList(Object? value) {
@@ -120,7 +121,7 @@ class _LostItemReturnsSectionState extends State<LostItemReturnsSection> with Au
     final (found, latitude, longitude, reason) = given;
     await _run(() async {
       await s.api.answerReturn(s.client!, s.clientRef, s.admin!, r.returnId, found: found, latitude: latitude, longitude: longitude, reasonCode: reason);
-      return found ? 'Réponse enregistrée : le client peut choisir le lieu et voir le prix.' : 'Réponse enregistrée : le client sait que l’objet n’est pas dans la voiture.';
+      return found ? r.placesUsedUp ? 'C’est fait : le client peut choisir 3 autres lieux.' : 'Réponse enregistrée : le client peut choisir le lieu et voir le prix.' : 'Réponse enregistrée : le client sait que l’objet n’est pas dans la voiture.';
     });
   }
 
@@ -142,7 +143,7 @@ class _LostItemReturnsSectionState extends State<LostItemReturnsSection> with Au
       const AdminHelp(title: 'Comment se passe un retour ?', child: Text(
           'Le client signale l’objet, et le chauffeur répond dans l’application. S’il l’a, le client choisit le lieu et paie son trajet : l’argent est gardé '
           'par Ouimoon jusqu’à la remise.\n\nAppelle le chauffeur quand il ne répond pas depuis 15 minutes. Décide de l’argent seulement si le retour se passe mal, '
-          'ou si l’objet n’est pas remis 2 heures après le paiement.')),
+          'ou si l’objet n’est pas remis 2 heures après le paiement, le temps de la route en plus.')),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_message!))),
       const SizedBox(height: 12),
       if (open.isEmpty) const Text('Aucun objet à rapporter.'),
@@ -159,11 +160,17 @@ class _LostItemReturnsSectionState extends State<LostItemReturnsSection> with Au
     String at(DateTime moment) => doualaMoment(moment);
     return Padding(key: ValueKey('retour-${r.returnId}'), padding: const EdgeInsets.only(bottom: 12), child: AdminPanel(children: [
       if (r.waits) AdminNotice(r.decidable ? 'L’argent attend ta décision.' : 'Le chauffeur n’a pas répondu : appelle-le.', urgent: true),
-      if (r.dangerReported) const AdminNotice('Un danger a été signalé sur ce trajet. Ne fais pas se rencontrer ces deux personnes, et ne dis à aucune ce que l’autre a '
+      if (r.dangerReported) const AdminNotice('Un danger a été signalé entre ces deux personnes. Ne fais pas se rencontrer les deux, et ne dis à aucune ce que l’autre a '
           'signalé.', urgent: true),
       Semantics(header: true, child: Text(r.title, style: theme.textTheme.titleSmall)),
       Text(returnStateLabels[r.state]!, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+      if (r.placesUsedUp) const AdminNotice('Le client n’a plus de lieu ou de prix possible. S’il te demande un autre lieu, touche « Répondre pour le chauffeur », puis « Il a l’objet » : '
+          'il en a 3 de plus.'),
       if (_disputes[r.disputeReason] case final why? when r.state == 'disputed') Text(why),
+      // What helps before the money moves: « Je suis arrivé » can be touched from anywhere.
+      if (r.arrivedAt != null && !r.over) Text(r.arrivedMetres == null ? 'Quand il a dit « Je suis arrivé », sa position n’était pas connue.'
+          : 'Quand il a dit « Je suis arrivé », son téléphone était à ${farFrom(r.arrivedMetres!)} du lieu choisi.',
+          style: r.arrivedMetres == null || r.arrivedMetres! > 500 ? theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700) : null),
       if (_ends[r.endReason] case final end?) Text(end),
       if (r.priceXaf != null) Text('Prix : ${francs(r.priceXaf!)} · chauffeur ${francs(r.driverXaf!)} · Ouimoon ${francs(r.commissionXaf!)}'),
       if (r.distanceMetres != null) Text('Trajet : ${(r.distanceMetres! / 1000).toStringAsFixed(1).replaceAll('.', ',')} km'
@@ -194,11 +201,14 @@ class _LostItemReturnsSectionState extends State<LostItemReturnsSection> with Au
   }
 }
 
+/// « 40 m », « 3,2 km ».
+String farFrom(int metres) => metres < 1000 ? '$metres m' : '${(metres / 1000).toStringAsFixed(1).replaceAll('.', ',')} km';
+
 /// A refusal of the server about a return, in words that say what to do.
 String returnMessageFor(Object problem) => switch (problem is ApiProblem ? problem.code : null) {
   'RETURN_CHANGED' => 'Ce retour vient de changer : rien n’est enregistré. La liste est relue, regarde où il en est.',
   'POSITION_NEEDED' => 'Ouimoon ne connaît pas la position du chauffeur : demande-lui d’ouvrir l’application, ou écris les coordonnées de l’endroit où il est.',
-  'DANGER_REPORTED' => 'Un danger a été signalé sur ce trajet : ces deux personnes ne doivent pas se rencontrer. Organise la remise autrement.',
+  'DANGER_REPORTED' => 'Un danger a été signalé entre les deux : ces deux personnes ne doivent pas se rencontrer. Organise la remise autrement.',
   'TRIP_NOT_OVER' => 'Ce trajet n’est pas terminé, ou le passager n’est pas monté : aucun retour ne peut être demandé.',
   'DRIVER_UNAVAILABLE' => 'Le compte du chauffeur est fermé ou suspendu : il ne peut pas rapporter l’objet.',
   'ACCOUNT_NOT_ACTIVE' => 'Le compte du client n’est pas actif : rien ne peut lui être rendu, aucun argent n’a bougé.',

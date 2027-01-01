@@ -630,7 +630,13 @@ class LostItemReturnMySqlVerificationTest {
 
     @Test void twoHoursAfterThePaymentTheAssistanceMaySettleItButNeverToASuspendedClient() {
         Trip t = onHisWay();
-        older(t, "paid_at", 7_199);
+        // Two hours, and the time of the road: a long way back is not late while he drives.
+        int road = jdbc.queryForObject("SELECT trip_seconds FROM lost_item_return WHERE gate_hash=? AND id=?", Integer.class, gate, t.id.toString());
+        assertTrue(road > 0);
+        older(t, "paid_at", 7_200);
+        assertFalse(returns.followed(agent.token, agent.client, adminToken).getFirst().decidable());
+        assertEquals(0, waiting());
+        older(t, "paid_at", road - 1);
         assertFalse(returns.followed(agent.token, agent.client, adminToken).getFirst().decidable());
         assertRefused(Code.RETURN_CHANGED, () -> returns.decide(agent.token, agent.client, adminToken, t.id, "client", "NEVER_CAME"));
         assertEquals(0, waiting());
@@ -658,7 +664,12 @@ class LostItemReturnMySqlVerificationTest {
         price(t, HOME);
         var waiting = pay.pay(t.aminata.token, t.aminata.client, UUID.randomUUID(), "return", t.id, "cm.orange", phone(20), null);
         assertFalse(waiting.applied());
+        // Another price meanwhile would make what his phone still asks pay nothing.
+        assertRefused(Code.PAYMENT_PENDING, () -> price(t, CENTRE));
+        assertEquals(900, price(t, HOME).priceXaf(), "the same place, the same price");
         clock.advance(601);
+        assertRefused(Code.PAYMENT_PENDING, () -> price(t, HOME));
+        clock.advance(300);
         roadIs(9_000);
         long now = price(t, HOME).priceXaf(), before = credit(t.aminata);
         assertNotEquals(900, now);
@@ -721,6 +732,106 @@ class LostItemReturnMySqlVerificationTest {
         assertEquals("danger", returns.followed(agent.token, agent.client, adminToken).getFirst().disputeReason());
         returns.decide(agent.token, agent.client, adminToken, u.id, "client", "DANGER_REPORTED");
         assertNoMoneyInHolds();
+    }
+
+    /** Reported on another trip of the same two: nobody comes back to the other either. */
+    @Test void aDangerOnAnotherTripOfTheSameTwoCountsToo() {
+        Trip t = left();
+        UUID second = over(t.aminata, t.paul);
+        found(t);
+        price(t, HOME);
+        report(t.paul, second, "safety");
+        assertEquals("cancelled", look(t.aminata, t.id).state());
+        assertEquals("danger", returns.followed(agent.token, agent.client, adminToken).getFirst().endReason());
+        assertTrue(returns.followed(agent.token, agent.client, adminToken).getFirst().dangerReported());
+        assertRefused(Code.DANGER_REPORTED, () -> openAs(t.incident));
+        UUID third = over(t.aminata, t.paul);
+        report(t.aminata, third, "lost_item");
+        assertEquals(1, count("SELECT COUNT(*) FROM lost_item_return WHERE gate_hash=?"), "no new one");
+        // Somebody else left something with the same driver: that one goes on.
+        Trip other = left(t.paul, login(phone(21)));
+        assertEquals("asked", look(other.aminata, other.id).state());
+    }
+
+    /** Two clients of the same driver: he goes to one of them, then to the other. */
+    @Test void oneReturnAtATime() {
+        Trip t = left(), u = left(t.paul, login(phone(21)));
+        found(t);
+        found(u);
+        price(t, HOME);
+        price(u, HOME);
+        long before = credit(u.aminata);
+        assertEquals(Boolean.FALSE, look(u.aminata, u.id).afterCurrentRide());
+        paid(t);
+        assertEquals(Boolean.TRUE, look(u.aminata, u.id).afterCurrentRide(), "never « il part dès que tu as payé »");
+        assertRefused(Code.DRIVER_RETURNING, () -> price(u, CENTRE));
+        assertNotNull(payRefused(u.aminata, u.id));
+        assertEquals(List.of(before, 0L), List.of(credit(u.aminata), heldFor(u.id)));
+        // Both paid in the same instant, whatever happened: the car still comes to one of them at a time.
+        jdbc.update("UPDATE lost_item_return SET state='paid',paid_at=? WHERE gate_hash=? AND id=?", java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC), gate, u.id.toString());
+        drive(t, "leave", null);
+        assertRefused(Code.RETURN_IN_PROGRESS, () -> drive(u, "leave", null));
+        paulIsAt(t.paul, ELSEWHERE);
+        assertNull(look(u.aminata, u.id).driverPosition(), "she never sees him go to somebody else");
+        String code = look(t.aminata, t.id).code();
+        drive(t, "arrive", null);
+        assertEquals("delivered", drive(t, "hand_over", code).state());
+        assertEquals("on_way", drive(u, "leave", null).state());
+    }
+
+    /** « Écris à l'assistance, elle t'aide » is true: three places and six prices again, from the same start. */
+    @Test void theAssistanceGivesPlacesAgain() {
+        Trip t = left();
+        found(t);
+        for (GeoPoint place : List.of(HOME, CENTRE, FURTHER)) price(t, place);
+        GeoPoint fourth = new GeoPoint(new BigDecimal("3.861"), new BigDecimal("11.511"));
+        assertRefused(Code.TOO_MANY_PLACES, () -> price(t, fourth));
+        assertTrue(returns.followed(agent.token, agent.client, adminToken).getFirst().placesUsedUp());
+        pushes.clear();
+        // The driver saying it again gives nothing.
+        found2(t);
+        assertEquals(0, look(t.aminata, t.id).placesLeft());
+        AdminReturn again = returns.answerFor(agent.token, agent.client, adminToken, t.id, true, null, "CLIENT_ASKED_FOR_A_PLACE");
+        assertFalse(again.placesUsedUp());
+        assertEquals(1, audits(t.id, "LOST_ITEM_RETURN_ANSWERED"));
+        assertEquals(3, look(t.aminata, t.id).placesLeft());
+        assertEquals(List.of(1, 0), List.of(told(t.aminata).size(), told(t.paul).size()));
+        assertEquals("priced", look(t.aminata, t.id).state(), "her price still holds");
+        price(t, fourth);
+        assertEquals(ELSEWHERE, routed.getLast().getFirst(), "the start has not moved");
+    }
+
+    /** « Je suis arrivé » from anywhere: the assistance reads how far his phone was, and nobody else. */
+    @Test void theAssistanceReadsHowFarHeWasWhenHeSaidHeHadArrived() {
+        Trip t = onHisWay();
+        paulIsAt(t.paul, ELSEWHERE);
+        ReturnView his = drive(t, "arrive", null);
+        int far = returns.followed(agent.token, agent.client, adminToken).getFirst().arrivedMetres();
+        assertTrue(far > 7_000 && far < 9_500, "about 8 km: " + far);
+        assertFalse(json(his).contains("arrivedMetres") || json(look(t.aminata, t.id)).contains("arrivedMetres"));
+        drive(t, "hand_over", look(t.aminata, t.id).code());
+        clock.advance(61);
+        Trip u = left(driver(phone(11), "CE 802-CD"), login(phone(21)));
+        found(u);
+        price(u, HOME);
+        paid(u);
+        drive(u, "leave", null);
+        drive(u, "arrive", null);
+        assertNull(returns.followed(agent.token, agent.client, adminToken).getFirst().arrivedMetres(), "offline: not known, never zero");
+    }
+
+    /** What the administration reads of an end is one of the seven words of the contract. */
+    @Test void theAssistanceReadsWhoGaveUp() {
+        Trip t = left();
+        returns.clientAction(t.aminata.token, t.aminata.client, t.id, "cancel");
+        assertEquals("client", returns.followed(agent.token, agent.client, adminToken).getFirst().endReason());
+        clock.advance(61);
+        Trip u = left(driver(phone(11), "CE 802-CD"), login(phone(21)));
+        found(u);
+        price(u, HOME);
+        paid(u);
+        drive(u, "give_up", null);
+        assertEquals("driver", returns.followed(agent.token, agent.client, adminToken).stream().filter(r -> r.returnId().equals(u.id)).findFirst().orElseThrow().endReason());
     }
 
     @Test void afterADangerNoReturnEverOpens() {
@@ -947,6 +1058,7 @@ class LostItemReturnMySqlVerificationTest {
     }
     private ReturnView look(Login who, UUID id) { return returns.look(who.token, who.client, id); }
     private void found(Trip t) { assertEquals("found", returns.answer(t.paul.token, t.paul.client, t.id, true, ELSEWHERE).state()); }
+    private void found2(Trip t) { assertEquals("priced", returns.answer(t.paul.token, t.paul.client, t.id, true, THERE).state()); }
     private ReturnView price(Trip t, GeoPoint place) { return returns.price(t.aminata.token, t.aminata.client, t.id, place); }
     private PaymentService.PaymentView paid(Trip t) { return pay.pay(t.aminata.token, t.aminata.client, UUID.randomUUID(), "return", t.id, "credit", null, null); }
     private com.waka.finance.PaymentException.Code payRefused(Login who, UUID id) {

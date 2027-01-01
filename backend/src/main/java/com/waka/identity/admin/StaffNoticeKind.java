@@ -27,11 +27,11 @@ enum StaffNoticeKind {
                     + "WHERE gate_hash=? AND state='open' AND category='safety' AND NOT " + StaffNoticeKind.ANSWERED),
     /**
      * K116 (31 December 2026): the return of something forgotten that waits for the assistance: its driver has not answered for
-     * fifteen minutes, it went wrong, or the object is not handed over two hours after the payment.
+     * fifteen minutes, it went wrong, or the object is not handed over two hours after the payment, the time of the road added.
      */
     RETURN_WAITING(Subject.REPORTS, AdminFunction.ASSISTANCE, "assistance", "Retour d’un objet oublié à suivre", "retours d’objets oubliés à suivre",
             "SELECT id AS ref,changed_at AS since,client_account_id AS a,driver_account_id AS b FROM lost_item_return WHERE gate_hash=? AND (state='disputed' "
-                    + "OR state='asked' AND asked_at<=? OR state IN ('paid','on_way','arrived') AND paid_at<=?)") {
+                    + "OR state='asked' AND asked_at<=? OR state IN ('paid','on_way','arrived') AND paid_at+INTERVAL COALESCE(trip_seconds,0) SECOND<=?)") {
         @Override Object[] values(String gate, Instant now) {
             return new Object[] { gate, sql(now.minus(com.waka.mobility.incident.LostItemReturns.ANSWER_WITHIN)),
                     sql(now.minus(com.waka.mobility.incident.LostItemReturns.HANDOVER_WITHIN)) };

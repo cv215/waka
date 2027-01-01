@@ -20,6 +20,7 @@ import 'package:waka_mobile/features/payments/presentation/held_money.dart';
 import 'package:waka_mobile/features/returns/application/object_returns.dart';
 import 'package:waka_mobile/features/returns/presentation/return_bar.dart';
 import 'package:waka_mobile/features/returns/presentation/return_page.dart';
+import 'package:waka_mobile/features/returns/presentation/return_words.dart' show returnMessage;
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart' show RidePath;
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 
@@ -39,7 +40,7 @@ mixin ReturnServer implements ReturnGateway {
   String role = 'client', state = 'asked';
   String? object = 'bag', endedBy;
   int places = 3, tries = 10, price = 900;
-  bool none = false, busyFirst = false, seen = true;
+  bool none = false, busyFirst = false, seen = true, stillByCode = false;
   Duration priceLeft = const Duration(minutes: 10), waitLeft = const Duration(minutes: 10);
   PhotoProblem? refusal;
   Completer<void>? holding;
@@ -51,14 +52,14 @@ mixin ReturnServer implements ReturnGateway {
       'returnId': _id, 'incidentId': _incident, 'reservationKind': 'ride', 'reservationId': _ride, 'viewerRole': role, 'state': state,
       'askedAt': _at(const Duration(minutes: -5)), 'changedAt': '2027-01-01T05:00:00Z', 'object': ?object,
       if (client && const {'found', 'priced'}.contains(state)) 'placesLeft': places,
-      if (client && (priced || live) || !client && live) 'place': _place,
+      if (client && (priced || live) || !client && (live || stillByCode)) 'place': _place,
       if (client && (priced || paid)) ...{'distanceKm': 5, 'minutes': 12, 'priceXaf': price},
       if (client && priced) 'priceExpiresAt': _at(priceLeft),
       if (client && (priced || state == 'paid')) 'afterCurrentRide': busyFirst,
-      if (client && live) 'code': '048213',
+      if (client && (live || stillByCode)) 'code': '048213',
       if (client && seen && const {'on_way', 'arrived'}.contains(state)) 'driverPosition': {'latitude': 3.87, 'longitude': 11.52},
       if (!client && paid) 'driverXaf': 765,
-      if (!client && live) 'codeTriesLeft': tries,
+      if (!client && (live || stillByCode)) 'codeTriesLeft': tries,
       if (state == 'arrived') 'waitUntil': _at(waitLeft),
       'endedBy': ?endedBy, if (endedBy != null) 'endedAt': _at(Duration.zero),
     };
@@ -158,6 +159,12 @@ Future<void> _tap(WidgetTester tester, Finder what) async {
   await tester.ensureVisible(what);
   await tester.pumpAndSettle();
   await tester.tap(what);
+  await settle(tester);
+}
+
+Future<void> _driving(WidgetTester tester, LoginFlow login) async {
+  await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map, readPosition: () async => _here, newRideAlert: () => true,
+      voice: (_) => true, rideAlerts: (_) async => true, pollEvery: null, presenceEvery: null)));
   await settle(tester);
 }
 
@@ -459,6 +466,38 @@ void main() {
     expect(server.asked, contains('client_absent'));
     expect(find.text('L’assistance étudie ce retour'), findsOneWidget);
     await _close(tester, login);
+  });
+
+  testWidgets('litige : son client arrive quand même, le chauffeur garde le bouton du code sous la main', (tester) async {
+    final (login, server) = await _login(tester, (s) => _Driver(s)..state = 'disputed'..stillByCode = true, size: const Size(900, 2600));
+    await _driving(tester, login);
+    final code = find.text('Entrer le code du client');
+    await tester.ensureVisible(code);
+    await tester.pumpAndSettle();
+    expect(code, findsOneWidget);
+    expect(ObjectReturns.of(login).driven, isNull, reason: 'the assistance decides: he works again');
+    await _close(tester, login);
+    final (second, _) = await _login(tester, (s) => _Driver(s)..state = 'disputed', size: const Size(900, 2600));
+    await _driving(tester, second);
+    expect(find.text('L’assistance étudie ce retour'), findsNothing, reason: 'nothing for him to do');
+    expect(server.asked, isNot(contains('hand_over')));
+    await _close(tester, second);
+  });
+
+  testWidgets('plus de lieu, ou annulé par erreur : l’assistance est toujours à portée', (tester) async {
+    for (final (state, endedBy, words) in [('found', null, 'Tu as choisi 3 lieux, c’est le maximum.'), ('cancelled', 'client', 'Tu as changé d’avis ?'),
+      ('refunded', 'client', 'Tu as changé d’avis ?')]) {
+      final (login, _) = await _open(tester, _Client.new, (s) => s..state = state..endedBy = endedBy..places = 0);
+      expect(find.textContaining(words), findsOneWidget, reason: state);
+      expect(find.text('Écrire à l’assistance'), findsOneWidget, reason: state);
+      await _close(tester, login);
+    }
+  });
+
+  testWidgets('chaque refus se dit en clair', (tester) async {
+    for (final (code, words) in [('PAYMENT_PENDING', 'attend sur ton téléphone'), ('DRIVER_RETURNING', 'rapporte déjà un autre objet'), ('RETURN_IN_PROGRESS', 'l’autre retour')]) {
+      expect(returnMessage(PhotoProblem(PhotoFailure.uncertain, code)), contains(words));
+    }
   });
 
   testWidgets('la barre mène au retour ; fini, elle ne prend plus de place', (tester) async {
