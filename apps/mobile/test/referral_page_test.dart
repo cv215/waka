@@ -125,6 +125,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Ton code de prospecteur remplace ton code de parrainage'), findsOneWidget);
+      expect(find.textContaining('Pendant une pause, cette page est fermée'), findsOneWidget);
       for (final gone in ['Partager sur WhatsApp', 'Copier mon code', 'Copier mon lien d’inscription', ReferralFixture.own]) {
         expect(find.text(gone), findsNothing, reason: gone);
       }

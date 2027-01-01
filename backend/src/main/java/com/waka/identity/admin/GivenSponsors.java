@@ -26,7 +26,8 @@ public final class GivenSponsors {
     }
     /**
      * Where somebody comes from, for the founder. {@code sponsor}: null without one; {@code given}: by him, not by the person.
-     * {@code prospector}: the prospector whose code they gave, « Serge N. ». {@code mayGive}: a sponsor may still be given.
+     * {@code prospector}: the prospector whose code they gave, « Serge N. », null once that account is closed. {@code mayGive}: a
+     * sponsor may still be given.
      */
     public record Origin(Sponsor sponsor, Instant sponsoredAt, boolean given, String prospector, Instant prospectedAt, boolean mayGive) {
         @Override public String toString() { return "Origin[REDACTED]"; }
@@ -102,13 +103,14 @@ public final class GivenSponsors {
         Link link = links.isEmpty() ? null : links.getFirst();
         Came by = came.isEmpty() ? null : came.getFirst();
         Instant first = link == null ? ReferralBonuses.firstService(jdbc, gate, referee) : null;
+        Integer open = jdbc.queryForObject("SELECT COUNT(*) FROM identity_account WHERE gate_hash=? AND id=? AND status IN ('ACTIVE','DISABLED')", Integer.class, gate, referee);
         return new Origin(link == null ? null : sponsor(link.sponsor), link == null ? null : link.at, link != null && link.given,
                 by == null ? null : prospector(by.id, by.keyId, by.name), by == null ? null : by.at,
-                link == null && (first == null || now.isBefore(ReferralBonuses.windowEnd(first))));
+                link == null && open != null && open > 0 && (first == null || now.isBefore(ReferralBonuses.windowEnd(first))));
     }
 
     private String prospector(String id, String keyId, byte[] name) {
-        if (name.length == 0 || !admin.crypto().keyId().equals(keyId)) return "Compte fermé";
+        if (name.length == 0 || !admin.crypto().keyId().equals(keyId)) return null;
         return Prospectors.shortName(new String(admin.crypto().decrypt(name, Prospectors.aad(gate, id)), java.nio.charset.StandardCharsets.UTF_8));
     }
     private Sponsor sponsor(String account) {

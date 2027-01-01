@@ -56,7 +56,7 @@ String commercialCodeError(PhotoFailure failure, [CodeSide side = CodeSide.drive
   PhotoFailure.codeNotRecognized => tr('Ce code n’est pas reconnu. Vérifie-le auprès de la personne qui te l’a donné.'),
   PhotoFailure.referrerAlreadySet => tr('Un parrain ou un prospecteur est déjà enregistré pour ton compte. Il ne peut plus changer.'),
   PhotoFailure.selfReferral => tr('C’est ton propre code : il sert à inscrire d’autres personnes.'),
-  PhotoFailure.referralWindowClosed when side == CodeSide.client => tr('Trop tard : ce code s’ajoute avant ta première course ou ton premier voyage.'),
+  PhotoFailure.referralWindowClosed when side == CodeSide.client => tr('Trop tard : ce code s’ajoute avant ta première course, ton premier voyage ou l’envoi d’un dossier chauffeur.'),
   PhotoFailure.referralWindowClosed => tr('Trop tard : ce code s’ajoute avant l’envoi du dossier chauffeur.'),
   PhotoFailure.tooManyAttempts => tr('Trop de codes non reconnus. Réessaie dans 24 heures.'),
   PhotoFailure.denied => refusedSession(),

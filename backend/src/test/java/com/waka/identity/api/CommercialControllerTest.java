@@ -65,7 +65,7 @@ class CommercialControllerTest {
         var service = mock(Commercials.class);
         when(service.welcome(any(), eq(client))).thenReturn(new Commercials.WelcomeView(true, null, null, true, false));
         when(service.look(any(), eq(client), eq("ABCDEF"))).thenReturn(new Commercials.CommercialName("Emile M.", "YAOUNDE"));
-        when(service.attach(any(), eq(client), eq("ABCDEF"), eq(Commercials.Side.DRIVER), eq(false))).thenReturn(new Commercials.LinkView("Emile M.", now, true))
+        when(service.attach(any(), eq(client), eq("ABCDEF"), isNull(), eq(false))).thenReturn(new Commercials.LinkView("Emile M.", now, true))
                 .thenThrow(new ReferralException(ReferralException.Code.CODE_NOT_RECOGNIZED))
                 .thenThrow(new ReferralException(ReferralException.Code.WINDOW_CLOSED))
                 .thenThrow(new ReferralException(ReferralException.Code.REFERRER_ALREADY_SET))
@@ -89,6 +89,12 @@ class CommercialControllerTest {
         mvc.perform(attach).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("WINDOW_CLOSED"));
         mvc.perform(attach).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REFERRER_ALREADY_SET"));
         mvc.perform(attach).andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"));
+        // An app of today says which side it is; nothing else is understood.
+        when(service.attach(any(), eq(client), eq("ABCDEF"), eq(Commercials.Side.CLIENT), eq(true))).thenReturn(new Commercials.LinkView("Emile M.", now, true));
+        mvc.perform(json(person(post("/api/v1/me/commercial")), "{\"code\":\"ABCDEF\",\"side\":\"CLIENT\",\"named\":\"true\"}")).andExpect(status().isOk());
+        for (String wrong : new String[] { "\"side\":\"GUEST\"", "\"side\":\"\"", "\"side\":null", "\"named\":\"yes\"", "\"account\":\"" + id + "\"" }) {
+            mvc.perform(json(person(post("/api/v1/me/commercial")), "{\"code\":\"ABCDEF\"," + wrong + "}")).andExpect(status().isBadRequest());
+        }
     }
 
     @Test void withoutTheRightTheTeamIsRefused() throws Exception {

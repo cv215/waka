@@ -127,6 +127,8 @@ void main() {
     final server = await open(tester, ['HABILITATIONS', 'PROMOTION_APPROVAL', 'ADMISSION'], [month([commercial()]), month([commercial(active: false)])]);
     expect(find.text('Nommer un prospecteur'), findsNothing, reason: 'sans l’accès Équipe, personne à nommer');
     expect(find.text('Inscrits ce mois-ci : 5 chauffeurs, 7 clients.'), findsOneWidget);
+    expect(find.text('Première course'), findsOneWidget, reason: 'une seule : au singulier');
+    expect(find.text('Premières courses'), findsNothing);
     server.on('GET /api/v1/admin/commercials/$_emile/drivers', (_) => g.json(200, {'drivers': [driver(), driver(name: null, state: 'submitted', approvedAt: null),
       client(firstRideAt: '2026-12-09T23:30:00Z')], 'more': false}));
     server.on('POST /api/v1/admin/commercials/$_emile/changes', (_) => g.json(200, commercial(active: false)));
@@ -151,6 +153,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Amina Nkoulou'), findsOneWidget);
     expect(find.text('Première course faite'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^inscrit le')), findsNothing, reason: 'sans dossier, la ligne commence par une majuscule');
     expect(find.textContaining('première course le 10/12/2026'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();

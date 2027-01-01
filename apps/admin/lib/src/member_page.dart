@@ -183,7 +183,7 @@ class _MemberPageState extends State<MemberPage> {
         if (_member.prospector) 'Son code et ses QR ne comptent plus personne pendant la pause. Ses inscrits restent comptés.',
         'Son poste est gardé. « Reprendre » lui rend les mêmes accès. Son compte Ouimoon de client reste ouvert.',
       ] : ['Ses accès d’avant la pause reviennent tout de suite.', if (_member.prospector) 'Son code et ses QR comptent de nouveau.'],
-      action: pause ? 'Mettre en pause' : 'Reprendre', destructive: pause);
+      action: pause ? 'Mettre en pause' : 'Reprendre'); // never red: a break ends with one button, a removal does not
     if (sure != true || !mounted) return;
     await _run(() async {
       await s.api.pauseMember(s.client!, s.clientRef, s.admin!, _member.accountId, pause: pause);
@@ -226,7 +226,8 @@ class _MemberPageState extends State<MemberPage> {
       if (mayChange) OutlinedButton.icon(onPressed: _busy ? null : _change, icon: const Icon(Icons.swap_horiz), label: const Text('Changer de poste')),
       if (m.manageable && !m.withoutPost && !m.paused)
         OutlinedButton.icon(onPressed: _busy ? null : _pause, icon: const Icon(Icons.pause_circle_outline), label: const Text('Mettre en pause')),
-      if (m.manageable) OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+      // Whom the founder paused, he alone removes: a button that can only be refused is not shown.
+      if (m.manageable && (!m.paused || m.resumable)) OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
           onPressed: _busy ? null : _remove, icon: const Icon(Icons.person_remove_outlined), label: const Text('Retirer de l’équipe')),
     ];
     return UnsavedGuard(unsaved: _changes > 0, child: Scaffold(
@@ -238,7 +239,7 @@ class _MemberPageState extends State<MemberPage> {
         if (m.paused) Padding(padding: const EdgeInsets.only(bottom: 12), child: AdminPanel(children: [
           AdminNotice('En pause depuis le ${shortDate(m.pausedAt!)}. Aucun accès ne marche.', icon: Icons.pause_circle_outline),
           if (m.resumable) AdminActions(children: [FilledButton.icon(onPressed: _busy ? null : _pause, icon: const Icon(Icons.play_arrow), label: const Text('Reprendre'))])
-          else if (m.manageable) Text('Cette pause vient du fondateur : lui seul peut y mettre fin.', style: text.bodyMedium),
+          else if (m.manageable) Text('Cette pause vient du fondateur : lui seul peut y mettre fin, ou retirer cette personne de l’équipe.', style: text.bodyMedium),
         ])),
         AdminPanel(children: [
           AdminHeading(postLabel(m.post, m.level)),
@@ -247,7 +248,7 @@ class _MemberPageState extends State<MemberPage> {
           else Text('Aucun poste : seulement les accès allumés ci-dessous. Pour un poste, envoie une invitation à son adresse.', style: text.bodyMedium),
           if (m.email != null) SelectableText(m.email!, style: text.titleSmall),
           FactorStatus(member: m),
-          if (acts.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: AdminActions(children: acts)),
+          if (acts.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: AdminActions(minWidth: 200, children: acts)),
         ]),
         if (_mayGive) ...[
           const SizedBox(height: 20),

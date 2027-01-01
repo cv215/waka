@@ -151,17 +151,19 @@ class _Line extends StatelessWidget {
       child: MergeSemantics(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(p.driver ? Icons.local_taxi_outlined : Icons.person_outline, size: 22, color: AdminColors.soft, semanticLabel: p.driver ? 'Chauffeur' : 'Client'),
         const SizedBox(width: 12),
+        // The name and where the person stands on one line, the date under them on the whole width: nothing breaks in two on a phone.
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(p.name ?? (p.nameKept ? 'Nom pas encore écrit' : 'Inscrit avant l’affichage des noms'),
-              style: p.name == null ? text.bodyMedium?.copyWith(color: AdminColors.mute) : text.titleSmall),
+          SizedBox(width: double.infinity, child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 10, runSpacing: 2, children: [
+            Text(p.name ?? (p.closed ? 'Compte fermé' : p.nameKept ? 'Nom pas encore écrit' : 'Inscrit avec l’ancienne version, sans son nom'),
+                style: p.name == null ? text.bodyMedium?.copyWith(color: AdminColors.mute) : text.titleSmall),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              if (p.done) ...[Icon(Icons.check_circle_outline, size: 16, color: AdminColors.green), const SizedBox(width: 4)],
+              Flexible(child: Text(p.standing, style: text.bodyMedium?.copyWith(
+                  color: p.done ? AdminColors.green : AdminColors.soft, fontWeight: p.done ? FontWeight.w700 : FontWeight.w400))),
+            ]),
+          ])),
           const SizedBox(height: 2),
           Text('${p.driver ? 'Chauffeur' : 'Client'} · inscrit le ${_day(p.linkedAt)}', style: text.bodySmall),
-        ])),
-        const SizedBox(width: 10),
-        Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (p.done) ...[Icon(Icons.check_circle_outline, size: 16, color: AdminColors.green), const SizedBox(width: 4)],
-          Flexible(child: Text(p.standing, textAlign: TextAlign.end, style: text.bodyMedium?.copyWith(
-              color: p.done ? AdminColors.green : AdminColors.soft, fontWeight: p.done ? FontWeight.w700 : FontWeight.w400))),
         ])),
       ])),
     );

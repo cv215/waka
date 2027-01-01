@@ -153,9 +153,11 @@ const english = <String, String>{
       'This code takes the place of a referrer’s: you will have no referrer.',
   'C’est ton propre code : il sert à inscrire d’autres personnes.':
       'This is your own code: it is for signing up other people.',
-  'Trop tard : ce code s’ajoute avant ta première course ou ton premier voyage.':
-      'Too late: this code is added before your first ride or trip.',
+  'Trop tard : ce code s’ajoute avant ta première course, ton premier voyage ou l’envoi d’un dossier chauffeur.':
+      'Too late: this code is added before your first ride, your first trip or the sending of a driver file.',
   'Ton code de prospecteur remplace ton code de parrainage': 'Your agent code replaces your referral code',
+  'Pendant une pause, cette page est fermée : elle se rouvre à ton retour, avec tes inscrits.':
+      'During a break, this page is closed: it opens again when you are back, with the people you signed up.',
   'Tant que tu es prospecteur, ton code de parrainage ne prend plus personne. Ton code de prospecteur et tes inscrits sont dans l’administration Ouimoon, page « Mes inscrits ».':
       'While you are an agent, your referral code takes nobody new. Your agent code and the people you signed up are in the Ouimoon administration, page “Mes inscrits”.',
   'Tes anciens filleuls restent, avec leurs bonus.': 'The people you already referred stay, with their bonuses.',

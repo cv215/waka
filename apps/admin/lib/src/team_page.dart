@@ -132,7 +132,7 @@ class _TeamPageState extends State<TeamPage> {
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
       const SizedBox(height: 8),
-      if (team?.posts != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: Align(alignment: Alignment.centerLeft, child: SegmentedButton<bool>(
+      if (team?.posts != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: SegmentedButton<bool>(
         showSelectedIcon: false,
         segments: const [
           ButtonSegment(value: false, label: Text('Personnes'), icon: Icon(Icons.groups_outlined)),
@@ -140,7 +140,7 @@ class _TeamPageState extends State<TeamPage> {
         ],
         selected: {_posts},
         onSelectionChanged: (value) => setState(() { _posts = value.first; _message = null; }),
-      ))),
+      )))),
       if (_busy) LinearProgressIndicator(color: AdminColors.ink),
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Semantics(liveRegion: true,
           child: _failed ? AdminNotice(_message!, urgent: true) : Text(_message!, style: text.titleSmall?.copyWith(color: AdminColors.green)))),

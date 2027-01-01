@@ -297,6 +297,8 @@ class _Replaced extends StatelessWidget {
           Text(tr('Ton code de prospecteur remplace ton code de parrainage'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           Text(tr('Tant que tu es prospecteur, ton code de parrainage ne prend plus personne. Ton code de prospecteur et tes inscrits sont dans l’administration Ouimoon, page « Mes inscrits ».')),
+          const SizedBox(height: 6),
+          Text(tr('Pendant une pause, cette page est fermée : elle se rouvre à ton retour, avec tes inscrits.')),
           if (former) ...[const SizedBox(height: 6), Text(tr('Tes anciens filleuls restent, avec leurs bonus.'))],
         ])),
       ]),

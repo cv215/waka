@@ -121,6 +121,7 @@ class TeamChatMySqlVerificationTest {
                 new ProfileCrypto(keys[12], keys[13], "cle-locale", random), keys[9], clock);
         chat.useNames(names::get);
         profiles = new PersistentProfileService(sessions, jdbc, manager, new ProfileCrypto(keys[14], keys[15], "cle-locale", random), Duration.ofMinutes(10), clock);
+        admin.prospectors(new Prospectors(admin, profiles, random));
     }
 
     @AfterEach void cleanOnlyOurRandomNamespace() {

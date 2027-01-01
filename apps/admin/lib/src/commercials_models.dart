@@ -131,22 +131,22 @@ class CommercialDriver {
 }
 
 /// One person of « Mes inscrits » (K119), as their prospector sees them: a first name and an initial, never more. [nameKept] is
-/// false for somebody who came before being told that the prospector sees it.
+/// false for somebody who came before being told that the prospector sees it. [closed]: this account is closed, no name will come.
 class MyPerson {
-  const MyPerson(this.name, this.nameKept, this.driver, this.step, this.linkedAt);
+  const MyPerson(this.name, this.nameKept, this.closed, this.driver, this.step, this.linkedAt);
   final String? name;
-  final bool nameKept, driver;
+  final bool nameKept, closed, driver;
   final String step;
   final DateTime linkedAt;
 
   factory MyPerson.parse(Object? value) {
-    final m = exact(value, {'name', 'nameKept', 'side', 'step', 'linkedAt'});
-    final driver = m['side'] == 'driver', kept = _flag(m['nameKept']);
+    final m = exact(value, {'name', 'nameKept', 'closed', 'side', 'step', 'linkedAt'});
+    final driver = m['side'] == 'driver', kept = _flag(m['nameKept']), closed = _flag(m['closed']);
     if (!{'driver', 'client'}.contains(m['side']) || !(driver ? const {'registered', 'sent', 'approved'} : const {'registered', 'ridden'}).contains(m['step'])
-        || (m['name'] != null && !kept)) {
+        || (m['name'] != null && (!kept || closed))) {
       throw const ResponseShapeError();
     }
-    return MyPerson(m['name'] == null ? null : _name(m['name']), kept, driver, m['step'] as String, instant(m['linkedAt']));
+    return MyPerson(m['name'] == null ? null : _name(m['name']), kept, closed, driver, m['step'] as String, instant(m['linkedAt']));
   }
 
   /// Where this person stands.

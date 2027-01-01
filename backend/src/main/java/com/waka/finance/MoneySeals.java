@@ -72,8 +72,8 @@ public final class MoneySeals {
         POST("admin_staff_post", "account_id", "TRUE", "post", "post_level", "CAST(assigned_at AS CHAR)"), POST_TURN(null, null, null),
         /** K119. What the founder changed in what a post opens: a former setting put back by hand opens nothing. */
         POST_SETTING("admin_post_setting", "id", "TRUE", "added", "removed", "CAST(changed_at AS CHAR)"), POST_SETTING_TURN(null, null, null),
-        /** K119. The rights a member on a break gets back: only the ones of his last break. */
-        PAUSE("admin_staff_post", "account_id", "paused_at IS NOT NULL", "CAST(paused_at AS CHAR)", "COALESCE(paused_grants,'')"), PAUSE_TURN(null, null, null),
+        /** K119. The rights a member on a break gets back, and who paused him: only the ones of his last break. */
+        PAUSE("admin_staff_post", "account_id", "paused_at IS NOT NULL", "CAST(paused_at AS CHAR)", "COALESCE(paused_grants,'')", "COALESCE(paused_by,'')"), PAUSE_TURN(null, null, null),
         /** K119. Whose code it is: a prospector reads the names of the people who came with the code of his account only. */
         PROSPECTOR("commercial", "id", "account_id IS NOT NULL", "account_id"),
         /** With their tokens: one person's token moved to somebody else's row opens nothing. */

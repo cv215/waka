@@ -54,11 +54,12 @@ ALTER TABLE commercial
     ADD CONSTRAINT uq_commercial_account UNIQUE (gate_hash, account_id),
     ADD CONSTRAINT fk_commercial_account FOREIGN KEY (gate_hash, account_id) REFERENCES identity_account(gate_hash, id);
 
--- side: the door the person came through. Somebody who starts a driver's file is counted with the drivers from then on.
+-- side: the door the person came through. Somebody who starts a driver's file is counted with the drivers from then on. The apps of
+-- before did not say which door it was, and clients could give a code too: with the clients until a driver's file is started.
 -- named: whether the person read, before keeping the code, that the prospector sees their first name and initial. Those who
 -- came before today were told the opposite: they stay counted, without a name.
 ALTER TABLE commercial_link
-    ADD COLUMN side VARCHAR(6) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'DRIVER',
+    ADD COLUMN side VARCHAR(6) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'CLIENT',
     ADD COLUMN named TINYINT NOT NULL DEFAULT 0,
     ADD CONSTRAINT ck_commercial_link_side CHECK (side IN ('DRIVER','CLIENT')),
     ADD CONSTRAINT ck_commercial_link_named CHECK (named IN (0, 1));

@@ -33,7 +33,8 @@ class _ProspectorCodeState extends State<ProspectorCode> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme, link = commercialLink(widget.code, client: _client);
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      SegmentedButton<bool>(
+      // On the narrowest phones (280), smaller rather than « Chauffe / ur ».
+      FittedBox(fit: BoxFit.scaleDown, child: SegmentedButton<bool>(
         showSelectedIcon: false,
         segments: const [
           ButtonSegment(value: false, label: Text('Chauffeur'), icon: Icon(Icons.local_taxi_outlined)),
@@ -41,7 +42,7 @@ class _ProspectorCodeState extends State<ProspectorCode> {
         ],
         selected: {_client},
         onSelectionChanged: (value) => setState(() { _client = value.first; _copied = _refused = false; }),
-      ),
+      )),
       const SizedBox(height: 14),
       Semantics(label: 'QR code de ${widget.name} pour ${_client ? 'un client' : 'un chauffeur'}', image: true,
           child: ClipRRect(borderRadius: AdminRadii.tile, child: QrSquare(key: ValueKey(link), data: link, size: widget.size))),

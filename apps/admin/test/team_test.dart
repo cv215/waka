@@ -180,8 +180,9 @@ void main() {
       await tester.pageBack();
       await settle(tester);
       await touch(tester, person(paul));
-      expect(find.text('Cette pause vient du fondateur : lui seul peut y mettre fin.'), findsOneWidget);
+      expect(find.text('Cette pause vient du fondateur : lui seul peut y mettre fin, ou retirer cette personne de l’équipe.'), findsOneWidget);
       expect(find.text('Reprendre'), findsNothing);
+      expect(find.text('Retirer de l’équipe'), findsNothing, reason: 'retiré puis invité de nouveau, la pause serait finie');
     });
 
     testWidgets('changer de poste puis retirer : chaque demande part avec ce qui a été choisi', (tester) async {

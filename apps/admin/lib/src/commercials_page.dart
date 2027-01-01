@@ -182,11 +182,11 @@ class _CommercialsPageState extends State<CommercialsPage> {
         const SizedBox(height: 2),
         Text('${commercialCities[c.city]} · code ${c.code}', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 10),
-        _side('Chauffeurs', Icons.local_taxi_outlined, [(c.registered, 'Inscrits'), (c.sent, 'Envoyés'), (c.approved, 'Validés')],
+        _side('Chauffeurs', Icons.local_taxi_outlined, [(c.registered, _word(c.registered, 'Inscrit')), (c.sent, _word(c.sent, 'Envoyé')), (c.approved, _word(c.approved, 'Validé'))],
             'Depuis le début : ${_many(c.allRegistered, 'inscrit')}, ${_many(c.allSent, 'envoyé')}, ${_many(c.allApproved, 'validé')}.'),
         if (c.toCheck > 0) _Doubt(c.toCheck == 1 ? '1 validé à vérifier avant de payer' : '${c.toCheck} validés à vérifier avant de payer'),
         const Divider(height: 24),
-        _side('Clients', Icons.person_outline, [(c.clients, 'Inscrits'), (c.clientsRidden, 'Première course')],
+        _side('Clients', Icons.person_outline, [(c.clients, _word(c.clients, 'Inscrit')), (c.clientsRidden, _word(c.clientsRidden, 'Première course', 'Premières courses'))],
             'Depuis le début : ${_many(c.allClients, 'inscrit')}, ${_many(c.allClientsRidden, 'première course', 'premières courses')}.'),
         const SizedBox(height: 12),
         AdminActions(children: [
@@ -202,7 +202,8 @@ class _CommercialsPageState extends State<CommercialsPage> {
     );
   }
 
-  static String _many(int count, String one, [String? many]) => '$count ${count > 1 ? many ?? '${one}s' : one}';
+  static String _word(int count, String one, [String? many]) => count > 1 ? many ?? '${one}s' : one;
+  static String _many(int count, String one, [String? many]) => '$count ${_word(count, one, many)}';
 
   /// Drivers and clients each have their own block, never one figure for both.
   Widget _side(String title, IconData icon, List<(int, String)> figures, String since) {
@@ -299,7 +300,7 @@ class _CommercialDriversPageState extends State<CommercialDriversPage> {
         if (_busy) LinearProgressIndicator(color: AdminColors.ink),
         if (_message != null) Semantics(liveRegion: true, child: AdminNotice(_message!, urgent: true)),
         if (drivers == null && !_busy) OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
-        if (everyone != null) Padding(padding: const EdgeInsets.only(top: 4, bottom: 8), child: Align(alignment: Alignment.centerLeft, child: SegmentedButton<bool>(
+        if (everyone != null) Padding(padding: const EdgeInsets.only(top: 4, bottom: 8), child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: SegmentedButton<bool>(
           showSelectedIcon: false,
           segments: [
             ButtonSegment(value: false, label: Text('Chauffeurs (${everyone.where((d) => !d.client).length})')),
@@ -307,7 +308,7 @@ class _CommercialDriversPageState extends State<CommercialDriversPage> {
           ],
           selected: {_clients},
           onSelectionChanged: (value) => setState(() => _clients = value.first),
-        ))),
+        )))),
         if (drivers != null && drivers.isEmpty) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_clients ? 'Aucun client inscrit avec ce code.' : 'Aucun chauffeur inscrit avec ce code.')),
         if (drivers != null && drivers.any((d) => d.sameCar)) const Padding(padding: EdgeInsets.only(top: 8, bottom: 4),
             child: AdminNotice('Compare les dossiers avant de payer : deux chauffeurs peuvent partager un taxi.')),
@@ -322,7 +323,7 @@ class _CommercialDriversPageState extends State<CommercialDriversPage> {
                       color: d.approvedAt == null && d.firstRideAt == null ? AdminColors.mute : AdminColors.green)),
             ]),
             const SizedBox(height: 4),
-            Text([if (d.category != null) d.category == 'taxi' ? 'Taxi' : 'Particulier', 'inscrit le ${_day(d.linkedAt)}',
+            Text([if (d.category != null) d.category == 'taxi' ? 'Taxi' : 'Particulier', '${d.category == null ? 'Inscrit' : 'inscrit'} le ${_day(d.linkedAt)}',
               if (d.sentAt != null) 'envoyé le ${_day(d.sentAt!)}', if (d.client && d.firstRideAt != null) 'première course le ${_day(d.firstRideAt!)}'].join(' · '), style: text.bodySmall?.copyWith(color: AdminColors.mute)),
             for (final doubt in d.doubts) _Doubt(doubt),
           ]),

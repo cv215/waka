@@ -41,8 +41,15 @@ public final class Prospectors {
 
     /** In the post, on a break or not: his own sponsor's code takes nobody (« Il ne prend plus personne »). */
     public static boolean inPost(JdbcTemplate jdbc, String gate, String account) { return post(jdbc, gate, account, false); }
-    /** In the post, at work, and his account open: his prospecting code counts people. */
-    static boolean atWork(JdbcTemplate jdbc, String gate, String account) { return post(jdbc, gate, account, true); }
+    /**
+     * In the post, at work, and his account open: his prospecting code counts people. His access says so, which a break and a
+     * removal end with a seal: a break erased by hand in the database does not put his code back to work.
+     */
+    static boolean atWork(JdbcTemplate jdbc, String gate, String account) {
+        return post(jdbc, gate, account, true) && !MoneySeals.standing(jdbc, gate, MoneySeals.Kind.GRANT, MoneySeals.Kind.GRANT_ENDED,
+                jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='PROSPECTION' AND revoked_at IS NULL",
+                        String.class, gate, account)).isEmpty();
+    }
     private static boolean post(JdbcTemplate jdbc, String gate, String account, boolean atWork) {
         Integer found = jdbc.queryForObject("SELECT COUNT(*) FROM admin_staff_post p JOIN identity_account a ON a.gate_hash=p.gate_hash AND a.id=p.account_id "
                 + "WHERE p.gate_hash=? AND p.account_id=? AND p.post='PROSPECTEUR'" + (atWork ? " AND p.paused_at IS NULL AND a.status='ACTIVE'" : ""),
@@ -50,13 +57,23 @@ public final class Prospectors {
         return found != null && found > 0 && MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.POST, account);
     }
 
-    /** « Serge N. »: enough to recognise somebody met in the street, not enough to look them up. A single word stays alone. */
+    /**
+     * « Serge N. »: enough to recognise somebody met in the street, not enough to look them up. A single word stays alone. Many
+     * write their family name first, in capitals: « NGONO Denis » is « Denis N. », never the whole family name.
+     */
     static String shortName(String full) {
         String[] words = full.strip().split("\\s+");
-        String first = words[0].codePointCount(0, words[0].length()) <= WORD_LENGTH ? words[0]
-                : words[0].substring(0, words[0].offsetByCodePoints(0, WORD_LENGTH)) + "…";
-        return words.length == 1 ? first : first + " " + words[words.length - 1].substring(0, words[words.length - 1].offsetByCodePoints(0, 1)) + ".";
+        int given = 0, family = words.length - 1;
+        if (words.length > 1 && capitals(words[0])) {
+            for (int i = 1; i < words.length && given == 0; i++) if (!capitals(words[i])) given = i;
+            if (given > 0) family = 0;
+        }
+        String first = words[given].codePointCount(0, words[given].length()) <= WORD_LENGTH ? words[given]
+                : words[given].substring(0, words[given].offsetByCodePoints(0, WORD_LENGTH)) + "…";
+        return words.length == 1 ? first : first + " " + words[family].substring(0, words[family].offsetByCodePoints(0, 1)) + ".";
     }
+    /** Written in capitals: at least two letters, so never the initial of somebody who wrote « S. Ndongo ». */
+    private static boolean capitals(String word) { return word.codePoints().filter(Character::isLetter).count() > 1 && word.codePoints().noneMatch(Character::isLowerCase); }
 
     /** The names people wrote in their account; inside the caller's transaction. */
     Map<UUID, String> names(Collection<UUID> accounts) { return profiles.namesForReading(accounts); }
@@ -100,9 +117,9 @@ public final class Prospectors {
         if (own != null) {
             String name = name(account);
             if (name == null) return false;
-            // With the name of his account as it is today: a closing may have erased the former one.
-            jdbc.update("UPDATE commercial SET active=1,updated_at=?,key_id=?,name_cipher=? WHERE gate_hash=? AND id=?", sql(now), admin.crypto().keyId(),
-                    admin.crypto().encrypt(name.getBytes(StandardCharsets.UTF_8), aad(gate, own)), gate, own);
+            // With the name of his account as it is today (a closing may have erased the former one), in the town asked for now.
+            jdbc.update("UPDATE commercial SET active=1,updated_at=?,key_id=?,name_cipher=?,city=COALESCE(?,city) WHERE gate_hash=? AND id=?", sql(now),
+                    admin.crypto().keyId(), admin.crypto().encrypt(name.getBytes(StandardCharsets.UTF_8), aad(gate, own)), city, gate, own);
             return true;
         }
         if (commercial != null) {

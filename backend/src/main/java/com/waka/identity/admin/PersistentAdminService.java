@@ -201,7 +201,7 @@ public final class PersistentAdminService {
         jdbc.update("INSERT INTO admin_staff_post (gate_hash,account_id,post,post_level,invitation_id,assigned_at,assigned_by) VALUES (?,?,?,?,?,?,?)",
                 gate, actor, invitation.post.name(), invitation.level.name(), invitation.id, sql(now), invitation.invitedBy);
         MoneySeals.seal(jdbc, gate, MoneySeals.Kind.POST, actor);
-        for (AdminFunction function : postFunctions(invitation.post, invitation.level)) {
+        for (AdminFunction function : passed(invitation.invitedBy, actor, invitation.post, invitation.level)) {
             insertGrantIfMissing(actor, function, invitation.invitedBy, reason, now);
         }
         jdbc.update("UPDATE admin_invitation SET state='accepted',open_marker=NULL,closed_at=?,closed_by=?,accepted_account=? WHERE gate_hash=? AND id=?",
@@ -275,8 +275,30 @@ public final class PersistentAdminService {
         var last = jdbc.queryForList("SELECT g.revoke_reason FROM admin_grant g JOIN admin_staff_post p ON p.gate_hash=g.gate_hash AND p.account_id=g.account_id "
                 + "WHERE g.gate_hash=? AND g.account_id=? AND g.admin_function=? AND g.revoked_at>=p.assigned_at ORDER BY g.revoked_at DESC,g.granted_at DESC LIMIT 1",
                 String.class, gate, account, function.name());
-        return last.isEmpty() || last.getFirst().startsWith(TEAM_REASON) || last.getFirst().equals("GRANTOR_LOST_ACCESS");
+        return last.isEmpty() || ofThePost(last.getFirst());
     }
+
+    /**
+     * What a post gives to {@code account} when {@code giver} names them to it. From the founder, all of it. From anybody else,
+     * neither what he added to this post and they do not hold themselves (naming people must not be a way to hand out the money or
+     * the settings), nor what he took back from this person: moved to another post and back, or removed and invited again, they
+     * would have it again. He gives it on the person's page.
+     */
+    Set<AdminFunction> passed(String giver, String account, StaffPost post, StaffPost.Level level) {
+        Set<AdminFunction> wanted = postFunctions(post, level);
+        var held = activeFunctions(giver);
+        if (held.contains(AdminFunction.HABILITATIONS)) return wanted;
+        Set<AdminFunction> given = new java.util.LinkedHashSet<>();
+        for (AdminFunction function : wanted) {
+            if (!post.functions(level).contains(function) && !held.contains(function)) continue;
+            var last = jdbc.query("SELECT revoke_reason,revoked_by FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function=? AND revoked_at IS NOT NULL "
+                    + "ORDER BY revoked_at DESC,granted_at DESC LIMIT 1", (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, account, function.name());
+            if (last.isEmpty() || ofThePost(last.getFirst()[0]) || !FounderShield.holds(jdbc, gate, last.getFirst()[1])) given.add(function);
+        }
+        return given;
+    }
+    /** What ends with a post, its setting, a break or the chief who had lent it: nothing decided about the person. */
+    private static boolean ofThePost(String reason) { return reason.startsWith(TEAM_REASON) || reason.equals("GRANTOR_LOST_ACCESS"); }
 
     /** A member on a break: no access at all until somebody resumes them. */
     boolean onBreak(String account) {

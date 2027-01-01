@@ -161,7 +161,7 @@ public final class AdminTeam {
                 Instant paused = row[7] == null ? null : instant((LocalDateTime) row[7]);
                 members.add(new MemberView(UUID.fromString(id), email((String) row[4], (byte[]) row[5], (String) row[6]), null, post.name(),
                         level.name(), (Instant) row[3], factorActive(id), lastSession(id), you, manageable, emailBudgetGrant(actor, id), paused,
-                        paused != null && manageable && resumable(actor, (String) row[8]), accesses(context, id, paused != null)));
+                        paused != null && manageable && resumable(actor, id, (String) row[8]), accesses(context, id, paused != null)));
             }
             // Accesses given one by one to somebody without a post: seen by whoever gives them, or nobody would think of closing them.
             if (!giveable.isEmpty()) {
@@ -308,7 +308,8 @@ public final class AdminTeam {
 
     /**
      * Moves a member to another post or level: the rights of the old post that the new one lacks are removed. {@code city}: the town
-     * of the code of somebody who becomes a prospector and never had one (K119).
+     * of the code of somebody who becomes a prospector (K119). The post they already have changes nothing: it would give back what
+     * was taken from the person.
      */
     public MemberView changePost(char[] token, String client, char[] adminToken, UUID accountId, StaffPost post, StaffPost.Level level, String city) {
         if (accountId == null || post == null || level == null || !post.accepts(level)
@@ -325,6 +326,7 @@ public final class AdminTeam {
                 return new Outcome<MemberView>(null, AdminException.Code.POST_NOT_ALLOWED);
             }
             if (current.pausedAt != null) return new Outcome<MemberView>(null, AdminException.Code.MEMBER_PAUSED);
+            if (post == current.post && level == current.level) return new Outcome<>(shown(context, actor, accountId, current), null);
             Instant now = session.serverTime();
             if (post == StaffPost.PROSPECTEUR) {
                 if (admin.prospectors() == null) return new Outcome<MemberView>(null, AdminException.Code.SERVICE_UNAVAILABLE);
@@ -332,7 +334,7 @@ public final class AdminTeam {
                 if (reason != null) return new Outcome<MemberView>(null, reason);
                 if (!admin.prospectors().arrive(target, city, null, actor.id, now)) return new Outcome<MemberView>(null, AdminException.Code.INVALID_REQUEST);
             }
-            Set<AdminFunction> wanted = admin.postFunctions(post, level);
+            Set<AdminFunction> wanted = admin.postFunctions(post, level), given = admin.passed(actor.id, target, post, level);
             for (var grant : postGrants(target)) {
                 if (!wanted.contains(grant.function)) revokeGrant(grant.id, actor.id, "TEAM_POST_CHANGE", now);
             }
@@ -345,7 +347,7 @@ public final class AdminTeam {
                 }
             }
             // After what ends: a post that carries the mailbox gives its own, never the one a chief had lent.
-            for (AdminFunction function : wanted) {
+            for (AdminFunction function : given) {
                 admin.insertGrantIfMissing(target, function, actor.id, PersistentAdminService.POST_REASON + post.name(), now);
             }
             // A chief who leaves that post no longer stands behind those he gave the mailbox to.
@@ -380,7 +382,7 @@ public final class AdminTeam {
             if (current == null || !actor.sees(current.post)) return new Outcome<MemberView>(null, AdminException.Code.NOT_FOUND);
             if (!actor.mayManage(current.post, current.level)) return new Outcome<MemberView>(null, AdminException.Code.POST_NOT_ALLOWED);
             if (paused == (current.pausedAt != null)) return new Outcome<>(shown(context, actor, accountId, current), null);
-            if (!paused && !resumable(actor, current.pausedBy)) return new Outcome<MemberView>(null, AdminException.Code.FOUNDER_ONLY);
+            if (!paused && !resumable(actor, target, current.pausedBy)) return new Outcome<MemberView>(null, AdminException.Code.FOUNDER_ONLY);
             Instant now = session.serverTime();
             if (paused) {
                 var ended = new ArrayList<String>();
@@ -407,7 +409,7 @@ public final class AdminTeam {
                 }
                 jdbc.update("UPDATE admin_staff_post SET paused_at=NULL,paused_by=NULL,paused_grants=NULL WHERE gate_hash=? AND account_id=?", gate, target);
                 MoneySeals.sealNone(jdbc, gate, MoneySeals.Kind.PAUSE, target);
-                for (AdminFunction function : today) {
+                for (AdminFunction function : admin.passed(actor.id, target, current.post, current.level)) {
                     if (admin.mayReceive(target, function)) {
                         admin.insertGrantIfMissing(target, function, actor.id, PersistentAdminService.POST_REASON + current.post.name(), now);
                     }
@@ -422,7 +424,8 @@ public final class AdminTeam {
     /**
      * Removes a member from the team: every right ends at once, with their open administrative sessions and their
      * authenticator. Review 5 (M1, 6 December 2026): the grants given directly by the super administrator (EMAIL_BUDGET,
-     * a mission) end too, in the same transaction as those of the post: nobody out of the team keeps an access.
+     * a mission) end too, in the same transaction as those of the post: nobody out of the team keeps an access. Whom the founder
+     * paused, he alone removes (K119): removed then invited back by somebody else, the break would be over.
      */
     public MemberView remove(char[] token, String client, char[] adminToken, UUID accountId) {
         if (accountId == null) throw invalid();
@@ -437,6 +440,7 @@ public final class AdminTeam {
             boolean withoutPost = current == null && actor.superAdmin && !admin.functionsOf(target).isEmpty();
             if (current == null && !withoutPost || current != null && !actor.sees(current.post)) return new Outcome<MemberView>(null, AdminException.Code.NOT_FOUND);
             if (current != null && !actor.mayManage(current.post, current.level)) return new Outcome<MemberView>(null, AdminException.Code.POST_NOT_ALLOWED);
+            if (current != null && current.pausedAt != null && !resumable(actor, target, current.pausedBy)) return new Outcome<MemberView>(null, AdminException.Code.FOUNDER_ONLY);
             Instant now = session.serverTime();
             for (var grant : postGrants(target)) revokeGrant(grant.id, actor.id, "TEAM_REMOVAL", now);
             admin.revokeSupportMailGivenBy(target, actor.id, "TEAM_REMOVAL", now, context.adminSessionId().toString());
@@ -582,11 +586,13 @@ public final class AdminTeam {
     private MemberView shown(PersistentAdminService.AdminContext context, Actor actor, UUID accountId, PostRow row) {
         String target = accountId.toString();
         return named(List.of(new MemberView(accountId, email(row.invitationId), null, row.post.name(), row.level.name(), row.since, factorActive(target),
-                lastSession(target), false, true, emailBudgetGrant(actor, target), row.pausedAt, row.pausedAt != null && resumable(actor, row.pausedBy),
+                lastSession(target), false, true, emailBudgetGrant(actor, target), row.pausedAt, row.pausedAt != null && resumable(actor, target, row.pausedBy),
                 accesses(context, target, row.pausedAt != null)))).getFirst();
     }
-    /** Whom the founder paused, nobody else resumes. */
-    private boolean resumable(Actor actor, String pausedBy) { return actor.superAdmin || pausedBy == null || !FounderShield.holds(jdbc, gate, pausedBy); }
+    /** Whom the founder paused, nobody else resumes nor removes; nor a break the server did not write. */
+    private boolean resumable(Actor actor, String account, String pausedBy) {
+        return actor.superAdmin || MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PAUSE, account) && !FounderShield.holds(jdbc, gate, pausedBy);
+    }
 
     /** The name each one wrote in their account, when the profiles can be read here. */
     private List<MemberView> named(List<MemberView> members) {

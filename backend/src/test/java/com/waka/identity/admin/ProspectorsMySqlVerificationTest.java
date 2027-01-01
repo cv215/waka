@@ -209,6 +209,7 @@ class ProspectorsMySqlVerificationTest {
         invite(founder, "serge.ndongo@gmail.com", "YAOUNDE", null);
         Staff back = staff(serge);
         assertEquals(code, mine(back).code());
+        assertEquals("YAOUNDE", mine(back).city(), "in the town asked for now");
         assertEquals(1, mine(back).clients());
     }
 
@@ -223,12 +224,12 @@ class ProspectorsMySqlVerificationTest {
         commercials.attach(estelle.token, client, mine(rose).code(), Commercials.Side.CLIENT, true);
 
         var mine = mine(serge);
-        assertEquals(List.of(new Commercials.MyPerson(null, false, "driver", "registered", mine.people().getFirst().linkedAt()).toString(), "MyPerson[REDACTED]", "MyPerson[REDACTED]"),
+        assertEquals(List.of(new Commercials.MyPerson(null, false, false, "client", "registered", mine.people().getFirst().linkedAt()).toString(), "MyPerson[REDACTED]", "MyPerson[REDACTED]"),
                 mine.people().stream().map(Object::toString).toList(), "never a name in a log");
         assertEquals(java.util.Arrays.asList(null, "Amina N.", "Paul E."), mine.people().stream().map(Commercials.MyPerson::name).toList());
         assertEquals(List.of(false, true, true), mine.people().stream().map(Commercials.MyPerson::nameKept).toList(), "told the opposite: counted, not named");
-        assertEquals(List.of("driver", "client", "driver"), mine.people().stream().map(Commercials.MyPerson::side).toList());
-        assertEquals(List.of(2, 1, 2, 1), List.of(mine.drivers(), mine.clients(), mine.monthDrivers(), mine.monthClients()), "counted apart");
+        assertEquals(List.of("client", "client", "driver"), mine.people().stream().map(Commercials.MyPerson::side).toList());
+        assertEquals(List.of(1, 2, 1, 2), List.of(mine.drivers(), mine.clients(), mine.monthDrivers(), mine.monthClients()), "counted apart");
         assertEquals(1, mine(rose).people().size(), "and nobody else's people");
         assertEquals("Estelle A.", mine(rose).people().getFirst().name());
         for (var field : Commercials.MyPerson.class.getRecordComponents()) {
@@ -242,24 +243,29 @@ class ProspectorsMySqlVerificationTest {
         jdbc.update("INSERT INTO driver_application (gate_hash,id,account_id,requested_category,state,open_marker,version,key_id,vehicle_cipher,created_at,updated_at) "
                 + "VALUES (?,?,?,'taxi','draft',1,1,'cle-locale',?,?,?)", gate, UUID.randomUUID().toString(), amina.account.toString(), new byte[32], now(), now());
         assertEquals("driver", one(mine(serge), "Amina N.").side());
-        assertEquals(List.of(3, 0), List.of(mine(serge).drivers(), mine(serge).clients()));
+        assertEquals(List.of(2, 1), List.of(mine(serge).drivers(), mine(serge).clients()));
+        // Bruno came from an app of before: a client like another, his first ride counts.
+        ride(bruno.account, paul.account);
+        assertEquals(1, mine(serge).clientsRidden());
 
-        // A client already served is nobody's new client.
+        // A client already served is nobody's new client, whichever app he comes from.
         Person denis = person("denis.ngono@gmail.com", "Denis Ngono");
         ride(denis.account, paul.account);
         assertFalse(commercials.welcome(denis.token, client).clientOpen());
         assertReferral(ReferralException.Code.WINDOW_CLOSED, () -> commercials.attach(denis.token, client, code, Commercials.Side.CLIENT, true));
+        assertReferral(ReferralException.Code.WINDOW_CLOSED, () -> commercials.attach(denis.token, client, code));
 
         // A closed account leaves the number, not the name.
         jdbc.update("UPDATE identity_account SET status='DELETED',deleted_at=?,phone_lookup_mac=NULL,phone_verified_at=NULL,google_lookup_mac=NULL,google_linked_at=NULL,"
                 + "email_lookup_mac=NULL,email_cipher=NULL,email_key_id=NULL,email_verified_at=NULL,password_hash=NULL,password_changed_at=NULL WHERE gate_hash=? AND id=?", now(), gate, paul.account.toString());
-        assertEquals(3, mine(serge).drivers());
-        assertTrue(mine(serge).people().stream().noneMatch(one -> "Paul E.".equals(one.name())));
+        assertEquals(2, mine(serge).drivers());
+        assertEquals(List.of(true), mine(serge).people().stream().filter(one -> one.name() == null && one.nameKept()).map(Commercials.MyPerson::closed).toList(), "said to be closed");
+        assertEquals(1, mine(serge).people().stream().filter(Commercials.MyPerson::closed).count());
 
         // The founder sees the same numbers, and who is at work.
         var seen = seen(commercialOf(serge.person));
         assertEquals("WORKING", seen.holder());
-        assertEquals(List.of(3, 0), List.of(seen.allRegistered(), seen.allClients()));
+        assertEquals(List.of(2, 1), List.of(seen.allRegistered(), seen.allClients()));
         assertAdmin(AdminException.Code.INVALID_REQUEST, () -> commercials.change(founder.person.token, client, founder.adminToken, seen.id(), false),
                 "a prospector is put on a break, like everybody in the team");
     }
@@ -267,7 +273,7 @@ class ProspectorsMySqlVerificationTest {
     @Test void aCommercialOfBeforeKeepsHisCodeAndHisPeople() {
         UUID emile = former("Emile Mbarga", "KRTWPQ");
         Person paul = person("paul.etoa@gmail.com", "Paul Etoa");
-        commercials.attach(paul.token, client, "KRTWPQ");
+        commercials.attach(paul.token, client, "KRTWPQ", Commercials.Side.DRIVER, true);
         Person account = person("emile.mbarga@gmail.com", "Emile Mbarga"), rose = person("rose.nkoulou@gmail.com", "Rose Nkoulou");
         assertEquals("NONE", seen(emile).holder());
         assertAdmin(AdminException.Code.NOT_FOUND, () -> invite(founder, "emile.mbarga@gmail.com", null, UUID.randomUUID()));
@@ -285,6 +291,13 @@ class ProspectorsMySqlVerificationTest {
         jdbc.update("UPDATE commercial SET account_id=? WHERE gate_hash=? AND id=?", other.person.account.toString(), gate, emile.toString());
         assertAdmin(AdminException.Code.NOT_FOUND, () -> mine(other));
         assertReferral(ReferralException.Code.CODE_NOT_RECOGNIZED, () -> commercials.look(rose.token, client, "KRTWPQ"));
+    }
+
+    @Test void theShortNameIsAFirstNameAndAnInitial() {
+        for (var one : java.util.Map.of("Serge Ndongo", "Serge N.", "Serge  Alain Ndongo", "Serge N.", "NGONO Denis", "Denis N.", "NGONO MBARGA Denis Paul", "Denis N.",
+                "NGONO DENIS", "NGONO D.", "Serge", "Serge", "serge ndongo", "serge n.", "Serge NDONGO", "Serge N.", "É. Ndongo", "É. N.", "NDONGO S.", "S. N.").entrySet()) {
+            assertEquals(one.getValue(), Prospectors.shortName(one.getKey()), one.getKey());
+        }
     }
 
     // ---- A break ----
@@ -319,10 +332,14 @@ class ProspectorsMySqlVerificationTest {
         pause(founder, serge.person.account, false);
         assertTrue(commercials.attach(rose.token, client, code, Commercials.Side.CLIENT, true).created());
 
-        // Ended by hand in the database, the break gives nothing back; a longer list written by hand neither.
+        // Ended by hand in the database, the break gives nothing back, and the prospector's code stays at rest; a longer list written by hand neither.
         pause(founder, aminaId, true);
         jdbc.update("UPDATE admin_staff_post SET paused_at=NULL,paused_by=NULL,paused_grants=NULL WHERE gate_hash=? AND account_id=?", gate, aminaId.toString());
         assertEquals(0, active(aminaId));
+        pause(founder, serge.person.account, true);
+        jdbc.update("UPDATE admin_staff_post SET paused_at=NULL,paused_by=NULL,paused_grants=NULL WHERE gate_hash=? AND account_id=?", gate, serge.person.account.toString());
+        Person denis = person("denis.ngono@gmail.com", "Denis Ngono");
+        assertReferral(ReferralException.Code.CODE_NOT_RECOGNIZED, () -> commercials.attach(denis.token, client, code, Commercials.Side.CLIENT, true));
         String finance = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code,revoked_at,revoked_by,revoke_reason) "
                 + "VALUES (?,?,?,'FINANCE',?,?,'NOUVELLE_MISSION',?,?,'TEAM_PAUSE')", gate, finance, aminaId.toString(), now(), founder.person.account.toString(),
@@ -345,6 +362,15 @@ class ProspectorsMySqlVerificationTest {
         assertFalse(Objects.requireNonNull(member(carine, aminaId)).resumable());
         assertAdmin(AdminException.Code.FOUNDER_ONLY, () -> pause(carine, aminaId, false));
         assertAdmin(AdminException.Code.FOUNDER_ONLY, () -> pause(paul, aminaId, false));
+        // Nor by the back door: removed and invited again, the break would be over.
+        for (Staff other : List.of(carine, paul)) {
+            assertAdmin(AdminException.Code.FOUNDER_ONLY, () -> team.remove(other.person.token, client, other.adminToken, aminaId));
+        }
+        assertNotNull(Objects.requireNonNull(member(founder, aminaId)).pausedAt());
+        // Given to somebody else by hand in the database, his break stays his.
+        jdbc.update("UPDATE admin_staff_post SET paused_by=? WHERE gate_hash=? AND account_id=?", carine.person.account.toString(), gate, aminaId.toString());
+        assertAdmin(AdminException.Code.FOUNDER_ONLY, () -> pause(carine, aminaId, false));
+        assertAdmin(AdminException.Code.FOUNDER_ONLY, () -> team.remove(carine.person.token, client, carine.adminToken, aminaId));
         pause(founder, aminaId, false);
         pause(paul, aminaId, true);
         assertNull(pause(carine, aminaId, false).pausedAt(), "whom a chief paused, the deputy resumes");
@@ -354,6 +380,47 @@ class ProspectorsMySqlVerificationTest {
         assertEquals(0, active(aminaId));
         team.invite(founder.person.token, client, founder.adminToken, "amina.nkoulou@yahoo.fr", StaffPost.DESIGNER, MEMBRE);
         assertEquals(StaffPost.DESIGNER.functions(MEMBRE), functions(staff(amina.person)));
+    }
+
+    /** What he took back from somebody does not come back by another door held by somebody else; he alone gives it again. */
+    @Test void whatTheFounderTookBackNobodyElseGivesAgain() {
+        Staff carine = member("carine.fouda@gmail.com", StaffPost.SUPPLEANT, CHEF), amina = member("amina.nkoulou@yahoo.fr", StaffPost.MARKETING, MEMBRE);
+        UUID aminaId = amina.person.account;
+        Set<AdminFunction> whole = StaffPost.MARKETING.functions(MEMBRE), left = Set.of(AdminFunction.STATISTICS);
+        assertEquals(whole, functions(amina));
+        admin.revoke(founder.person.token, client, founder.adminToken, grantOf(aminaId, "PROMOTIONS"), "FIN_DE_MISSION");
+        assertEquals(left, functions(amina));
+        // The post she already has changes nothing, whoever asks.
+        for (Staff by : List.of(carine, founder)) move(by, aminaId, StaffPost.MARKETING);
+        assertEquals(left, functions(again(amina)));
+        // Another post and back; then out of the team and invited again.
+        move(carine, aminaId, StaffPost.DESIGNER);
+        move(carine, aminaId, StaffPost.MARKETING);
+        assertEquals(left, functions(again(amina)));
+        team.remove(carine.person.token, client, carine.adminToken, aminaId);
+        team.invite(carine.person.token, client, carine.adminToken, "amina.nkoulou@yahoo.fr", StaffPost.MARKETING, MEMBRE);
+        Staff back = staff(amina.person);
+        assertEquals(left, functions(back));
+        // What the deputy took back, the deputy gives again; and the founder gives the whole post.
+        admin.revoke(carine.person.token, client, carine.adminToken, grantOf(aminaId, "STATISTICS"), "FIN_DE_MISSION");
+        move(carine, aminaId, StaffPost.DESIGNER);
+        move(carine, aminaId, StaffPost.MARKETING);
+        assertEquals(left, functions(again(back)));
+        move(founder, aminaId, StaffPost.DESIGNER);
+        move(founder, aminaId, StaffPost.MARKETING);
+        assertEquals(whole, functions(again(back)));
+    }
+
+    /** Naming people in a post the founder widened is not a way for a chief to hand out the money. */
+    @Test void whatTheFounderAddedToAPostOnlyPassesThroughWhoeverHoldsIt() {
+        Staff paul = member("paul.etoa@gmail.com", StaffPost.SERVICE_CLIENT, CHEF), carine = member("carine.fouda@gmail.com", StaffPost.SUPPLEANT, CHEF);
+        set(founder, StaffPost.SERVICE_CLIENT, MEMBRE, EnumSet.of(AdminFunction.ASSISTANCE, AdminFunction.FINANCE), true);
+        Person amina = person("amina.nkoulou@yahoo.fr", null), bruno = person("bruno.mbarga@gmail.com", null);
+        team.invite(paul.person.token, client, paul.adminToken, "amina.nkoulou@yahoo.fr", StaffPost.SERVICE_CLIENT, MEMBRE);
+        team.invite(carine.person.token, client, carine.adminToken, "bruno.mbarga@gmail.com", StaffPost.SERVICE_CLIENT, MEMBRE);
+        assertEquals(Set.of(AdminFunction.ASSISTANCE), functions(staff(amina)));
+        assertEquals(Set.of(AdminFunction.ASSISTANCE, AdminFunction.FINANCE), functions(staff(bruno)));
+        give(founder, amina.account, AdminFunction.FINANCE);
     }
 
     // ---- What a post opens ----
@@ -444,6 +511,16 @@ class ProspectorsMySqlVerificationTest {
         assertAdmin(AdminException.Code.SPONSOR_ALREADY_SET, () -> sponsor(amina, referrals.mine(carine.person.token, client).referralCode()));
         assertAdmin(AdminException.Code.SPONSOR_NOT_POSSIBLE, () -> sponsor(paul, aminas), "nobody sponsors their own sponsor");
         assertEquals(1, mine(serge).clients(), "still counted by the prospector");
+        // His account closed, his name is gone; what he brought stays said. Nobody gives a sponsor to a closed account.
+        Instant at = clock.instant();
+        assertEquals("Serge N.", sponsors.of(amina.account, at).prospector());
+        jdbc.update("UPDATE commercial SET name_cipher='' WHERE gate_hash=? AND account_id=?", gate, serge.person.account.toString());
+        assertNull(sponsors.of(amina.account, at).prospector());
+        assertNotNull(sponsors.of(amina.account, at).prospectedAt());
+        assertTrue(sponsors.of(paul.account, at).mayGive());
+        jdbc.update("UPDATE identity_account SET status='CLOSING',deletion_due_at=? WHERE gate_hash=? AND id=?", now().plusDays(30), gate, paul.account.toString());
+        assertFalse(sponsors.of(paul.account, at).mayGive());
+        jdbc.update("UPDATE identity_account SET status='ACTIVE',deletion_due_at=NULL WHERE gate_hash=? AND id=?", gate, paul.account.toString());
 
         // During a ride already paid: later. More than twelve months after the first one: no bonus could come, so no sponsor.
         Person rose = person("rose.nkoulou@gmail.com", "Rose Nkoulou");
@@ -472,6 +549,7 @@ class ProspectorsMySqlVerificationTest {
         return team.invite(by.person.token, client, by.adminToken, email, StaffPost.PROSPECTEUR, MEMBRE, city, commercial);
     }
     private AdminTeam.MemberView pause(Staff by, UUID who, boolean paused) { return team.pause(by.person.token, client, by.adminToken, who, paused); }
+    private void move(Staff by, UUID who, StaffPost post) { team.changePost(by.person.token, client, by.adminToken, who, post, MEMBRE); }
     private AdminTeam.PostSetting set(Staff by, StaffPost post, StaffPost.Level level, Set<AdminFunction> functions, boolean save) {
         return team.setPost(by.person.token, client, by.adminToken, post, level, functions, save);
     }

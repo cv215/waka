@@ -182,7 +182,10 @@ class CommercialsMySqlVerificationTest {
         assertReferral(ReferralException.Code.REFERRER_ALREADY_SET, () -> commercials.attach(paul.token, client, rose.code()));
         assertEquals("Emile M.", commercials.welcome(paul.token, client).commercial());
         assertFalse(commercials.welcome(paul.token, client).codeOpen());
-        assertEquals(1, view(emile.id()).registered());
+        // The app of before does not say which side it is: with the clients, until a driver's file is opened.
+        assertEquals(List.of(0, 1), List.of(view(emile.id()).registered(), view(emile.id()).clients()));
+        draft(paul, "CE 3187 TX");
+        assertEquals(List.of(1, 0), List.of(view(emile.id()).registered(), view(emile.id()).clients()));
         assertEquals(0, view(rose.id()).registered());
         assertEquals(0, rows("referral_link"), "never a sponsor: no money follows");
         assertFalse(new String(jdbc.queryForObject("SELECT name_cipher FROM commercial WHERE gate_hash=? AND id=?", byte[].class, gate,
@@ -241,8 +244,8 @@ class CommercialsMySqlVerificationTest {
 
     @Test void theCountsFollowTheFileMonthByMonthInCameroonTime() {
         var emile = create("Emile Mbarga", "YAOUNDE");
-        commercials.attach(paul.token, client, emile.code());
-        commercials.attach(amina.token, client, emile.code());
+        commercials.attach(paul.token, client, emile.code(), Commercials.Side.DRIVER, true);
+        commercials.attach(amina.token, client, emile.code(), Commercials.Side.DRIVER, true);
         commercials.answer(amina.token, client, "COMMERCIAL");
         UUID file = draft(paul, "CE 3187 TX");
         applications.submit(paul.token, client, file, UUID.randomUUID(), 2, FileAnswers.NOT_NOW);
@@ -335,7 +338,7 @@ class CommercialsMySqlVerificationTest {
 
     @Test void eachRoleSeesAndDoesOnlyItsOwnPart() {
         var emile = create("Emile Mbarga", "YAOUNDE");
-        commercials.attach(paul.token, client, emile.code());
+        commercials.attach(paul.token, client, emile.code(), Commercials.Side.DRIVER, true);
 
         var founders = commercials.month(founder.token, client, founderToken, month);
         assertTrue(founders.mayManage() && founders.mayReadDrivers());

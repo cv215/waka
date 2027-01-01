@@ -93,10 +93,10 @@ public final class Commercials {
     public record DriversView(List<DriverView> drivers, boolean more) { }
     /**
      * One person of « Mes inscrits ». {@code name}: « Serge N. », or null; {@code nameKept}: false for somebody who came before
-     * they were told that the prospector sees it. {@code side}: driver or client. {@code step}: registered, sent or approved for
+     * they were told that the prospector sees it. {@code closed}: the account is closed, no name will come. {@code side}: driver or client. {@code step}: registered, sent or approved for
      * a driver; registered or ridden for a client.
      */
-    public record MyPerson(String name, boolean nameKept, String side, String step, Instant linkedAt) {
+    public record MyPerson(String name, boolean nameKept, boolean closed, String side, String step, Instant linkedAt) {
         @Override public String toString() { return "MyPerson[REDACTED]"; }
     }
     /** {@code active}: the code counts people today. The {@code month} ones: since the first of the month, in Cameroon. */
@@ -161,17 +161,17 @@ public final class Commercials {
         }));
     }
 
-    /** From an app of before K119: a driver, who was not told that the prospector would see a name. */
-    public LinkView attach(char[] token, String client, String code) { return attach(token, client, code, Side.DRIVER, false); }
+    /** From an app of before K119: the person was not told that the prospector would see a name. */
+    public LinkView attach(char[] token, String client, String code) { return attach(token, client, code, null, false); }
 
     /**
      * Keeps the code, once: a driver before the first sending, a client before a first ride or voyage. The same code again finds
      * the same link and changes nothing. Somebody who already gave a sponsor's code keeps the sponsor. {@code named}: the person
-     * has just read that the prospector sees their first name and initial.
+     * has just read that the prospector sees their first name and initial. {@code side} null: an app of before K119, the clients'
+     * as well as the drivers', which does not say which one it is. With the clients, then, until they open a driver's file.
      */
     public LinkView attach(char[] token, String client, String code, Side side, boolean named) {
         requireCode(code);
-        if (side == null) throw new ReferralException(ReferralException.Code.INVALID_REQUEST);
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             Instant now = micros(session.serverTime());
@@ -185,11 +185,12 @@ public final class Commercials {
                         : new Outcome<LinkView>(null, ReferralException.Code.REFERRER_ALREADY_SET);
             }
             if (sponsored(actor)) return new Outcome<LinkView>(null, ReferralException.Code.REFERRER_ALREADY_SET);
-            if (sentOnce(actor) || side == Side.CLIENT && served(actor)) return new Outcome<LinkView>(null, ReferralException.Code.WINDOW_CLOSED);
+            boolean driver = side == Side.DRIVER || side == null && opened(actor);
+            if (sentOnce(actor) || !driver && served(actor)) return new Outcome<LinkView>(null, ReferralException.Code.WINDOW_CLOSED);
             var found = find(actor, code, now);
             if (found.refusal != null) return new Outcome<LinkView>(null, found.refusal);
             jdbc.update("INSERT INTO commercial_link (gate_hash,account_id,commercial_id,linked_at,side,named) VALUES (?,?,?,?,?,?)",
-                    gate, actor, found.value.id, sql(now), side.name(), named ? 1 : 0);
+                    gate, actor, found.value.id, sql(now), (driver ? Side.DRIVER : Side.CLIENT).name(), named ? 1 : 0);
             return new Outcome<>(new LinkView(shown(found.value), now, true), null);
         }));
     }
@@ -240,6 +241,11 @@ public final class Commercials {
     /** A paid service begun or finished: not a new client any more (the rule of a sponsor's code, R12). */
     private boolean served(String account) {
         return com.waka.referrals.ReferralBonuses.firstService(jdbc, gate, account) != null || PersistentReferralService.serviceUnderway(jdbc, gate, account);
+    }
+    /** A driver's file begun, sent or not. */
+    private boolean opened(String account) {
+        Integer files = jdbc.queryForObject("SELECT COUNT(*) FROM driver_application WHERE gate_hash=? AND account_id=?", Integer.class, gate, account);
+        return files != null && files > 0;
     }
     /** Any file of this account already sent, whatever became of it. */
     private boolean sentOnce(String account) {
@@ -331,15 +337,15 @@ public final class Commercials {
         return sessions.afterwards(() -> {
             Row row = one(UUID.fromString(mine.commercial));
             int[] c = counts(YearMonth.from(mine.at.atZone(DOUALA)), row.id).getOrDefault(row.id, new int[10]);
-            record Person(UUID account, boolean named, boolean driver, String step, Instant at) { }
+            record Person(UUID account, boolean named, boolean closed, boolean driver, String step, Instant at) { }
             var rows = jdbc.query("SELECT l.account_id,l.named=1 AND a.status IN ('ACTIVE','DISABLED')," + IS_DRIVER + ",l.sent_at IS NOT NULL,EXISTS (SELECT 1 "
                     + "FROM driver_application f JOIN admission_decision e ON e.gate_hash=f.gate_hash AND e.application_id=f.id AND e.action='approve' "
-                    + "WHERE f.gate_hash=l.gate_hash AND f.account_id=l.account_id)," + FIRST_RIDE + " IS NOT NULL,l.linked_at,l.named FROM commercial_link l "
+                    + "WHERE f.gate_hash=l.gate_hash AND f.account_id=l.account_id)," + FIRST_RIDE + " IS NOT NULL,l.linked_at,l.named,a.status NOT IN ('ACTIVE','DISABLED') FROM commercial_link l "
                     + "JOIN identity_account a ON a.gate_hash=l.gate_hash AND a.id=l.account_id WHERE l.gate_hash=? AND l.commercial_id=? "
                     + "ORDER BY l.linked_at DESC,l.account_id LIMIT " + (DRIVERS_SHOWN + 1), (rs, n) -> {
                 boolean driver = rs.getBoolean(3);
                 String step = driver ? rs.getBoolean(5) ? "approved" : rs.getBoolean(4) ? "sent" : "registered" : rs.getBoolean(6) ? "ridden" : "registered";
-                return new Object[] { new Person(UUID.fromString(rs.getString(1)), rs.getBoolean(2), driver, step, instant(rs.getObject(7, LocalDateTime.class))),
+                return new Object[] { new Person(UUID.fromString(rs.getString(1)), rs.getBoolean(2), rs.getBoolean(9), driver, step, instant(rs.getObject(7, LocalDateTime.class))),
                         rs.getBoolean(8) };
             }, gate, row.id);
             boolean more = rows.size() > DRIVERS_SHOWN;
@@ -348,7 +354,7 @@ public final class Commercials {
             var people = shown.stream().map(one -> {
                 Person person = (Person) one[0];
                 String name = names.get(person.account);
-                return new MyPerson(name == null || name.isBlank() ? null : Prospectors.shortName(name), (boolean) one[1], person.driver ? "driver" : "client",
+                return new MyPerson(name == null || name.isBlank() ? null : Prospectors.shortName(name), (boolean) one[1], person.closed, person.driver ? "driver" : "client",
                         person.step, person.at);
             }).toList();
             return new MyPeople(name(row), row.city, row.code, counts(row), c[3], c[4], c[5], c[8], c[9], c[0], c[6], people, more);

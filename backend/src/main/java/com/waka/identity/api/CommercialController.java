@@ -56,17 +56,17 @@ public final class CommercialController {
     }
 
     /**
-     * Body {code}, and since K119 {side: DRIVER|CLIENT, named: true}: kept for good. The same code again: the same answer,
+     * Body {code}, and since K119 {side: DRIVER|CLIENT, named: true}: kept for good. Without {@code side}, an app of before. The same code again: the same answer,
      * {@code created} false. {@code named}: the app told the person that the prospector sees their first name and initial.
      */
     @PostMapping(path = "/api/v1/me/commercial", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Commercials.LinkView> attach(HttpServletRequest request) throws IOException {
         Map<String, String> body = LoginRequestReader.body(request, Set.of("code"), Set.of("side", "named"));
-        String code = body.get("code"), side = body.getOrDefault("side", "DRIVER"), named = body.getOrDefault("named", "false");
-        if (!Commercials.CODE.matcher(code).matches() || !Set.of("DRIVER", "CLIENT").contains(side) || !Set.of("true", "false").contains(named)) {
+        String code = body.get("code"), side = body.get("side"), named = body.getOrDefault("named", "false");
+        if (!Commercials.CODE.matcher(code).matches() || side != null && !Set.of("DRIVER", "CLIENT").contains(side) || !Set.of("true", "false").contains(named)) {
             throw LoginRequestReader.invalid();
         }
-        return person(request, HttpStatus.OK, (token, client) -> service().attach(token, client, code, Commercials.Side.valueOf(side), "true".equals(named)));
+        return person(request, HttpStatus.OK, (token, client) -> service().attach(token, client, code, side == null ? null : Commercials.Side.valueOf(side), "true".equals(named)));
     }
 
     // ---- The team ----

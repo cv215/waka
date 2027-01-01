@@ -474,7 +474,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Marie Ngo'));
       await settle(tester);
-      expect(find.text('D’où il vient'), findsNothing);
+      expect(find.text('D’où vient cette personne'), findsNothing);
       expect(find.text('Lui donner un parrain'), findsNothing);
     });
   });

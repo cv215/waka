@@ -287,7 +287,7 @@ void main() {
     });
 
     for (final (refusal, words) in [
-      (PhotoFailure.referralWindowClosed, 'avant ta première course'),
+      (PhotoFailure.referralWindowClosed, 'avant ta première course, ton premier voyage ou l’envoi d’un dossier chauffeur'),
       (PhotoFailure.selfReferral, 'C’est ton propre code'),
       (PhotoFailure.referrerAlreadySet, 'Un parrain ou un prospecteur est déjà enregistré'),
     ]) {
@@ -298,7 +298,7 @@ void main() {
         await _continueToName(tester);
         await _tap(tester, find.text('Oui, enregistrer'));
         expect(find.textContaining(words), findsWidgets);
-        expect(find.textContaining('dossier chauffeur'), findsNothing);
+        expect(find.textContaining('avant l’envoi du dossier'), findsNothing, reason: 'la raison d’un chauffeur, pas celle d’un client');
         expect(_map, findsNothing);
       });
     }

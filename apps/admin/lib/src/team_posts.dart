@@ -231,7 +231,10 @@ class _PostPageState extends State<PostPage> {
         ])),
         const SizedBox(height: 16),
         const AdminHelp(title: 'Ce que ce réglage ne change pas', child: Text(
-            'Un accès retiré à une personne sur sa fiche reste retiré. Un accès donné à part reste donné. Ton rôle de fondateur ne se donne par aucun poste.')),
+            'Un accès que tu as retiré à une personne sur sa fiche reste retiré. Un accès donné à part reste donné. Ton rôle de fondateur ne se donne par aucun poste.')),
+        const SizedBox(height: 8),
+        const AdminHelp(title: 'Quand quelqu’un d’autre donne ce poste', child: Text(
+            'Ton suppléant ou un responsable donne le poste comme au départ. Ce que tu as ajouté ne suit que s’il a lui-même cet accès. Sinon, c’est toi qui l’allumes sur la fiche de la personne.')),
       ]),
     ));
   }

@@ -12,8 +12,8 @@ import 'governance_test.dart' as g;
 
 const _path = '/api/v1/admin/prospecting';
 
-Map<String, Object?> person(String? name, {String side = 'driver', String step = 'registered', bool kept = true, String at = '2027-01-01T23:30:00Z'}) =>
-    {'name': name, 'nameKept': kept, 'side': side, 'step': step, 'linkedAt': at};
+Map<String, Object?> person(String? name, {String side = 'driver', String step = 'registered', bool kept = true, bool closed = false, String at = '2027-01-01T23:30:00Z'}) =>
+    {'name': name, 'nameKept': kept, 'closed': closed, 'side': side, 'step': step, 'linkedAt': at};
 
 Map<String, Object?> mine(List<Object?> people, {bool active = true, int drivers = 3, int clients = 2, int month = 1, bool more = false}) => {
   'name': 'Serge Ndongo', 'city': 'DOUALA', 'code': 'KRTWPQ', 'active': active, 'drivers': drivers, 'driversSent': drivers == 0 ? 0 : 2, 'driversApproved': drivers == 0 ? 0 : 1,
@@ -48,7 +48,7 @@ void main() {
   test('lecture stricte : rien de plus qu’un prénom et une initiale n’est accepté', () {
     expect(MyPeople.parse(mine([person('Amina N.')])).people.single.name, 'Amina N.');
     for (final bad in [
-      mine([{...person('Amina N.'), 'accountId': g.id()}]), mine([{...person('Amina N.'), 'phone': '699'}]), mine([person('Amina N.', side: 'guest')]),
+      mine([{...person('Amina N.'), 'accountId': g.id()}]), mine([{...person('Amina N.'), 'phone': '699'}]), mine([person('Amina N.', side: 'guest')]), mine([person('Amina N.', closed: true)]),
       mine([person('Amina N.', step: 'rich')]), {...mine([]), 'code': 'KRTWP0'}, {...mine([]), 'drivers': -1}, {...mine([]), 'email': 'serge.ndongo@gmail.com'},
     ]) {
       expect(() => MyPeople.parse(bad), throwsA(isA<ResponseShapeError>()), reason: '$bad');
@@ -56,7 +56,7 @@ void main() {
   });
 
   testWidgets('le nombre, les noms, les chauffeurs et les clients à part, et ses deux QR', (tester) async {
-    await open(tester, () => mine([person('Paul E.', step: 'approved'), person('Amina N.', side: 'client', step: 'ridden'), person(null, kept: false), person(null, side: 'client')]));
+    await open(tester, () => mine([person('Paul E.', step: 'approved'), person('Amina N.', side: 'client', step: 'ridden'), person(null, kept: false), person(null, side: 'client'), person(null, closed: true)]));
     expect(find.text('5'), findsWidgets);
     expect(find.text('personnes inscrites avec ton code'), findsOneWidget);
     expect(find.text('Dont 1 ce mois-ci.'), findsOneWidget);
@@ -64,8 +64,9 @@ void main() {
     expect(find.text('2 dossiers envoyés · 1 validé'), findsOneWidget);
     expect(find.text('2 clients'), findsOneWidget);
     expect(find.text('1 a fait sa première course'), findsOneWidget);
-    expect(find.text('Inscrit avant l’affichage des noms'), findsOneWidget);
+    expect(find.text('Inscrit avec l’ancienne version, sans son nom'), findsOneWidget);
     expect(find.text('Nom pas encore écrit'), findsOneWidget);
+    expect(find.text('Compte fermé'), findsOneWidget);
     expect(find.text('Chauffeur · inscrit le 02/01/2027'), findsWidgets, reason: '23 h 30 UTC : déjà le 2 au Cameroun');
     expect(tester.widget<QrSquare>(find.byType(QrSquare)).data, 'https://chauffeur.ouimoon.com/?c=KRTWPQ');
     await tester.tap(find.descendant(of: find.byType(SegmentedButton<bool>), matching: find.text('Client')));
@@ -77,6 +78,14 @@ void main() {
     expect(find.text('Amina N.'), findsOneWidget);
     expect(find.text('Paul E.'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sur un téléphone : les états alignés à droite, la date sur une seule ligne', (tester) async {
+    await open(tester, () => mine([person('Ines T.', side: 'client', step: 'ridden'), person('Henri B.', step: 'approved'), person('Grace A.', side: 'client')]), size: const Size(560, 900)); // the font of the tests is wider than the real one
+    await tester.scrollUntilVisible(find.text('Grace A.'), 120, scrollable: find.byType(Scrollable).first);
+    final ends = [for (final word in ['Première course faite', 'Validé', 'Inscrit']) tester.getTopRight(find.text(word)).dx];
+    expect(ends.toSet().length, 1, reason: '$ends');
+    expect(tester.getSize(find.textContaining('inscrit le').last).height, lessThan(24), reason: 'la date ne se coupe pas en deux');
   });
 
   testWidgets('personne encore : quoi faire ; code en pause : dit, sans QR', (tester) async {

@@ -19,7 +19,7 @@ class PersonOriginCard extends StatelessWidget {
     final text = Theme.of(context).textTheme, o = origin;
     final came = o.prospectedAt;
     return AdminPanel(children: [
-      const AdminHeading('D’où il vient', icon: Icons.signpost_outlined),
+      const AdminHeading('D’où vient cette personne', icon: Icons.signpost_outlined),
       if (came != null) Text('Inscrit avec le code de ${o.prospector ?? 'un ancien prospecteur'}, le ${shortDate(came)}.', style: text.bodyMedium)
       else Text('Aucun code de prospecteur.', style: text.bodyMedium),
       if (o.sponsor != null) Text('Parrain : ${o.sponsor}, depuis le ${shortDate(o.sponsoredAt!)}${o.given ? ', donné par toi' : ''}.', style: text.bodyMedium)
