@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_admin/src/admin_theme.dart';
 import 'package:waka_admin/src/models.dart';
 import 'package:waka_admin/src/promotions_page.dart';
 import 'package:waka_admin/src/shell.dart';
@@ -164,6 +165,27 @@ void main() {
     expect(find.textContaining('commencera le 01/01/2100.'), findsOneWidget);
     expect(find.textContaining('tout de suite'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('activée à l’instant sur un téléphone en retard : « Active », jamais « Programmée », et deux boutons de même hauteur', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['PROMOTIONS'])))!;
+    // The server's clock is ahead of this device's: « at once » is the same instant as the creation.
+    final now = {...promotion(), 'startsAt': '2098-01-01T08:00:00.123456Z', 'createdAt': '2098-01-01T08:00:00.123456Z'};
+    final later = {...promotion(), 'startsAt': '2098-01-02T08:00:00Z'};
+    server.on('GET /api/v1/admin/promotions', (_) => g.json(200, [now]));
+    await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: Scaffold(body: PromotionsPage(session: s))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect((find.text('Active').evaluate().length, find.text('Programmée').evaluate().length), (1, 0));
+    final pause = tester.getRect(find.ancestor(of: find.text('Suspendre'), matching: find.bySubtype<ButtonStyleButton>()));
+    final end = tester.getRect(find.ancestor(of: find.text('Arrêter'), matching: find.bySubtype<ButtonStyleButton>()));
+    expect((pause.top, pause.height), (end.top, end.height));
+    expect(PromotionView.parse(now).scheduled(DateTime.utc(2027)), isFalse);
+    expect(PromotionView.parse(later).scheduled(DateTime.utc(2027)), isTrue);
+    expect(PromotionView.parse(later).scheduled(DateTime.utc(2098, 1, 3)), isFalse);
   });
 
   testWidgets('celui qui crée une offre en attente peut seulement la retirer', (tester) async {

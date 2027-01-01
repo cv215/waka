@@ -77,7 +77,7 @@ class _PromotionsPageState extends State<PromotionsPage> {
       scrollable: true, insetPadding: const EdgeInsets.all(16),
       title: Text(accept ? 'Accorder cette offre\u00a0?' : 'Refuser cette offre\u00a0?'),
       content: Text(accept
-          ? '« ${offer.label} » commencera ${offer.startsAt.isAfter(DateTime.now()) ? 'le ${_date(offer.startsAt)}' : 'tout de suite'}. Ouimoon paiera les réductions, ${francs(offer.budgetXaf)} au plus.'
+          ? '« ${offer.label} » commencera ${offer.scheduled(DateTime.now()) ? 'le ${_date(offer.startsAt)}' : 'tout de suite'}. Ouimoon paiera les réductions, ${francs(offer.budgetXaf)} au plus.'
           : '« ${offer.label} » ne commencera pas. Pour changer d’avis, il faudra en créer une nouvelle.'),
       actions: [
         OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
@@ -182,7 +182,7 @@ class _PromotionsPageState extends State<PromotionsPage> {
       'refused' => ('Refusée', Urgency.normal),
       'active' when !o.endsAt.isAfter(now) => ('Terminée', Urgency.normal),
       'active' when o.spentXaf >= o.budgetXaf => ('Budget épuisé', Urgency.soon),
-      'active' when o.startsAt.isAfter(now) => ('Programmée', Urgency.normal),
+      'active' when o.scheduled(now) => ('Programmée', Urgency.normal),
       'active' => ('Active', Urgency.normal),
       'paused' => ('Suspendue', Urgency.soon),
       _ => ('Arrêtée', Urgency.normal),

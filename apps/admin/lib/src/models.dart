@@ -1196,6 +1196,10 @@ class PromotionView {
   final int? maxUses;
   final DateTime startsAt, endsAt, createdAt;
 
+  /// Still to come: a start chosen after the creation. One that starts at once bears the instant of its creation, by the
+  /// server's clock: this device's clock, often a little late, never makes it look planned.
+  bool scheduled(DateTime now) => startsAt.isAfter(createdAt) && startsAt.isAfter(now);
+
   static List<PromotionView> parseList(Object? value) {
     if (value is! List || value.length > 100) throw const ResponseShapeError();
     return List.unmodifiable(value.map(PromotionView.parse));

@@ -52,7 +52,9 @@ class SubscriptionControl {
   final int priceXaf, trialDays, privateDrivers, paidPeriods;
   final DateTime? startsAt, trialUntil, changedAt;
 
-  bool started(DateTime now) => active && !startsAt!.isAfter(now);
+  /// Turned on « at once », it starts at the instant of that change, by the server's clock: a device a little late still
+  /// says it has started.
+  bool started(DateTime now) => active && (!startsAt!.isAfter(now) || (changedAt != null && !startsAt!.isAfter(changedAt!)));
 
   static bool valid(int price, int trial) =>
       price >= subscriptionMinPrice && price <= subscriptionMaxPrice && trial >= 1 && trial <= subscriptionMaxTrial;

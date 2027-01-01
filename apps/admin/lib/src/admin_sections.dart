@@ -11,13 +11,19 @@ class AdminActions extends StatelessWidget {
   Widget build(BuildContext context) {
     if (children.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
+    // Side by side, the three kinds of buttons have one height: the filled one's.
     return TextButtonTheme(
       data: TextButtonThemeData(style: (theme.textButtonTheme.style ?? const ButtonStyle()).copyWith(
         backgroundColor: WidgetStatePropertyAll(AdminColors.chip),
-        minimumSize: const WidgetStatePropertyAll(Size(44, 48)),
+        minimumSize: const WidgetStatePropertyAll(Size(44, 52)),
         padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
       )),
-      child: AdminColumns(minWidth: minWidth, gap: gap, children: children),
+      child: OutlinedButtonTheme(
+        data: OutlinedButtonThemeData(style: (theme.outlinedButtonTheme.style ?? const ButtonStyle()).copyWith(
+          minimumSize: const WidgetStatePropertyAll(Size(48, 52)),
+        )),
+        child: AdminColumns(minWidth: minWidth, gap: gap, children: children),
+      ),
     );
   }
 }
