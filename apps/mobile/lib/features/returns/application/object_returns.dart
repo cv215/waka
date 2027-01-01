@@ -19,14 +19,12 @@ class ObjectReturns extends ChangeNotifier {
   static final _ofLogin = Expando<ObjectReturns>();
   static ObjectReturns of(LoginFlow login) => _ofLogin[login] ??= ObjectReturns._(login);
 
-  static const _retry = Duration(seconds: 15), _most = Duration(minutes: 1);
-
   final LoginFlow _login;
   List<ReturnView> _all = const [];
   LiveRefresh? _live;
   Timer? _rounds;
   /// [_failed]: readings without an answer, one after the other.
-  int _asked = 0, _shown = 0, _readings = 0, _failed = 0;
+  int _asked = 0, _shown = 0, _readings = 0, _failed = 0, _reading = 0;
 
   /// Newest first; those that ended this week too.
   List<ReturnView> get all => _all;
@@ -59,6 +57,7 @@ class ObjectReturns extends ChangeNotifier {
       _show(asked, const []);
       return Reading.answered;
     }
+    _reading++;
     try {
       final list = await (gateway as ReturnGateway).myReturns(who.$1, who.$2);
       // Somebody else signed in on this phone while the answer was on its way: it is not theirs.
@@ -71,13 +70,15 @@ class ObjectReturns extends ChangeNotifier {
         _follow();
       }
       return reading;
+    } finally {
+      _reading--;
     }
   }
 
   /// A client who looks for something opens a return while the page of his driver is already there: read again, unless one goes
-  /// on, which is followed by itself.
+  /// on or a reading got no answer, which are followed by themselves.
   void heard() {
-    if (hasListeners && _failed == 0 && _all.every((r) => r.over)) unawaited(read());
+    if (hasListeners && _reading == 0 && _failed == 0 && _all.every((r) => r.over)) unawaited(read());
   }
 
   /// The phone of a driver, whatever its screen, as long as one listens: two minutes at most without the word of the server, out
@@ -128,9 +129,8 @@ class ObjectReturns extends ChangeNotifier {
 
   void _follow() {
     if (!hasListeners || _failed == 0 && _all.every((r) => r.over)) return _live?.stop();
-    final live = _live ??= LiveRefresh(login: _login, parts: const {'rides'}, every: _retry, quiet: _most, read: (_) => read());
-    live.start();
-    if (_failed > 0) live.readIn(LiveRefresh.afterRefusals(_failed, _retry, _most));
+    (_live ??= LiveRefresh(login: _login, parts: const {'rides'}, every: const Duration(seconds: 15), quiet: const Duration(minutes: 1),
+        read: (_) => read())).start();
   }
 
   @override

@@ -50,7 +50,7 @@ class _ReturnBarState extends State<ReturnBar> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _returns.read();
+    if (state == AppLifecycleState.resumed) _returns.heard();
   }
 
   void _changed() { if (mounted) setState(() {}); }

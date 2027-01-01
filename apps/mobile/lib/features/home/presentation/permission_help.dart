@@ -143,11 +143,11 @@ class _PermissionHelpPageState extends State<PermissionHelpPage> {
   }
 }
 
-/// Where the position is allowed again; true once the phone gives it.
-Future<bool> openLocationHelp(BuildContext context) async =>
+/// Where the position is allowed again; true once the phone gives it. [driving]: said to a driver.
+Future<bool> openLocationHelp(BuildContext context, {bool driving = false}) async =>
     await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(builder: (_) => Scaffold(
         appBar: AppBar(title: Text(tr('Autoriser ma position'))),
-        body: const LocationGate(driving: false, child: _Allowed())))) ?? false;
+        body: LocationGate(driving: driving, child: const _Allowed())))) ?? false;
 
 class _Allowed extends StatefulWidget {
   const _Allowed();

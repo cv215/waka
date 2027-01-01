@@ -81,8 +81,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   bool _atRest = false;
   /// The driver follows the road: the whole screen is his (founder, 15 December 2026: « comme sur google map »).
   bool _following = false;
-  /// The driving screen is not there: his position is off or refused.
-  bool _unplaced = false;
+  /// The driving screen is not there: his position is off, refused or still asked for.
+  bool _unplaced = true;
 
   @override
   void initState() {
@@ -234,7 +234,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   void _showDriving() {
     _select(0);
     // Where one app holds both sides, the first tab must show the driver's.
-    if (appVariant == AppVariant.combined && canDriveCityRides(_access)) setState(() => _driving = true);
+    if (appVariant == AppVariant.combined && canDriveCityRides(_access)) setState(() => _driving = _unplaced = true);
   }
 
   void _select(int i) {
@@ -324,7 +324,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
                   segments: [ButtonSegment(value: false, label: Text(tr('Client'))), ButtonSegment(value: true, label: Text(tr('Chauffeur')))],
                   selected: {_driving},
                   showSelectedIcon: false,
-                  onSelectionChanged: (s) => setState(() => _driving = s.first),
+                  onSelectionChanged: (s) => setState(() { _driving = s.first; _unplaced = true; }),
                 ))),
               ),
             ))),

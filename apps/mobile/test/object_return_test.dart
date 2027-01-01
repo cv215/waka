@@ -394,7 +394,17 @@ void main() {
     server.refusal = const PhotoProblem(PhotoFailure.invalidResponse, 'POSITION_NEEDED');
     await _tap(tester, find.byKey(const Key('objet-trouve')));
     expect(find.textContaining('a besoin de ta position'), findsOneWidget);
-    await _tap(tester, find.byKey(const Key('objet-trouve')));
+    // The button that repairs it is right there, and his answer leaves by itself once the phone gives the position.
+    final before = locationAccess;
+    var allowed = false;
+    locationAccess = ({bool ask = false}) async => allowed ? LocationAccess.granted : LocationAccess.deniedForever;
+    addTearDown(() => locationAccess = before);
+    await _tap(tester, find.text('Autoriser ma position'));
+    expect(find.text('Autorise la position dans les réglages'), findsOneWidget);
+    expect(find.textContaining('te proposer les clients'), findsOneWidget, reason: 'said to a driver, not to a client');
+    allowed = true;
+    await _tap(tester, find.text('J’ai autorisé'));
+    expect(find.text('Autoriser ma position'), findsNothing);
     expect(server.asked.last, 'answer:true:${_here.toJson()}');
     expect(find.text('Tu as retrouvé le sac'), findsOneWidget);
     await _tap(tester, find.text('Finalement, je ne l’ai pas'));
@@ -505,6 +515,15 @@ void main() {
     expect(reads(), hidden + 1);
     expect(find.byKey(const Key('objet-trouve')), findsOneWidget);
     await _close(tester, login);
+    // While he follows the road, the bar is not there: his page reads by itself.
+    final (other, road) = await _login(tester, (s) => _Driver(s)..none = true, size: const Size(900, 2600));
+    await _driving(tester, other);
+    life(const [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    road..none = false..state = 'asked';
+    life(const [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await settle(tester);
+    expect(find.byKey(const Key('objet-trouve')), findsOneWidget);
+    await _close(tester, other);
   });
 
   testWidgets('chauffeur sans localisation, ou côté client : la question paraît au-dessus des onglets', (tester) async {
@@ -523,6 +542,7 @@ void main() {
         readPosition: () async => _here, newRideAlert: () => true, voice: (_) => true, rideAlerts: (_) async => true, pollEvery: null, presenceEvery: null))));
     await settle(tester);
     expect(find.text('Autorise ta position pour conduire'), findsOneWidget);
+    expect(bar, findsNothing);
     server..none = false..state = 'asked';
     await minutes();
     expect(bar, findsOneWidget, reason: 'his page is not there to say it');

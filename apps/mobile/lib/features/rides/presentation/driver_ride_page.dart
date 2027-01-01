@@ -360,6 +360,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     }, onResume: () {
       final since = _hiddenSince;
       _hiddenSince = null;
+      _returns.heard();
       if (!_online) return;
       if (since != null && widget.now().difference(since) > const Duration(seconds: 60)) setState(() => _hiddenTooLong = true);
       _run(() => _sendPresence(true), quiet: true);
@@ -2126,7 +2127,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
             Padding(padding: EdgeInsets.only(top: 8),
                 child: Text(tr('Ta position est introuvable : écris où tu es, ou touche la carte.'))),
             Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
-                onPressed: _busy ? null : () async { if (await openLocationHelp(context) && mounted) await _goOnline(); },
+                onPressed: _busy ? null : () async { if (await openLocationHelp(context, driving: true) && mounted) await _goOnline(); },
                 child: Text(tr('Autoriser ma position')))),
           ],
         ],

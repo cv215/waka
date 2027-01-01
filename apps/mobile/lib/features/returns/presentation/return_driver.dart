@@ -7,6 +7,7 @@ import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/outcome_line.dart';
 import '../../../core/presentation/waka_page.dart';
 import '../../../core/presentation/waka_theme.dart';
+import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/return_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
@@ -34,6 +35,8 @@ class _DriverReturnState extends State<DriverReturn> {
   Timer? _waited;
   bool _busy = false;
   String? _message;
+  /// « Je l'ai trouvé » was refused for want of his position: the button that repairs it stands under the message.
+  bool _unplaced = false;
 
   ReturnView get _view => widget.view;
 
@@ -68,13 +71,13 @@ class _DriverReturnState extends State<DriverReturn> {
 
   Future<bool> _run(Future<void> Function() action) async {
     if (_busy) return false;
-    setState(() { _busy = true; _message = null; });
+    setState(() { _busy = true; _message = null; _unplaced = false; });
     try {
       await action();
       return true;
     } on PhotoProblem catch (problem) {
       if (problem.code == 'RETURN_CHANGED' || problem.failure == PhotoFailure.notFound) await _returns.read();
-      if (mounted) setState(() => _message = returnMessage(problem));
+      if (mounted) setState(() { _message = returnMessage(problem); _unplaced = problem.code == 'POSITION_NEEDED'; });
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -204,6 +207,9 @@ class _DriverReturnState extends State<DriverReturn> {
       ..._steps(theme),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Semantics(liveRegion: true,
           child: Text(_message!, style: TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w600)))),
+      if (_message != null && _unplaced) Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton.icon(
+          onPressed: _busy ? null : () async { if (await openLocationHelp(context, driving: true) && mounted) await _answer(true); },
+          icon: const Icon(Icons.my_location), label: Text(tr('Autoriser ma position')))),
       BusyNotice(busy: _busy),
     ]);
   }
