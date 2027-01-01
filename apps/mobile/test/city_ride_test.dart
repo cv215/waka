@@ -617,8 +617,27 @@ void main() {
     await tester.tap(find.text('VIP'));
     await settle(tester);
     expect(find.textContaining('Commander · 4625'), findsNothing);
+    expect(find.text('Commander · 370\u00a0F'), findsOneWidget, reason: 'the shared seat is still the one ordered');
+    expect(find.byKey(const ValueKey('personnes-4')), findsNothing);
     expect(server.rideCalls.where((c) => c.startsWith('search:')), isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('« Partagé » touché à l’accueil après un groupe de 4 en VIP : trois personnes, et c’est le partagé', (tester) async {
+    await _open(tester);
+    Future<void> tap(Finder what) async { await tester.ensureVisible(what); await settle(tester); await tester.tap(what); await settle(tester); }
+    await tap(find.text('VIP'));
+    await tap(find.text('Pour moi'));
+    await tap(find.text('4 personnes'));
+    await tap(find.byTooltip('Retour'));
+    await tap(find.text('Partagé'));
+    expect(find.text('3 personnes'), findsOneWidget);
+    await tap(find.text('Choisir sur la carte'));
+    _centre!(const RidePoint(3.86, 11.52));
+    await tap(find.text('Confirmer la destination'));
+    expect(find.text('3 places'), findsOneWidget);
+    expect(find.text('Commander · 1\u202f110\u00a0F'), findsOneWidget);
+    expect(find.byKey(const ValueKey('personnes-4')), findsNothing);
   });
 
   testWidgets('courses en pause : l’écran le dit, aucun prix, aucun bouton pour commander', (tester) async {

@@ -7,8 +7,8 @@ Les messages du fondateur priment. Cette fiche rassemble les règles existantes 
 ## R01 - Modes, capacité et exclusivité
 
 - Partagé et VIP sont présents dès le premier lancement réel. Aucune gamme de confort ni majoration liée au confort.
-- En ville, une réservation partagée achète de une à quatre places, dans la capacité disponible.
-- Le maximum en ville est **quatre passagers hors chauffeur**, en partagé comme en VIP (fondateur, 25 décembre 2026 : « restreindre le nombre de place à 4 places de ce fait 3 places derriere et une devant », puis « En ville » ; c'était cinq avant). Les voyages entre villes ne changent pas : cinq places au plus sur le dossier du véhicule, et voir R11, jusqu'à 30 places fixées par un examinateur. La capacité offerte en ville vaut le minimum entre quatre et les places passagers autorisées du véhicule. Un véhicule autorisé pour cinq occupants au total peut accueillir au maximum quatre passagers avec son chauffeur.
+- En ville, une réservation partagée achète de une à trois places, dans la capacité disponible (fondateur, 30 décembre 2026 : « baisser le nombre de place de partagé à 3 places » ; quatre avant).
+- Le maximum en ville est **trois passagers en partagé et un groupe de quatre en VIP**, hors chauffeur (fondateur, 30 décembre 2026). Avant, quatre pour les deux (fondateur, 25 décembre 2026 : « restreindre le nombre de place à 4 places de ce fait 3 places derriere et une devant », puis « En ville » ; c'était cinq avant). Les voyages entre villes ne changent pas : cinq places au plus sur le dossier du véhicule, et voir R11, jusqu'à 30 places fixées par un examinateur. La capacité offerte en ville vaut le minimum entre quatre et les places passagers autorisées du véhicule. Un véhicule autorisé pour cinq occupants au total peut accueillir au maximum quatre passagers avec son chauffeur.
 - Le VIP réserve le véhicule entier pour le parcours exclusif. Le nombre de passagers doit respecter sa capacité autorisée. Le prix est indépendant du nombre d’occupants effectivement présents.
 - Au pilote, la disponibilité VIP exige l’absence de réservation partagée active et de retenue concurrente engageant le véhicule. Une demande VIP ne retire aucune réservation partagée engagée. Aucun passager supplémentaire issu d’une autre réservation n’est ajouté pendant le parcours exclusif ; les engagements successifs compatibles restent une évolution ultérieure.
 
@@ -29,7 +29,7 @@ Sources : dossier §1.1 et §3.1–3.3. Le parcours détaillé d’admission ser
 | Symbole | Sens |
 |---|---|
 | p | Prix d’une place partagé, choisi dans la grille R04 |
-| n | Nombre de places payées dans une réservation partagée, de 1 à 4 dans la capacité disponible (1 à 5 avant le 25 décembre 2026) |
+| n | Nombre de places payées dans une réservation partagée, de 1 à 3 dans la capacité disponible (1 à 4 avant le 30 décembre 2026, 1 à 5 avant le 25) |
 | m | Coefficient de prix et de commission : n en partagé ; en VIP, prix VIP de la tranche divisé par p (12,5 jusqu’à launch-v2) |
 | r | Coefficient des bonus : n en partagé ; en VIP, 2 (10 jusqu’à launch-v2) |
 | b1 / b2 | Bonus d’une unité : en partagé, 5 F et 2 F depuis launch-v4 (10 F et 5 F avant) ; en VIP, toujours 10 F et 5 F |

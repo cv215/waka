@@ -1439,7 +1439,11 @@ class _CityRidePageState extends State<CityRidePage> {
         Text(tr('Pour toi'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: scheme.onSurface)),
         const SizedBox(height: 14),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: _tile(tr('Partagé'), _car(vip: false), () { setState(() => _choice = 'shared'); _startPlan(_Field.destination); })),
+          Expanded(child: _tile(tr('Partagé'), _car(vip: false), () {
+            // A group of four kept from a VIP would order the VIP again.
+            setState(() { _choice = 'shared'; _people = math.min(_people, citySharedMax); });
+            _startPlan(_Field.destination);
+          })),
           const SizedBox(width: 10),
           Expanded(child: _tile('VIP', _car(vip: true), () { setState(() => _choice = 'vip'); _startPlan(_Field.destination); })),
           if (widget.onOpenOffers case final open?) ...[
@@ -1793,7 +1797,7 @@ class _CityRidePageState extends State<CityRidePage> {
         )),
       ]),
       const SizedBox(height: 6),
-      _option('vip', 'VIP', vip == null ? null : francs(vip.totalXaf), _vipPaused ? tr('en pause pour le moment') : tr('voiture entière'), vip: true,
+      _option('vip', 'VIP', vip == null ? null : francs(vip.totalXaf), _vipPaused ? tr('en pause pour le moment') : tr('voiture entière'), vip: true, closed: _vipPaused,
           // Founder, 30 December 2026: « il faut mettre en petit qu'il peuvent etre un groupe de 4 ».
           note: _vipPaused ? null : tr('groupe de {n} au plus', {'n': cityPeopleMax}),
           // Founder, 15 December 2026: a group is told when the whole car costs less than its shared places.
@@ -1809,7 +1813,7 @@ class _CityRidePageState extends State<CityRidePage> {
   }
 
   /// One choice as a row, like Uber: the car in profile, the name and what it means, the price on the right; the
-  /// chosen one has a firm frame of the action colour. [closed]: not sold for this group, told in grey and never chosen.
+  /// chosen one has a firm frame of the action colour. [closed]: not sold for this group, or on hold, told in grey and never chosen.
   Widget _option(String mode, String title, String? price, String detail, {required bool vip, String? note, String? hint, bool closed = false}) {
     final theme = Theme.of(context);
     final on = _mode == mode;

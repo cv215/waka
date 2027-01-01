@@ -156,6 +156,12 @@ void main() {
       expect(find.text(words), findsOneWidget, reason: '$t / $s');
     }
     expect(server.saved, isEmpty);
+    // Four seats: what they are for in town is told before they are written for good.
+    for (final (s, told) in [('3', 0), ('4', 1)]) {
+      await tester.enterText(seats, s);
+      await tester.pump();
+      expect(find.text('En ville, le partagé prend 3 passagers au plus, et un VIP un groupe de 4.'), findsNWidgets(told), reason: s);
+    }
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

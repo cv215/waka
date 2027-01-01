@@ -2796,6 +2796,8 @@ const english = <String, String>{
       'Taxi: no subscription, neither for rides nor for trips.',
   'Ouvre ton dossier particulier':
       'Open your private driver file',
+  'En ville, le partagé prend 3 passagers au plus, et un VIP un groupe de 4.':
+      'In town, a shared ride takes 3 passengers at most, and a VIP a group of 4.',
   'En ville, le partagé prend 3 passagers au plus, et un VIP un groupe de 4. La cinquième place sert aux voyages.':
       'In town, a shared ride takes 3 passengers at most, and a VIP a group of 4. The fifth seat is for trips between towns.',
   'En ville, le partagé prend 3 passagers au plus. Un VIP prend un groupe de 4 au plus : 3 derrière, 1 devant. Une cinquième place, si ta voiture en a une, sert aux voyages.':

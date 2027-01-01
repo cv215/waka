@@ -8,6 +8,7 @@ import '../../../core/presentation/waka_page.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/driver_application_models.dart';
 import 'driver_application_page.dart' show applicationMessage;
+import 'driver_file_parts.dart' show townSeats;
 import 'driver_hub_page.dart';
 
 /// Whether the approved car still has no number of seats: no request then reaches its driver.
@@ -103,6 +104,8 @@ class _CarSeatsPageState extends State<CarSeatsPage> {
           inputFormatters: digits, maxLength: 1, onChanged: (_) => setState(() { _seatsTyped = true; _seatsError = null; }),
           decoration: InputDecoration(labelText: tr('Places pour les passagers'), counterText: '',
               helperText: tr('Sans la tienne, 5 au maximum.'), errorText: _seatsError, errorMaxLines: 3)),
+      if (_seatsError == null) if (townSeats(_seats.text) case final limit?)
+        Padding(padding: const EdgeInsets.only(top: 6), child: Text(limit, style: theme.textTheme.bodySmall)),
       const SizedBox(height: 12),
       Text(tr('Vérifie bien : une fois enregistrés, ces nombres ne changent plus.'), style: theme.textTheme.bodySmall),
       const SizedBox(height: 20),
