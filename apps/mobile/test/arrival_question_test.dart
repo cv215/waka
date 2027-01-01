@@ -43,6 +43,8 @@ class ArrivalFixture extends DriverFixture implements ArrivalGateway {
   PhotoProblem? refusal;
   /// The waiting rides cannot be read.
   bool unread = false;
+  /// How many times they were asked for.
+  int reads = 0;
   /// What the list becomes once the driver ended the ride.
   List<Map<String, Object?>>? afterFinish;
 
@@ -59,6 +61,7 @@ class ArrivalFixture extends DriverFixture implements ArrivalGateway {
       asClient ? CityRideView.parse(rideJson()) : await super.cityRide(s, c, id);
   @override
   Future<List<ArrivalQuestionView>> arrivals(LoginSession s, String c) async {
+    reads++;
     if (unread) throw const PhotoProblem(PhotoFailure.unavailable);
     return ArrivalQuestionView.parseList(rows);
   }
@@ -323,6 +326,110 @@ void main() {
     server.inProgress = false;
     await wait();
     expect(question, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('réseau perdu à l’ouverture ou au retour : la question vient seule dès qu’il revient, sans rien relire ensuite', (tester) async {
+    final server = await _client(tester, before: (s) => s..rows = [_row()]..unread = true);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    final opened = server.reads;
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(server.reads, opened + 1, reason: 'read again, more and more rarely');
+    await tester.pump(const Duration(seconds: 3));
+    expect(server.reads, opened + 1);
+    server.unread = false;
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.tap(find.text('Oui, je suis arrivé'));
+    await settle(tester);
+    expect(server.said, [true]);
+    // Read and answered: nothing is asked of the server again by itself.
+    final answered = server.reads;
+    await tester.pump(const Duration(minutes: 1));
+    expect(server.reads, answered);
+
+    // Back in the app, in a dead zone.
+    void life(AppLifecycleState state) => tester.binding.handleAppLifecycleStateChanged(state);
+    void leave() => [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused].forEach(life);
+    void back() => [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed].forEach(life);
+    leave();
+    server..rows = [_row()]..unread = true;
+    back();
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    // Put away again: the phone's own notification rings, and nothing is read behind.
+    leave();
+    final away = server.reads;
+    await tester.pump(const Duration(minutes: 2));
+    expect(server.reads, away);
+    server.unread = false;
+    back();
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('réseau perdu longtemps : une minute au plus après son retour, la question est là ; l’écran fermé, plus rien n’est lu', (tester) async {
+    final server = await _client(tester, before: (s) => s..rows = [_row()]..unread = true);
+    final opened = server.reads;
+    await tester.pump(const Duration(seconds: 3));
+    for (var second = 0; second < 6 * 60; second += 10) {
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump();
+    }
+    expect(server.reads - opened, inInclusiveRange(8, 12), reason: 'neither forgotten nor hammering the server');
+    server.unread = false;
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+
+    // Signed out, or the app closed, while it waits to read again.
+    final gone = await _client(tester, before: (s) => s..rows = [_row()]..unread = true);
+    await tester.pumpWidget(const SizedBox());
+    final left = gone.reads;
+    await tester.pump(const Duration(minutes: 3));
+    expect(gone.reads, left);
+  });
+
+  testWidgets('la question reprise seule ne s’empile pas sur une feuille ouverte : elle attend qu’elle se ferme', (tester) async {
+    final server = await _client(tester, before: (s) => s..rows = [_row()]..unread = true);
+    final host = tester.element(find.text('voyages', skipOffstage: false));
+    showModalBottomSheet<void>(context: host, useRootNavigator: true, builder: (_) => const Text('bons plans'));
+    await settle(tester);
+    expect(find.text('bons plans'), findsOneWidget);
+    server.unread = false;
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    expect(find.text('bons plans'), findsOneWidget, reason: 'nothing closes what the person reads');
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('une autre course en cours à l’ouverture : la question vient seule une fois qu’elle est finie', (tester) async {
+    final server = await _client(tester, before: (s) => s..rows = [_row(id: _incident)]..inProgress = true, after: _moments);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsNothing);
+    server.inProgress = false;
+    await tester.pump(const Duration(seconds: 60));
+    await _moments(tester);
+    expect(find.text('Es-tu bien arrivé\u00a0?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('retour depuis une autre fenêtre : la question est lue aussitôt, sans attendre que l’écran bouge', (tester) async {
+    final server = await _client(tester);
+    final before = server.reads;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50))); // no frame
+    expect(server.reads, before + 1);
     await tester.pumpWidget(const SizedBox());
   });
 

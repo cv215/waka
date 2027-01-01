@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +16,7 @@ import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/presentation/contact_number_offer.dart';
+import '../../identity/presentation/contact_number_page.dart' show contactNumberOpen;
 import '../../notifications/data/phone_notifications.dart';
 import '../../notifications/presentation/notifications_page.dart';
 import '../../offers/presentation/offers_page.dart';
@@ -105,7 +107,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   /// The ride first, then (founder, 26 December 2026) the number of an account that gave none, once a week at most. The
   /// screen waits for neither.
   Future<void> _openingQuestions() async {
-    if (mounted && appVariant.rides) await askArrival(context, widget.login);
+    if (mounted && appVariant.rides) await _readArrival();
     if (mounted && widget.askNumber) await offerContactNumber(context, widget.login, free: _nothingShown);
   }
 
@@ -114,9 +116,32 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
 
   /// « Es-tu bien arrivé ? » (founder, 16 December 2026): at the opening and at each return to the app, so that the
   /// notification leads to the question wherever the person was.
-  void _askArrival() {
-    if (!appVariant.rides) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) askArrival(context, widget.login); });
+  ///
+  /// Not read (no network) or left for later (another ride under way), it is asked again by itself, three seconds later then
+  /// more and more rarely, every minute at most: there may be ten minutes only to answer. Behind, the phone's own
+  /// notification rings, and the return to the app starts again.
+  Timer? _arrivalUnread;
+  int _arrivalReads = 0;
+  Future<void> _readArrival() async {
+    _arrivalUnread?.cancel();
+    if (await askArrival(context, widget.login) || !mounted) return;
+    _readArrivalLater();
+  }
+
+  void _readArrivalLater() {
+    _arrivalUnread?.cancel();
+    _arrivalUnread = Timer(Duration(seconds: min(60, 3 << min(_arrivalReads++, 5))), () {
+      final life = WidgetsBinding.instance.lifecycleState;
+      if (!mounted || life != null && life != AppLifecycleState.resumed) return;
+      _sheetOpen() ? _readArrivalLater() : _readArrival();
+    });
+  }
+
+  /// A sheet, a window or the number being typed is on the screen: the question waits for its end rather than piling up.
+  bool _sheetOpen() {
+    Route<void>? top;
+    Navigator.of(context).popUntil((route) { top = route; return true; }); // closes nothing: reads the route on top
+    return top is PopupRoute || contactNumberOpen;
   }
 
   /// Closed without an answer, Ouimoon still on the screen: the question comes back (founder, 1 January 2027: « une alerte
@@ -125,6 +150,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   int _arrivalsBack = 0;
   void _arrivalLeft() {
     _arrivalBack?.cancel();
+    _arrivalUnread?.cancel();
     if (!appVariant.rides || _arrivalsBack >= askedAgainAtMost) return;
     _arrivalBack = Timer(askedAgainEvery, () async {
       if (!mounted) return;
@@ -174,6 +200,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     appLanguage.removeListener(_languageChanged);
     arrivalQuestionGone.removeListener(_arrivalLeft);
     _arrivalBack?.cancel();
+    _arrivalUnread?.cancel();
     _notificationsOffer?.cancel();
     _openingOffer?.cancel();
     _fade.dispose();
@@ -187,8 +214,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     unawaited(mapsSetting.refresh());
     _reportZone(ask: false);
     _reportDevice();
-    _arrivalsBack = 0;
-    _askArrival();
+    _arrivalsBack = _arrivalReads = 0;
+    // At once: back from another window, no frame may come to wait for.
+    if (appVariant.rides) unawaited(_readArrival());
   }
 
   /// When the app was last asked for its zone; at most once every 10 minutes (the server keeps the same spacing).

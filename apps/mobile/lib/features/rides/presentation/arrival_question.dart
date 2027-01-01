@@ -116,7 +116,8 @@ Future<bool> _rideRunning(LoginFlow login) async {
 /// [again]: it is heard (it comes back after staying unanswered, or the ride ends under the client's eyes on Android).
 /// False when something may still be asked and was not: nothing could be read, or another ride is under way.
 Future<bool> askArrival(BuildContext context, LoginFlow login, {String? rideId, bool touched = false, bool again = false}) async {
-  if (_reading || _shown != null) return true;
+  if (_shown != null) return true;
+  if (_reading) return false; // the reading under way may still be lost
   _reading = true;
   ArrivalQuestionView? asked;
   var read = false, later = false;
