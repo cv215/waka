@@ -125,7 +125,7 @@ class StaffNoticesMySqlVerificationTest {
         for (String table : List.of("admin_invitation", "admin_grant", "promotion", "staff_push_device")) refs.addAll(jdbc.queryForList("SELECT id FROM " + table + " WHERE gate_hash=?", String.class, gate));
         for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
         for (String table : List.of("platform_setting_change", "platform_setting", "car_paper_reminder", "maps_allowance", "staff_notice_recipient", "staff_notice", "staff_notice_mute", "staff_push_device", "money_seal", "ledger_alarm", "ledger_checkpoint",
-                "ledger_late_seal", "monthly_offer_run", "promotion", "provider_gap", "provider_rates_notice", "support_mail_thread", "privacy_request", "payment", "withdrawal", "refund_request", "incident_message", "incident",
+                "ledger_late_seal", "monthly_offer_run", "promotion", "provider_gap", "provider_rates_notice", "support_mail_thread", "privacy_request", "payment", "withdrawal", "refund_request", "lost_item_return", "incident_message", "incident",
                 "voyage_reservation", "voyage_live", "voyage_stop", "voyage", "driver_piece_review", "vehicle_photo", "driver_document", "vehicle_condition", "identity_video",
                 "driver_withdrawal", "driver_application", "account_deletion", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                 "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session", "identity_account", "identity_google_token_use",
@@ -156,7 +156,7 @@ class StaffNoticesMySqlVerificationTest {
         notices.run(now());
 
         var files = Set.of("DRIVER_FILE", "DRIVER_PIECE", "IDENTITY_VIDEO", "VEHICLE_CONDITION", "CAR_PAPER_EXPIRED");
-        var help = Set.of("DANGER", "REPORT", "PAYMENT_DISPUTE", "VOYAGE_BLOCKED", "VOYAGE_SEAT");
+        var help = Set.of("DANGER", "RETURN_WAITING", "REPORT", "PAYMENT_DISPUTE", "VOYAGE_BLOCKED", "VOYAGE_SEAT");
         var money = Set.of("PAYMENT_CASE", "REFUND", "PROVIDER_GAP", "WITHDRAWALS_STOPPED");
         assertEquals(files, told(examiner).keySet(), "a removal is decided above him");
         assertEquals(with(files, "DRIVER_REMOVAL"), withoutArrivals(chief));
@@ -170,7 +170,8 @@ class StaffNoticesMySqlVerificationTest {
         everything.addAll(Set.of("DRIVER_REMOVAL", "SUPPORT_MAIL", "OFFER_WAITING", "PRIVACY_REQUEST", "TEAM_JOINED", "PROVIDER_RATES"));
         assertEquals(everything, told(founder).keySet(), "the founder hears about everything");
         assertEquals(1, told(founder).get("DRIVER_FILE"));
-        assertEquals(2, told(founder).get("REPORT"), "a behaviour, and a danger the person contests");
+        assertEquals(3, told(founder).get("REPORT"), "a behaviour, a lost item, and a danger the person contests");
+        assertEquals(1, told(founder).get("RETURN_WAITING"), "K116: the driver has not answered for fifteen minutes");
         assertEquals(3, told(founder).get("PAYMENT_CASE"), "to check, a payment and a withdrawal without an answer for an hour");
         assertEquals(everything, told(deputy).keySet(), "K106: the deputy hears about everything too, the money and the box included");
 
@@ -960,6 +961,11 @@ class StaffNoticesMySqlVerificationTest {
         UUID paid = seat(next2, third, "confirmed");
         refund(incident(paid, third, driver, "payment", "decided"), paid, third, driver);
         incident(seat(voyageOf(driver, approved, now().plus(Duration.ofDays(4)), 0), third, "confirmed"), third, driver, "payment", "open");
+        UUID bag = seat(voyageOf(driver, approved, now().plus(Duration.ofDays(5)), 0), passenger, "confirmed");
+        LocalDateTime asked = StaffNoticeKind.sql(now().minus(Duration.ofMinutes(15)));
+        jdbc.update("INSERT INTO lost_item_return (gate_hash,id,incident_id,reservation_kind,voyage_reservation_id,client_account_id,driver_account_id,state,live_marker,created_at,asked_at,changed_at) "
+                + "VALUES (?,?,?,'voyage',?,?,?,'asked',1,?,?,?)", gate, UUID.randomUUID().toString(), incident(bag, passenger, driver, "lost_item", "open").toString(), bag.toString(),
+                passenger.toString(), driver.toString(), asked, asked, asked);
         payment(third, "review", 1);
         payment(third, "pending", 61);
         payment(third, "pending", 5);
