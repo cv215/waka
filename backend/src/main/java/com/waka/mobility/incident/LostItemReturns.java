@@ -72,7 +72,8 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
     private static final String NO_PRICE = "distance_metres=NULL,trip_seconds=NULL,price_xaf=NULL,commission_xaf=NULL,driver_xaf=NULL,fare_version=NULL,price_expires_at=NULL";
 
     /**
-     * What one of the two reads; every field that is not theirs, or not yet, is absent. For the client: {@code placesLeft},
+     * What one of the two reads; every field that is not theirs, or not yet, is absent. {@code object}: what to look for, in one word of
+     * {@link PersistentIncidentService#LOST_OBJECTS}, when the client chose one. For the client: {@code placesLeft},
      * {@code place}, {@code distanceKm}, {@code minutes} (without traffic, by five), {@code priceXaf}, {@code priceExpiresAt},
      * {@code afterCurrentRide} (the driver first ends a ride), {@code code} (once paid), {@code driverPosition} (on his way or there).
      * For the driver, once it is paid: {@code place}, {@code driverXaf}, {@code codeTriesLeft} while his client's code is accepted.
@@ -80,14 +81,14 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ReturnView(UUID returnId, UUID incidentId, String reservationKind, UUID reservationId, String viewerRole, String state,
-            Instant askedAt, Instant changedAt, Integer placesLeft, GeoPoint place, Integer distanceKm, Integer minutes, Long priceXaf,
+            String object, Instant askedAt, Instant changedAt, Integer placesLeft, GeoPoint place, Integer distanceKm, Integer minutes, Long priceXaf,
             Instant priceExpiresAt, Boolean afterCurrentRide, String code, GeoPoint driverPosition, Long driverXaf, Integer codeTriesLeft,
             Instant waitUntil, String endedBy, Instant endedAt) {
         @Override public String toString() { return "ReturnView[REDACTED]"; }
     }
     /** For the assistance: the whole file, but never where anybody is or was, the code, or who the two are. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record AdminReturn(UUID returnId, UUID incidentId, String reservationKind, UUID reservationId, String state, boolean dangerReported,
+    public record AdminReturn(UUID returnId, UUID incidentId, String reservationKind, UUID reservationId, String state, String object, boolean dangerReported,
             boolean waitsForAssistance, boolean decidable, Instant askedAt, Instant answeredAt, String answeredBy, Instant changedAt, Integer distanceMetres,
             Integer minutes, Long priceXaf, Long driverXaf, Long commissionXaf, Instant priceExpiresAt, Instant paidAt, Instant leftAt,
             Instant arrivedAt, int codeFailures, String disputeReason, String endReason, Instant endedAt) { }
@@ -114,7 +115,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
         Out(ReturnException.Code refusal) { this(null, refusal, null); }
         Out(AdminException.Code refusal) { this(null, null, refusal); }
     }
-    private record Row(String id, String incident, String kind, String reservation, String client, String driver, String state, Instant createdAt,
+    private record Row(String id, String incident, String kind, String reservation, String client, String driver, String state, String object, Instant createdAt,
             Instant askedAt, Instant answeredAt, String answeredBy, Instant changedAt, String keyId, byte[] start, byte[] place, byte[] code,
             List<String> places, int pricings, Integer metres, Integer seconds, Long price, Long commission, Long driverXaf, Instant priceUntil,
             int failures, Instant paidAt, Instant leftAt, Instant arrivedAt, Instant endedAt, String dispute, String end) {
@@ -166,8 +167,9 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
     private String open(String incident, String kind, String reservation, String client, String driver, Instant now) {
         String id = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO lost_item_return (gate_hash,id,incident_id,reservation_kind,ride_reservation_id,voyage_reservation_id,client_account_id,"
-                + "driver_account_id,state,live_marker,created_at,asked_at,changed_at) VALUES (?,?,?,?,?,?,?,?,'asked',1,?,?,?)", gate, id, incident, kind,
-                "ride".equals(kind) ? reservation : null, "voyage".equals(kind) ? reservation : null, client, driver, sql(now), sql(now), sql(now));
+                + "driver_account_id,object_kind,state,live_marker,created_at,asked_at,changed_at) VALUES (?,?,?,?,?,?,?,?,"
+                + "(SELECT lost_object FROM incident WHERE gate_hash=? AND id=?),'asked',1,?,?,?)", gate, id, incident, kind,
+                "ride".equals(kind) ? reservation : null, "voyage".equals(kind) ? reservation : null, client, driver, gate, incident, sql(now), sql(now), sql(now));
         signals.rideOnceKept(UUID.fromString(client), UUID.fromString(driver));
         return id;
     }
@@ -630,7 +632,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
         boolean coming = Set.of("on_way", "arrived").contains(r.state);
         UUID driver = UUID.fromString(r.driver);
         return new ReturnView(UUID.fromString(r.id), UUID.fromString(r.incident), r.kind, UUID.fromString(r.reservation), client ? "client" : "driver", state,
-                r.askedAt, r.changedAt,
+                r.object, r.askedAt, r.changedAt,
                 client && Set.of("found", "priced").contains(r.state) ? MAX_PLACES - r.places.size() : null,
                 client ? priced || paid ? point(r, r.place, "place") : null : byCode ? point(r, r.place, "place") : null,
                 client && (priced || paid) ? kilometres(r.metres) : null,
@@ -660,7 +662,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
     private AdminReturn adminView(Row r, Instant now) { return adminView(r, dangerOn(r.kind, r.reservation), now); }
     private AdminReturn adminView(Row r, boolean danger, Instant now) {
         return new AdminReturn(UUID.fromString(r.id), UUID.fromString(r.incident), r.kind, UUID.fromString(r.reservation),
-                "priced".equals(r.state) && !r.priced(now) ? "found" : r.state, danger, r.waits(now), r.decidable(now), r.askedAt, r.answeredAt,
+                "priced".equals(r.state) && !r.priced(now) ? "found" : r.state, r.object, danger, r.waits(now), r.decidable(now), r.askedAt, r.answeredAt,
                 r.answeredBy, r.changedAt, r.metres, minutes(r.seconds), r.price, r.driverXaf, r.commission, r.priceUntil, r.paidAt, r.leftAt, r.arrivedAt,
                 r.failures, r.dispute, r.end, r.endedAt);
     }
@@ -682,7 +684,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
     private static Row row(ResultSet rs) throws SQLException {
         String ride = rs.getString("ride_reservation_id"), places = rs.getString("places");
         return new Row(rs.getString("id"), rs.getString("incident_id"), rs.getString("reservation_kind"), ride != null ? ride : rs.getString("voyage_reservation_id"),
-                rs.getString("client_account_id"), rs.getString("driver_account_id"), rs.getString("state"), at(rs, "created_at"), at(rs, "asked_at"),
+                rs.getString("client_account_id"), rs.getString("driver_account_id"), rs.getString("state"), rs.getString("object_kind"), at(rs, "created_at"), at(rs, "asked_at"),
                 at(rs, "answered_at"), rs.getString("answered_by"), at(rs, "changed_at"), rs.getString("key_id"), rs.getBytes("start_cipher"),
                 rs.getBytes("place_cipher"), rs.getBytes("code_cipher"), places == null ? List.of() : List.of(places.split(",")), rs.getInt("pricings"),
                 rs.getObject("distance_metres", Integer.class), rs.getObject("trip_seconds", Integer.class), rs.getObject("price_xaf", Long.class),

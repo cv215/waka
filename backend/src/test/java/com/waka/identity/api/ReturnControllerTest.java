@@ -44,7 +44,7 @@ class ReturnControllerTest {
     private MockHttpServletRequestBuilder sent(String path, String body) { return signed(post(path)).contentType(MediaType.APPLICATION_JSON).content(body); }
     private MockHttpServletRequestBuilder team(MockHttpServletRequestBuilder request) { return signed(request).header("X-Waka-Admin-Session", adminToken); }
     private ReturnView asked() {
-        return new ReturnView(id, incident, "ride", UUID.randomUUID(), "client", "asked", Instant.EPOCH, Instant.EPOCH, null, null, null, null, null, null, null, null, null,
+        return new ReturnView(id, incident, "ride", UUID.randomUUID(), "client", "asked", null, Instant.EPOCH, Instant.EPOCH, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null);
     }
 

@@ -12,6 +12,7 @@ import 'finance_page.dart' show francs;
 import 'governance_pages.dart' show shortDate;
 import 'incident_context.dart' show EmergencyLine;
 import 'incident_context_page.dart';
+import 'lost_item_returns.dart';
 import 'models.dart';
 import 'people_page.dart' show PersonSheetView;
 import 'reply_choices.dart';
@@ -351,6 +352,8 @@ class _AssistancePageState extends State<AssistancePage> {
   /// K82: which of these reports are an « Urgence », by incident.
   Map<String, EmergencyLine> _alerts = const {};
   String? _alertsMessage;
+  /// K116: null when this server does not know the returns yet.
+  List<AdminReturn>? _returns;
   final Map<String, String> _keys = {};
   final _reason = TextEditingController(text: 'PASSENGER_IDENTIFIED');
   /// [_incidentMessage] is shown under the incidents, [_message] under the locked voyages: each next to its action.
@@ -382,12 +385,20 @@ class _AssistancePageState extends State<AssistancePage> {
       if (problem.status == 401) rethrow;
       if (problem.status != 404) unread = 'Les urgences n’ont pas pu être repérées dans cette liste : actualise.';
     }
+    List<AdminReturn>? returns;
+    try {
+      returns = await s.api.returns(s.client!, s.clientRef, s.admin!);
+    } on ApiProblem catch (problem) {
+      if (problem.status == 401) rethrow;
+      if (problem.status != 404) unread = [?unread, 'Les retours d’objets n’ont pas pu être lus : actualise.'].join(' ');
+    }
     if (mounted) {
       setState(() {
         _voyages = voyages;
         _incidents = incidents;
         _alerts = {for (final alert in alerts) alert.incidentId: alert};
         _alertsMessage = unread;
+        _returns = returns;
       });
     }
   }
@@ -408,6 +419,18 @@ class _AssistancePageState extends State<AssistancePage> {
         appBar: AppBar(title: const Text('Fiche')),
         body: SafeArea(top: false, child: PersonSheetView(session: s, accountId: driver))))));
   }
+
+  /// K116: a voyage, a report from before, or a new attempt: the assistance asks the driver in the client's place.
+  Future<void> _askReturn(AdminIncident incident) => _run(() async {
+    try {
+      await s.api.openReturn(s.client!, s.clientRef, s.admin!, incident.incidentId, reasonCode: 'DEMANDE_DU_CLIENT');
+      await _load();
+      _incidentMessage = 'Le chauffeur est prévenu : suis sa réponse dans « Objets à rapporter ».';
+    } on ApiProblem catch (problem) {
+      if (problem.status == 401) rethrow;
+      _incidentMessage = returnMessageFor(problem);
+    }
+  }, incidents: true);
 
   Future<void> _run(Future<void> Function() action, {bool incidents = false}) async {
     if (_busy) return;
@@ -561,9 +584,16 @@ class _AssistancePageState extends State<AssistancePage> {
                 icon: const Icon(Icons.forum_outlined),
                 label: Text(compact ? 'Messages' : 'Lire les messages de la course'),
               ),
+            if (i.category == 'lost_item' && !i.unseenByOther && _returns != null && !_returns!.any((r) => r.incidentId == i.incidentId && (!r.over || r.state == 'delivered')))
+              OutlinedButton.icon(onPressed: _busy ? null : () => _askReturn(i), icon: const Icon(Icons.assignment_return_outlined),
+                  label: Text(compact ? 'Retour' : 'Demander le retour au chauffeur')),
           ]),
         ])),
       const SizedBox(height: 12),
+      if (_returns case final returns?) ...[
+        LostItemReturnsSection(key: const ValueKey('objets-a-rapporter'), session: s, returns: returns, reload: _load),
+        const Divider(height: 32),
+      ],
       UnsettledSeats(key: const ValueKey('voyages-a-regler'), session: s),
       const Divider(height: 32),
       AdminHeading('Voyages bloqués', count: voyages == null ? null : '${voyages.length}'),

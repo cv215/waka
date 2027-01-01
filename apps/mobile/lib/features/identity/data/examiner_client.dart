@@ -322,7 +322,7 @@ class ExaminerClient extends LoginClient {
   final _incidents = <IncidentView>[];
   @override
   Future<IncidentView> reportIncident(LoginSession session, String client, String key, String reservationId, String category, String text,
-      {String reservationKind = 'voyage', bool acknowledged = false}) async {
+      {String reservationKind = 'voyage', bool acknowledged = false, String? object}) async {
     final said = IncidentView(randomLoginId(), reservationId, category, 'open', 1, 'driver',
         [IncidentMessage('report', 'driver', null, null, text, _now)], reservationKind: reservationKind);
     _incidents.insert(0, said);

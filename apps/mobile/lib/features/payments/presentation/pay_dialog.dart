@@ -249,6 +249,7 @@ class _PayDialogState extends State<PayDialog> {
     'pending' => tr('Confirme le paiement de {chargedXaf} F sur ton téléphone avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…', {'chargedXaf': p.chargedXaf}),
     'succeeded' when p.applied || _topup => _topup ? tr('Recharge reçue : {chargedXaf} F ajoutés à ton crédit Ouimoon.', {'chargedXaf': p.chargedXaf}) : tr('Paiement confirmé.'),
     'succeeded' when _givenUp != null => tr('Ce paiement n’a pas servi : le service était déjà payé, ou le délai était passé. Son argent est dans ton crédit Ouimoon.'),
+    'succeeded' when widget.purpose == 'return' => tr('Paiement reçu après le délai : le prix du retour n’était plus valable. L’argent est dans ton crédit Ouimoon.'),
     'succeeded' => tr('Paiement reçu après le délai : la réservation n’a pas pu être gardée. L’argent est dans ton crédit Ouimoon.'),
     'failed' => tr('Paiement refusé ou annulé. Aucun argent n’a été pris.'),
     _ => tr('Paiement en vérification par Ouimoon : le montant reçu ne correspond pas. L’assistance te recontactera.'),
@@ -304,8 +305,8 @@ class _PayDialogState extends State<PayDialog> {
           'failed' => Outcome.bad,
           _ => Outcome.waiting,
         })),
-        if (payment?.state == 'succeeded' && payment!.applied && const {'ride', 'voyage'}.contains(widget.purpose))
-          Padding(padding: const EdgeInsets.only(top: 12), child: MoneySafeNote(xaf: widget.amountXaf, voyage: widget.purpose == 'voyage')),
+        if (payment?.state == 'succeeded' && payment!.applied && const {'ride', 'voyage', 'return'}.contains(widget.purpose))
+          Padding(padding: const EdgeInsets.only(top: 12), child: MoneySafeNote(xaf: widget.amountXaf, purpose: widget.purpose)),
         if (payment != null && payment.pending) Padding(padding: const EdgeInsets.only(top: 8),
             child: Text(tr('Fermer cette fenêtre n’annule pas le paiement.'), style: Theme.of(context).textTheme.bodySmall)),
         if (payment != null && payment.pending && !_topup && _canGiveUp) ...[

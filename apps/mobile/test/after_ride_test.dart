@@ -186,14 +186,16 @@ void main() {
     await tester.tap(find.text('Demander à l’assistance'));
     await settle(tester);
     expect(find.text('Objet oublié'), findsOneWidget);
-    expect(find.text('Seule l’assistance Ouimoon lit ce que tu écris. L’autre personne voit le sujet de ton signalement et les réponses de l’assistance, jamais tes mots.'), findsOneWidget);
+    expect(find.textContaining('Ce que tu écris va à l’assistance seule'), findsOneWidget);
     expect(find.textContaining('La recherche est gratuite, sans garantie'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('objet-bag')));
     await tester.tap(find.text('Envoyer'));
     await settle(tester);
     expect(find.text('Décris l’objet pour pouvoir envoyer.'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Un sac noir, à l’arrière');
     await tester.tap(find.text('Envoyer'));
     await settle(tester);
+    expect(server.objects.single, 'bag');
     expect(server.reports.single, (_ride, 'lost_item', 'Un sac noir, à l’arrière', 'ride', false));
     expect(find.text('Signalement envoyé à l’assistance Ouimoon.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

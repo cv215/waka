@@ -12,6 +12,7 @@ import 'driver_withdrawals.dart';
 import 'expired_papers_page.dart' show ExpiredCarPaper;
 import 'filed_documents.dart';
 import 'incident_context.dart';
+import 'lost_item_returns.dart' show AdminReturn;
 import 'models.dart';
 import 'money_controls.dart' show MoneyControls;
 import 'overview_models.dart';
@@ -445,6 +446,33 @@ class AdminApi {
     if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
     return UnsettledSeat.parse(await _json('POST', '/api/v1/admin/voyage-reservations/${uuid(reservationId)}/settlements', 200,
         session: session, clientRef: clientRef, admin: admin, body: {'outcome': outcome, 'reasonCode': reasonCode}));
+  }
+
+  /// K116: the returns of something forgotten, those under way and those ended this week; never where anybody is.
+  Future<List<AdminReturn>> returns(ClientSession session, String clientRef, AdminSession admin) async =>
+      AdminReturn.parseList(await _json('GET', '/api/v1/admin/returns', 200, session: session, clientRef: clientRef, admin: admin, maxBytes: 262144));
+
+  /// Asks the driver of a « lost_item » report for a return. One already open for this trip is given back unchanged.
+  Future<AdminReturn> openReturn(ClientSession session, String clientRef, AdminSession admin, String incidentId, {required String reasonCode}) async {
+    if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
+    return AdminReturn.parse(await _json('POST', '/api/v1/admin/incidents/${uuid(incidentId)}/returns', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'reasonCode': reasonCode}));
+  }
+
+  /// What the driver said on the phone, given in his place. The position only when he has the object.
+  Future<AdminReturn> answerReturn(ClientSession session, String clientRef, AdminSession admin, String returnId,
+      {required bool found, double? latitude, double? longitude, required String reasonCode}) async {
+    if (!reasonPattern.hasMatch(reasonCode) || (latitude == null) != (longitude == null) || latitude != null && !found) throw const ApiProblem(400, null);
+    return AdminReturn.parse(await _json('POST', '/api/v1/admin/returns/${uuid(returnId)}/answers', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'found': found, 'latitude': ?latitude, 'longitude': ?longitude, 'reasonCode': reasonCode}));
+  }
+
+  /// The money of a return that went wrong, once: the driver's share to him, or everything back to the client.
+  Future<AdminReturn> decideReturn(ClientSession session, String clientRef, AdminSession admin, String returnId,
+      {required bool toDriver, required String reasonCode}) async {
+    if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
+    return AdminReturn.parse(await _json('POST', '/api/v1/admin/returns/${uuid(returnId)}/decisions', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'outcome': toDriver ? 'driver' : 'client', 'reasonCode': reasonCode}));
   }
 
   /// The notebook may be long: up to 256 KB of text, so the answer may be larger than the usual limit.

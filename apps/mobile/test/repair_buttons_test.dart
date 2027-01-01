@@ -382,7 +382,7 @@ void main() {
     var sent = 0;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) => TextButton(
         onPressed: () => showQuickReport(context, categories: const ['lost_item', 'other'],
-            send: (_, _) async { sent++; throw StateError('unused'); }), child: const Text('ouvrir'))))));
+            send: (_, _, _) async { sent++; throw StateError('unused'); }), child: const Text('ouvrir'))))));
     await tester.tap(find.text('ouvrir'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
@@ -391,6 +391,10 @@ void main() {
     await tester.tap(find.byType(ChoiceChip).first);
     await tester.pumpAndSettle();
     expect(find.text('Choisis d’abord le problème, en haut.'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choisis d’abord le type d’objet, en haut.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('objet-keys')));
     await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
     await tester.pumpAndSettle();
     expect(find.text('Écris ce qui s’est passé pour pouvoir envoyer.'), findsOneWidget);

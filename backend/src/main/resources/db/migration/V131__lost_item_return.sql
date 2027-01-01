@@ -2,6 +2,8 @@
 -- trajet pour revenir déposer son colis est aux frais du client […] c'est l'application qui va se charger de calculer ». One row per
 -- return asked for, beside the « lost_item » report it answers (incident): never a second kind of report. The price is the VIP one, one
 -- way, written by the server; its money waits in the ledger under hold:return:<id> until the client gives the code.
+ALTER TABLE incident ADD COLUMN lost_object VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NULL;
+
 CREATE TABLE lost_item_return (
     gate_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -11,6 +13,8 @@ CREATE TABLE lost_item_return (
     voyage_reservation_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
     client_account_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     driver_account_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    -- What the driver looks for, in one word; null when the client did not say (an older app).
+    object_kind VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NULL,
     state VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     -- 1 while it goes on and once the object was handed over: a trip has one return at most. Null once refunded or cancelled.
     live_marker TINYINT NULL,

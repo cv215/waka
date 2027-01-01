@@ -25,6 +25,7 @@ import com.waka.identity.session.PersistentSessionService;
 import com.waka.identity.session.SessionCrypto;
 import com.waka.identity.session.SessionGrant;
 import com.waka.identity.session.SessionPolicy;
+import com.waka.mobility.incident.IncidentException;
 import com.waka.mobility.incident.LostItemReturns;
 import com.waka.mobility.incident.LostItemReturns.AdminReturn;
 import com.waka.mobility.incident.LostItemReturns.ReturnView;
@@ -755,6 +756,30 @@ class LostItemReturnMySqlVerificationTest {
         assertRefused(Code.NOT_FOUND, () -> openAs(UUID.randomUUID()));
         assertRefused(Code.NOT_FOUND, () -> openAs(report(t.aminata, t.ride, "other")));
         assertEquals(t.id, openAs(t.incident).returnId(), "already open: the same one");
+    }
+
+    /** What to look for reaches the driver in one word; the client's own words stay with the assistance (K113). */
+    @Test void theDriverReadsWhatToLookForAndNothingElse() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        UUID ride = over(aminata, paul), key = UUID.randomUUID();
+        String words = "Mon téléphone noir, code 4 chiffres, à l'arrière.";
+        assertThrows(IncidentException.class, () -> incidents.report(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "behaviour", words, null, "phone"));
+        assertThrows(IncidentException.class, () -> incidents.report(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "lost_item", words, null, "gold"));
+        UUID incident = incidents.report(aminata.token, aminata.client, key, "ride", ride, "lost_item", words, null, "phone").incidentId();
+        assertTrue(incidents.report(aminata.token, aminata.client, key, "ride", ride, "lost_item", words, null, "phone").idempotentReplay());
+        assertEquals(IncidentException.Code.IDEMPOTENCY_KEY_REUSED, assertThrows(IncidentException.class,
+                () -> incidents.report(aminata.token, aminata.client, key, "ride", ride, "lost_item", words, null, "bag")).code());
+        assertEquals("phone", only(paul).object());
+        assertEquals("phone", only(aminata).object());
+        assertEquals("phone", returns.followed(agent.token, agent.client, adminToken).getFirst().object());
+        assertEquals(incident, only(paul).incidentId());
+        var read = incidents.mine(paul.token, paul.client).stream().flatMap(i -> i.messages().stream()).toList();
+        assertFalse(read.isEmpty());
+        assertTrue(read.stream().noneMatch(m -> m.text() != null && m.text().contains("noir")));
+        // An older app says nothing of it: the driver reads « un objet ».
+        assertNull(only(left(driver(phone(11), "CE 802-AB"), login(phone(21))).paul).object());
     }
 
     /** An agent never settles a trip of their own. */

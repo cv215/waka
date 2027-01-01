@@ -1160,7 +1160,7 @@ class _CityRidePageState extends State<CityRidePage> {
   /// « Signaler un problème » (contract E1): the quick form, sent at once for this ride; a short line says it arrived.
   Future<void> _report(CityRideView ride) async {
     final sent = await showQuickReport(context, categories: rideReportCategories,
-        send: (category, text) => _incidents.report('ride', ride.reservationId, category, text));
+        send: (category, text, object) => _incidents.report('ride', ride.reservationId, category, text, object: object));
     if (sent == null || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reportSentText(sent.$1, sent.$2))));
   }

@@ -22,6 +22,7 @@ import 'payment_models.dart';
 import 'privacy_models.dart';
 import 'profile_models.dart';
 import 'referral_models.dart';
+import 'return_models.dart';
 import 'ride_models.dart';
 import 'vehicle_condition_models.dart';
 import 'vehicle_photo_models.dart';
@@ -41,7 +42,7 @@ class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, SponsorInvitationGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, AfterRideGateway, CallGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
+        ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, AfterRideGateway, ReturnGateway, CallGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
         DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway, VoyageArrivalGateway, AccountEmailGateway,
         EmergencyAlertGateway, DriverRefusalGateway, DriverFileStepsGateway, DrivenRidesGateway, MonthlyOfferGateway, WelcomeGateway,
@@ -569,6 +570,50 @@ class LoginClient
   }
 
   @override
+  Future<List<ReturnView>> myReturns(LoginSession session, String client) async {
+    try {
+      return ReturnView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/returns', 200));
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.notFound) return const []; // a server without this
+      rethrow;
+    }
+  }
+
+  Future<ReturnView> _returnSend(LoginSession session, String client, String returnId, String what, Map<String, Object?> body) async {
+    if (!isLoginUuid(returnId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return ReturnView.parse(await _photoSend(session, client, 'POST', '/api/v1/returns/$returnId/$what', 200,
+        contentType: 'application/json', bytes: _json(body)));
+  }
+
+  @override
+  Future<ReturnView> returnView(LoginSession session, String client, String returnId) async {
+    if (!isLoginUuid(returnId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return ReturnView.parse(await _photoSend(session, client, 'GET', '/api/v1/returns/$returnId', 200));
+  }
+
+  @override
+  Future<ReturnView> answerReturn(LoginSession session, String client, String returnId, bool found, RidePoint? at) =>
+      _returnSend(session, client, returnId, 'driver-answers', {'found': found, ...?at?.toJson()});
+
+  @override
+  Future<ReturnView> priceReturn(LoginSession session, String client, String returnId, RidePoint place) =>
+      _returnSend(session, client, returnId, 'prices', place.toJson());
+
+  @override
+  Future<List<RidePoint>?> returnWay(LoginSession session, String client, String returnId) async {
+    if (!isLoginUuid(returnId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return parseDriverWay(await _photoSend(session, client, 'GET', '/api/v1/returns/$returnId/driver-way', 200, maxBytes: 32768));
+  }
+
+  @override
+  Future<ReturnView> driverReturnAction(LoginSession session, String client, String returnId, String action, [String? code]) =>
+      _returnSend(session, client, returnId, 'driver-actions', {'action': action, 'code': ?code});
+
+  @override
+  Future<ReturnView> clientReturnAction(LoginSession session, String client, String returnId, String action) =>
+      _returnSend(session, client, returnId, 'client-actions', {'action': action});
+
+  @override
   Future<CallNowView> callNow(LoginSession session, String client) async {
     try {
       return CallNowView.parse(await _photoSend(session, client, 'GET', '/api/v1/me/call', 200));
@@ -1087,8 +1132,9 @@ class LoginClient
 
   @override
   Future<IncidentView> reportIncident(LoginSession session, String client, String key, String reservationId, String category,
-      String text, {String reservationKind = 'voyage', bool acknowledged = false}) async {
+      String text, {String reservationKind = 'voyage', bool acknowledged = false, String? object}) async {
     if (!isLoginUuid(key) || !isLoginUuid(reservationId) || !incidentCategories.containsKey(category) ||
+        (object != null && (category != 'lost_item' || !lostObjects.contains(object))) ||
         !incidentReservationKinds.contains(reservationKind) || (acknowledged && category != 'payment')) {
       throw const PhotoProblem(PhotoFailure.invalid);
     }
@@ -1097,6 +1143,7 @@ class LoginClient
         bytes: utf8.encode(jsonEncode({'reservationId': reservationId, 'category': category, 'description': text,
           // A voyage is the server's default: older servers keep receiving exactly the body they know.
           if (reservationKind == 'ride') 'reservationKind': 'ride',
+          'object': ?object,
           if (category == 'payment') 'acknowledged': acknowledged}))));
   }
 

@@ -47,6 +47,8 @@ String _where(HeldMoneyItem item) => switch ((item.kind, item.state)) {
   ('voyage', 'riding') => tr('Payé à ton chauffeur quand tu es arrivé.'),
   ('voyage', 'asked') => tr('Attend ta réponse, dans Voyages : es-tu bien arrivé ?'),
   ('voyage', 'leaving') => tr('Va être payé à ton chauffeur, sauf si tu signales un problème.'),
+  ('return', 'disputed') => tr('L’assistance étudie ce retour, puis décide : remboursé ou payé au chauffeur.'),
+  ('return', _) => tr('Payé à ton chauffeur quand tu as récupéré ton objet. Revient dans ton crédit s’il renonce avant de partir.'),
   (_, 'riding') => tr('Payé à ton chauffeur dès que tu confirmes ton arrivée.'),
   (_, 'asked') => tr('Attend ta réponse : es-tu bien arrivé ?'),
   (_, 'disputed') => tr('Bloqué par un signalement. L’assistance étudie, puis décide : remboursé ou payé au chauffeur.'),
@@ -61,9 +63,10 @@ String _safe(int xaf) => tr('{xaf} F en sécurité chez Ouimoon', {'xaf': xaf});
 /// sera re crédité sur son compte ». Only what the server really does: refunds go to the Ouimoon credit, and after a
 /// problem the assistance decides.
 class MoneySafeNote extends StatelessWidget {
-  const MoneySafeNote({super.key, required this.xaf, required this.voyage});
+  const MoneySafeNote({super.key, required this.xaf, required this.purpose});
   final int xaf;
-  final bool voyage;
+  /// 'ride', 'voyage' or 'return'.
+  final String purpose;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +79,9 @@ class MoneySafeNote extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
           Text(_safe(xaf), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-          Text(voyage
+          Text(purpose == 'return'
+              ? tr('Ton chauffeur les reçoit seulement quand tu as récupéré ton objet. S’il renonce avant de partir, tout revient dans ton crédit Ouimoon.')
+              : purpose == 'voyage'
               ? tr('Une part va à ton chauffeur quand tu montes, le reste quand tu es arrivé. S’il annule avant le départ, tout revient dans ton crédit Ouimoon.')
               : tr('Ton chauffeur les reçoit seulement à la fin de la course. Si elle ne se fait pas, tout revient dans ton crédit Ouimoon.'),
               style: theme.textTheme.bodyMedium),
@@ -98,7 +103,11 @@ class HeldMoneyCard extends StatelessWidget {
   Widget build(BuildContext context) => _WaitingMoney(icon: Icons.lock_outline, title: tr('Argent en sécurité'), totalXaf: held.totalXaf,
       note: tr('Ni dans ton crédit, ni chez ton chauffeur.'), lines: [
         for (final item in held.items) (
-          title: tr(item.kind == 'voyage' ? 'Voyage réservé le {moment}' : 'Course du {moment}', {'moment': activityMoment(item.createdAt)}),
+          title: switch (item.kind) {
+            'voyage' => tr('Voyage réservé le {moment}', {'moment': activityMoment(item.createdAt)}),
+            'return' => tr('Retour d’un objet, {moment}', {'moment': activityMoment(item.createdAt)}),
+            _ => tr('Course du {moment}', {'moment': activityMoment(item.createdAt)}),
+          },
           detail: _where(item), xaf: item.amountXaf,
           onAnswer: item.state == 'asked' && item.kind == 'ride' ? () => onAnswer(item.reservationId) : null),
       ]);

@@ -42,25 +42,28 @@ public final class IncidentController {
     public IncidentController(ObjectProvider<PersistentIncidentService> services) { this.services = services; }
 
     /**
-     * Body {reservationId, category, description, reservationKind?: voyage|ride, acknowledged?: boolean}. 409
+     * Body {reservationId, category, description, reservationKind?: voyage|ride, acknowledged?: boolean, object?: with lost_item
+     * only, what was left in the car in one word (K116)}. 409
      * PAYMENT_DECISION_FINAL for a payment dispute once a payment dispute of the reservation is closed by a final decision
      * (founder, 6 December 2026); a report of any other category stays possible.
      */
     @PostMapping(path = "/api/v1/incidents", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentIncidentService.IncidentView> report(HttpServletRequest request) throws IOException {
         UUID key = LoginRequestReader.key(request);
-        Map<String, Object> body = read(request, Set.of("reservationId", "category", "description"), Set.of("reservationKind", "acknowledged"));
+        Map<String, Object> body = read(request, Set.of("reservationId", "category", "description"), Set.of("reservationKind", "acknowledged", "object"));
         UUID reservation = LoginRequestReader.uuid((String) body.get("reservationId"));
         // An app from before E1 sends no kind: its reports are about voyage seats.
         String kind = body.get("reservationKind") == null ? "voyage" : (String) body.get("reservationKind");
-        if (!PersistentIncidentService.CATEGORIES.contains(body.get("category")) || !PersistentIncidentService.RESERVATION_KINDS.contains(kind)) {
+        String object = (String) body.get("object");
+        if (!PersistentIncidentService.CATEGORIES.contains(body.get("category")) || !PersistentIncidentService.RESERVATION_KINDS.contains(kind)
+                || object != null && !("lost_item".equals(body.get("category")) && PersistentIncidentService.LOST_OBJECTS.contains(object))) {
             throw LoginRequestReader.invalid();
         }
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
             var view = invoke(() -> service().report(token, client, key, kind, reservation, (String) body.get("category"),
-                    (String) body.get("description"), (Boolean) body.get("acknowledged")));
+                    (String) body.get("description"), (Boolean) body.get("acknowledged"), object));
             return ResponseEntity.status(view.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(view);
         } finally { Arrays.fill(token, '\0'); }
     }

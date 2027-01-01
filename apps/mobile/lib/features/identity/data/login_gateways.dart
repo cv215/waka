@@ -20,6 +20,7 @@ import 'payment_models.dart';
 import 'privacy_models.dart';
 import 'profile_models.dart';
 import 'referral_models.dart';
+import 'return_models.dart';
 import 'ride_models.dart';
 import 'vehicle_condition_models.dart';
 import 'vehicle_photo_models.dart';
@@ -131,10 +132,11 @@ abstract interface class DriverAccessGateway {
 
 /// Problems with a voyage seat or a city ride (K30, contract E1/E5 of 5 December 2026), seen by one of the two parties.
 abstract interface class IncidentGateway {
-  /// [reservationKind] 'voyage' (left out of the body, as older apps send it) or 'ride'. [acknowledged] is sent only with
+  /// [reservationKind] 'voyage' (left out of the body, as older apps send it) or 'ride'. [object]: with 'lost_item' only,
+  /// one of [lostObjects]. [acknowledged] is sent only with
   /// the category 'payment': the person read that a false report can lead to a review of the account.
   Future<IncidentView> reportIncident(LoginSession session, String client, String key, String reservationId, String category,
-      String text, {String reservationKind = 'voyage', bool acknowledged = false});
+      String text, {String reservationKind = 'voyage', bool acknowledged = false, String? object});
   /// The account's incidents, voyages and city rides together.
   Future<List<IncidentView>> myIncidents(LoginSession session, String client);
   Future<IncidentView> incidentMessage(LoginSession session, String client, String key, String incidentId, String kind, String text);
@@ -292,6 +294,23 @@ abstract interface class AfterRideGateway {
   Future<List<AfterRideView>> afterRides(LoginSession session, String client);
   /// The driver's phone rings (the client only, three times at most). [key]: the same for a resend, so it rings once.
   Future<RingView> ringDriver(LoginSession session, String client, String rideId, String key);
+}
+
+/// K116 (founder, 31 December 2026): what was left in the car comes back, and the client pays the driver's way.
+abstract interface class ReturnGateway {
+  /// Those under way, and those that ended this week, newest first; nothing from a server without this.
+  Future<List<ReturnView>> myReturns(LoginSession session, String client);
+  Future<ReturnView> returnView(LoginSession session, String client, String returnId);
+  /// The driver looked in his car. [at]: where this phone is, the start of the way back when no ride is under way.
+  Future<ReturnView> answerReturn(LoginSession session, String client, String returnId, bool found, RidePoint? at);
+  /// The client chose where; the answer carries the server's price.
+  Future<ReturnView> priceReturn(LoginSession session, String client, String returnId, RidePoint place);
+  /// The road still to drive to the client; null when there is none to show.
+  Future<List<RidePoint>?> returnWay(LoginSession session, String client, String returnId);
+  /// 'leave', 'arrive', 'hand_over' (with [code]), 'give_up', 'client_absent' or 'problem'.
+  Future<ReturnView> driverReturnAction(LoginSession session, String client, String returnId, String action, [String? code]);
+  /// 'cancel' or 'problem'.
+  Future<ReturnView> clientReturnAction(LoginSession session, String client, String returnId, String action);
 }
 
 /// Founder, 31 December 2026 (« Oui, construis-le »): the voice call of a ride, over the internet, without any number shown. The

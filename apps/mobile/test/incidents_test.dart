@@ -159,6 +159,8 @@ Future<void> _openLine(WidgetTester tester, String part) async {
 Future<void> _quickReport(WidgetTester tester, String type, String text) async {
   await _tapText(tester, 'Signaler un problème');
   await tester.tap(find.text(type));
+  await tester.pumpAndSettle();
+  if (type == 'Objet oublié') await tester.tap(find.byKey(const ValueKey('objet-bag')));
   await tester.enterText(find.widgetWithText(TextField, 'Ce qui s’est passé'), text);
   await tester.pump();
   await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
@@ -462,6 +464,8 @@ void main() {
     expect(server.reports, isEmpty, reason: 'a type and a text first');
     expect(find.text('Paiement'), findsNothing, reason: 'the payment is contested from Activité only');
     await tester.tap(find.text('Objet oublié'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('objet-bag')));
     await tester.enterText(find.widgetWithText(TextField, 'Ce qui s’est passé'), _lostBag);
     await tester.pump();
     server.reportProblem = const PhotoProblem(PhotoFailure.tooManyAttempts, 'TOO_MANY_REPORTS', Duration(minutes: 30));
@@ -499,6 +503,8 @@ void main() {
     final (login, server) = await _openRide(tester, 'boarded');
     await _tapText(tester, 'Signaler un problème');
     await tester.tap(find.text('Objet oublié'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('objet-bag')));
     await tester.enterText(find.widgetWithText(TextField, 'Ce qui s’est passé'), _lostBag);
     await tester.pump();
     for (final (code, words) in [

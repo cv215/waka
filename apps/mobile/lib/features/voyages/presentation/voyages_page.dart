@@ -929,10 +929,10 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   /// The quick form shared with city rides (contract E1); the payment is contested from Activité only.
   Future<void> _report(String reservationId) async {
-    final sent = await showQuickReport(context, categories: voyageReportCategories, send: (category, text) async {
+    final sent = await showQuickReport(context, categories: voyageReportCategories, send: (category, text, object) async {
       final (session, client) = _context();
       final request = 'incident:$reservationId:$category:$text';
-      final view = await _gateway.reportIncident(session, client, _key(request), reservationId, category, text);
+      final view = await _gateway.reportIncident(session, client, _key(request), reservationId, category, text, object: object);
       _keys.remove(request);
       return view;
     });

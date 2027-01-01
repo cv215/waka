@@ -38,18 +38,26 @@ class IncidentControllerTest {
 
     @Test void theKindDefaultsToAVoyageSeatAndTheAcknowledgementIsAJsonBoolean() throws Exception {
         var service = mock(PersistentIncidentService.class);
-        when(service.report(any(), eq(client), any(), any(), eq(reservation), any(), any(), any())).thenReturn(party(false, false));
+        when(service.report(any(), eq(client), any(), any(), eq(reservation), any(), any(), any(), any())).thenReturn(party(false, false));
         MockMvc mvc = mvc(service);
         String text = "Le chauffeur a demandé 2 000 F de plus que le prix affiché.";
         mvc.perform(report("{\"reservationId\":\"" + reservation + "\",\"category\":\"lost_item\",\"description\":\"" + text + "\"}"))
                 .andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store"));
-        verify(service).report(any(), eq(client), any(), eq("voyage"), eq(reservation), eq("lost_item"), eq(text), isNull());
+        verify(service).report(any(), eq(client), any(), eq("voyage"), eq(reservation), eq("lost_item"), eq(text), isNull(), isNull());
+        // K116: what was left in the car, in one word of the list, with that report only.
+        mvc.perform(report("{\"reservationId\":\"" + reservation + "\",\"reservationKind\":\"ride\",\"category\":\"lost_item\",\"object\":\"phone\",\"description\":\"" + text + "\"}"))
+                .andExpect(status().isCreated());
+        verify(service).report(any(), eq(client), any(), eq("ride"), eq(reservation), eq("lost_item"), eq(text), isNull(), eq("phone"));
+        for (String wrong : new String[] { "\"category\":\"behaviour\",\"object\":\"phone\"", "\"category\":\"lost_item\",\"object\":\"Mon téléphone\"",
+                "\"category\":\"lost_item\",\"object\":1" }) {
+            mvc.perform(report("{\"reservationId\":\"" + reservation + "\"," + wrong + ",\"description\":\"" + text + "\"}")).andExpect(status().isBadRequest());
+        }
         mvc.perform(report("{\"reservationId\":\"" + reservation + "\",\"reservationKind\":\"ride\",\"category\":\"payment\",\"description\":\""
                 + text + "\",\"acknowledged\":true}")).andExpect(status().isCreated());
-        verify(service).report(any(), eq(client), any(), eq("ride"), eq(reservation), eq("payment"), eq(text), eq(Boolean.TRUE));
+        verify(service).report(any(), eq(client), any(), eq("ride"), eq(reservation), eq("payment"), eq(text), eq(Boolean.TRUE), isNull());
         mvc.perform(report("{\"reservationId\":\"" + reservation + "\",\"reservationKind\":null,\"category\":\"payment\",\"description\":\""
                 + text + "\",\"acknowledged\":false}")).andExpect(status().isCreated());
-        verify(service).report(any(), eq(client), any(), eq("voyage"), eq(reservation), eq("payment"), eq(text), eq(Boolean.FALSE));
+        verify(service).report(any(), eq(client), any(), eq("voyage"), eq(reservation), eq("payment"), eq(text), eq(Boolean.FALSE), isNull());
         for (String extra : new String[] { "\"reservationKind\":\"taxi\"", "\"reservationKind\":1", "\"acknowledged\":\"true\"",
                 "\"acknowledged\":1", "\"acknowledged\":[true]", "\"paidXaf\":315", "\"reservationKind\":\"ride\",\"reservationKind\":\"ride\"" }) {
             mvc.perform(report("{\"reservationId\":\"" + reservation + "\",\"category\":\"payment\",\"description\":\"" + text + "\"," + extra + "}"))
@@ -63,7 +71,7 @@ class IncidentControllerTest {
 
     @Test void aReportThatFindsTheOpenIncidentSaysSoAndAPartyNeverSeesTheAmounts() throws Exception {
         var service = mock(PersistentIncidentService.class);
-        when(service.report(any(), eq(client), any(), any(), eq(reservation), any(), any(), any())).thenReturn(party(true, true));
+        when(service.report(any(), eq(client), any(), any(), eq(reservation), any(), any(), any(), any())).thenReturn(party(true, true));
         when(service.mine(any(), eq(client))).thenReturn(List.of(party(false, false)));
         MockMvc mvc = mvc(service);
         mvc.perform(report("{\"reservationId\":\"" + reservation + "\",\"reservationKind\":\"ride\",\"category\":\"behaviour\",\"description\":\"Conduite brusque.\"}"))
@@ -78,7 +86,7 @@ class IncidentControllerTest {
 
     @Test void reportingRefusalsAre422AndTheLimitsSayWhenToTryAgain() throws Exception {
         var service = mock(PersistentIncidentService.class);
-        when(service.report(any(), eq(client), any(), any(), eq(reservation), any(), any(), any()))
+        when(service.report(any(), eq(client), any(), any(), eq(reservation), any(), any(), any(), any()))
                 .thenThrow(new IncidentException(IncidentException.Code.NOT_REPORTABLE))
                 .thenThrow(new IncidentException(IncidentException.Code.REPORT_WINDOW_CLOSED))
                 .thenThrow(new IncidentException(IncidentException.Code.NOT_DISPUTABLE))
