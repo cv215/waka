@@ -34,6 +34,7 @@ import 'after_ride_test.dart' show AfterClient;
 import 'voyages_page_test.dart' show settle;
 
 const _id = '51111111-2222-4333-8444-555555555555', _incident = '61111111-2222-4333-8444-555555555555', _ride = '11111111-2222-4333-8444-555555555555';
+const _other = '71111111-2222-4333-8444-555555555555';
 const _here = RidePoint(3.8601, 11.5202), _place = {'latitude': 3.8935, 'longitude': 11.509};
 
 String _at(Duration from) => DateTime.now().toUtc().add(from).toIso8601String();
@@ -45,7 +46,7 @@ mixin ReturnServer implements ReturnGateway {
   String? object = 'bag', endedBy;
   int places = 3, tries = 10, price = 900;
   String changed = '2027-01-01T05:00:00Z';
-  bool none = false, busyFirst = false, seen = true, stillByCode = false;
+  bool none = false, busyFirst = false, seen = true, stillByCode = false, timed = true, second = false;
   Duration priceLeft = const Duration(minutes: 10), waitLeft = const Duration(minutes: 10);
   PhotoProblem? refusal;
   Completer<void>? holding;
@@ -58,7 +59,7 @@ mixin ReturnServer implements ReturnGateway {
       'askedAt': _at(const Duration(minutes: -5)), 'changedAt': changed, 'object': ?object,
       if (client && const {'found', 'priced'}.contains(state)) 'placesLeft': places,
       if (client && (priced || live) || !client && (live || stillByCode)) 'place': _place,
-      if (client && (priced || paid)) ...{'distanceKm': 5, 'minutes': 12, 'priceXaf': price},
+      if (client && (priced || paid)) ...{'distanceKm': 5, if (timed) 'minutes': 12, 'priceXaf': price},
       if (client && priced) 'priceExpiresAt': _at(priceLeft),
       if (client && (priced || state == 'paid')) 'afterCurrentRide': busyFirst,
       if (client && (live || stillByCode)) 'code': '048213',
@@ -79,7 +80,7 @@ mixin ReturnServer implements ReturnGateway {
   @override
   Future<List<ReturnView>> myReturns(LoginSession s, String c) async {
     asked.add('read');
-    final list = none ? <Object?>[] : [returnJson()];
+    final list = none ? <Object?>[] : [if (second) {...returnJson(), 'returnId': _other, 'state': 'paid'}, returnJson()];
     await holding?.future;
     return ReturnView.parseList(list);
   }
@@ -125,7 +126,15 @@ mixin ReturnServer implements ReturnGateway {
   }
 }
 
-class _Client extends RideFixture with ReturnServer { _Client(super.session); }
+class _Client extends RideFixture with ReturnServer {
+  _Client(super.session);
+  PhotoProblem? payRefusal;
+  @override
+  Future<PaymentView> pay(LoginSession s, String c, String key, String purpose, String? target, String method, String? phone, int? amount, {String? replaces}) async {
+    if (payRefusal case final problem?) throw problem;
+    return super.pay(s, c, key, purpose, target, method, phone, amount, replaces: replaces);
+  }
+}
 /// The 30 minutes after the ride still run.
 class _After extends AfterClient with ReturnServer { _After(super.session); }
 class _Driver extends DriverFixture with ReturnServer { _Driver(super.session) { role = 'driver'; offers = 0; } }
@@ -261,6 +270,7 @@ void main() {
     expect(find.textContaining('pour payer'), findsOneWidget);
     expect(find.text('Ton chauffeur est payé seulement quand tu as récupéré ton objet.'), findsOneWidget);
     expect(find.text('S’il renonce avant de partir, tout t’est rendu.'), findsOneWidget);
+    expect(find.text('Il t’attend 10 minutes. Si tu n’es pas là, l’assistance décide.'), findsOneWidget);
     expect(find.text('Payer 900\u00a0F'), findsOneWidget);
     // Another place, on the map this time; then the price of that one.
     await _tap(tester, find.text('Choisir un autre lieu'));
@@ -313,7 +323,7 @@ void main() {
     final (login, server) = await _open(tester, _Client.new, (s) { s.state = 'paid'; s.busyFirst = true; });
     expect(find.text('048213'), findsOneWidget);
     expect(find.text('Donne ton code seulement quand tu as ton sac en main.'), findsOneWidget);
-    expect(find.textContaining('termine sa course en cours'), findsOneWidget);
+    expect(find.textContaining('termine son trajet en cours'), findsOneWidget);
     await _tap(tester, find.text('Annuler le retour'));
     expect(find.textContaining('tes 900\u00a0F reviennent tout de suite'), findsOneWidget);
     await _tap(tester, find.text('Non, garder'));
@@ -499,6 +509,78 @@ void main() {
       expect(find.text('Écrire à l’assistance'), findsOneWidget, reason: state);
       await _close(tester, login);
     }
+  });
+
+  testWidgets('réglé par l’assistance : personne ne dit que l’objet est remis, et elle reste à portée', (tester) async {
+    final (login, server) = await _open(tester, _Client.new, (s) => s..state = 'delivered'..endedBy = 'assistance');
+    expect(find.text('L’assistance a réglé ce retour'), findsOneWidget);
+    expect(find.textContaining('Tu as récupéré'), findsNothing);
+    expect(find.text('Remis'), findsNothing, reason: 'no step is ticked for something nobody saw');
+    expect(find.widgetWithText(FilledButton, 'Écrire à l’assistance'), findsOneWidget);
+    server.endedBy = 'code';
+    await _told(tester, login);
+    expect(find.text('Tu as récupéré ton sac'), findsOneWidget);
+    expect(find.text('Un problème\u00a0? Écris à l’assistance'), findsOneWidget);
+    await _close(tester, login);
+  });
+
+  testWidgets('trop de prix demandés : le bouton vers l’assistance est sous le refus ; sans durée, aucune n’est inventée', (tester) async {
+    final (login, server) = await _open(tester, _Client.new, (s) => s..state = 'found'..places = 2);
+    server.refusal = const PhotoProblem(PhotoFailure.tooManyAttempts, 'TOO_MANY_PRICES');
+    await _tap(tester, find.byKey(const Key('retour-ici')));
+    expect(find.textContaining('Trop de prix demandés'), findsOneWidget);
+    expect(find.byKey(const Key('retour-aide')), findsOneWidget);
+    server.timed = false;
+    await _tap(tester, find.byKey(const Key('retour-ici')));
+    expect(find.byKey(const Key('retour-aide')), findsNothing);
+    expect(find.text('5 km de route'), findsOneWidget);
+    await _close(tester, login);
+  });
+
+  testWidgets('payer quand son chauffeur rapporte un autre objet : la vraie raison, et rien n’est parti', (tester) async {
+    final (login, server) = await _open(tester, _Client.new, (s) => s..state = 'priced'..rideAmount = 900..credit = 5000);
+    await _tap(tester, find.byKey(const Key('retour-payer')));
+    await tester.tap(find.textContaining('Mon crédit Ouimoon'));
+    await tester.pumpAndSettle();
+    server.payRefusal = const PhotoProblem(PhotoFailure.notPayable, 'NOT_PAYABLE');
+    await _tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Payer 900\u00a0F')));
+    expect(find.textContaining('ton chauffeur rapporte déjà un autre objet'), findsOneWidget);
+    await _close(tester, login);
+  });
+
+  testWidgets('fini : le chauffeur lit ce qui s’est passé, et de garder l’objet s’il l’a encore', (tester) async {
+    final (login, server) = await _login(tester, (s) => _Driver(s)..state = 'cancelled'..endedBy = 'client'..changed = _at(Duration.zero), size: const Size(900, 2600));
+    await _driving(tester, login);
+    final card = find.byKey(const ValueKey('retour-$_id'));
+    Finder inCard(String text) => find.descendant(of: card, matching: find.text(text));
+    expect(inCard('Demande terminée'), findsOneWidget);
+    expect(inCard('Si tu as l’objet, garde-le à l’abri'), findsOneWidget);
+    server..state = 'refunded'..endedBy = 'driver'..changed = _at(Duration.zero);
+    await _told(tester, login);
+    expect(inCard('Si tu as l’objet, garde-le à l’abri'), findsOneWidget);
+    server..state = 'delivered'..endedBy = 'assistance'..changed = _at(Duration.zero);
+    await _told(tester, login);
+    expect(inCard('L’assistance a réglé ce retour'), findsOneWidget);
+    await _tap(tester, card);
+    expect(find.text('765\u00a0F sont dans tes gains.'), findsOneWidget);
+    expect(find.textContaining('garde-le à l’abri'), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+    server..endedBy = 'code'..changed = _at(Duration.zero);
+    await _told(tester, login);
+    expect(inCard('Objet remis, merci'), findsOneWidget);
+    expect(inCard('765\u00a0F dans tes gains'), findsOneWidget);
+    await _tap(tester, card);
+    expect(find.textContaining('garde-le à l’abri'), findsNothing);
+    await _close(tester, login);
+  });
+
+  testWidgets('deux retours payés dans la même seconde : celui pour lequel il est parti est suivi', (tester) async {
+    final (login, _) = await _login(tester, (s) => _Driver(s)..state = 'on_way'..second = true, size: const Size(900, 2600));
+    await _driving(tester, login);
+    expect(ObjectReturns.of(login).all.first.returnId, _other, reason: 'the newest first');
+    expect(ObjectReturns.of(login).driven!.returnId, _id);
+    await _close(tester, login);
   });
 
   testWidgets('chaque refus se dit en clair', (tester) async {

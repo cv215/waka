@@ -3999,7 +3999,7 @@ const english = <String, String>{
       'Support is looking into this return, then decides: refunded or paid to the driver.',
   'Payé à ton chauffeur quand tu as récupéré ton objet. Revient dans ton crédit s’il renonce avant de partir.':
       'Paid to your driver once you have your item back. Returned to your credit if they give up before leaving.',
-  'Ton chauffeur les reçoit seulement quand tu as récupéré ton objet. S’il renonce avant de partir, tout revient dans ton crédit Ouimoon.':
+  'Ton chauffeur les reçoit quand tu as récupéré ton objet. S’il renonce avant de partir, tout revient dans ton crédit Ouimoon.':
       'Your driver only receives it once you have your item back. If they give up before leaving, all of it returns to your Ouimoon credit.',
   'Retour d’un objet, {moment}': 'Return of an item, {moment}',
   'Ce paiement n’a pas servi : le prix du retour n’était plus valable, ou ton chauffeur n’était plus libre. L’argent est dans ton crédit Ouimoon.': 'This payment was not used: the price of the return had run out, or your driver was no longer free. The money is in your Ouimoon credit.',
@@ -4045,7 +4045,8 @@ const english = <String, String>{
   'L’assistance étudie ce retour, puis décide. Garde {object} en attendant.':
       'Support is looking into this return, then decides. Keep {object} meanwhile.',
   '{money} sont dans tes gains.': '{money} is in your earnings.',
-  'Tu n’as plus rien à faire.': 'There is nothing more for you to do.',
+  'Si tu as l’objet de ton client, garde-le à l’abri : l’assistance peut t’appeler.':
+      'If you have your client’s item, keep it safe: support may call you.',
   'Payer le retour': 'Pay for the return',
   'Annuler ce retour ?': 'Cancel this return?',
   'Arrêter cette demande ?': 'Stop this request?',
@@ -4070,15 +4071,15 @@ const english = <String, String>{
   'Garder le lieu choisi': 'Keep the chosen place',
   'Lieu choisi sur la carte': 'Place chosen on the map',
   '{km} km, environ {n} min de route': '{km} km, about {n} min by road',
-  'Il termine sa course en cours, puis part': 'They finish their current ride, then leave',
+  'Il termine son trajet en cours, puis part': 'They finish their current trip, then leave',
   'Il part dès que tu as payé': 'They leave once you have paid',
   'Prix du retour': 'Price of the return',
   'Choisir un autre lieu': 'Choose another place',
   'Il a regardé dans sa voiture. S’il le retrouve plus tard, tu es prévenu ici.':
       'They looked in their car. If they find it later, you are told here.',
   'Arrêter cette demande': 'Stop this request',
-  'Il termine sa course en cours, puis part vers toi. Tu le verras sur la carte.':
-      'They finish their current ride, then come to you. You will see them on the map.',
+  'Il termine son trajet en cours, puis part vers toi. Tu le verras sur la carte.':
+      'They finish their current trip, then come to you. You will see them on the map.',
   'Il part vers toi dès qu’il peut. Tu le verras sur la carte.':
       'They come to you as soon as they can. You will see them on the map.',
   '{money} en sécurité chez Ouimoon': '{money} safe with Ouimoon',
@@ -4088,7 +4089,14 @@ const english = <String, String>{
       'You have {object} in your hands? Give your code: the return is complete.',
   'Voir les réponses de l’assistance': 'See the answers from support',
   'Ton chauffeur est payé. Merci d’avoir fait confiance à Ouimoon.': 'Your driver is paid. Thank you for trusting Ouimoon.',
-  'L’assistance a réglé ce retour : ton chauffeur est payé.': 'Support settled this return: your driver is paid.',
+  'L’assistance a réglé ce retour': 'Support settled this return',
+  'Ton chauffeur est payé': 'Your driver is paid',
+  'Ton chauffeur est payé. Tu n’as pas ton objet, ou tu n’es pas d’accord ? Écris à l’assistance.':
+      'Your driver is paid. You do not have your item, or you disagree? Write to support.',
+  'Un problème ? Écris à l’assistance': 'A problem? Write to support',
+  'Il t’attend 10 minutes. Si tu n’es pas là, l’assistance décide.': 'They wait 10 minutes for you. If you are not there, support decides.',
+  'Rien n’a été payé : le délai est passé, ou ton chauffeur rapporte déjà un autre objet. Réessaie dans un moment.':
+      'Nothing was paid: the time has passed, or your driver is already bringing back another item. Try again in a moment.',
   '{money} payés pour le retour': '{money} paid for the return',
   'Ton chauffeur ne peut pas revenir. Tes {money} sont dans ton crédit Ouimoon.':
       'Your driver cannot come back. Your {money} is in your Ouimoon credit.',
@@ -4188,7 +4196,7 @@ const english = <String, String>{
   'Il te donne son code en échange': 'They give you their code in exchange',
   'L’argent reste gardé par Ouimoon': 'The money stays held by Ouimoon',
   '{money} dans tes gains': '{money} in your earnings',
-  'Tu n’as plus rien à faire': 'There is nothing more for you to do',
+  'Si tu as l’objet, garde-le à l’abri': 'If you have the item, keep it safe',
   'Ce retour vient de changer : regarde où il en est.': 'This return has just changed: see where it stands.',
   'Ouimoon a besoin de ta position pour calculer ton trajet. Autorise-la, puis réessaie.':
       'Ouimoon needs your location to work out your trip. Allow it, then try again.',

@@ -63,6 +63,8 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
   /// He changes the place of a price already shown.
   bool _choosing = false;
   String? _message;
+  /// What was refused is for the assistance to give again.
+  bool _helps = false;
   /// How he named the place, on this phone only.
   String? _placeName;
   WayLeft? _way;
@@ -138,13 +140,13 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
 
   Future<bool> _run(Future<void> Function() action) async {
     if (_busy) return false;
-    setState(() { _busy = true; _message = null; });
+    setState(() { _busy = true; _message = null; _helps = false; });
     try {
       await action();
       return true;
     } on PhotoProblem catch (problem) {
       if (problem.code == 'RETURN_CHANGED') await _returns.read();
-      if (mounted) setState(() => _message = returnMessage(problem));
+      if (mounted) setState(() { _message = returnMessage(problem); _helps = assistanceHelps(problem); });
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -210,6 +212,9 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
   List<Widget> _notices() => [
     if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true,
         child: Text(_message!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600)))),
+    // « Écris à l'assistance »: the button for it, here, unless the page already has one.
+    if (_message != null && _helps && _view?.placesLeft != 0) if (_view case final view?) Padding(padding: const EdgeInsets.only(top: 12),
+        child: OutlinedButton(key: const Key('retour-aide'), onPressed: _busy ? null : () => _assistance(view), child: Text(tr('Écrire à l’assistance')))),
     BusyNotice(busy: _busy, bar: false),
   ];
 
@@ -226,6 +231,7 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
     'priced' when !_choosing => FilledButton.icon(key: const Key('retour-payer'), onPressed: _busy ? null : () => _pay(view), icon: const Icon(Icons.lock_outline),
         label: Text(tr('Payer {money}', {'money': francs(view.priceXaf!)}))),
     'not_found' => FilledButton(onPressed: _busy ? null : () => _assistance(view), child: Text(tr('Écrire à l’assistance'))),
+    'delivered' when !handedOver(view) => FilledButton(onPressed: _busy ? null : () => _assistance(view), child: Text(tr('Écrire à l’assistance'))),
     _ => null,
   };
 
@@ -254,8 +260,8 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
       ],
       'priced' => [
         _fact(theme, Icons.place_outlined, _placeName ?? tr('Lieu choisi sur la carte')),
-        _fact(theme, Icons.route_outlined, tr('{km} km, environ {n} min de route', {'km': view.distanceKm, 'n': view.minutes ?? 0})),
-        _fact(theme, Icons.schedule, view.afterCurrentRide ? tr('Il termine sa course en cours, puis part') : tr('Il part dès que tu as payé')),
+        _fact(theme, Icons.route_outlined, view.minutes == null ? tr('{km} km de route', {'km': view.distanceKm}) : tr('{km} km, environ {n} min de route', {'km': view.distanceKm, 'n': view.minutes})),
+        _fact(theme, Icons.schedule, view.afterCurrentRide ? tr('Il termine son trajet en cours, puis part') : tr('Il part dès que tu as payé')),
         const SizedBox(height: 16),
         Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
           Expanded(child: Text(tr('Prix du retour'), style: theme.textTheme.titleMedium)),
@@ -274,7 +280,7 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
         quiet(tr('Arrêter cette demande'), () => _giveUp(view)),
       ],
       'paid' => [
-        Text(view.afterCurrentRide ? tr('Il termine sa course en cours, puis part vers toi. Tu le verras sur la carte.') : tr('Il part vers toi dès qu’il peut. Tu le verras sur la carte.'), style: body),
+        Text(view.afterCurrentRide ? tr('Il termine son trajet en cours, puis part vers toi. Tu le verras sur la carte.') : tr('Il part vers toi dès qu’il peut. Tu le verras sur la carte.'), style: body),
         const SizedBox(height: 16),
         ..._code(theme, view),
         _fact(theme, Icons.lock_outline, tr('{money} en sécurité chez Ouimoon', {'money': francs(view.priceXaf ?? 0)})),
@@ -287,9 +293,10 @@ class _ReturnPageState extends State<ReturnPage> with WidgetsBindingObserver {
         quiet(tr('Voir les réponses de l’assistance'), () => _assistance(view)),
       ],
       'delivered' => [
-        Text(view.endedBy == 'code' ? tr('Ton chauffeur est payé. Merci d’avoir fait confiance à Ouimoon.') : tr('L’assistance a réglé ce retour : ton chauffeur est payé.'), style: body),
+        Text(handedOver(view) ? tr('Ton chauffeur est payé. Merci d’avoir fait confiance à Ouimoon.') : tr('Ton chauffeur est payé. Tu n’as pas ton objet, ou tu n’es pas d’accord ? Écris à l’assistance.'), style: body),
         const SizedBox(height: 12),
         _fact(theme, Icons.payments_outlined, tr('{money} payés pour le retour', {'money': francs(view.priceXaf ?? 0)})),
+        if (handedOver(view)) quiet(tr('Un problème ? Écris à l’assistance'), () => _assistance(view)),
       ],
       'refunded' => [
         Text(switch (view.endedBy) {
@@ -387,6 +394,7 @@ class ReturnGuarantee extends StatelessWidget {
           Text(tr('Ton argent est gardé par Ouimoon'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           Text(tr('Ton chauffeur est payé seulement quand tu as récupéré ton objet.'), style: theme.textTheme.bodyMedium),
           Text(tr('S’il renonce avant de partir, tout t’est rendu.'), style: theme.textTheme.bodyMedium),
+          Text(tr('Il t’attend 10 minutes. Si tu n’es pas là, l’assistance décide.'), style: theme.textTheme.bodyMedium),
         ])),
       ]),
     );
@@ -420,13 +428,13 @@ class ReturnSteps extends StatelessWidget {
   const ReturnSteps({super.key, required this.view});
   final ReturnView view;
 
-  /// How many of the four are behind; the next one is under way. Null once it stopped before the end.
+  /// How many of the four are behind; the next one is under way. Null once it stopped before the end, or was settled without the code.
   static int? done(ReturnView view) => switch (view.state) {
     'asked' || 'not_found' => 0,
     'found' || 'priced' => 1,
     'paid' => 2,
     'on_way' || 'arrived' || 'disputed' => 3,
-    'delivered' => 4,
+    'delivered' when handedOver(view) => 4,
     _ => null,
   };
 

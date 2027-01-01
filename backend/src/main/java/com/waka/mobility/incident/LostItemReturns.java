@@ -107,6 +107,8 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
         default void returnRefunded(UUID client, long refundXaf) { }
         /** The client gave up after paying: the driver is free again. */
         default void returnGivenUp(UUID driver) { }
+        /** The client stopped before paying, when the driver had said that he has it. */
+        default void returnStopped(UUID driver) { }
         default void returnWithAssistance(UUID to, boolean toDriver) { }
         default void returnDecidedForDriver(UUID client, UUID driver, long driverXaf) { }
         default void returnDecidedForClient(UUID client, UUID driver, long refundXaf) { }
@@ -364,8 +366,7 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
         boolean same = r.priced(now) && point(r, r.place, "place") instanceof GeoPoint kept && near(kept).equals(near(place));
         if (same) return null;
         // A Mobile Money payment of the price before still waits on his phone: confirmed later, it would pay nothing.
-        if (!jdbc.queryForList("SELECT 1 FROM payment WHERE gate_hash=? AND target_id=? AND account_id=? AND purpose='return' AND state='pending' AND created_at>? LIMIT 1",
-                Integer.class, gate, r.id, r.client, sql(now.minus(com.waka.finance.PaymentService.ONE_PAYMENT_WINDOW))).isEmpty()) return ReturnException.Code.PAYMENT_PENDING;
+        if (paymentWaits(r, now)) return ReturnException.Code.PAYMENT_PENDING;
         if (!r.places.contains(mark(r.id, place)) && r.places.size() >= MAX_PLACES) return ReturnException.Code.TOO_MANY_PLACES;
         return r.pricings >= MAX_PRICINGS ? ReturnException.Code.TOO_MANY_PRICES : null;
     }
@@ -464,7 +465,11 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
                 case "cancel" -> {
                     if ("client_gave_up".equals(r.end)) return null;
                     if (UNPAID.contains(r.state)) {
+                        // His phone still asks for the money: « tu n'as rien payé » would be false a minute later.
+                        if (paymentWaits(r, now)) return ReturnException.Code.PAYMENT_PENDING;
                         end(r, "cancelled", "client_gave_up", now);
+                        // He said that he has it and waits for the price to be paid: nobody else would tell him to stop waiting.
+                        if (Set.of("found", "priced").contains(r.state)) told.add(() -> alerts.returnStopped(driver));
                     } else if ("paid".equals(r.state)) {
                         refund(r, "client_gave_up", now);
                         told.add(() -> alerts.returnGivenUp(driver));
@@ -482,6 +487,11 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
             signals.rideOnceKept(passenger, driver);
             return null;
         });
+    }
+
+    private boolean paymentWaits(Row r, Instant now) {
+        return !jdbc.queryForList("SELECT 1 FROM payment WHERE gate_hash=? AND target_id=? AND account_id=? AND purpose='return' AND state='pending' AND created_at>? LIMIT 1",
+                Integer.class, gate, r.id, r.client, sql(now.minus(com.waka.finance.PaymentService.ONE_PAYMENT_WINDOW))).isEmpty();
     }
 
     @FunctionalInterface private interface Step { ReturnException.Code on(Row r, Instant now, List<Runnable> told); }
@@ -530,8 +540,10 @@ public final class LostItemReturns implements PersistentIncidentService.Returns 
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
             Instant now = micros(session.serverTime());
             String agent = context.accountId().toString();
+            // Before the cut: what waits for a decision and what holds money, never pushed out by the many that are only asked for.
             var rows = jdbc.query("SELECT * FROM lost_item_return WHERE gate_hash=? AND client_account_id<>? AND driver_account_id<>? "
-                    + "AND (ended_at IS NULL OR ended_at>?) ORDER BY ended_at IS NOT NULL,changed_at DESC,id LIMIT 300", (rs, n) -> row(rs), gate, agent, agent, sql(now.minus(SHOWN)));
+                    + "AND (ended_at IS NULL OR ended_at>?) ORDER BY ended_at IS NOT NULL,(state='disputed') DESC,(state IN ('paid','on_way','arrived')) DESC,"
+                    + "(state='asked' AND asked_at<=?) DESC,changed_at DESC,id LIMIT 300", (rs, n) -> row(rs), gate, agent, agent, sql(now.minus(SHOWN)), sql(now.minus(ANSWER_WITHIN)));
             // Asked once for all of them: every phone that writes waits for this transaction.
             var dangers = Set.copyOf(jdbc.queryForList("SELECT DISTINCT r.id FROM lost_item_return r JOIN incident i ON i.gate_hash=r.gate_hash AND i.category='safety' "
                     + "AND i.client_account_id=r.client_account_id AND i.driver_account_id=r.driver_account_id WHERE r.gate_hash=? "
