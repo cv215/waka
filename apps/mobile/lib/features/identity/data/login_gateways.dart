@@ -342,6 +342,11 @@ abstract interface class SponsorInvitationGateway {
   Future<void> answerSponsorInvitation(LoginSession session, String client, String answer);
 }
 
+/// K117 (founder, 31 December 2026): what a sponsor's code brings to who gives it, while the team runs that offer.
+abstract interface class ReferralAdvantageGateway {
+  Future<ReferralAdvantage> referralAdvantage(LoginSession session, String client);
+}
+
 /// K92 (founder, 24 December 2026): « Comment as-tu connu Ouimoon ? » for a new account, and the commercial who signed a
 /// driver up, before his file is first sent.
 abstract interface class WelcomeGateway {

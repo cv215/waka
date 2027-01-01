@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/presentation/waka_page.dart';
 import '../../identity/application/login_flow.dart';
@@ -14,7 +13,10 @@ import '../../identity/data/referral_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../identity/data/examiner_client.dart' show refusedSession;
+import 'referral_advantage.dart';
 import 'sponsor_code.dart';
+
+export 'referral_advantage.dart' show sponsorLink;
 
 /// Digits grouped by three with a narrow no-break space, as in « 1 250 ».
 String _grouped(int number) {
@@ -59,10 +61,6 @@ String? referralPendingText(ReferralView view, DateTime now) {
 /// How a bonus becomes due, always under the totals; the hours are the server's window (4 from an older server).
 String referralRuleText(ReferralView view) => tr('Les bonus d’une journée sont validés {validationHours}\u202fh après chaque course s’il n’y a pas de réclamation, puis versés tous ensemble le lendemain à 4\u202fh (heure de Douala). Après une réclamation suite à un incident, un bonus peut être annulé.', {'validationHours': view.validationHours});
 
-/// The link a sponsor gives (founder, 31 December 2026: « un lien qui renvoie directement sur la page d'inscription »): it
-/// opens the sign-up, and his code is already in the box when it is asked.
-Uri sponsorLink(String code) => Uri.https('ouimoon.com', '/inscription', {'c': code});
-
 /// « Parrainage » : one's own code to share, and the single referrer one may attach (R05).
 class ReferralPage extends StatefulWidget {
   const ReferralPage({super.key, required this.login, this.openLink, this.clock = DateTime.now});
@@ -80,6 +78,8 @@ class _ReferralPageState extends State<ReferralPage> {
   ReferralView? _view;
   /// K109: null when the server does not say.
   SponsorInvitation? _invitation;
+  /// K117: what a code brings to who gives it; null while that offer is off.
+  ReferralAdvantage? _advantage;
   PhotoFailure? _failure;
   String? _message;
   bool _busy = false;
@@ -102,9 +102,10 @@ class _ReferralPageState extends State<ReferralPage> {
   Future<void> _load() async {
     final (session, client) = _context();
     final view = await _gateway.referral(session, client);
-    final invitation = view.attached ? null : await sponsorInvitation(widget.login);
+    final (invitation, advantage) = await (view.attached ? Future<SponsorInvitation?>.value() : sponsorInvitation(widget.login),
+        readAdvantage(widget.login)).wait;
     if (!mounted) return;
-    setState(() { _view = view; _invitation = invitation; });
+    setState(() { _view = view; _invitation = invitation; _advantage = advantage; });
     _armCountdown();
   }
 
@@ -156,11 +157,8 @@ class _ReferralPageState extends State<ReferralPage> {
     _ => tr('La réponse n’a pas pu être vérifiée. Réessaie.'),
   };
 
-  /// WhatsApp opens with the message ready; the person chooses to whom it goes. It ends with the address: who receives it
-  /// may not know Ouimoon yet.
   Future<void> _share(String code) async {
-    final link = Uri.https('wa.me', '/', {'text': '${tr('Rejoins Ouimoon avec mon code de parrainage : {code}. Mets-le avant ta première course ou ton premier voyage, après ce n’est plus possible.', {'code': code})} ${sponsorLink(code)}'});
-    final opened = await (widget.openLink ?? ((Uri l) => launchUrl(l, mode: LaunchMode.externalApplication)))(link);
+    final opened = await (widget.openLink ?? openWhatsApp)(sponsorMessage(code, _advantage));
     if (!opened && mounted) setState(() => _message = tr('WhatsApp n’a pas pu s’ouvrir : copie ton code.'));
   }
 
@@ -204,6 +202,7 @@ class _ReferralPageState extends State<ReferralPage> {
             ]),
           ),
           const SizedBox(height: 12),
+          if (_advantage case final advantage?) ...[AdvantageNote.theirs(advantage), const SizedBox(height: 12)],
           FilledButton.icon(onPressed: () => _share(view.code), icon: const Icon(Icons.share), label: Text(tr('Partager sur WhatsApp'))),
           const SizedBox(height: 8),
           OutlinedButton.icon(onPressed: () => _copy(view.code), icon: const Icon(Icons.copy), label: Text(tr('Copier mon code'))),

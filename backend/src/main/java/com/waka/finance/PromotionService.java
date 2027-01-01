@@ -38,6 +38,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * it is an offer like the others, except that each person has their own amount and number of rides, on a sealed row, and only
  * while they agree to « Mes offres sur mesure ». The other routes never show it nor change it: the installed apps and the
  * administration refuse a kind they do not know.
+ *
+ * K117 (founder, 31 December 2026): an offer for those who gave their sponsor's code (kind « referred »), on their first rides
+ * in town. None exists until the team starts one in the administration. A fixed amount only, and only to somebody whose
+ * sponsor is kept under its seal ({@link MoneySeals.Kind#REFERRER}).
  */
 public final class PromotionService {
     /** Ledger account that pays the discounts; its balance is minus what the offers cost so far. */
@@ -52,7 +56,9 @@ public final class PromotionService {
     static final int MAX_PENDING = 5;
     static final Duration CODE_WINDOW = Duration.ofHours(24);
     static final Duration LONGEST = Duration.ofDays(366);
-    private static final Set<String> KINDS = Set.of("code", "first_rides"), DISCOUNTS = Set.of("percent", "amount");
+    /** For those who gave their sponsor's code (K117). */
+    static final String REFERRED = "referred";
+    private static final Set<String> KINDS = Set.of("code", "first_rides", REFERRED), DISCOUNTS = Set.of("percent", "amount");
     private static final Pattern LABEL = Pattern.compile("[\\p{L}\\p{N} '’,.!%+()-]{3,80}");
 
     /**
@@ -172,7 +178,7 @@ public final class PromotionService {
                     + "max_uses,budget_xaf,spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at,decided_by,decided_at) "
                     + "VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?)",
                     gate, d.id().toString(), d.kind(), d.code(), d.label(), d.discountKind(), d.discountValue(), cap, d.ridesPerClient(),
-                    d.maxUses(), d.budgetXaf(), sql(starts), sql(ends), alone ? "active" : "pending", actor, sql(now), sql(now),
+                    REFERRED.equals(d.kind()) ? Integer.valueOf(0) : d.maxUses(), d.budgetXaf(), sql(starts), sql(ends), alone ? "active" : "pending", actor, sql(now), sql(now),
                     alone ? actor : null, alone ? sql(now) : null);
             MoneySeals.seal(jdbc, gate, MoneySeals.Kind.OFFER_ASKED, d.id().toString());
             if (alone) MoneySeals.seal(jdbc, gate, MoneySeals.Kind.OFFER, d.id().toString());
@@ -245,13 +251,19 @@ public final class PromotionService {
 
     // ---- Client ----
 
-    /** The offers this account may use on its next rides, largest first. */
-    public List<OfferView> offers(char[] token, String client) {
+    /**
+     * The offers this account may use on its next rides, largest first. {@code referred}: the app knows the offer of those who
+     * gave their sponsor's code; the installed ones refuse a kind they do not know, and are not told of it. The discount is the
+     * same for both.
+     */
+    public List<OfferView> offers(char[] token, String client, boolean referred) {
         return got(sessions.withAuthenticatedRead(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
             List<OfferView> found = new ArrayList<>();
-            for (Candidate c : candidates(jdbc, gate, actor, now, false)) if (!MONTHLY.equals(c.kind)) found.add(offer(c, actor));
+            for (Candidate c : candidates(jdbc, gate, actor, now, false)) {
+                if (!MONTHLY.equals(c.kind) && (referred || !REFERRED.equals(c.kind))) found.add(offer(c, actor));
+            }
             found.sort((a, b) -> Integer.compare(b.maxDiscountXaf(), a.maxDiscountXaf()));
             return new Got<>(List.copyOf(found), null);
         }));
@@ -390,6 +402,29 @@ public final class PromotionService {
         return new Candidate(c.id, c.kind, c.label, "amount", own.discount, own.discount, own.rides, c.maxUses, c.budgetXaf, c.spentXaf, c.startsAt, c.endsAt, c.state);
     }
 
+    // ---- The offer of those who gave their sponsor's code ----
+
+    /** What somebody who gives their sponsor's code today gets: {@code discountXaf} less on each of {@code rides} first rides. */
+    public record Referred(int discountXaf, int rides, Instant endsAt) { }
+
+    /**
+     * The offer to announce to those who could still give a code, the largest first; null when none runs. An offer whose budget
+     * no longer covers one whole person is not announced any more: nobody is promised what is nearly spent.
+     */
+    public static Referred referred(JdbcTemplate jdbc, String gate, Instant now) {
+        var running = jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND kind=? AND state='active' AND starts_at<=? AND ends_at>? "
+                + "AND budget_xaf-spent_xaf>=discount_value*rides_per_client ORDER BY discount_value DESC,created_at LIMIT 50",
+                (rs, n) -> candidate(rs), gate, REFERRED, sql(now), sql(now));
+        var genuine = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, running.stream().map(Candidate::id).toList());
+        return running.stream().filter(c -> genuine.contains(c.id)).findFirst()
+                .map(c -> new Referred(c.discountValue, c.ridesPerClient, c.endsAt)).orElse(null);
+    }
+
+    private static boolean hasSponsor(JdbcTemplate jdbc, String gate, String account) {
+        Integer links = jdbc.queryForObject("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND account_id=?", Integer.class, gate, account);
+        return links != null && links == 1 && MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.REFERRER, account);
+    }
+
     // ---- Rules ----
 
     private record Candidate(String id, String kind, String label, String discountKind, int discountValue, int maxDiscountXaf,
@@ -415,8 +450,9 @@ public final class PromotionService {
 
     private static boolean usable(JdbcTemplate jdbc, String gate, Candidate c, String account, Instant now, boolean typing) {
         if (!"active".equals(c.state) || now.isBefore(c.startsAt) || !now.isBefore(c.endsAt) || c.spentXaf >= c.budgetXaf) return false;
-        // The month's offer has max_uses 0 for the versions that do not know it (V107): each person's own rides are its limit.
-        if (!MONTHLY.equals(c.kind) && c.maxUses != null && uses(jdbc, gate, c.id, null) >= c.maxUses) return false;
+        // The month's offer and that of the referred have max_uses 0 for the versions that do not know them (V107, V132), which
+        // then give nothing: each person's own rides and the budget are their limit.
+        if (!MONTHLY.equals(c.kind) && !REFERRED.equals(c.kind) && c.maxUses != null && uses(jdbc, gate, c.id, null) >= c.maxUses) return false;
         if (uses(jdbc, gate, c.id, account) >= c.ridesPerClient) return false;
         if (MONTHLY.equals(c.kind)) return true;
         if ("code".equals(c.kind)) {
@@ -426,7 +462,8 @@ public final class PromotionService {
             return claimed != null && claimed > 0;
         }
         // First rides: only while the client has finished fewer rides than the offer covers.
-        return finished(jdbc, gate, account) < c.ridesPerClient;
+        if (finished(jdbc, gate, account) >= c.ridesPerClient) return false;
+        return !REFERRED.equals(c.kind) || hasSponsor(jdbc, gate, account);
     }
 
     private static int uses(JdbcTemplate jdbc, String gate, String promotion, String account) {
@@ -458,7 +495,7 @@ public final class PromotionService {
 
     private OfferView offer(Candidate c, String account) {
         int left = c.ridesPerClient - uses(jdbc, gate, c.id, account);
-        if ("first_rides".equals(c.kind)) left = Math.min(left, c.ridesPerClient - finished(jdbc, gate, account));
+        if (!"code".equals(c.kind)) left = Math.min(left, c.ridesPerClient - finished(jdbc, gate, account));
         return new OfferView(UUID.fromString(c.id), c.kind, c.label, c.discountKind, c.discountValue, c.maxDiscountXaf, Math.max(left, 0), c.endsAt);
     }
 
@@ -474,6 +511,10 @@ public final class PromotionService {
         if ("code".equals(d.kind()) ? code == null || !CODE.matcher(code).matches() : code != null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         boolean percent = "percent".equals(d.discountKind());
         if (percent ? d.discountValue() < 1 || d.discountValue() > 100 : d.discountValue() < 50 || d.discountValue() > 50_000) {
+            throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        }
+        // An offer that cannot pay one whole person would be announced to nobody and still give discounts.
+        if (REFERRED.equals(d.kind()) && (percent || d.maxUses() != null || d.budgetXaf() < (long) d.discountValue() * d.ridesPerClient())) {
             throw new AdminException(AdminException.Code.INVALID_REQUEST);
         }
         if (percent && (d.maxDiscountXaf() < 50 || d.maxDiscountXaf() > 50_000)) throw new AdminException(AdminException.Code.INVALID_REQUEST);
@@ -492,7 +533,8 @@ public final class PromotionService {
             LocalDateTime decided = rs.getObject("decided_at", LocalDateTime.class);
             return new PromotionView(UUID.fromString(rs.getString("id")),
                 rs.getString("kind"), rs.getString("code"), rs.getString("label"), rs.getString("discount_kind"), rs.getInt("discount_value"),
-                rs.getInt("max_discount_xaf"), rs.getInt("rides_per_client"), rs.getObject("max_uses", Integer.class), rs.getLong("budget_xaf"),
+                rs.getInt("max_discount_xaf"), rs.getInt("rides_per_client"),
+                REFERRED.equals(rs.getString("kind")) ? null : rs.getObject("max_uses", Integer.class), rs.getLong("budget_xaf"),
                 rs.getLong("spent_xaf"), uses(jdbc, gate, id, null), instant(rs.getObject("starts_at", LocalDateTime.class)),
                 instant(rs.getObject("ends_at", LocalDateTime.class)), state, instant(rs.getObject("created_at", LocalDateTime.class)),
                 posts.get(creator), decider == null ? null : posts.get(decider), decided == null ? null : instant(decided),

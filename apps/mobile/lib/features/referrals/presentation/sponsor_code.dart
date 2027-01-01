@@ -12,6 +12,7 @@ import '../../identity/data/referral_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/presentation/account_fields.dart';
 import '../../identity/presentation/invitation_code.dart';
+import 'referral_advantage.dart';
 
 /// Kept with the account it belongs to: the next person on this phone is asked too.
 const _settledKey = 'ouimoon.sponsorSettled';
@@ -98,20 +99,21 @@ Future<bool> sponsorCodeFirst(BuildContext context, LoginFlow login, {required S
     unawaited(_tellAgain(login));
     return true;
   }
-  final view = await sponsorInvitation(login).timeout(const Duration(seconds: 3), onTimeout: () => null);
+  // Both leave together: a ride never waits twice.
+  final (view, advantage) = await (sponsorInvitation(login).timeout(const Duration(seconds: 3), onTimeout: () => null), readAdvantage(login)).wait;
   if (view == null || !context.mounted) return true;
   if (!view.ask) {
     unawaited(_settle(login));
     return true;
   }
   final answer = await showModalBottomSheet<_Answer>(context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true,
-      builder: (_) => _FirstRideSheet(login: login, next: next, trip: trip));
+      builder: (_) => _FirstRideSheet(login: login, next: next, trip: trip, advantage: advantage));
   switch (answer) {
     case null:
       return false;
     case _Answer.kept:
       await _settle(login);
-      if (context.mounted) sponsorKept(context);
+      if (context.mounted) sponsorKept(context, advantage);
     case _Answer.later:
       unawaited(sponsorAnswered(login, 'LATER'));
     case _Answer.none:
@@ -121,14 +123,17 @@ Future<bool> sponsorCodeFirst(BuildContext context, LoginFlow login, {required S
   return true;
 }
 
-void sponsorKept(BuildContext context) =>
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('Parrain enregistré.'))));
+/// The code is kept; what it brings is said again while the offer runs, with its limit, and stays long enough to be read.
+void sponsorKept(BuildContext context, [ReferralAdvantage? advantage]) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+    duration: Duration(seconds: advantage == null ? 4 : 8),
+    content: Text([tr('Parrain enregistré.'), if (advantage != null) ...[tr('Tu paies {advantage}.', {'advantage': advantageForMe(advantage)}), advantageUntil(advantage)]].join(' '))));
 
 class _FirstRideSheet extends StatefulWidget {
-  const _FirstRideSheet({required this.login, required this.next, required this.trip});
+  const _FirstRideSheet({required this.login, required this.next, required this.trip, required this.advantage});
   final LoginFlow login;
   final String next;
   final bool trip;
+  final ReferralAdvantage? advantage;
   @override
   State<_FirstRideSheet> createState() => _FirstRideSheetState();
 }
@@ -152,6 +157,7 @@ class _FirstRideSheetState extends State<_FirstRideSheet> {
         const SizedBox(height: 8),
         Text('${widget.trip ? tr('Tu as une minute ? C’est le moment : dès que ton premier voyage est payé, le code ne peut plus être ajouté.')
             : tr('Tu as une minute ? C’est le moment : dès que ta première course est payée, le code ne peut plus être ajouté.')} ${widget.next}'),
+        if (widget.advantage case final advantage?) ...[const SizedBox(height: 12), AdvantageNote.mine(advantage)],
         const SizedBox(height: 16),
         SponsorCodeForm(login: widget.login, label: tr('Enregistrer et continuer'), onBusy: (busy) => setState(() => _busy = busy),
             onKept: () => _close(_Answer.kept)),
@@ -265,22 +271,37 @@ class _SponsorCodeFormState extends State<SponsorCodeForm> {
 
 /// « Il y a un onglet dédié pour mettre le code de parrainage » (founder, 30 December 2026): in « Compte », until a code is
 /// kept or the first ride is paid.
-class SponsorCodePage extends StatelessWidget {
+class SponsorCodePage extends StatefulWidget {
   const SponsorCodePage({super.key, required this.login});
   final LoginFlow login;
+  @override
+  State<SponsorCodePage> createState() => _SponsorCodePageState();
+}
+
+class _SponsorCodePageState extends State<SponsorCodePage> {
+  ReferralAdvantage? _advantage;
+
+  @override
+  void initState() {
+    super.initState();
+    readAdvantage(widget.login).then((advantage) { if (mounted && advantage != null) setState(() => _advantage = advantage); });
+  }
 
   @override
   Widget build(BuildContext context) => WakaPage(
     title: tr('Code de mon parrain'),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(tr('Quelqu’un t’a fait découvrir Ouimoon ? Mets son code ici. Cette personne reçoit un bonus sur tes courses, et toi, tu ne paies rien de plus.')),
+      Text(_advantage == null
+          ? tr('Quelqu’un t’a fait découvrir Ouimoon ? Mets son code ici. Cette personne reçoit un bonus sur tes courses, et toi, tu ne paies rien de plus.')
+          : tr('Quelqu’un t’a fait découvrir Ouimoon ? Mets son code ici. Cette personne reçoit un bonus sur tes courses, et toi, tu paies moins.')),
       const SizedBox(height: 12),
+      if (_advantage case final advantage?) ...[AdvantageNote.mine(advantage), const SizedBox(height: 12)],
       Text(tr('À faire avant ta première course ou ton premier voyage : après, le code ne peut plus être ajouté.'),
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
       const SizedBox(height: 20),
-      SponsorCodeForm(login: login, label: tr('Enregistrer ce code'), onKept: () {
-        unawaited(_settle(login));
-        sponsorKept(context);
+      SponsorCodeForm(login: widget.login, label: tr('Enregistrer ce code'), onKept: () {
+        unawaited(_settle(widget.login));
+        sponsorKept(context, _advantage);
         if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context, true);
       }),
     ]),

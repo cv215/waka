@@ -73,6 +73,17 @@ public final class ReferralController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
+    /** K117: what a sponsor's code brings to who gives it, while the team runs that offer. */
+    @GetMapping(path = "/api/v1/me/referral-advantage", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentReferralService.AdvantageView> advantage(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().advantage(token, client)));
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
     private PersistentReferralService service() {
         var service = services.getIfAvailable();
         if (service == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);

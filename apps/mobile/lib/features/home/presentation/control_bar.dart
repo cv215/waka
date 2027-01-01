@@ -25,6 +25,9 @@ class ControlBar extends StatelessWidget {
     return tr('En pause pour le moment : {services}.', {'services': names.join(', ')});
   }
 
+  /// Something is said now: an invitation waits, so that the two never pile up over the page.
+  static bool get speaking => _pause(appControls.view.paused) != null || appControls.notice != null;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(listenable: appControls, builder: (context, _) {
     final pause = _pause(appControls.view.paused), notice = appControls.notice;

@@ -1219,7 +1219,7 @@ class PromotionView {
         maxUses == null ? null : maxUses is int ? maxUses : throw const ResponseShapeError(), n('budgetXaf'), n('spentXaf'), n('uses'),
         instant(m['startsAt']), instant(m['endsAt']), state is String ? state : '', instant(m['createdAt']), post('createdBy'),
         post('decidedBy'), m['decidedAt'] == null ? null : instant(m['decidedAt']), mayDecide);
-    if (!{'code', 'first_rides'}.contains(p.kind) || (p.kind == 'code') != (code is String && RegExp(r'^[A-Z0-9]{4,20}$').hasMatch(code)) ||
+    if (!{'code', 'first_rides', 'referred'}.contains(p.kind) || (p.kind == 'referred' && (p.discountKind != 'amount' || p.maxUses != null)) || (p.kind == 'code') != (code is String && RegExp(r'^[A-Z0-9]{4,20}$').hasMatch(code)) ||
         (p.kind != 'code' && code != null) || p.label.isEmpty || p.label.length > 80 || !{'percent', 'amount'}.contains(p.discountKind) ||
         !{'pending', 'refused', 'active', 'paused', 'ended'}.contains(p.state) || (p.mayDecide && p.state != 'pending') ||
         (p.state == 'pending' && (p.decidedAt != null || p.spentXaf != 0)) || (p.state == 'refused' && p.decidedAt == null) ||

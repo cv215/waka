@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/presentation/language_choice.dart';
@@ -36,6 +38,9 @@ _ArrivalSheetState? _shown;
 
 /// On the screen now: nothing else is asked over it.
 bool get arrivalQuestionOpen => _shown != null;
+
+/// Counts the questions that left the screen: what waited behind one may show.
+final arrivalQuestionGone = ValueNotifier<int>(0);
 
 /// Never a dead end: a problem can still be reported.
 String _tooLate() => tr('Cette course n’attend plus ta réponse. Un problème ? Signale-le dans Activité.');
@@ -115,7 +120,11 @@ class _ArrivalSheetState extends State<_ArrivalSheet> {
 
   @override
   void dispose() {
-    if (_shown == this) _shown = null;
+    if (_shown == this) {
+      _shown = null;
+      // Once this frame is over: nothing may rebuild while a page is being taken down.
+      scheduleMicrotask(() => arrivalQuestionGone.value++);
+    }
     super.dispose();
   }
 

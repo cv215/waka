@@ -86,6 +86,30 @@ class SponsorInvitation {
   }
 }
 
+/// K117 (founder, 31 December 2026): [discountXaf] less on each of the [rides] first rides in town of whoever gives their
+/// sponsor's code, until [endsAt]; all null while the team does not run that offer. [invite]: it runs, this person finished a
+/// first ride and nobody gave their code yet.
+class ReferralAdvantage {
+  const ReferralAdvantage({this.discountXaf, this.rides, this.endsAt, this.invite = false});
+  final int? discountXaf, rides;
+  final DateTime? endsAt;
+  final bool invite;
+  bool get running => discountXaf != null;
+
+  static ReferralAdvantage parse(Object? value) {
+    try {
+      final m = _exact(value, {'discountXaf', 'rides', 'endsAt', 'invite'});
+      final discount = m['discountXaf'], rides = m['rides'], ends = _instant(m['endsAt']), invite = m['invite'];
+      if (invite is! bool) throw const FormatException();
+      if (discount == null && rides == null && ends == null && !invite) return const ReferralAdvantage();
+      if (discount is! int || discount < 1 || discount > 50000 || rides is! int || rides < 1 || rides > 10 || ends == null) throw const FormatException();
+      return ReferralAdvantage(discountXaf: discount, rides: rides, endsAt: ends, invite: invite);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
 /// Answer to an attachment; [created] is false when the same attachment was found again.
 class LinkageView {
   const LinkageView(this.attachedAt, this.created);

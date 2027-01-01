@@ -589,7 +589,7 @@ class ParallelRequestsMySqlVerificationTest {
             assertEquals("Aminata", profiles.readNickname(aminata.token, aminata.client).shown());
             assertEquals(aminata.account, new MeService(sessions).read(aminata.token, aminata.client).accountId());
             assertEquals(0, pay.wallet(aminata.token, aminata.client).creditXaf());
-            assertEquals(List.of(), promotions.offers(aminata.token, aminata.client));
+            assertEquals(List.of(), promotions.offers(aminata.token, aminata.client, false));
             assertEquals(List.of(voyage), voyages.upcoming(aminata.token, aminata.client).stream().map(v -> v.voyageId()).toList());
             assertEquals(List.of(voyage), voyages.mine(jean.token, jean.client).stream().map(v -> v.voyageId()).toList());
             assertEquals(List.of(seat), voyages.myReservations(aminata.token, aminata.client).stream().map(r -> r.reservationId()).toList());

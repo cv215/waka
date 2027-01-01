@@ -168,7 +168,7 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.large)),
     ),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: scheme.inverseSurface,
-        contentTextStyle: TextStyle(color: scheme.onInverseSurface),
+        contentTextStyle: TextStyle(fontFamily: 'Manrope', color: scheme.onInverseSurface),
         actionTextColor: scheme.onInverseSurface,
         shape: RoundedRectangleBorder(borderRadius: small)),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),

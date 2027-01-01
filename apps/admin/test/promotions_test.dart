@@ -167,6 +167,9 @@ void main() {
   });
 
   testWidgets('celui qui crée une offre en attente peut seulement la retirer', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     final (server, s, _) = (await tester.runAsync(() => g.ready(['PROMOTIONS'])))!;
     server.on('GET /api/v1/admin/promotions', (_) => g.json(200, [promotion(state: 'pending')]));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: PromotionsPage(session: s))));
@@ -176,5 +179,107 @@ void main() {
     for (final absent in ['Accorder', 'Refuser', 'Suspendre', 'Reprendre']) {
       expect(find.text(absent), findsNothing, reason: absent);
     }
+  });
+
+  Map<String, Object?> referred({String state = 'active', int spent = 0, bool mayDecide = false, String? id}) => {
+    ...promotion(id: id, kind: 'referred', state: state, spent: spent, budget: 50000, mayDecide: mayDecide), 'label': 'Offre des filleuls',
+    'discountKind': 'amount', 'discountValue': 50, 'maxDiscountXaf': 50, 'ridesPerClient': 5};
+
+  test('offre des filleuls : un montant fixe, jamais un pourcentage ni un nombre d’utilisations', () {
+    expect(PromotionView.parse(referred(spent: 150)).kind, 'referred');
+    for (final bad in <Map<String, Object?>>[
+      {...referred(), 'discountKind': 'percent'},
+      {...referred(), 'maxUses': 0},
+      {...referred(), 'maxUses': 100},
+      {...referred(), 'code': 'FILLEUL'},
+    ]) {
+      expect(() => PromotionView.parse(bad), throwsA(isA<ResponseShapeError>()), reason: '$bad');
+    }
+  });
+
+  testWidgets('offre des filleuls : éteinte tant que personne ne l’active, puis suspendue et reprise au même endroit', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+    }
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['PROMOTIONS'])))!;
+    final running = referred(), id = running['id'] as String;
+    server.on('GET /api/v1/admin/promotions', (_) => g.json(200, []));
+    server.on('POST /api/v1/admin/promotions', (_) => g.json(200, running));
+    server.on('GET /api/v1/admin/promotions', (_) => g.json(200, [running]));
+    server.on('POST /api/v1/admin/promotions/$id/changes', (_) => g.json(200, {...running, 'state': 'paused'}));
+    server.on('GET /api/v1/admin/promotions', (_) => g.json(200, [{...running, 'state': 'paused'}]));
+    server.on('POST /api/v1/admin/promotions/$id/changes', (_) => g.json(200, {...running, 'state': 'ended'}));
+    server.on('GET /api/v1/admin/promotions', (_) => g.json(200, [{...running, 'state': 'ended'}]));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PromotionsPage(session: s))));
+    await settle();
+    expect(find.text('Éteinte'), findsOneWidget);
+    expect(server.requests.where((r) => r.method == 'POST' && r.url.path.contains('promotions')), isEmpty, reason: 'rien ne s’allume tout seul');
+
+    await tester.tap(find.text('Activer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Activer l’offre des filleuls'), findsOneWidget);
+    expect(find.textContaining('Reste à 50\u00a0F'), findsOneWidget);
+    expect(find.text('Pourcentage'), findsNothing);
+    final budget = find.widgetWithText(TextField, 'Budget total payé par Ouimoon'), rides = find.widgetWithText(TextField, 'Courses par client');
+    await tester.enterText(find.widgetWithText(TextField, 'Réduction par course'), '300');
+    await tester.enterText(budget, '1000');
+    await tester.tap(find.text('Demander l’accord'));
+    await tester.pump();
+    expect(find.text('Le budget doit couvrir au moins un filleul\u00a0: 1\u202f500\u00a0F.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Réduction par course'), '50');
+    await tester.enterText(budget, '50000');
+    expect(tester.widget<TextField>(rides).controller!.text, '5');
+    await tester.tap(find.text('Demander l’accord'));
+    await settle();
+    final post = server.requests.lastWhere((r) => r.method == 'POST' && r.url.path == '/api/v1/admin/promotions');
+    final sent = jsonDecode(post.body) as Map<String, dynamic>, end = DateTime.parse(sent['endsAt'] as String);
+    expect(end.difference(DateTime.now()).inDays, inInclusiveRange(88, 91));
+    expect(sent..remove('promotionId')..remove('endsAt'), {'kind': 'referred', 'code': '', 'label': 'Offre des filleuls',
+      'discountKind': 'amount', 'discountValue': '50', 'maxDiscountXaf': '50', 'ridesPerClient': '5', 'maxUses': '',
+      'budgetXaf': '50000', 'startsAt': ''});
+    expect(find.text('Éteinte'), findsNothing);
+    expect(find.text('Active'), findsOneWidget);
+    expect(find.text('Filleuls · premières courses en ville'), findsOneWidget);
+    expect(find.text('Aucune autre offre'), findsOneWidget, reason: 'elle n’est pas répétée dans « Toutes les offres »');
+
+    await tester.tap(find.text('Suspendre'));
+    await settle();
+    expect(find.text('Suspendue'), findsOneWidget);
+    expect(find.text('Activer'), findsNothing, reason: 'on reprend celle qui est suspendue, on n’en crée pas une deuxième');
+    await tester.tap(find.text('Arrêter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Arrêter l’offre'));
+    await settle();
+    expect(find.text('Éteinte'), findsOneWidget);
+    expect(find.text('Arrêtée'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('offre des filleuls : petit téléphone, et aucun bouton pour qui n’a pas le droit', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    Future<void> open(List<String> rights) async {
+      final (server, s, _) = (await tester.runAsync(() => g.ready(rights)))!;
+      server.on('GET /api/v1/admin/promotions', (_) => g.json(200, []));
+      await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: Scaffold(body: PromotionsPage(session: s))));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Éteinte'), 200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+    }
+    await open(['PROMOTION_APPROVAL']);
+    expect(find.text('Activer'), findsNothing);
+    await open(['PROMOTIONS']);
+    await tester.ensureVisible(find.text('Activer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Activer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Activer l’offre des filleuls'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

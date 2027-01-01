@@ -2,6 +2,7 @@ package com.waka.identity.admin;
 
 import com.waka.finance.Ledger;
 import com.waka.finance.PaymentService;
+import com.waka.finance.PromotionService;
 import com.waka.geo.GeoPoint;
 import com.waka.identity.admission.FileAnswers;
 import com.waka.identity.admission.AdmissionCrypto;
@@ -160,7 +161,7 @@ class ReferralBonusMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 for (String table : List.of("driver_piece_review", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area",
                         "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim",
-                        "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation",
+                        "promotion_code_failure", "promotion", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "withdrawal", "payment", "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation",
                         "ride_proposal", "ride_search", "quote", "driver_presence", "sponsor_question", "referral_attempt", "referral_link", "referral_code",
                         "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver",
                         "admission_document_review", "admission_photo_review", "admission_decision", "driver_document", "vehicle_photo",
@@ -673,6 +674,128 @@ class ReferralBonusMySqlVerificationTest {
     }
 
     /**
+     * K117 (founder, 31 December 2026), 50 F less on the first rides of somebody who gave their sponsor's code: nothing before
+     * the team starts it, nothing without a sponsor, and neither the driver nor the sponsor loses anything by it.
+     */
+    @Test void whoGaveTheirSponsorsCodePays50FLessOnTheirFirstRidesWhileTheOfferRuns() {
+        var offers = new PromotionService(sessions, admin, jdbc);
+        Login paul = driver(phone(10), "CE 607-LM");
+        Login aminata = login(phone(20)), brice = login(phone(30)), sandrine = login(phone(40));
+        attach(aminata, brice);
+        fund(aminata, 10_000);
+        fund(sandrine, 10_000);
+        var none = new PersistentReferralService.AdvantageView(null, null, null, false);
+        assertEquals(none, referrals.advantage(aminata.token, aminata.client), "off until the team starts it");
+        assertTrue(offers.offers(aminata.token, aminata.client, true).isEmpty());
+
+        UUID offer = referredOffer(50, 2, 1_000);
+        Instant until = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS).plus(Duration.ofDays(30));
+        var announced = new PersistentReferralService.AdvantageView(50, 2, until, false);
+        assertEquals(announced, referrals.advantage(aminata.token, aminata.client));
+        assertEquals(announced, referrals.advantage(sandrine.token, sandrine.client), "announced too to who could still give a code");
+        var mine = offers.offers(aminata.token, aminata.client, true);
+        assertEquals(List.of("referred:50:2"), mine.stream().map(o -> o.kind() + ":" + o.discountValue() + ":" + o.ridesLeft()).toList());
+        assertTrue(offers.offers(aminata.token, aminata.client, false).isEmpty(), "the installed apps refuse a kind they do not know");
+        assertTrue(offers.offers(sandrine.token, sandrine.client, true).isEmpty(), "no sponsor, no discount");
+
+        UUID full = finished(sandrine, paul, Mode.SHARED, 1);
+        assertEquals(0, discount(full));
+        long commission = revenue(), driver = earnings(paul);
+        assertEquals(10_000 - 315, Ledger.balance(jdbc, gate, Ledger.account(sandrine.account.toString())));
+
+        UUID first = finished(aminata, paul, Mode.SHARED, 1);
+        assertEquals(50, discount(first));
+        assertEquals(10_000 - 265, Ledger.balance(jdbc, gate, Ledger.account(aminata.account.toString())));
+        assertEquals(2 * driver, earnings(paul), "the driver earns the same");
+        assertEquals(2 * commission, revenue(), "the commission is whole: the offer has its own account");
+        assertEquals(-50, Ledger.balance(jdbc, gate, PromotionService.ACCOUNT));
+        assertArrayEquals(new int[] { 10, 0 }, bonuses(first), "her sponsor gets his bonus all the same");
+        assertEquals(1, offers.offers(aminata.token, aminata.client, true).getFirst().ridesLeft());
+
+        // A ride given up gives its discount back: it counts for nothing.
+        UUID givenUp = paidNotBoarded(aminata, paul);
+        assertEquals(50, discount(givenUp));
+        assertEquals(265L, rides.cancelByClient(aminata.token, aminata.client, givenUp).refundXaf());
+        assertEquals(50, spent(offer));
+        assertEquals(1, offers.offers(aminata.token, aminata.client, true).getFirst().ridesLeft());
+
+        UUID second = finished(aminata, paul, Mode.SHARED, 1);
+        assertEquals(50, discount(second));
+        assertTrue(offers.offers(aminata.token, aminata.client, true).isEmpty());
+        assertEquals(0, discount(finished(aminata, paul, Mode.SHARED, 1)), "two rides, not one more");
+        assertEquals(100, spent(offer));
+        assertNoMoneyInHolds();
+    }
+
+    /** « À ton tour »: while the offer runs, after a first ride, and until somebody gave their code. */
+    @Test void itIsTimeToShareOnesOwnLinkAfterAFirstRideAndUntilSomebodyGaveIt() {
+        Login paul = driver(phone(10), "CE 608-LM");
+        Login aminata = login(phone(20)), sandrine = login(phone(40));
+        fund(aminata, 10_000);
+        UUID went = finished(aminata, paul, Mode.SHARED, 1);
+        assertFalse(referrals.advantage(aminata.token, aminata.client).invite(), "nothing while the offer is off");
+        UUID offer = referredOffer(50, 5, 1_000);
+        assertTrue(referrals.advantage(aminata.token, aminata.client).invite());
+        assertFalse(referrals.advantage(sandrine.token, sandrine.client).invite(), "no ride yet");
+        // Not after a ride that went wrong: a « Non » on arrival, money still waiting.
+        String trouble = "UPDATE ride_reservation SET arrival_asked_at=ended_at,arrival_answer=?,arrival_answered_at=IF(? IS NULL,NULL,ended_at),arrival_held=?,dispute_until=? WHERE gate_hash=? AND client_account_id=?";
+        LocalDateTime later = LocalDateTime.ofInstant(clock.instant().plus(Duration.ofHours(4)), ZoneOffset.UTC);
+        jdbc.update(trouble, "no", "no", null, later, gate, aminata.account.toString());
+        assertFalse(referrals.advantage(aminata.token, aminata.client).invite(), "she said she had not arrived");
+        jdbc.update(trouble, null, null, 1, later, gate, aminata.account.toString());
+        assertFalse(referrals.advantage(aminata.token, aminata.client).invite(), "nobody knows yet whether she arrived");
+        jdbc.update(trouble, "yes", "yes", null, later, gate, aminata.account.toString());
+        assertTrue(referrals.advantage(aminata.token, aminata.client).invite());
+        String incident = UUID.randomUUID().toString(), mac = "a".repeat(64);
+        LocalDateTime at = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,ride_reservation_id,reporter_account_id,reporter_role,client_account_id,driver_account_id,"
+                + "category,state,open_marker,version,request_mac,payload_mac,created_at,updated_at) VALUES (?,?,'ride',?,?,'client',?,?,'behaviour','open',1,1,?,?,?,?)",
+                gate, incident, went.toString(), aminata.account.toString(), aminata.account.toString(), paul.account.toString(), mac, mac, at, at);
+        assertFalse(referrals.advantage(aminata.token, aminata.client).invite(), "she reported something on that ride");
+        jdbc.update("DELETE FROM incident WHERE gate_hash=? AND id=?", gate, incident);
+        assertFalse(referrals.advantage(paul.token, paul.client).invite(), "a driver is not asked for driving");
+        attach(sandrine, aminata);
+        assertFalse(referrals.advantage(aminata.token, aminata.client).invite(), "she sponsors somebody already");
+
+        // What is left no longer covers one whole person: nobody new is promised it, who has it keeps it while it lasts.
+        jdbc.update("UPDATE promotion SET spent_xaf=751 WHERE gate_hash=? AND id=?", gate, offer.toString());
+        assertEquals(new PersistentReferralService.AdvantageView(null, null, null, false), referrals.advantage(sandrine.token, sandrine.client));
+        fund(sandrine, 10_000);
+        assertEquals(50, discount(finished(sandrine, paul, Mode.SHARED, 1)));
+        jdbc.update("UPDATE promotion SET spent_xaf=1000 WHERE gate_hash=? AND id=?", gate, offer.toString());
+        assertEquals(0, discount(finished(sandrine, paul, Mode.SHARED, 1)), "the budget is never passed");
+        jdbc.update("UPDATE promotion SET spent_xaf=0,state='paused' WHERE gate_hash=? AND id=?", gate, offer.toString());
+        assertNull(referrals.advantage(sandrine.token, sandrine.client).discountXaf());
+        assertEquals(0, discount(finished(sandrine, paul, Mode.SHARED, 1)), "paused, it gives nothing");
+    }
+
+    /** A sponsor written straight into the database, an offer too: neither gives a discount once the seals are on. */
+    @Test void aSponsorOrAnOfferWrittenByHandGivesNothing() {
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        com.waka.finance.LedgerGuard.open(jdbc, manager, gate, key, clock);
+        var offers = new PromotionService(sessions, admin, jdbc);
+        Login aminata = login(phone(20)), sandrine = login(phone(40)), brice = login(phone(30));
+        referredOffer(5_000, 10, 50_000);
+        assertNull(referrals.advantage(aminata.token, aminata.client).discountXaf(), "an offer nobody created in the administration");
+
+        agent = login(AGENT);
+        admin.bootstrapFounder(agent.account, Set.of(AdminFunction.PROMOTIONS, AdminFunction.HABILITATIONS));
+        adminToken = openSession(agent);
+        offers.create(agent.token, agent.client, adminToken, new PromotionService.Draft(UUID.randomUUID(), "referred", null, "Offre des filleuls", "amount", 50, 50, 5,
+                null, 50_000, null, clock.instant().plus(Duration.ofDays(90))));
+        jdbc.update("UPDATE promotion SET state='ended' WHERE gate_hash=? AND discount_value=5000", gate);
+        int active = count("SELECT COUNT(*) FROM promotion WHERE gate_hash=? AND state='active'");
+        assertEquals(1, active, "the founder's own offer runs at once");
+        jdbc.update("INSERT INTO referral_link (gate_hash,account_id,referrer_account_id,linked_at,source) VALUES (?,?,?,?,'self_service')", gate,
+                sandrine.account.toString(), brice.account.toString(), LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        assertTrue(offers.offers(sandrine.token, sandrine.client, true).isEmpty(), "a sponsor nobody gave");
+        attach(aminata, brice);
+        assertEquals(1, offers.offers(aminata.token, aminata.client, true).size());
+        assertEquals(50, referrals.advantage(aminata.token, aminata.client).discountXaf());
+    }
+
+    /**
      * Review of 5 December 2026: a code typed during the first ride, once paid, used to pay its referrer at the end of
      * that ride. Now no referrer is attached while the account takes part in a paid service not yet over, as client or
      * driver, ride or voyage; before the payment it still is (R12 counts only completed paid services).
@@ -995,6 +1118,20 @@ class ReferralBonusMySqlVerificationTest {
                 + "'percent',?,50000,1,NULL,100000,0,?,?,'active',?,?,?)", gate, UUID.randomUUID().toString(), percent, now.minusHours(1),
                 now.plusDays(30), UUID.randomUUID().toString(), now, now);
     }
+    /** The offer of those who gave their sponsor's code (K117), as the administration would create it. */
+    private UUID referredOffer(int discount, int ridesEach, long budget) {
+        UUID id = UUID.randomUUID();
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,max_uses,"
+                + "budget_xaf,spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'referred',NULL,'Offre des filleuls',"
+                + "'amount',?,?,?,0,?,0,?,?,'active',?,?,?)", gate, id.toString(), discount, discount, ridesEach, budget, now.minusHours(1),
+                now.plusDays(30), UUID.randomUUID().toString(), now, now);
+        return id;
+    }
+    private int discount(UUID ride) {
+        return jdbc.queryForObject("SELECT discount_xaf FROM ride_reservation WHERE gate_hash=? AND id=?", Integer.class, gate, ride.toString());
+    }
+    private long spent(UUID offer) { return jdbc.queryForObject("SELECT spent_xaf FROM promotion WHERE gate_hash=? AND id=?", Long.class, gate, offer.toString()); }
     private long earnings(Login who) { return Ledger.balance(jdbc, gate, Ledger.earnings(who.account.toString())); }
     private long revenue() { return Ledger.balance(jdbc, gate, Ledger.REVENUE); }
     private void fund(Login who, long xaf) {
