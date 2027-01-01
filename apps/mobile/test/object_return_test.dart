@@ -45,6 +45,7 @@ mixin ReturnServer implements ReturnGateway {
   String role = 'client', state = 'asked';
   String? object = 'bag', endedBy;
   int places = 3, tries = 10, price = 900;
+  String changed = '2027-01-01T05:00:00Z';
   bool none = false, busyFirst = false, seen = true, stillByCode = false;
   Duration priceLeft = const Duration(minutes: 10), waitLeft = const Duration(minutes: 10);
   PhotoProblem? refusal;
@@ -55,7 +56,7 @@ mixin ReturnServer implements ReturnGateway {
     final live = const {'paid', 'on_way', 'arrived'}.contains(state), priced = state == 'priced';
     return {
       'returnId': _id, 'incidentId': _incident, 'reservationKind': 'ride', 'reservationId': _ride, 'viewerRole': role, 'state': state,
-      'askedAt': _at(const Duration(minutes: -5)), 'changedAt': '2027-01-01T05:00:00Z', 'object': ?object,
+      'askedAt': _at(const Duration(minutes: -5)), 'changedAt': changed, 'object': ?object,
       if (client && const {'found', 'priced'}.contains(state)) 'placesLeft': places,
       if (client && (priced || live) || !client && (live || stillByCode)) 'place': _place,
       if (client && (priced || paid)) ...{'distanceKm': 5, 'minutes': 12, 'priceXaf': price},
@@ -566,6 +567,27 @@ void main() {
     expect(find.textContaining('ton client te suit'), findsNothing);
     await _close(tester, login);
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('réponse du chauffeur : il lit qu’elle est partie, une demi-heure, et la change de là', (tester) async {
+    final (login, server) = await _login(tester, (s) => _Driver(s), size: const Size(900, 2600));
+    await _driving(tester, login);
+    server.changed = _at(Duration.zero);
+    await _tap(tester, find.text('Je l’ai trouvé'));
+    expect(find.text('Je l’ai trouvé'), findsNothing);
+    expect(find.text('Ton client choisit le lieu et paie ton trajet'), findsOneWidget);
+    expect(find.byKey(const Key('en-ligne')), findsOneWidget, reason: 'nothing is paid: he works');
+    await _tap(tester, find.byKey(const ValueKey('retour-$_id')));
+    expect(find.byType(ReturnPage), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+    server..state = 'not_found'..changed = _at(Duration.zero);
+    await _told(tester, login);
+    expect(find.text('Tu peux encore changer ta réponse'), findsOneWidget);
+    server.changed = _at(const Duration(minutes: -31));
+    await _told(tester, login);
+    expect(find.byKey(const ValueKey('retour-$_id')), findsNothing);
+    await _close(tester, login);
   });
 
   testWidgets('une lecture partie avant une réponse ne remet pas l’ancien état ; un départ oublie tout', (tester) async {
