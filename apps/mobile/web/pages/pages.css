@@ -12,7 +12,7 @@ h1, h2, h3, dt, th, b { font-weight: 700; }
 h1 { font-size: 34px; font-size: clamp(30px, 8vw, 58px); line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; }
 h2 { font-size: 26px; font-size: clamp(24px, 5vw, 36px); line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
 h3 { font-size: 19px; line-height: 1.35; }
-p, li, dd, td { overflow-wrap: break-word; }
+h1, h2, h3, p, li, dt, dd, th, td { overflow-wrap: break-word; }
 a { color: inherit; text-underline-offset: 3px; }
 a:focus-visible { outline: 3px solid var(--encre); outline-offset: 3px; }
 img { display: block; max-width: 100%; height: auto; }
@@ -27,7 +27,7 @@ img { display: block; max-width: 100%; height: auto; }
 .menu a:hover { text-decoration: underline; }
 .menu a[aria-current] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
 
-.haut { display: grid; gap: 28px; padding-top: 28px; padding-bottom: 56px; }
+.haut { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 28px; padding-bottom: 56px; }
 .haut p { font-size: 18px; margin-top: 18px; max-width: 34em; }
 .haut figure img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 12px; background: var(--bloc); }
 .bouton { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 12px 26px; margin-top: 26px; border-radius: 12px;
@@ -84,7 +84,7 @@ tbody td { font-weight: 700; }
 .pied p a { display: inline; }
 
 @media (min-width: 780px) {
-  .haut { grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; padding-top: 44px; padding-bottom: 76px; }
+  .haut { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; padding-top: 44px; padding-bottom: 76px; }
   .choix { grid-template-columns: 1fr 1fr; gap: 0; }
   .choix > div { padding-right: 40px; }
   .choix > div + div { padding-left: 40px; padding-right: 0; border-left: 1px solid var(--trait); }
