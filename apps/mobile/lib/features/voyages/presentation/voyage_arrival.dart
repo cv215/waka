@@ -140,7 +140,7 @@ class _SeatMeetingCardState extends State<SeatMeetingCard> {
     super.dispose();
   }
 
-  Future<void> _read() => _reading = _call((gateway, session, client) => gateway.seatMeeting(session, client, widget.reservationId), quiet: true);
+  Future<void> _read() => _busy ? Future.value() : _reading = _call((gateway, session, client) => gateway.seatMeeting(session, client, widget.reservationId), quiet: true);
 
   Future<void> _call(Future<SeatMeeting> Function(VoyageArrivalGateway gateway, LoginSession session, String client) ask, {bool quiet = false}) async {
     final gateway = _arrivals(widget.login), session = widget.login.session, client = widget.login.clientInstance;
@@ -266,7 +266,7 @@ class _DriverMeetingsCardState extends State<DriverMeetingsCard> {
     super.dispose();
   }
 
-  Future<void> _read() => _reading = _call((gateway, session, client) => gateway.driverMeetings(session, client, _id), quiet: true);
+  Future<void> _read() => _busy ? Future.value() : _reading = _call((gateway, session, client) => gateway.driverMeetings(session, client, _id), quiet: true);
 
   Future<void> _call(Future<DriverMeetings> Function(VoyageArrivalGateway gateway, LoginSession session, String client) ask, {bool quiet = false}) async {
     final gateway = _arrivals(widget.login), session = widget.login.session, client = widget.login.clientInstance;

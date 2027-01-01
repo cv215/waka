@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/app_variant.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
+import 'package:waka_mobile/core/presentation/driving_tab.dart' show showDrivingTab;
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/home/data/connection_zone.dart' show LocationAccess, locationAccess;
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
@@ -560,6 +561,13 @@ void main() {
     site..none = false..state = 'asked';
     await minutes();
     expect(bar, findsOneWidget);
+    await tester.tap(find.text('Chauffeur'));
+    await settle(tester);
+    expect(bar, findsNothing);
+    // « Je pars » shows the driver's side, which is already there.
+    showDrivingTab!();
+    await settle(tester);
+    expect(bar, findsNothing, reason: 'his page still says it');
     await _close(tester, other);
   });
 

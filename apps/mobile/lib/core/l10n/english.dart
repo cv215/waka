@@ -4205,8 +4205,8 @@ const english = <String, String>{
   '{money} dans tes gains': '{money} in your earnings',
   'Si tu as l’objet, garde-le à l’abri': 'If you have the item, keep it safe',
   'Ce retour vient de changer : regarde où il en est.': 'This return has just changed: see where it stands.',
-  'Ouimoon a besoin de ta position pour calculer ton trajet. Autorise-la, puis réessaie.':
-      'Ouimoon needs your location to work out your trip. Allow it, then try again.',
+  'Ouimoon a besoin de ta position pour calculer ton trajet. Autorise-la, ou va dehors si elle l’est déjà, puis réessaie.':
+      'Ouimoon needs your location to work out your trip. Allow it, or go outside if it is already allowed, then try again.',
   'Tu as choisi 3 lieux, c’est le maximum. Écris à l’assistance, elle peut t’en redonner.': 'You have chosen 3 places, which is the most. Write to support: they can give you more.',
   'Trop de prix demandés pour ce retour. Écris à l’assistance, elle peut t’en redonner.': 'Too many prices asked for this return. Write to support: they can give you more.',
   'Un paiement de ce retour attend sur ton téléphone. Confirme-le, ou réessaie dans quelques minutes.': 'A payment for this return is waiting on your phone. Confirm it, or try again in a few minutes.',

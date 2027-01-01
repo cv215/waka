@@ -256,7 +256,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   void _showDriving() {
     _select(0);
     // Where one app holds both sides, the first tab must show the driver's.
-    if (appVariant == AppVariant.combined && canDriveCityRides(_access)) setState(() => _driving = _unplaced = true);
+    if (appVariant == AppVariant.combined && canDriveCityRides(_access) && !_driving) setState(() => _driving = _unplaced = true);
   }
 
   void _select(int i) {
