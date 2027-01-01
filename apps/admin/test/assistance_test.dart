@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_admin/src/admin_api.dart' show ApiProblem;
+import 'package:waka_admin/src/admin_theme.dart' show buildAdminTheme;
 import 'package:waka_admin/src/assistance_pages.dart';
 import 'package:waka_admin/src/models.dart';
 import 'package:waka_admin/src/people_page.dart' show PersonSheetView;
@@ -32,10 +33,12 @@ void main() {
     server.on('GET /api/v1/admin/privacy-requests', (_) => g.json(200, [item('received')]));
     server.on('GET /api/v1/admin/privacy-requests', (_) => g.json(200, [item('closed')]));
     server.on('POST /api/v1/admin/privacy-requests/$request/closures', (_) => g.json(200, item('closed')));
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PrivacyPage(session: s))));
+    await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: Scaffold(body: PrivacyPage(session: s))));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
     expect(find.textContaining('Merci de fermer mon compte'), findsOneWidget);
+    // The actions of a row are equally high, whatever their kind.
+    expect(tester.getSize(find.widgetWithText(TextButton, 'Clôturer')).height, tester.getSize(find.byKey(Key('contact-$request'))).height);
     await tester.tap(find.widgetWithText(TextButton, 'Clôturer'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Motif (code en majuscules)'), 'DONE_BY_PROCEDURE');
