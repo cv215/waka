@@ -291,6 +291,13 @@ class _ColorChoiceState extends State<ColorChoice> {
   }
 }
 
+/// What a car of four or five seats takes in town, told where the number is chosen; null for a smaller one.
+String? townSeats(String seats) => switch (seats) {
+  '5' => tr('En ville, le partagé prend 3 passagers au plus, et un VIP un groupe de 4. La cinquième place sert aux voyages.'),
+  '4' => tr('En ville, le partagé prend 3 passagers au plus, et un VIP un groupe de 4.'),
+  _ => null,
+};
+
 /// The seats offered to clients: one touch, 1 to 5.
 class SeatsChoice extends StatelessWidget {
   const SeatsChoice({super.key, required this.controller, required this.onChanged, this.error});
@@ -320,9 +327,9 @@ class SeatsChoice extends StatelessWidget {
           )),
         ],
       ]),
-      // K93, K107: a ride in town never takes five.
-      if (error == null && controller.text == '5') Padding(padding: const EdgeInsets.only(top: 6, left: 2), child: Text(
-          tr('En ville, le partagé prend 3 passagers au plus, et un VIP un groupe de 4. La cinquième place sert aux voyages.'), style: theme.textTheme.bodySmall)),
+      // K93, K107: a ride in town never takes five, and four only in VIP.
+      if (error == null) if (townSeats(controller.text) case final limit?)
+        Padding(padding: const EdgeInsets.only(top: 6, left: 2), child: Text(limit, style: theme.textTheme.bodySmall)),
       if (error != null) FieldError(error!),
     ]);
   }

@@ -617,8 +617,27 @@ void main() {
     await tester.tap(find.text('VIP'));
     await settle(tester);
     expect(find.textContaining('Commander · 4625'), findsNothing);
+    expect(find.text('Commander · 370\u00a0F'), findsOneWidget, reason: 'the shared seat is still the one ordered');
+    expect(find.byKey(const ValueKey('personnes-4')), findsNothing);
     expect(server.rideCalls.where((c) => c.startsWith('search:')), isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('« Partagé » touché à l’accueil après un groupe de 4 en VIP : trois personnes, et c’est le partagé', (tester) async {
+    await _open(tester);
+    Future<void> tap(Finder what) async { await tester.ensureVisible(what); await settle(tester); await tester.tap(what); await settle(tester); }
+    await tap(find.text('VIP'));
+    await tap(find.text('Pour moi'));
+    await tap(find.text('4 personnes'));
+    await tap(find.byTooltip('Retour'));
+    await tap(find.text('Partagé'));
+    expect(find.text('3 personnes'), findsOneWidget);
+    await tap(find.text('Choisir sur la carte'));
+    _centre!(const RidePoint(3.86, 11.52));
+    await tap(find.text('Confirmer la destination'));
+    expect(find.text('3 places'), findsOneWidget);
+    expect(find.text('Commander · 1\u202f110\u00a0F'), findsOneWidget);
+    expect(find.byKey(const ValueKey('personnes-4')), findsNothing);
   });
 
   testWidgets('courses en pause : l’écran le dit, aucun prix, aucun bouton pour commander', (tester) async {
@@ -989,7 +1008,12 @@ void main() {
       // Founder, 30 December 2026: three shared seats at most; the VIP says in small that it takes a group of four.
       expect(find.text('groupe de 4 au plus'), findsOneWidget);
       expect(find.byKey(const ValueKey('personnes-5')), findsNothing);
+      // Founder, 1 January 2027: « mettre le nombre de place à 3 […] en partagé », with a picture of the 4 still there.
+      expect(find.byKey(const ValueKey('personnes-4')), findsNothing, reason: 'three at most under « Partagé »');
       final asked = server.quotes;
+      await tester.tap(find.text('VIP'));
+      await settle(tester);
+      expect(server.quotes, asked, reason: 'the two prices are already there');
       await tester.ensureVisible(find.byKey(const ValueKey('personnes-4')));
       await tester.tap(find.byKey(const ValueKey('personnes-4')));
       await settle(tester);
@@ -1002,8 +1026,38 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('personnes-3')));
       await tester.tap(find.byKey(const ValueKey('personnes-3')));
       await settle(tester);
-      expect(find.text('Commander · 840\u00a0F'), findsOneWidget, reason: 'back to three: the client finds his choice again');
+      expect(find.text('Commander · 650\u00a0F'), findsOneWidget, reason: 'back to three: the client finds his choice again, the VIP');
+      expect(find.byKey(const ValueKey('personnes-4')), findsOneWidget);
+      await tester.ensureVisible(find.text('Partagé'));
+      await settle(tester);
+      await tester.tap(find.text('Partagé'));
+      await settle(tester);
+      expect(find.text('Commander · 840\u00a0F'), findsOneWidget);
       expect(find.text('3 places'), findsOneWidget);
+      expect(find.byKey(const ValueKey('personnes-4')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('$name : un groupe de 4 choisi avant les prix prend le VIP ; à 3, le partagé revient et le 4 disparaît', (tester) async {
+      await _open(tester, size: size, inShell: true);
+      await tester.tap(find.text('Où vas-tu\u00a0?'));
+      await settle(tester);
+      await tester.tap(find.text('Pour moi'));
+      await settle(tester);
+      expect(find.text('En VIP seulement'), findsOneWidget);
+      await tester.tap(find.text('4 personnes'));
+      await settle(tester);
+      await tester.tap(find.text('Choisir sur la carte'));
+      await settle(tester);
+      _centre!(const RidePoint(3.86, 11.52));
+      await tester.tap(find.text('Confirmer la destination'));
+      await settle(tester);
+      expect(find.text('3 places au plus'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('personnes-3')));
+      await tester.tap(find.byKey(const ValueKey('personnes-3')));
+      await settle(tester);
+      expect(find.text('3 places'), findsOneWidget);
+      expect(find.byKey(const ValueKey('personnes-4')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

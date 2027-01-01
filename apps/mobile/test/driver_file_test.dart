@@ -253,6 +253,7 @@ void main() {
     expect(five, findsOneWidget);
     await _tap(tester, find.byKey(const Key('places-4')));
     expect(five, findsNothing);
+    expect(find.text('En ville, le partagé prend 3 passagers au plus, et un VIP un groupe de 4.'), findsOneWidget);
     await _press(tester, 'Continuer');
     expect(phone.server.vehicle, _car);
     expect(find.text('Étape 2 sur 4'), findsOneWidget);
