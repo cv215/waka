@@ -13,6 +13,12 @@ enum AppVariant {
   const AppVariant(this.title);
   final String title;
 
+  /// The title of the browser tab, and the one a search engine keeps: the app writes it over index.html's own.
+  String get pageTitle => switch (this) {
+    driver => 'Ouimoon Chauffeur\u00a0: courses en ville et voyages au Cameroun',
+    _ => 'Ouimoon\u00a0: courses en ville et voyages au Cameroun',
+  };
+
   /// The client side: ordering a ride, booking a seat, offers.
   bool get rides => this != driver;
   /// The driver side: driving, publishing trips, the driver's file.

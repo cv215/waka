@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://ouimoon.com/sitemap.xml
