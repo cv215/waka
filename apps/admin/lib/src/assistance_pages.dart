@@ -354,6 +354,10 @@ class _AssistancePageState extends State<AssistancePage> {
   String? _alertsMessage;
   /// K116: null when this server does not know the returns yet.
   List<AdminReturn>? _returns;
+  /// One of them waits for a call or for the money, and no emergency does: they come before the reports, which can be many. Kept
+  /// until the page is left, so that what has just been decided does not jump away.
+  bool _returnsFirst = false;
+  final _returnsKey = GlobalKey();
   final Map<String, String> _keys = {};
   final _reason = TextEditingController(text: 'PASSENGER_IDENTIFIED');
   /// [_incidentMessage] is shown under the incidents, [_message] under the locked voyages: each next to its action.
@@ -402,6 +406,8 @@ class _AssistancePageState extends State<AssistancePage> {
         _alerts = {for (final alert in alerts) alert.incidentId: alert};
         _alertsMessage = unread;
         _returns = returns;
+        final emergency = incidents.any((i) => i.state != 'decided' && _alerts.containsKey(i.incidentId));
+        _returnsFirst = !emergency && (_returnsFirst || (returns?.any((r) => r.waits) ?? false));
       });
     }
   }
@@ -530,7 +536,14 @@ class _AssistancePageState extends State<AssistancePage> {
       'client' => 'Client', 'driver' => 'Chauffeur', 'finance' => 'Finance', _ => 'Assistance' };
     final reports = _incidents;
     final compact = MediaQuery.sizeOf(context).width < 600;
+    final back = [
+      if (_returns case final returns?) ...[
+        LostItemReturnsSection(key: _returnsKey, session: s, returns: returns, reload: _load),
+        const Divider(height: 32),
+      ],
+    ];
     return ListView(padding: EdgeInsets.all(compact ? 14 : 22), children: [
+      if (_returnsFirst) ...back,
       AdminHeading('Incidents', count: reports == null ? null : '${reports.length}',
         trailing: IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load, incidents: true),
             icon: const Icon(Icons.refresh))),
@@ -593,10 +606,7 @@ class _AssistancePageState extends State<AssistancePage> {
           ]),
         ])),
       const SizedBox(height: 12),
-      if (_returns case final returns?) ...[
-        LostItemReturnsSection(key: const ValueKey('objets-a-rapporter'), session: s, returns: returns, reload: _load),
-        const Divider(height: 32),
-      ],
+      if (!_returnsFirst) ...back,
       UnsettledSeats(key: const ValueKey('voyages-a-regler'), session: s),
       const Divider(height: 32),
       AdminHeading('Voyages bloqués', count: voyages == null ? null : '${voyages.length}'),
