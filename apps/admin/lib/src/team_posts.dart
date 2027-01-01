@@ -32,7 +32,7 @@ String postLabel(String post, String? level) => switch (post) {
 String postDetail(AssignablePost post) =>
     '${postDetails[post.post]}${post.level == 'CHEF' && post.post != 'SUPPLEANT' ? ' Peut inviter dans son service.' : ''}';
 
-String _people(int count) => count == 0 ? 'Personne' : count == 1 ? '1 personne' : '$count personnes';
+String _people(int count) => count == 0 ? 'aucune personne' : count == 1 ? '1 personne' : '$count personnes';
 
 /// A post, then « Membre » or « Responsable » when both may be given: two short choices instead of one list of twenty lines.
 class PostPicker extends StatelessWidget {
@@ -140,7 +140,7 @@ class _Line extends StatelessWidget {
         child: Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text([?name, _people(view.people)].join(' · '), style: text.titleSmall),
+              Text(name == null ? (view.people == 0 ? 'Aucune personne' : _people(view.people)) : '$name · ${_people(view.people)}', style: text.titleSmall),
               if (view.changed) const UrgencyPill('Modifié', Urgency.normal),
             ]),
             const SizedBox(height: 3),
@@ -216,7 +216,7 @@ class _PostPageState extends State<PostPage> {
         if (_busy) LinearProgressIndicator(color: AdminColors.ink),
         Text(postDetail(post), style: text.bodyMedium),
         const SizedBox(height: 4),
-        Text('${_people(_view.people)} ${_view.people > 1 ? 'ont' : 'a'} ce poste aujourd’hui.'.replaceFirst('Personne a', 'Personne n’a'), style: text.titleSmall),
+        Text(_view.people == 0 ? 'Personne n’a ce poste aujourd’hui.' : '${_people(_view.people)} ${_view.people > 1 ? 'ont' : 'a'} ce poste aujourd’hui.', style: text.titleSmall),
         AccessSwitches(
           offered: {for (final f in functionLabels.keys) if (f != 'HABILITATIONS' && (f != 'PROSPECTION' || post.post == 'PROSPECTEUR')) f},
           on: _on, before: _before,

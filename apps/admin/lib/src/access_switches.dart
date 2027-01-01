@@ -34,7 +34,7 @@ const functionDetails = {
   'FINANCE': 'Paiements, remboursements et versements aux chauffeurs.',
   'PRIVACY': 'Demandes d’accès et de suppression des données clients.',
   'AUDIT': 'Actions sensibles en lecture seule.',
-  'HABILITATIONS': 'Le rôle du fondateur : personne d’autre ne touche à ses accès, à son compte ni à son dossier.',
+  'HABILITATIONS': 'Le rôle du fondateur : personne d’autre ne touche à ses accès, à son compte ni à son dossier.',
   'TEAM': 'Inviter des personnes et gérer les postes de l’équipe, dans les limites de son propre poste.',
   'STATISTICS': 'Consulter les statistiques globales, sans aucune donnée personnelle.',
   'MEDIA': 'Gérer les images et les visuels de Ouimoon.',
@@ -49,10 +49,10 @@ const functionDetails = {
   'LIVE_RIDES': 'Voir les voitures et les courses en cours sur la carte.',
   'SETTINGS': 'Délai de litige, minimum de retrait, notifications d’ouverture. Le fondateur est prévenu.',
   'MAPS': 'Choisir la carte des passagers et des chauffeurs, ouvrir les courses en France. Le fondateur est prévenu.',
-  'FOUNDER_NOTES': 'Lire le carnet privé : frais, papiers à obtenir, décisions en attente.',
+  'FOUNDER_NOTES': 'Lire le carnet privé : frais, papiers à obtenir, décisions en attente.',
   'DIRECTION': 'Remise du mois, longueur du dossier chauffeur, recherche d’appareils, compte d’examen. '
       'S’ajoute aux pages déjà ouvertes par ses autres accès.',
-  'PROSPECTION': 'Son code, ses QR et les personnes inscrites avec : prénom et initiale.',
+  'PROSPECTION': 'Son code, ses QR et les personnes inscrites avec : prénom et initiale.',
 };
 
 /// The accesses by kind of work, so that twenty switches read as five short lists. Every access is in one of them: a new one

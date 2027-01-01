@@ -20,7 +20,7 @@ class PersonOriginCard extends StatelessWidget {
     final came = o.prospectedAt;
     return AdminPanel(children: [
       const AdminHeading('D’où vient cette personne', icon: Icons.signpost_outlined),
-      if (came != null) Text('Inscrit avec le code de ${o.prospector ?? 'un ancien prospecteur'}, le ${shortDate(came)}.', style: text.bodyMedium)
+      if (came != null) Text('Inscription avec le code de ${o.prospector ?? 'un ancien prospecteur'}, le ${shortDate(came)}.', style: text.bodyMedium)
       else Text('Aucun code de prospecteur.', style: text.bodyMedium),
       if (o.sponsor != null) Text('Parrain : ${o.sponsor}, depuis le ${shortDate(o.sponsoredAt!)}${o.given ? ', donné par toi' : ''}.', style: text.bodyMedium)
       else Text('Aucun parrain.', style: text.bodyMedium),
@@ -96,7 +96,7 @@ class _GiveSponsorDialogState extends State<_GiveSponsorDialog> {
         ] else ...[
           Text('${found.name ?? 'Un compte sans nom'} devient le parrain de ${widget.who}.', style: text.titleMedium),
           const SizedBox(height: 10),
-          const AdminNotice('C’est définitif : un parrain ne change plus.'),
+          const AdminNotice('C’est définitif : un parrain ne change plus.'),
           const SizedBox(height: 10),
           Text('Le parrain reçoit ses bonus sur les prochaines courses seulement, pas sur celles déjà faites. C’est inscrit au journal.', style: text.bodyMedium),
         ],

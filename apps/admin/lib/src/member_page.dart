@@ -94,7 +94,7 @@ class _MemberPageState extends State<MemberPage> {
         raise = (await s.api.emailBudget(s.client!, s.clientRef, s.admin!)).raise;
       } on Object catch (problem) {
         s.handleSessionLoss(problem);
-        unread = 'La hausse en cours n’a pas pu être lue : ${messageFor(problem)} Vérifie la page « Budget d’e-mails » après.';
+        unread = 'La hausse en cours n’a pas pu être lue : ${messageFor(problem)} Vérifie la page « Budget d’e-mails » après.';
       } finally {
         if (mounted) setState(() => _busy = false);
       }
@@ -103,7 +103,7 @@ class _MemberPageState extends State<MemberPage> {
     final until = raise == null ? null : '${doualaMoment(raise.until)}, heure de Douala';
     final choice = await showDialog<_Save>(context: context, builder: (context) => AlertDialog(
       scrollable: true, insetPadding: const EdgeInsets.all(16),
-      title: Text('Changer les accès de ${_member.who} ?'),
+      title: Text('Changer les accès de ${_member.who} ?'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (functions, opens) in [(gained, true), (lost, false)])
           if (functions.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -112,7 +112,7 @@ class _MemberPageState extends State<MemberPage> {
             Expanded(child: Text('${opens ? 'Gagne' : 'Perd tout de suite'} : ${accessNames(functions)}.')),
           ])),
         if (raise != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: AdminNotice(
-            'Une hausse est en cours : ${grouped(raise.perDay)} e-mails par jour. Retirer l’accès ne l’arrête pas : elle reste jusqu’au $until.')),
+            'Une hausse est en cours : ${grouped(raise.perDay)} e-mails par jour. Retirer l’accès ne l’arrête pas : elle reste jusqu’au $until.')),
         if (unread != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: AdminNotice(unread)),
         Text('C’est inscrit au journal. Tu peux revenir en arrière à tout moment.', style: Theme.of(context).textTheme.bodySmall),
       ]),
@@ -151,8 +151,8 @@ class _MemberPageState extends State<MemberPage> {
           done += ' Le budget d’e-mails est revenu à la normale.';
         } on Object catch (problem) {
           s.handleSessionLoss(problem);
-          done += ' Le budget d’e-mails n’est pas revenu à la normale : ${messageFor(problem)} Termine sur la page « Budget d’e-mails », '
-              'bouton « Revenir à la normale ».';
+          done += ' Le budget d’e-mails n’est pas revenu à la normale : ${messageFor(problem)} Termine sur la page « Budget d’e-mails », '
+              'bouton « Revenir à la normale ».';
         }
       } else if (until != null && applied.contains(_budget)) {
         done += ' La hausse en cours reste jusqu’au $until.';
@@ -170,18 +170,18 @@ class _MemberPageState extends State<MemberPage> {
     if (chosen == null || !mounted) return;
     await _run(() async {
       await s.api.changePost(s.client!, s.clientRef, s.admin!, _member.accountId, chosen.$1, city: chosen.$2);
-      await _read('Nouveau poste : ${chosen.$1.label}.');
+      await _read('Nouveau poste : ${chosen.$1.label}.');
     });
   }
 
   Future<void> _pause() async {
     final pause = !_member.paused;
     final sure = await _confirm(
-      title: pause ? 'Mettre ${_member.who} en pause ?' : 'Faire revenir ${_member.who} ?',
+      title: pause ? 'Mettre ${_member.who} en pause ?' : 'Faire revenir ${_member.who} ?',
       lines: pause ? [
         'Ses accès et sa session d’administration se ferment tout de suite.',
         if (_member.prospector) 'Son code et ses QR ne comptent plus personne pendant la pause. Ses inscrits restent comptés.',
-        'Son poste est gardé. « Reprendre » lui rend les mêmes accès. Son compte Ouimoon de client reste ouvert.',
+        'Son poste est gardé. « Reprendre » lui rend les mêmes accès. Son compte Ouimoon de client reste ouvert.',
       ] : ['Ses accès d’avant la pause reviennent tout de suite.', if (_member.prospector) 'Son code et ses QR comptent de nouveau.'],
       action: pause ? 'Mettre en pause' : 'Reprendre'); // never red: a break ends with one button, a removal does not
     if (sure != true || !mounted) return;
@@ -192,7 +192,7 @@ class _MemberPageState extends State<MemberPage> {
   }
 
   Future<void> _remove() async {
-    final sure = await _confirm(title: 'Retirer ${_member.who} de l’équipe ?', lines: [
+    final sure = await _confirm(title: 'Retirer ${_member.who} de l’équipe ?', lines: [
       'Tous ses accès et ses sessions d’administration se ferment tout de suite. Les invitations en attente qui viennent de ce compte sont annulées.',
       if (_member.prospector) 'Son code et ses QR ne comptent plus personne. Ses inscrits restent comptés, et son code de parrain refonctionne.',
       'Son compte Ouimoon de client reste ouvert. Pour une absence, choisis plutôt la pause.',
@@ -239,13 +239,13 @@ class _MemberPageState extends State<MemberPage> {
         if (m.paused) Padding(padding: const EdgeInsets.only(bottom: 12), child: AdminPanel(children: [
           AdminNotice('En pause depuis le ${shortDate(m.pausedAt!)}. Aucun accès ne marche.', icon: Icons.pause_circle_outline),
           if (m.resumable) AdminActions(children: [FilledButton.icon(onPressed: _busy ? null : _pause, icon: const Icon(Icons.play_arrow), label: const Text('Reprendre'))])
-          else if (m.manageable) Text('Cette pause vient du fondateur : lui seul peut y mettre fin, ou retirer cette personne de l’équipe.', style: text.bodyMedium),
+          else if (m.manageable) Text('Cette pause vient du fondateur : lui seul peut y mettre fin, ou retirer cette personne de l’équipe.', style: text.bodyMedium),
         ])),
         AdminPanel(children: [
           AdminHeading(postLabel(m.post, m.level)),
           if (m.superAdmin) Text('Tous les accès. Ce rôle ne se donne ni ne se retire ici.', style: text.bodyMedium)
           else if (!m.withoutPost) Text(postDetail(AssignablePost(m.post, m.level!)), style: text.bodyMedium)
-          else Text('Aucun poste : seulement les accès allumés ci-dessous. Pour un poste, envoie une invitation à son adresse.', style: text.bodyMedium),
+          else Text('Aucun poste : seulement les accès allumés ci-dessous. Pour un poste, envoie une invitation à son adresse.', style: text.bodyMedium),
           if (m.email != null) SelectableText(m.email!, style: text.titleSmall),
           FactorStatus(member: m),
           if (acts.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: AdminActions(minWidth: 200, children: acts)),
@@ -253,7 +253,7 @@ class _MemberPageState extends State<MemberPage> {
         if (_mayGive) ...[
           const SizedBox(height: 20),
           AdminHeading(m.paused ? 'Ses accès au retour' : 'Ses accès', icon: Icons.key_outlined, count: '${_on.length}',
-              subtitle: m.paused ? 'Ils reviennent tels quels avec « Reprendre ».' : 'Allume ou éteins, puis enregistre. Ses accès changent tout de suite.'),
+              subtitle: m.paused ? 'Ils reviennent tels quels avec « Reprendre ».' : 'Allume ou éteins, puis enregistre. Ses accès changent tout de suite.'),
           AccessSwitches(
             offered: {..._team.giveable.where((f) => f != 'TEAM' || _postOpens.contains(f)), ..._held},
             on: _on, before: _held,

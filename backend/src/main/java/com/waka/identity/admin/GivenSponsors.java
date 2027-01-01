@@ -109,9 +109,10 @@ public final class GivenSponsors {
                 link == null && open != null && open > 0 && (first == null || now.isBefore(ReferralBonuses.windowEnd(first))));
     }
 
+    /** The whole name, as for the sponsor: the founder alone reads this. */
     private String prospector(String id, String keyId, byte[] name) {
         if (name.length == 0 || !admin.crypto().keyId().equals(keyId)) return null;
-        return Prospectors.shortName(new String(admin.crypto().decrypt(name, Prospectors.aad(gate, id)), java.nio.charset.StandardCharsets.UTF_8));
+        return new String(admin.crypto().decrypt(name, Prospectors.aad(gate, id)), java.nio.charset.StandardCharsets.UTF_8);
     }
     private Sponsor sponsor(String account) {
         UUID id = UUID.fromString(account);

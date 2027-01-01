@@ -130,7 +130,11 @@ void main() {
         expect(find.text(gone), findsNothing, reason: gone);
       }
       expect(find.text('Tes anciens filleuls restent, avec leurs bonus.'), former ? findsOneWidget : findsNothing);
+      expect(find.text('Si tu avais déjà des filleuls, ils restent, avec leurs bonus.'), former ? findsNothing : findsOneWidget);
       expect(find.byKey(const Key('bonus-parrainage')), former ? findsOneWidget : findsNothing);
+      // Without any bonus, its rules would say the contrary of the notice.
+      expect(find.byKey(const Key('regle-bonus')), former ? findsOneWidget : findsNothing);
+      expect(find.textContaining('te donne un bonus'), former ? findsOneWidget : findsNothing);
       await tester.pumpWidget(const SizedBox());
       login.dispose();
     });

@@ -273,6 +273,9 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({'ouimoon.commercialCode': 'EMBRGA', 'ouimoon.sponsorCode': WelcomeServer.sponsor});
       final server = await _signUp(tester);
       await _tap(tester, find.text('Continuer'));
+      // A prospector's code is no sponsor's: the page does not call it so.
+      expect(find.textContaining('On t’a donné un code'), findsOneWidget);
+      expect(find.textContaining('parrainage'), findsNothing);
       await _continueToName(tester);
       await _tap(tester, find.text('Oui, enregistrer'));
       expect(server.codeSide, CodeSide.client);

@@ -71,7 +71,7 @@ class _AuditPageState extends State<AuditPage> {
     'COMMERCIAL_STOPPED': 'Code de prospecteur arrêté',
     'COMMERCIAL_RESUMED': 'Code de prospecteur repris',
     'COMMERCIAL_LINKED': 'Code de prospecteur relié à un compte',
-    'PROSPECTING_READ': '« Mes inscrits » ouvert par un prospecteur',
+    'PROSPECTING_READ': '« Mes inscrits » ouvert par un prospecteur',
     'ADMIN_INVITATION_CREATED': 'Invitation dans l’équipe envoyée',
     'ADMIN_INVITATION_ACCEPTED': 'Invitation dans l’équipe acceptée',
     'ADMIN_INVITATION_CANCELLED': 'Invitation dans l’équipe annulée',

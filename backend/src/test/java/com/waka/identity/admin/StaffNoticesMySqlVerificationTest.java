@@ -695,7 +695,6 @@ class StaffNoticesMySqlVerificationTest {
         assertNotNull(first);
     }
 
-    /** Protocol, points 1, 2 and 8: a right taken away closes everything with it; one written by hand opens nothing. */
     /** K119 « Mettre en pause »: told nothing meanwhile, and his phone is there again when he comes back. */
     @Test void somebodyOnABreakIsToldNothingAndFindsHisPhoneAgain() {
         Staff founder = staff(signUp(FOUNDER)), examiner = member(founder, PAUL, StaffPost.EXAMINATEUR, MEMBRE);
@@ -709,6 +708,9 @@ class StaffNoticesMySqlVerificationTest {
         team.pause(founder.person.token, client, founder.adminToken, examiner.person.account, true);
         phones.sent.clear();
         file(signUp(ESTHER).account, "submitted");
+        clock.advance(120);
+        notices.run(now());
+        // Later on, the hourly tidying of the phones of those who left: his is not among them.
         notices.run(now().plus(Duration.ofHours(2)));
         assertEquals(List.of(), phones.sent);
         assertEquals(1, rows("staff_push_device", examiner.id()), "kept for his return");
@@ -720,6 +722,7 @@ class StaffNoticesMySqlVerificationTest {
         assertEquals(Map.of("DRIVER_FILE", 2), withoutTeam(told(back)), "what arrived during his break is told to him too");
     }
 
+    /** Protocol, points 1, 2 and 8: a right taken away closes everything with it; one written by hand opens nothing. */
     @Test void withoutTheRightNothingIsToldAnyMore() {
         LedgerGuard.open(jdbc, manager, gate, new SecureRandom().generateSeed(32), clock);
         Staff founder = staff(signUp(FOUNDER));

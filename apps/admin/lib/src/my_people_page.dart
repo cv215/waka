@@ -100,7 +100,7 @@ class _MyPeoplePageState extends State<MyPeoplePage> {
       const SizedBox(height: 22),
       AdminHeading('Qui s’est inscrit', icon: Icons.how_to_reg_outlined, count: '$total'),
       const SizedBox(height: 10),
-      if (mine.people.isEmpty) const Text('Personne pour l’instant. Montre ton QR ou donne ton code : chaque inscrit apparaît ici.')
+      if (mine.people.isEmpty) const Text('Personne pour l’instant. Montre ton QR ou donne ton code : chaque inscrit apparaît ici.')
       else ...[
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final (value, label) in [(_Show.all, 'Tous'), (_Show.drivers, 'Chauffeurs'), (_Show.clients, 'Clients')])

@@ -219,9 +219,11 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
     Align(alignment: AlignmentDirectional.centerStart, child: IconButton(tooltip: tr('Retour'), onPressed: _busy ? null : _back,
         icon: const Icon(Icons.arrow_back))),
     const SizedBox(height: 8),
-    _title(theme, appVariant == AppVariant.driver ? tr('On t’a donné un code ?') : tr('Tu as un code de parrainage ?')),
+    // Who comes from a prospector holds no sponsor's code (founder, 1 January 2027).
+    _title(theme, appVariant == AppVariant.driver || _source == 'COMMERCIAL' ? tr('On t’a donné un code ?') : tr('Tu as un code de parrainage ?')),
     const SizedBox(height: 12),
-    Text(tr('Mets-le avant ta première course ou ton premier voyage : après, le code d’un parrain ne peut plus être ajouté.'), style: theme.textTheme.bodyLarge),
+    Text(_source == 'COMMERCIAL' ? tr('Mets-le avant ta première course ou ton premier voyage : après, il ne peut plus être ajouté.')
+        : tr('Mets-le avant ta première course ou ton premier voyage : après, le code d’un parrain ne peut plus être ajouté.'), style: theme.textTheme.bodyLarge),
     // Nothing is promised to who comes from a prospector: that code brings no reduction.
     if (_advantage case final advantage? when _source != 'COMMERCIAL') ...[const SizedBox(height: 16), AdvantageNote.mine(advantage)],
     const SizedBox(height: 20),

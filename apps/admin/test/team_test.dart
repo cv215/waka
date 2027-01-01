@@ -180,7 +180,7 @@ void main() {
       await tester.pageBack();
       await settle(tester);
       await touch(tester, person(paul));
-      expect(find.text('Cette pause vient du fondateur : lui seul peut y mettre fin, ou retirer cette personne de l’équipe.'), findsOneWidget);
+      expect(find.text('Cette pause vient du fondateur : lui seul peut y mettre fin, ou retirer cette personne de l’équipe.'), findsOneWidget);
       expect(find.text('Reprendre'), findsNothing);
       expect(find.text('Retirer de l’équipe'), findsNothing, reason: 'retiré puis invité de nouveau, la pause serait finie');
     });
@@ -267,7 +267,7 @@ void main() {
         {'function': 'AUDIT', 'opened': true, 'people': 2}, {'function': 'PROMOTIONS', 'opened': false, 'people': 1}]}));
       await touch(tester, find.text('Postes'));
       expect(find.text('Membre · 2 personnes'), findsOneWidget);
-      expect(find.text('Responsable · Personne'), findsOneWidget);
+      expect(find.text('Responsable · aucune personne'), findsOneWidget);
       await touch(tester, find.byKey(const ValueKey('post-MARKETING-MEMBRE')));
       expect(access_('PROSPECTION'), findsNothing, reason: 'réservé au poste de prospecteur');
       expect(access_('HABILITATIONS'), findsNothing);

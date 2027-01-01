@@ -513,7 +513,7 @@ class ProspectorsMySqlVerificationTest {
         assertEquals(1, mine(serge).clients(), "still counted by the prospector");
         // His account closed, his name is gone; what he brought stays said. Nobody gives a sponsor to a closed account.
         Instant at = clock.instant();
-        assertEquals("Serge N.", sponsors.of(amina.account, at).prospector());
+        assertEquals("Serge Ndongo", sponsors.of(amina.account, at).prospector(), "the founder reads the whole name");
         jdbc.update("UPDATE commercial SET name_cipher='' WHERE gate_hash=? AND account_id=?", gate, serge.person.account.toString());
         assertNull(sponsors.of(amina.account, at).prospector());
         assertNotNull(sponsors.of(amina.account, at).prospectedAt());

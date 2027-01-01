@@ -160,6 +160,7 @@ const english = <String, String>{
       'During a break, this page is closed: it opens again when you are back, with the people you signed up.',
   'Tant que tu es prospecteur, ton code de parrainage ne prend plus personne. Ton code de prospecteur et tes inscrits sont dans l’administration Ouimoon, page « Mes inscrits ».':
       'While you are an agent, your referral code takes nobody new. Your agent code and the people you signed up are in the Ouimoon administration, page “Mes inscrits”.',
+  'Si tu avais déjà des filleuls, ils restent, avec leurs bonus.': 'If you had already referred people, they stay, with their bonuses.',
   'Tes anciens filleuls restent, avec leurs bonus.': 'The people you already referred stay, with their bonuses.',
   'Tu t’es inscrit avec {name}, prospecteur Ouimoon : tu n’as pas de parrain.':
       'You signed up with {name}, an Ouimoon agent: you have no referrer.',
@@ -216,6 +217,8 @@ const english = <String, String>{
       'Skip',
   // The sponsor's code, at the sign-up, at the first ride and in its own tab (30 December 2026).
   'Tu as un code de parrainage ?': 'Do you have a referral code?',
+  'Mets-le avant ta première course ou ton premier voyage : après, il ne peut plus être ajouté.':
+      'Enter it before your first ride or first trip: after that, it can no longer be added.',
   'Mets-le avant ta première course ou ton premier voyage : après, le code d’un parrain ne peut plus être ajouté.':
       'Enter it before your first ride or trip: after that, a referrer’s code can no longer be added.',
   'On te le redemande à ta première course.': 'We will ask you again at your first ride.',

@@ -107,7 +107,7 @@ class _CommercialsPageState extends State<CommercialsPage> {
     await _run(() async {
       await s.api.changeCommercial(s.client!, s.clientRef, s.admin!, c.id, active: !c.active);
       await _load();
-      _message = c.active ? '${c.name} est arrêté : son code ne marche plus.' : '${c.name} reprend, avec le même code.';
+      _message = c.active ? '${c.name} est arrêté : son code ne marche plus.' : '${c.name} reprend, avec le même code.';
     });
   }
 
@@ -311,7 +311,7 @@ class _CommercialDriversPageState extends State<CommercialDriversPage> {
         )))),
         if (drivers != null && drivers.isEmpty) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_clients ? 'Aucun client inscrit avec ce code.' : 'Aucun chauffeur inscrit avec ce code.')),
         if (drivers != null && drivers.any((d) => d.sameCar)) const Padding(padding: EdgeInsets.only(top: 8, bottom: 4),
-            child: AdminNotice('Compare les dossiers avant de payer : deux chauffeurs peuvent partager un taxi.')),
+            child: AdminNotice('Compare les dossiers avant de payer : deux chauffeurs peuvent partager un taxi.')),
         for (final d in drivers ?? const <CommercialDriver>[]) Container(
           padding: const EdgeInsets.symmetric(vertical: 14),
           decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AdminColors.line))),

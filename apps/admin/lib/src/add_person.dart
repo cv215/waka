@@ -99,9 +99,9 @@ class _AddPersonDialogState extends State<AddPersonDialog> {
         ],
         if (_problem != null) Padding(padding: const EdgeInsets.only(top: 14), child: Semantics(liveRegion: true, child: AdminNotice(_problem!, urgent: true))),
         const SizedBox(height: 14),
-        AdminHelp(title: 'Et après l’invitation ?', child: Text(_prospector
+        AdminHelp(title: 'Et après l’invitation ?', child: Text(_prospector
             ? 'Il reçoit un e-mail sans lien, valable 7 jours. Il ouvre admin.ouimoon.com avec son compte Ouimoon et active son code à 6 chiffres. '
-                'Il y trouve « Mes inscrits ».'
+                'Il y trouve « Mes inscrits ».'
             : 'La personne reçoit un e-mail sans lien, valable 7 jours. Elle crée son compte Ouimoon avec cette adresse si elle n’en a pas, '
                 'puis ouvre admin.ouimoon.com et active son code à 6 chiffres.')),
       ])),

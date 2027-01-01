@@ -437,7 +437,7 @@ void main() {
       final give = find.text('Lui donner un parrain');
       await tester.scrollUntilVisible(give, 120, scrollable: find.byType(Scrollable).last);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Inscrit avec le code de Serge Ndongo'), findsOneWidget);
+      expect(find.textContaining('Inscription avec le code de Serge Ndongo'), findsOneWidget);
       expect(find.text('Aucun parrain.'), findsOneWidget);
       await tester.tap(give);
       await tester.pumpAndSettle();

@@ -185,6 +185,9 @@ class _ReferralPageState extends State<ReferralPage> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Lien copié.'))));
   }
 
+  /// This code already brought somebody who rode: their bonuses go on.
+  static bool _former(ReferralView view) => view.bonusCount > 0 || view.pendingXaf > 0;
+
   List<Widget> _bonuses(ReferralView view, ThemeData theme) => [
     if (referralBonusText(view) case final bonus?) ...[
       Text(bonus, key: const Key('bonus-parrainage'), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
@@ -218,9 +221,9 @@ class _ReferralPageState extends State<ReferralPage> {
         ],
         if (view != null && view.replaced) ...[
           // K119 (founder, 1 January 2027): « le code de prospect qui dans ce cas remplacera le code de parrainage ».
-          _Replaced(former: view.bonusCount > 0 || view.pendingXaf > 0),
+          _Replaced(former: _former(view)),
           const SizedBox(height: 16),
-          ..._bonuses(view, theme),
+          if (_former(view)) ..._bonuses(view, theme),
         ],
         if (view != null && !view.replaced) ...[
           // Step 7 of the redesign: the code first, then the two ways to pass it on.
@@ -251,7 +254,8 @@ class _ReferralPageState extends State<ReferralPage> {
           const SizedBox(height: 10),
           ..._bonuses(view, theme),
         ],
-        Text(tr('Chaque course en ville payée et terminée par la personne parrainée te donne un bonus, pendant 12 mois. Ses voyages entre villes n’en donnent pas, et l’inscription seule ne donne rien.'),
+        // The rules of a bonus nobody can bring him any more would only mislead him.
+        if (view == null || !view.replaced || _former(view)) Text(tr('Chaque course en ville payée et terminée par la personne parrainée te donne un bonus, pendant 12 mois. Ses voyages entre villes n’en donnent pas, et l’inscription seule ne donne rien.'),
             style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const Divider(height: 32),
         Text(tr('Mon parrain'), style: Theme.of(context).textTheme.titleLarge),
@@ -299,7 +303,8 @@ class _Replaced extends StatelessWidget {
           Text(tr('Tant que tu es prospecteur, ton code de parrainage ne prend plus personne. Ton code de prospecteur et tes inscrits sont dans l’administration Ouimoon, page « Mes inscrits ».')),
           const SizedBox(height: 6),
           Text(tr('Pendant une pause, cette page est fermée : elle se rouvre à ton retour, avec tes inscrits.')),
-          if (former) ...[const SizedBox(height: 6), Text(tr('Tes anciens filleuls restent, avec leurs bonus.'))],
+          const SizedBox(height: 6),
+          Text(former ? tr('Tes anciens filleuls restent, avec leurs bonus.') : tr('Si tu avais déjà des filleuls, ils restent, avec leurs bonus.')),
         ])),
       ]),
     );

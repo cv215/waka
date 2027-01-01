@@ -428,7 +428,7 @@ void main() {
           (_) => g.json(200, g.grantJson(christian, 'EMAIL_BUDGET', grantId: grantId, revoked: true)));
       await phone(tester, TeamPage(session: s));
       await tapBudget(tester, christian);
-      expect(find.text('Une hausse est en cours : 5${nb}000 e-mails par jour. Retirer l’accès ne l’arrête pas : elle reste '
+      expect(find.text('Une hausse est en cours : 5${nb}000 e-mails par jour. Retirer l’accès ne l’arrête pas : elle reste '
           'jusqu’au dimanche 13 décembre à 09:00, heure de Douala.'), findsOneWidget, reason: 'relecture 5, L2');
       expect(find.widgetWithText(FilledButton, 'Enregistrer et revenir à la normale'), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'trois boutons sur un Android de 360 px');
@@ -475,8 +475,8 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer et revenir à la normale'));
       await settle(tester);
       expect(server.requests.where((r) => r.url.path.endsWith('/revocations')), hasLength(1));
-      expect(find.text('Accès de christian.ndzana@gmail.com enregistrés. Le budget d’e-mails n’est pas revenu à la normale : '
-          'Service momentanément indisponible. Termine sur la page « Budget d’e-mails », bouton « Revenir à la normale ».'),
+      expect(find.text('Accès de christian.ndzana@gmail.com enregistrés. Le budget d’e-mails n’est pas revenu à la normale : '
+          'Service momentanément indisponible. Termine sur la page « Budget d’e-mails », bouton « Revenir à la normale ».'),
           findsOneWidget);
       expect(tester.takeException(), isNull);
     });
