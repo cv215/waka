@@ -123,6 +123,8 @@ class _DriverReturnState extends State<DriverReturn> {
     }
   });
 
+  Widget _keep(TextStyle? style) => Text(tr('Si tu as l’objet de ton client, garde-le à l’abri : l’assistance peut t’appeler.'), style: style);
+
   List<Widget> _paid(ThemeData theme) => [
     Container(
       padding: const EdgeInsets.all(12),
@@ -187,8 +189,11 @@ class _DriverReturnState extends State<DriverReturn> {
         Text(tr('L’assistance étudie ce retour, puis décide. Garde {object} en attendant.', {'object': object}), style: body),
         if (_view.byCode) second(tr('Entrer le code du client'), Icons.pin_outlined, _code),
       ],
-      'delivered' => [Text(tr('{money} sont dans tes gains.', {'money': francs(_view.driverXaf ?? 0)}), style: body)],
-      _ => [Text(tr('Tu n’as plus rien à faire.'), style: body)],
+      'delivered' => [
+        Text(tr('{money} sont dans tes gains.', {'money': francs(_view.driverXaf ?? 0)}), style: body),
+        if (!handedOver(_view)) ...[const SizedBox(height: 8), _keep(body)],
+      ],
+      _ => [_keep(body)],
     };
   }
 

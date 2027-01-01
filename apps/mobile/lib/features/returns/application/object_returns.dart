@@ -34,7 +34,11 @@ class ObjectReturns extends ChangeNotifier {
   }
 
   /// The one this driver is paid to bring back, if any: no other ride is offered to him meanwhile.
-  ReturnView? get driven => _all.where((r) => !r.isClient && r.goingOn).firstOrNull;
+  /// Two paid in the same second: the one he left for comes first.
+  ReturnView? get driven {
+    final mine = _all.where((r) => !r.isClient && r.goingOn);
+    return mine.where((r) => r.state != 'paid').firstOrNull ?? mine.firstOrNull;
+  }
 
   (LoginSession, String)? _who() {
     final session = _login.session, client = _login.clientInstance;

@@ -80,7 +80,7 @@ class MoneySafeNote extends StatelessWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
           Text(_safe(xaf), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           Text(purpose == 'return'
-              ? tr('Ton chauffeur les reçoit seulement quand tu as récupéré ton objet. S’il renonce avant de partir, tout revient dans ton crédit Ouimoon.')
+              ? tr('Ton chauffeur les reçoit quand tu as récupéré ton objet. S’il renonce avant de partir, tout revient dans ton crédit Ouimoon.')
               : purpose == 'voyage'
               ? tr('Une part va à ton chauffeur quand tu montes, le reste quand tu es arrivé. S’il annule avant le départ, tout revient dans ton crédit Ouimoon.')
               : tr('Ton chauffeur les reçoit seulement à la fin de la course. Si elle ne se fait pas, tout revient dans ton crédit Ouimoon.'),

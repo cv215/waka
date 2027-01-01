@@ -290,6 +290,10 @@ public final class DriverAlerts implements ClientAlerts, com.waka.identity.files
     static PushSender.Alert returnGivenUpAlert() {
         return new PushSender.Alert("Ton client a annulé ton retour", "Tu peux reprendre des courses. Garde son objet : l’assistance peut t’appeler.", "return_paid", 1800);
     }
+    @Override public void returnStopped(UUID driver) { send(driver, returnStoppedAlert()); }
+    static PushSender.Alert returnStoppedAlert() {
+        return new PushSender.Alert("Ton client a arrêté sa demande", "Il n’y a pas de retour à faire. Garde son objet : l’assistance peut t’appeler.", RETURN_KIND, 86_400);
+    }
     @Override public void returnWithAssistance(UUID to, boolean toDriver) { send(to, returnWithAssistanceAlert(toDriver)); }
     static PushSender.Alert returnWithAssistanceAlert(boolean toDriver) {
         return toDriver ? new PushSender.Alert("L’assistance s’occupe de ton retour", "L’argent reste gardé jusqu’à sa décision. Tu peux reprendre des courses.", RETURN_KIND, 86_400)

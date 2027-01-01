@@ -48,6 +48,9 @@ String theObject(String? object) => switch (object) {
   _ => tr('l’objet'),
 };
 
+/// Ended by the client's code: it is in his hands. Paid by a decision of the assistance, nobody knows.
+bool handedOver(ReturnView r) => r.state == 'delivered' && r.endedBy == 'code';
+
 /// Where the return stands, in one line: on the bar, the cards and the page alike.
 String returnTitle(ReturnView r) => r.isClient
     ? switch (r.state) {
@@ -58,7 +61,8 @@ String returnTitle(ReturnView r) => r.isClient
         'on_way' => tr('Ton chauffeur arrive avec {object}', {'object': yourObject(r.object)}),
         'arrived' => tr('Ton chauffeur est là avec {object}', {'object': yourObject(r.object)}),
         'disputed' => tr('L’assistance étudie ce retour'),
-        'delivered' => tr('Tu as récupéré {object}', {'object': yourObject(r.object)}),
+        'delivered' when handedOver(r) => tr('Tu as récupéré {object}', {'object': yourObject(r.object)}),
+        'delivered' => tr('L’assistance a réglé ce retour'),
         'refunded' => tr('Retour annulé : tu es remboursé'),
         _ => tr('Demande terminée'),
       }
@@ -70,7 +74,8 @@ String returnTitle(ReturnView r) => r.isClient
         'on_way' => tr('Tu rapportes {object} à ton client', {'object': theObject(r.object)}),
         'arrived' => tr('Remets {object} à ton client', {'object': theObject(r.object)}),
         'disputed' => tr('L’assistance étudie ce retour'),
-        'delivered' => tr('Objet remis, merci'),
+        'delivered' when handedOver(r) => tr('Objet remis, merci'),
+        'delivered' => tr('L’assistance a réglé ce retour'),
         'refunded' => tr('Retour annulé : ton client est remboursé'),
         _ => tr('Demande terminée'),
       };
@@ -86,7 +91,7 @@ String returnNext(ReturnView r) => r.isClient
         'on_way' => tr('Suis-le sur la carte'),
         'arrived' => r.waitUntil == null ? tr('Il t’attend') : tr('Il t’attend jusqu’à {time}', {'time': clockTime(r.waitUntil!.toLocal())}),
         'disputed' => tr('Ton argent reste gardé par Ouimoon'),
-        'delivered' => tr('Le retour est terminé'),
+        'delivered' => handedOver(r) ? tr('Le retour est terminé') : tr('Ton chauffeur est payé'),
         'refunded' => tr('{money} dans ton crédit Ouimoon', {'money': francs(r.priceXaf ?? 0)}),
         _ => tr('Tu n’as rien payé'),
       }
@@ -99,8 +104,8 @@ String returnNext(ReturnView r) => r.isClient
         'arrived' => tr('Il te donne son code en échange'),
         'disputed' => r.byCode ? tr('Il arrive ? Entre son code') : tr('L’argent reste gardé par Ouimoon'),
         'delivered' => tr('{money} dans tes gains', {'money': francs(r.driverXaf ?? 0)}),
-        'refunded' => tr('Tu n’as plus rien à faire'),
-        _ => tr('Tu n’as plus rien à faire'),
+        // His client gave up, or he did: the thing may still be in his car.
+        _ => tr('Si tu as l’objet, garde-le à l’abri'),
       };
 
 /// Something is expected from this person now.
@@ -109,11 +114,15 @@ bool returnWaitsForMe(ReturnView r) => (r.isClient ? const {'found', 'priced', '
     || !r.isClient && r.state == 'disputed' && r.byCode;
 
 Outcome returnOutcome(ReturnView r) => switch (r.state) {
-  'found' || 'priced' || 'delivered' => Outcome.good,
+  'found' || 'priced' => Outcome.good,
+  'delivered' => handedOver(r) || !r.isClient ? Outcome.good : Outcome.told,
   'not_found' => Outcome.bad,
   'refunded' || 'cancelled' => Outcome.told,
   _ => Outcome.waiting,
 };
+
+/// The refusals whose way out is the assistance.
+bool assistanceHelps(PhotoProblem problem) => const {'TOO_MANY_PLACES', 'TOO_MANY_PRICES', 'DRIVER_UNAVAILABLE'}.contains(problem.code);
 
 /// Why the server refused, in words.
 String returnMessage(PhotoProblem problem) => switch (problem.code) {

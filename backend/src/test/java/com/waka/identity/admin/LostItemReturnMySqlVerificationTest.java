@@ -666,6 +666,9 @@ class LostItemReturnMySqlVerificationTest {
         assertFalse(waiting.applied());
         // Another price meanwhile would make what his phone still asks pay nothing.
         assertRefused(Code.PAYMENT_PENDING, () -> price(t, CENTRE));
+        // « Tu n'as rien payé » would be false a minute later.
+        assertRefused(Code.PAYMENT_PENDING, () -> returns.clientAction(t.aminata.token, t.aminata.client, t.id, "cancel"));
+        assertEquals("priced", look(t.aminata, t.id).state());
         assertEquals(900, price(t, HOME).priceXaf(), "the same place, the same price");
         clock.advance(601);
         assertRefused(Code.PAYMENT_PENDING, () -> price(t, HOME));
@@ -690,6 +693,22 @@ class LostItemReturnMySqlVerificationTest {
         assertEquals(now, heldFor(t.id));
         drive(t, "give_up", null);
         assertEquals(before + 900 + now, credit(t.aminata));
+        assertNoMoneyInHolds();
+    }
+
+    /** He said that he has it: he is told that nobody will pay him to come. Before that, there is nothing to tell. */
+    @Test void stoppedBeforePayingTheDriverWhoHasItIsTold() {
+        Trip t = left();
+        pushes.clear();
+        assertEquals("cancelled", returns.clientAction(t.aminata.token, t.aminata.client, t.id, "cancel").state());
+        assertEquals(List.of(), told(t.paul));
+        Trip u = new Trip(t.paul, t.aminata, t.ride, t.incident, open(t).returnId());
+        found(u);
+        price(u, HOME);
+        pushes.clear();
+        assertEquals("cancelled", returns.clientAction(u.aminata.token, u.aminata.client, u.id, "cancel").state());
+        returns.clientAction(u.aminata.token, u.aminata.client, u.id, "cancel");
+        assertEquals(List.of("lost_item_return | Ton client a arrêté sa demande | Il n’y a pas de retour à faire. Garde son objet : l’assistance peut t’appeler."), told(u.paul));
         assertNoMoneyInHolds();
     }
 

@@ -147,7 +147,9 @@ class _PayDialogState extends State<PayDialog> {
     try {
       await action();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() { _message = paymentMessage(problem.failure, problem.retryAfter); _asked++; });
+      if (mounted) setState(() { _message = widget.purpose == 'return' && problem.failure == PhotoFailure.notPayable
+          ? tr('Rien n’a été payé : le délai est passé, ou ton chauffeur rapporte déjà un autre objet. Réessaie dans un moment.')
+          : paymentMessage(problem.failure, problem.retryAfter); _asked++; });
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
     } finally {
       if (mounted) setState(() => _busy = false);
