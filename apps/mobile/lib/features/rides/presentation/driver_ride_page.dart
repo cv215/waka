@@ -38,6 +38,7 @@ import 'after_ride_bar.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
 import '../../returns/application/object_returns.dart';
+import '../../returns/presentation/return_bar.dart' show ReturnCard;
 import '../../returns/presentation/return_driver.dart';
 import '../../returns/presentation/return_words.dart';
 import '../application/after_rides.dart';
@@ -431,6 +432,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// The client looks for his car on the map.
   bool get _backNow => const {'on_way', 'arrived'}.contains(_returns.driven?.state);
   List<ReturnView> get _returnsToDo => [for (final r in _returns.all) if (!r.isClient && returnWaitsForMe(r)) r];
+  /// What he has just answered, half an hour: he reads that it was received, and changes it from there. Then « Activité » keeps it.
+  List<ReturnView> get _returnsAnswered => [for (final r in _returns.all) if (!r.isClient && const {'found', 'not_found', 'priced'}.contains(r.state)
+      && widget.now().difference(r.changedAt) < const Duration(minutes: 30)) r];
 
   void _returnsChanged() {
     if (!mounted) return;
@@ -2078,6 +2082,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         const SizedBox(height: 12),
         ..._repairs(theme),
         for (final r in _returnsToDo) _returnCard(theme, r),
+        for (final r in _returnsAnswered) Padding(padding: const EdgeInsets.only(bottom: 12), child: ReturnCard(login: widget.login, view: r)),
         // A paid return leaves one thing to do: leave. Going online would bring him no ride.
         if (!_online && _returns.driven == null) ...[
           Center(child: Semantics(button: true, label: tr('Passer en ligne'), child: Material(
