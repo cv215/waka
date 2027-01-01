@@ -140,6 +140,7 @@ class _LostItemReturnsSectionState extends State<LostItemReturnsSection> with Au
     final open = [for (final r in widget.returns) if (!r.over) r], over = [for (final r in widget.returns) if (r.over) r];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       AdminHeading('Objets à rapporter', count: '${open.length}'),
+      const SizedBox(height: 8),
       const AdminHelp(title: 'Comment se passe un retour ?', child: Text(
           'Le client signale l’objet, et le chauffeur répond dans l’application. S’il l’a, le client choisit le lieu et paie son trajet : l’argent est gardé '
           'par Ouimoon jusqu’à la remise.\n\nAppelle le chauffeur quand il ne répond pas depuis 15 minutes. Décide de l’argent seulement si le retour se passe mal, '
@@ -168,8 +169,8 @@ class _LostItemReturnsSectionState extends State<LostItemReturnsSection> with Au
           'il en a 3 de plus.'),
       if (_disputes[r.disputeReason] case final why? when r.state == 'disputed') Text(why),
       // What helps before the money moves: « Je suis arrivé » can be touched from anywhere.
-      if (r.arrivedAt != null && !r.over) Text(r.arrivedMetres == null ? 'Quand il a dit « Je suis arrivé », sa position n’était pas connue.'
-          : 'Quand il a dit « Je suis arrivé », son téléphone était à ${farFrom(r.arrivedMetres!)} du lieu choisi.',
+      if (r.arrivedAt != null && !r.over) Text(r.arrivedMetres == null ? 'Quand il a dit «\u00a0Je suis arrivé\u00a0», sa position n’était pas connue.'
+          : 'Quand il a dit «\u00a0Je suis arrivé\u00a0», son téléphone était à ${farFrom(r.arrivedMetres!)} du lieu choisi.',
           style: r.arrivedMetres == null || r.arrivedMetres! > 500 ? theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700) : null),
       if (_ends[r.endReason] case final end?) Text(end),
       if (r.priceXaf != null) Text('Prix : ${francs(r.priceXaf!)} · chauffeur ${francs(r.driverXaf!)} · Ouimoon ${francs(r.commissionXaf!)}'),
@@ -202,7 +203,7 @@ class _LostItemReturnsSectionState extends State<LostItemReturnsSection> with Au
 }
 
 /// « 40 m », « 3,2 km ».
-String farFrom(int metres) => metres < 1000 ? '$metres m' : '${(metres / 1000).toStringAsFixed(1).replaceAll('.', ',')} km';
+String farFrom(int metres) => metres < 1000 ? '$metres\u00a0m' : '${(metres / 1000).toStringAsFixed(1).replaceAll('.', ',')}\u00a0km';
 
 /// A refusal of the server about a return, in words that say what to do.
 String returnMessageFor(Object problem) => switch (problem is ApiProblem ? problem.code : null) {

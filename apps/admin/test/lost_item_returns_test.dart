@@ -86,7 +86,7 @@ void main() {
   });
 
   testWidgets('avant l’argent : à quelle distance il était en disant « Je suis arrivé »', (tester) async {
-    for (final (metres, said) in [(40, 'son téléphone était à 40 m du lieu'), (3240, 'son téléphone était à 3,2 km du lieu'), (null, 'sa position n’était pas connue')]) {
+    for (final (metres, said) in [(40, 'son téléphone était à 40\u00a0m du lieu'), (3240, 'son téléphone était à 3,2\u00a0km du lieu'), (null, 'sa position n’était pas connue')]) {
       await _open(tester, (server) {
         server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));
         server.on(_list, (_) => g.json(200, [_row('disputed', waits: true, decidable: true, dispute: 'client_absent', metres: metres)]));
