@@ -56,19 +56,34 @@ void main() {
   test('la page des vidéos : une vidéo par fonction, rien de téléchargé avant la lecture', () {
     final page = File('web/comment-ca-marche.html').readAsStringSync();
     final videos = RegExp(r'<video [^>]*>').allMatches(page).map((m) => m[0]!).toList();
-    expect(videos, isNotEmpty);
+    // Founder, 31 December 2026: one video per feature, the clients' and the drivers'.
+    expect(videos, hasLength(29));
     for (final video in videos) {
       for (final word in ['controls', 'playsinline', 'preload="none"', 'poster="videos/', 'aria-label="']) {
         expect(video, contains(word), reason: word);
       }
     }
-    expect(RegExp(r'<section id="[a-z-]+">').allMatches(page), hasLength(videos.length));
-    expect(RegExp(r'<source src="videos/[a-z0-9-]+\.mp4" type="video/mp4">').allMatches(page), hasLength(videos.length));
+    final names = RegExp(r'<source src="videos/([a-z0-9-]+)\.mp4" type="video/mp4">').allMatches(page).map((m) => m[1]!).toList();
+    expect(names.toSet(), hasLength(videos.length));
+    for (final name in names) {
+      expect(page, contains('<details id="$name">'));
+      // The pictures too wait until they are about to be seen.
+      expect(page, contains('<img src="videos/$name.webp" alt="" width="360" height="640" loading="lazy" decoding="async">'));
+    }
+    for (final part in ['clients', 'chauffeurs']) {
+      expect(page, contains('<a href="#$part">'));
+      expect(page, contains('<section id="$part">'));
+    }
     expect(page, contains('avant la première course ou le premier voyage'));
-    // No script: the page works under the strictest rules of the site, and on old phones.
-    for (final word in ['<script', 'http://', '—', '__']) {
+    // One small file of the site, nothing inside the page: it works under the strictest rules, and without the file too.
+    expect(RegExp(r'<script[^>]*>').allMatches(page).map((m) => m[0]), ['<script src="comment-ca-marche.js" defer>']);
+    for (final word in ['http://', '—', '__', 'onclick', 'onplay']) {
       expect(page.contains(word), isFalse, reason: word);
     }
+    // Two voices never speak together, and a closed video is silent.
+    final script = File('web/comment-ca-marche.js').readAsStringSync();
+    expect(script, contains("addEventListener('play'"));
+    expect(script, contains("addEventListener('toggle'"));
   });
 
   testWidgets('Aide : les vidéos en tête, ouvertes sur le site', (tester) async {
