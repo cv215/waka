@@ -132,7 +132,7 @@ void main() {
   testWidgets('ses deux QR, ses chauffeurs et ses clients à part, puis l’arrêt d’un ancien sans compte', (tester) async {
     final server = await open(tester, ['HABILITATIONS', 'PROMOTION_APPROVAL', 'ADMISSION'], [month([commercial()]), month([commercial(active: false)])]);
     expect(find.text('Nommer un prospecteur'), findsNothing, reason: 'sans l’accès Équipe, personne à nommer');
-    expect(find.text('Inscrits ce mois-ci : 5 chauffeurs, 7 clients.'), findsOneWidget);
+    expect(find.text('Inscrits ce mois-ci : 5\u00a0chauffeurs, 7\u00a0clients.'), findsOneWidget);
     expect(find.text('Première course'), findsOneWidget, reason: 'une seule : au singulier');
     expect(find.text('Premières courses'), findsNothing);
     server.on('GET /api/v1/admin/commercials/$_emile/drivers', (_) => g.json(200, {'drivers': [driver(), driver(name: null, state: 'submitted', approvedAt: null),
@@ -240,8 +240,8 @@ void main() {
 
   testWidgets('les finances lisent les comptes, sans noms ni nomination', (tester) async {
     await open(tester, ['FINANCE', 'PROMOTION_APPROVAL'], [month([commercial()], mayManage: false, mayReadDrivers: false)]);
-    expect(find.text('Depuis le début : 9 inscrits, 7 dossiers envoyés, 3 validés.'), findsOneWidget);
-    expect(find.text('Depuis le début : 27 inscrits, 9 premières courses.'), findsOneWidget);
+    expect(find.text('Depuis le début : 9\u00a0inscrits, 7\u00a0dossiers envoyés, 3\u00a0validés.'), findsOneWidget);
+    expect(find.text('Depuis le début : 27\u00a0inscrits, 9\u00a0premières courses.'), findsOneWidget);
     for (final hidden in ['Nommer un prospecteur', 'Relier à son compte', 'Voir ses inscrits', 'Arrêter']) { expect(find.text(hidden), findsNothing); }
     expect(find.text('2 personnes ont passé la question.'), findsOneWidget);
     expect(tester.getTopLeft(find.text('Un prospecteur')).dy, lessThan(tester.getTopLeft(find.text('Un proche')).dy));

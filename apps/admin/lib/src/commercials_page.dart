@@ -154,7 +154,7 @@ class _CommercialsPageState extends State<CommercialsPage> {
           if (view.commercials.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16),
               child: AdminHeading('Aucun prospecteur pour l’instant.', icon: Icons.people_outline))
           else Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(drivers + clients == 0 ? 'Personne ne s’est inscrit ce mois-ci.'
-              : 'Inscrits ce mois-ci : $drivers chauffeur${drivers > 1 ? 's' : ''}, $clients client${clients > 1 ? 's' : ''}.', style: text.titleMedium)),
+              : 'Inscrits ce mois-ci : $drivers\u00a0chauffeur${drivers > 1 ? 's' : ''}, $clients\u00a0client${clients > 1 ? 's' : ''}.', style: text.titleMedium)),
           for (final c in view.commercials) ...[_card(c, view), const SizedBox(height: 12)],
           const AdminHelp(title: 'Qui compte, et pour qui', child: Text(
               'Une personne compte quand elle garde le code d’un prospecteur à son inscription. Elle n’a alors pas de parrain, sauf si le fondateur lui en donne un. '
@@ -207,7 +207,7 @@ class _CommercialsPageState extends State<CommercialsPage> {
   }
 
   static String _word(int count, String one, [String? many]) => count > 1 ? many ?? '${one}s' : one;
-  static String _many(int count, String one, [String? many]) => '$count ${_word(count, one, many)}';
+  static String _many(int count, String one, [String? many]) => '$count\u00a0${_word(count, one, many)}';
 
   /// Drivers and clients each have their own block, never one figure for both.
   Widget _side(String title, IconData icon, List<(int, String)> figures, String since) {
@@ -308,7 +308,7 @@ class _ProspectorPanelState extends State<ProspectorPanel> {
   @override
   Widget build(BuildContext context) {
     final c = _mine, text = Theme.of(context).textTheme;
-    String many(int count, String one) => '$count $one${count > 1 ? 's' : ''}';
+    String many(int count, String one) => '$count\u00a0$one${count > 1 ? 's' : ''}';
     return AdminPanel(children: [
       AdminHeading('Son code de prospecteur', icon: Icons.qr_code_2, subtitle: c == null ? null : '${commercialCities[c.city]} · code ${c.code}'),
       if (_busy && c == null) LinearProgressIndicator(color: AdminColors.ink),
@@ -316,7 +316,7 @@ class _ProspectorPanelState extends State<ProspectorPanel> {
       if (_problem != null) AdminActions(children: [OutlinedButton.icon(onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh), label: const Text('Réessayer'))]),
       if (c != null) ...[
         Text('Inscrits depuis le début\u00a0: ${many(c.allRegistered, 'chauffeur')}, ${many(c.allClients, 'client')}.', style: text.bodyMedium),
-        AdminActions(children: [
+        AdminActions(minWidth: 200, children: [
           if (_names) FilledButton.tonalIcon(onPressed: () => openRegistered(context, widget.session, c), icon: const Icon(Icons.people_outline), label: const Text('Voir ses inscrits')),
           if (c.active) OutlinedButton.icon(onPressed: () => showProspectorCode(context, c), icon: const Icon(Icons.qr_code_2), label: const Text('Son QR')),
         ]),

@@ -200,7 +200,7 @@ void main() {
       expect(find.text('Voir ses inscrits'), findsNothing);
       await touch(tester, find.text('Réessayer'));
       expect(find.textContaining('code EMBRGA'), findsOneWidget);
-      expect(find.text('Inscrits depuis le début\u00a0: 4 chauffeurs, 21 clients.'), findsOneWidget, reason: 'les siens, pas ceux d’Emile');
+      expect(find.text('Inscrits depuis le début\u00a0: 4\u00a0chauffeurs, 21\u00a0clients.'), findsOneWidget, reason: 'les siens, pas ceux d’Emile');
       await touch(tester, find.text('Son QR'));
       expect(find.byType(AlertDialog), findsOneWidget);
       await touch(tester, inDialog(find.text('Fermer')));
