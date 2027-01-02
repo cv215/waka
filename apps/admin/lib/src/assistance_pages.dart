@@ -939,6 +939,7 @@ class _RideMessagesDialogState extends State<RideMessagesDialog> {
       for (final c in calls ?? const <ReviewCall>[]) (c.at, null, c),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     return AlertDialog(
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 568),
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
       title: const Text('Messages et appels de la course'),
       content: SizedBox(width: 520, child: messages == null

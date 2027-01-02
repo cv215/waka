@@ -181,7 +181,9 @@ ThemeData buildAdminTheme({bool dark = true}) {
       iconTheme: WidgetStateProperty.resolveWith((states) =>
           IconThemeData(size: 23, color: states.contains(WidgetState.selected) ? AdminColors.accent : AdminColors.mute)),
     ),
+    // A question never stretches over the whole screen of a computer: a longer text goes to the next line.
     dialogTheme: DialogThemeData(backgroundColor: paper, surfaceTintColor: Colors.transparent,
+        constraints: const BoxConstraints(minWidth: 280, maxWidth: 528),
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.sheet), titleTextStyle: text.titleLarge),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: paper, surfaceTintColor: Colors.transparent, showDragHandle: true,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16)))),

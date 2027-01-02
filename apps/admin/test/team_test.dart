@@ -170,8 +170,10 @@ void main() {
       expect(tester.widget<SwitchListTile>(access_('PROSPECTION')).onChanged, isNull, reason: 'vient avec son poste');
       await touch(tester, find.text('Mettre en pause'));
       expect(inDialog(find.textContaining('Son code et ses QR ne comptent plus personne')), findsOneWidget);
+      expect(tester.getSize(inDialog(find.byType(Material)).first).width, lessThanOrEqualTo(528), reason: 'jamais étalée sur tout un écran d’ordinateur');
       await touch(tester, inDialog(find.text('Mettre en pause')));
       expect(find.textContaining('En pause depuis le'), findsOneWidget);
+      expect(tester.widget<SwitchListTile>(access_('PROSPECTION')).trackColor, isNotNull, reason: 'gardé, mais pas aussi noir qu’un accès ouvert');
       expect(find.text('Ses accès au retour'), findsOneWidget);
       expect(find.text('Son code de prospecteur'), findsNothing, reason: 'sans le droit de lire les prospecteurs');
       expect(tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).every((t) => t.onChanged == null), isTrue);

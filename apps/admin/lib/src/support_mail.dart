@@ -496,6 +496,7 @@ class _ConversationViewState extends State<_ConversationView> {
         await showDialog<void>(context: context, builder: (context) {
           final screen = MediaQuery.sizeOf(context);
           return AlertDialog(
+            constraints: const BoxConstraints(minWidth: 280, maxWidth: 948),
             title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             content: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: (screen.width - 96).clamp(200, 900), maxHeight: (screen.height - 240).clamp(160, 900)),
@@ -671,6 +672,7 @@ class _ComposeDialogState extends State<_ComposeDialog> {
     final ownDomain = address.toLowerCase().endsWith('ouimoon.com');
     final generic = widget.privacy || _privacySubject(_subject.text);
     return AlertDialog(
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 568),
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       title: const Text('Nouvel e-mail'),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: SingleChildScrollView(child: Column(
@@ -759,6 +761,7 @@ class _AccessDialogState extends State<_AccessDialog> {
     final theme = Theme.of(context);
     final access = _access;
     return AlertDialog(
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 608),
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       title: const Text('Accès à la boîte'),
       content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: SingleChildScrollView(child: Column(

@@ -103,6 +103,7 @@ class AccessSwitches extends StatelessWidget {
 
   Widget _one(BuildContext context, String function) {
     final active = on.contains(function), changed = active != before.contains(function), note = notes[function];
+    final fixed = onChanged == null || locked.contains(function);
     final style = Theme.of(context).textTheme.bodySmall;
     return SwitchListTile(
       key: ValueKey('access-$function'),
@@ -111,11 +112,13 @@ class AccessSwitches extends StatelessWidget {
       title: Text(functionLabels[function] ?? function),
       subtitle: Text.rich(TextSpan(children: [
         if (changed) TextSpan(text: active ? 'Sera ouvert. ' : 'Sera fermé. ', style: style?.copyWith(color: AdminColors.ink, fontWeight: FontWeight.w700)),
-        if (note != null) TextSpan(text: '$note ', style: style?.copyWith(color: AdminColors.soft, fontWeight: FontWeight.w600)),
+        if (note != null) TextSpan(text: '$note ', style: style?.copyWith(color: onChanged == null ? Theme.of(context).disabledColor : AdminColors.soft, fontWeight: FontWeight.w600)),
         TextSpan(text: functionDetails[function] ?? ''),
       ])),
       value: active,
-      onChanged: onChanged == null || locked.contains(function) ? null : (value) => onChanged!(function, value),
+      // Held but not in the founder's hand here (a break, an access that comes with the post): never as black as one that is open.
+      trackColor: fixed && active ? WidgetStatePropertyAll(AdminColors.mute.withValues(alpha: .55)) : null,
+      onChanged: fixed ? null : (value) => onChanged!(function, value),
     );
   }
 }
