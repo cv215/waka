@@ -51,12 +51,18 @@ class SponsorServer extends SignUpGateway implements ReferralGateway, SponsorInv
 /// K119 (founder, 1 January 2027): the same server, which knows the prospectors too.
 class _ProspectorServer extends SponsorServer implements WelcomeGateway {
   String? prospector;
+  /// He left, or is on a break.
+  bool gone = false;
   @override
   Future<WelcomeView> welcome(LoginSession s, String client) async => WelcomeView(ask: false, commercial: prospector, codeOpen: open);
   @override
   Future<void> answerWelcome(LoginSession s, String client, String source) async {}
   @override
-  Future<CommercialName> lookCommercial(LoginSession s, String client, String code) async => const CommercialName('Serge N.', 'DOUALA');
+  Future<CommercialName> lookCommercial(LoginSession s, String client, String code) async {
+    if (!gone) return const CommercialName('Serge N.', 'DOUALA');
+    calls.add('look:$code');
+    throw const PhotoProblem(PhotoFailure.codeNotRecognized);
+  }
   @override
   Future<String> attachCommercial(LoginSession s, String client, String code, CodeSide side) async {
     calls.add('prospector:$code');
@@ -124,6 +130,25 @@ void main() {
     expect(find.textContaining('avec lui tu n’as pas de parrain'), findsOneWidget);
     expect(find.textContaining('reçoit un bonus'), findsNothing);
     expect(tester.widget<TextField>(_field).controller!.text, 'EMBRGA');
+  });
+
+  testWidgets('le code scanné d’un prospecteur parti ne revient plus, et laisse la place à celui du lien d’un parrain', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'ouimoon.commercialCode': 'EMBRGA', 'ouimoon.sponsorCode': 'BCDFGH78'});
+    final server = _ProspectorServer()..gone = true, login = await _signedIn(server);
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: SponsorCodePage(login: login)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(_field).controller!.text, 'EMBRGA');
+    await _tap(tester, 'Enregistrer ce code');
+    expect(find.textContaining('n’est pas reconnu'), findsOneWidget);
+    await _tap(tester, 'Enregistrer ce code');
+    expect(find.textContaining('n’est pas reconnu'), findsOneWidget, reason: 'the same answer, without using up another try');
+    expect(server.calls.where((call) => call == 'look:EMBRGA'), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: SponsorCodePage(login: login)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(_field).controller!.text, 'BCDFGH78');
+    expect(find.textContaining('avec lui tu n’as pas de parrain'), findsNothing);
   });
 
   testWidgets('première course : le code est demandé, gardé, puis la course part', (tester) async {

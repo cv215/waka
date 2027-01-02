@@ -5,6 +5,7 @@ import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'governance_pages.dart' show shortDate;
 import 'people.dart';
+import 'statistics_page.dart' show grouped;
 import 'team_posts.dart' show ofName;
 
 /// K119 (founder, 1 January 2027: those who came with a prospector's code « n'auront pas de parrains […] sauf avis contraire de
@@ -52,6 +53,8 @@ class _GiveSponsorDialogState extends State<_GiveSponsorDialog> {
   /// The open accounts that match; null before a search.
   List<PersonLine>? _people;
   bool _more = false, _busy = false;
+  /// How many accounts a search by name read, when it could not read them all.
+  int? _newest;
   SponsorName? _found;
   /// The code or the account the founder chose, sent again as it is with the yes.
   String _chosen = '';
@@ -94,7 +97,7 @@ class _GiveSponsorDialogState extends State<_GiveSponsorDialog> {
         }
       }
       final page = await s.api.people(s.client!, s.clientRef, s.admin!, filter: 'all', search: words);
-      if (mounted) setState(() { _people = [for (final p in page.people) if (p.accountId != widget.accountId && !p.suspended) p]; _more = page.next != null || page.capReached; });
+      if (mounted) setState(() { _people = [for (final p in page.people) if (p.accountId != widget.accountId && !p.suspended) p]; _more = page.next != null; _newest = page.capReached ? page.namesRead : null; });
     });
   }
 
@@ -131,6 +134,7 @@ class _GiveSponsorDialogState extends State<_GiveSponsorDialog> {
               onTap: () => _run(() => _look(p.accountId, p.email)),
             ),
             if (_more) Text('D’autres comptes correspondent. Écris le nom entier ou l’adresse e-mail.', style: text.bodySmall),
+            if (_newest case final count?) Text('Par nom, seuls les ${grouped(count)} comptes les plus récents sont cherchés. Pour un plus ancien, écris l’e-mail entier ou son code de parrain.', style: text.bodySmall),
           ],
         ] else ...[
           Text('${found.name ?? 'Un compte sans nom'} devient le parrain ${ofName(widget.who)}.', style: text.titleMedium),

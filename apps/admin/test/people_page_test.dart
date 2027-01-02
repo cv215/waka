@@ -457,7 +457,8 @@ void main() {
       await search(tester, 'paul etoa');
       expect(inDialog(find.byType(ListTile)), findsNWidgets(2), reason: 'ni Marie elle-même, ni le compte suspendu');
       expect(find.textContaining('et…@yahoo.fr'), findsOneWidget, reason: 'deux Paul Etoa : l’adresse les distingue');
-      expect(find.textContaining('D’autres comptes correspondent'), findsOneWidget);
+      expect(find.textContaining('D’autres comptes correspondent'), findsNothing, reason: 'la limite de lecture n’est pas une suite de la liste');
+      expect(find.textContaining('seuls les 20\u202f000 comptes les plus récents'), findsOneWidget);
       expect(sent(server, '/sponsor-lookups'), isEmpty);
       await tester.tap(find.byKey(ValueKey('sponsor-$paul')));
       await settle(tester);

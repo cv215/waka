@@ -143,6 +143,7 @@ class _WelcomeQuestionState extends State<WelcomeQuestion> {
         await (widget.login.gateway as ReferralGateway).attachReferrer(session, client, code);
       }
     } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.codeNotRecognized) unawaited(forgetUnknown(code));
       if (mounted) setState(() => _codeError = commercial ? commercialCodeError(problem.failure, codeSide) : sponsorError(problem.failure));
       return;
     } finally {

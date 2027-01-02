@@ -209,6 +209,17 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('sans l’accès aux dossiers, la fiche d’un prospecteur ne montre pas un code qu’elle ne peut pas lire', (tester) async {
+      final serge = g.id();
+      final (server, _, _) = await open(tester, ['TEAM', 'PROMOTION_APPROVAL'], (own) => team([member('SUPPLEANT', 'CHEF', accountId: own, you: true),
+        member('PROSPECTEUR', 'MEMBRE', accountId: serge, name: 'Serge Ndongo', manageable: true)]));
+      await touch(tester, person(serge));
+      expect(find.text('Mettre en pause'), findsOneWidget);
+      expect(find.text('Son code de prospecteur'), findsNothing);
+      expect(find.text('Réessayer'), findsNothing);
+      expect(server.requests.where((r) => r.url.path.contains('commercials')), isEmpty);
+    });
+
     testWidgets('changer de poste puis retirer : chaque demande part avec ce qui a été choisi', (tester) async {
       final amina = g.id();
       var gone = false;

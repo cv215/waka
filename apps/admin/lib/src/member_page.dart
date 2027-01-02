@@ -248,12 +248,13 @@ class _MemberPageState extends State<MemberPage> {
           AdminHeading(postLabel(m.post, m.level)),
           if (m.superAdmin) Text('Tous les accès. Ce rôle ne se donne ni ne se retire ici.', style: text.bodyMedium)
           else if (!m.withoutPost) Text(postDetail(AssignablePost(m.post, m.level!)), style: text.bodyMedium)
-          else Text('Aucun poste : seulement les accès allumés ci-dessous. Pour un poste, envoie une invitation à son adresse.', style: text.bodyMedium),
+          else Text('Aucun poste : seulement les accès allumés ci-dessous, sans pause possible : éteins-les pour arrêter. Pour un poste, envoie une invitation à son adresse.', style: text.bodyMedium),
           if (m.email != null) SelectableText(m.email!, style: text.titleSmall),
           FactorStatus(member: m),
           if (acts.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: AdminActions(minWidth: 200, children: acts)),
         ]),
-        if (m.prospector && s.canSeeCommercials) Padding(padding: const EdgeInsets.only(top: 20), child: ProspectorPanel(key: ValueKey(m.paused), session: s, accountId: m.accountId)),
+        // His code is told apart from the others only to somebody who reads the files: without that, nothing could be shown here.
+        if (m.prospector && s.canSeeCommercials && s.canExamine) Padding(padding: const EdgeInsets.only(top: 20), child: ProspectorPanel(key: ValueKey(m.paused), session: s, accountId: m.accountId)),
         if (_mayGive) ...[
           const SizedBox(height: 20),
           AdminHeading(m.paused ? 'Ses accès au retour' : 'Ses accès', icon: Icons.key_outlined, count: '${_on.length}',

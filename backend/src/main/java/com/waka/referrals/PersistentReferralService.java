@@ -208,11 +208,11 @@ public final class PersistentReferralService {
 
     /**
      * Whether the account takes part in a paid service not yet over: a city ride paid and not finished (confirmed,
-     * driver arrived, boarded), as client or driver, or a paid voyage seat not yet boarded, as client or as its driver.
+     * driver arrived, boarded, or over while its money waits for « Es-tu bien arrivé ? »), as client or driver, or a paid voyage seat not yet boarded, as client or as its driver.
      */
     public static boolean serviceUnderway(JdbcTemplate jdbc, String gate, String account) {
         Integer n = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?) "
-                + "AND state IN ('confirmed','driver_arrived','boarded')) + (SELECT COUNT(*) FROM voyage_reservation WHERE gate_hash=? "
+                + "AND (state IN ('confirmed','driver_arrived','boarded') OR arrival_held=1)) + (SELECT COUNT(*) FROM voyage_reservation WHERE gate_hash=? "
                 + "AND client_account_id=? AND state='confirmed') + (SELECT COUNT(*) FROM voyage_reservation r JOIN voyage v "
                 + "ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id WHERE r.gate_hash=? AND v.driver_account_id=? AND r.state='confirmed')",
                 Integer.class, gate, account, account, gate, account, gate, account);

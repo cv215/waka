@@ -82,7 +82,7 @@ String messageFor(Object error) {
     'SPONSOR_NOT_FOUND' => 'Ce compte n’est plus ouvert, ou personne n’a ce code de parrain.',
     'SPONSOR_ALREADY_SET' => 'Cette personne a déjà un parrain. Il ne change plus.',
     'SPONSOR_NOT_POSSIBLE' => 'Impossible : c’est la même personne, ou quelqu’un qu’elle parraine déjà.',
-    'SPONSOR_RIDE_UNDERWAY' => 'Une course ou un voyage est en cours pour cette personne. Réessaie quand il sera terminé.',
+    'SPONSOR_RIDE_UNDERWAY' => 'Une course ou un voyage n’est pas encore fini ou réglé pour cette personne. Réessaie un peu plus tard.',
     'SPONSOR_TOO_LATE' => 'Trop tard : un an est passé depuis sa première course.',
     'ALREADY_IN_TEAM' => 'Cette adresse fait déjà partie de l’équipe. Pour changer son rôle, utilise « Changer de poste ».',
     'ALREADY_INVITED' => 'Une invitation attend déjà cette adresse. Annule-la d’abord pour en envoyer une autre.',

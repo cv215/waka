@@ -220,7 +220,7 @@ class SponsorCodeForm extends StatefulWidget {
 
 class _SponsorCodeFormState extends State<SponsorCodeForm> {
   final _code = TextEditingController();
-  String? _error;
+  String? _error, _refused;
   bool _busy = false;
 
   @override
@@ -246,6 +246,11 @@ class _SponsorCodeFormState extends State<SponsorCodeForm> {
       setState(() => _error = tr('Un code compte 6 ou 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).'));
       return;
     }
+    // The same unknown code again would use up one more of the day's five tries.
+    if (code == _refused) {
+      setState(() => _error = commercialCodeError(PhotoFailure.codeNotRecognized));
+      return;
+    }
     final prospector = commercialCodePattern.hasMatch(code) && widget.login.gateway is WelcomeGateway;
     FocusScope.of(context).unfocus();
     setState(() { _busy = true; _error = null; });
@@ -264,6 +269,10 @@ class _SponsorCodeFormState extends State<SponsorCodeForm> {
       }
       widget.onKept();
     } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.codeNotRecognized) {
+        _refused = code;
+        unawaited(forgetUnknown(code));
+      }
       if (mounted) setState(() => _error = prospector ? commercialCodeError(problem.failure, codeSide) : sponsorError(problem.failure));
     } finally {
       if (mounted) {

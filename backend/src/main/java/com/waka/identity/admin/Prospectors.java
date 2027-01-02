@@ -60,10 +60,12 @@ public final class Prospectors {
     /**
      * « Serge N. »: enough to recognise somebody met in the street, not enough to look them up. A single word stays alone. Many
      * write their family name first, in capitals: « NGONO Denis » is « Denis N. ». Without capitals nothing tells which word is
-     * which: « Ngono Denis » is « Ngono D. ». So the app promises a short name, never « the first name ».
+     * which: « Ngono Denis » is « Ngono D. ». So the app promises a short name, never « the first name ». An address or a phone
+     * number written in the name is left out; null when nothing else was written.
      */
     static String shortName(String full) {
-        String[] words = full.strip().split("\\s+");
+        String[] words = java.util.Arrays.stream(full.split("[\\s\\p{Z}]+")).filter(word -> !word.isEmpty() && !contact(word)).toArray(String[]::new);
+        if (words.length == 0) return null;
         int given = 0, family = words.length - 1;
         if (words.length > 1 && capitals(words[0])) {
             for (int i = 1; i < words.length && given == 0; i++) if (!capitals(words[i])) given = i;
@@ -72,6 +74,10 @@ public final class Prospectors {
         String first = words[given].codePointCount(0, words[given].length()) <= WORD_LENGTH ? words[given]
                 : words[given].substring(0, words[given].offsetByCodePoints(0, WORD_LENGTH)) + "…";
         return words.length == 1 ? first : first + " " + words[family].substring(0, words[family].offsetByCodePoints(0, 1)) + ".";
+    }
+    private static boolean contact(String word) {
+        long digits = word.codePoints().filter(Character::isDigit).count();
+        return word.indexOf('@') >= 0 || digits > 3 || digits > 0 && word.codePoints().noneMatch(Character::isLetter);
     }
     /** Written in capitals: at least two letters, so never the initial of somebody who wrote « S. Ndongo ». */
     private static boolean capitals(String word) { return word.codePoints().filter(Character::isLetter).count() > 1 && word.codePoints().noneMatch(Character::isLowerCase); }

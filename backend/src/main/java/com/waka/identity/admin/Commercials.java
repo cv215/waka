@@ -456,7 +456,7 @@ public final class Commercials {
         return new String(admin.crypto().decrypt(row.name, aad(row.id)), StandardCharsets.UTF_8);
     }
     /** « Paul E. »: enough for the driver to recognize who stands in front of him. */
-    private String shown(Row row) { return row.name.length == 0 ? "Compte fermé" : Prospectors.shortName(name(row)); }
+    private String shown(Row row) { return row.name.length == 0 ? "Compte fermé" : java.util.Objects.requireNonNullElse(Prospectors.shortName(name(row)), "Ouimoon"); }
     private byte[] aad(String id) { return Prospectors.aad(gate, id); }
     private void audit(Instant now, String event, PersistentAdminService.AdminContext context, AdminFunction function, UUID id, String reason) {
         admin.auditEvent(now, event, context.accountId().toString(), function == AdminFunction.DIRECTION ? context.scope(function) : function.name(), "commercial", id.toString(), reason, context.adminSessionId().toString());

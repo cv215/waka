@@ -42,6 +42,13 @@ void forgetSponsorCode() => unawaited(writePreference(_sponsorKey, '').catchErro
 /// Nobody waits for it: a phone whose storage does not answer must still sign out, and still show what was sent.
 void forgetScannedCode() => unawaited(writePreference(_codeKey, '').catchError((Object _) {}));
 
+/// A code that came by itself (a QR, a link) and that the server does not know, or not any more, is never put in the box
+/// again: it would hide the other one, and use up the day's tries.
+Future<void> forgetUnknown(String code) async {
+  if (await scannedCode().catchError((Object _) => null) == code) forgetScannedCode();
+  if (await sponsorCodeFromLink() == code) forgetSponsorCode();
+}
+
 /// What was typed, without the spaces and dashes people add.
 String cleanCode(String typed) => typed.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
 
@@ -174,7 +181,10 @@ class CommercialCodeCardState extends State<CommercialCodeCard> {
       if (mounted && name != null) setState(() => _name = name);
       return name != null;
     } on PhotoProblem catch (problem) {
-      if (problem.failure == PhotoFailure.codeNotRecognized) _refused = code;
+      if (problem.failure == PhotoFailure.codeNotRecognized) {
+        _refused = code;
+        unawaited(forgetUnknown(code));
+      }
       if (mounted) setState(() => _error = _hint(problem.failure));
       return false;
     } finally {

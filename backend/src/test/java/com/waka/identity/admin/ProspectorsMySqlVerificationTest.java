@@ -299,6 +299,13 @@ class ProspectorsMySqlVerificationTest {
                 "NGONO DENIS", "NGONO D.", "Serge", "Serge", "serge ndongo", "serge n.", "Serge NDONGO", "Serge N.", "É. Ndongo", "É. N.", "NDONGO S.", "S. N.").entrySet()) {
             assertEquals(one.getValue(), Prospectors.shortName(one.getKey()), one.getKey());
         }
+        // Never an address nor a phone number, even written in the name; a no-break space parts two words like any other.
+        for (var one : java.util.Map.of("699123456 Paul", "Paul", "Paul 699123456", "Paul", "paul.etoa@gmail.com Paul Etoa", "Paul E.", "Paul\u00a0Etoa", "Paul E.",
+                "\u00a0Serge Ndongo", "Serge N.", "+237 699 12 34 56 Serge", "Serge").entrySet()) {
+            assertEquals(one.getValue(), Prospectors.shortName(one.getKey()), one.getKey());
+        }
+        assertNull(Prospectors.shortName("paul.etoa@gmail.com"));
+        assertNull(Prospectors.shortName("699123456"));
     }
 
     // ---- A break ----
@@ -538,10 +545,91 @@ class ProspectorsMySqlVerificationTest {
         UUID ride = ride(rose.account, paul.account);
         jdbc.update("UPDATE ride_reservation SET state='boarded',ended_at=NULL,active_marker=1 WHERE gate_hash=? AND id=?", gate, ride.toString());
         assertAdmin(AdminException.Code.SPONSOR_RIDE_UNDERWAY, () -> sponsor(rose, pauls));
+        // Over, but its money still waits for « Es-tu bien arrivé ? »: the new sponsor would be paid for a ride of before.
+        jdbc.update("UPDATE ride_reservation SET state='finished',ended_at=?,active_marker=NULL,dispute_until=?,arrival_asked_at=?,arrival_distance_m=900,arrival_held=1 WHERE gate_hash=? AND id=?",
+                now(), now().plusHours(4), now(), gate, ride.toString());
+        assertAdmin(AdminException.Code.SPONSOR_RIDE_UNDERWAY, () -> sponsor(rose, pauls));
+        jdbc.update("UPDATE ride_reservation SET arrival_held=NULL WHERE gate_hash=? AND id=?", gate, ride.toString());
         jdbc.update("UPDATE ride_reservation SET state='finished',ended_at=?,active_marker=NULL WHERE gate_hash=? AND id=?", now().minusMonths(13), gate, ride.toString());
         assertAdmin(AdminException.Code.SPONSOR_TOO_LATE, () -> sponsor(rose, pauls));
         jdbc.update("UPDATE ride_reservation SET ended_at=? WHERE gate_hash=? AND id=?", now().minusMonths(2), gate, ride.toString());
         assertEquals(paul.account, sponsor(rose, pauls).accountId());
+    }
+
+    // ---- Back to the version of before, and the return ----
+
+    /** The two files of tools/serveur, run for real: nothing is lost, and whoever cannot come back is told. */
+    @Test void goingBackToTheFormerVersionAndReturningLosesNothing() throws Exception {
+        try {
+            Staff serge = prospector("serge.ndongo@gmail.com", "Serge Ndongo", "DOUALA"), estelle = prospector("estelle.fouda@gmail.com", "Estelle Fouda", "YAOUNDE");
+            Staff amina = prospector("amina.nkoulou@yahoo.fr", "Amina Nkoulou", "DOUALA"), denis = prospector("denis.ngono@gmail.com", "Denis Ngono", "DOUALA");
+            person("rose.nkoulou@gmail.com", "Rose Nkoulou");
+            invite(founder, "rose.nkoulou@gmail.com", "DOUALA", null);
+            pause(founder, estelle.person.account, true);
+            team.remove(founder.person.token, client, founder.adminToken, denis.person.account);
+            var before = kept();
+            assertEquals(3, rows("admin_staff_post"));
+
+            sql("retour-avant-prospecteurs.sql");
+            sql("retour-avant-prospecteurs.sql");
+            assertEquals(0, count("admin_grant WHERE admin_function='PROSPECTION'"), "nothing the former version cannot read, even taken back long ago");
+            assertEquals(0, count("admin_staff_post WHERE post='PROSPECTEUR'") + count("admin_invitation WHERE post='PROSPECTEUR'"));
+            sql("retour-des-prospecteurs.sql");
+            assertEquals(before, kept(), "every line is back as it was");
+            assertEquals("WORKING", seen(commercial(serge)).holder());
+            assertEquals(1, active(serge.person.account));
+            assertNull(pause(founder, estelle.person.account, false).pausedAt(), "the break is still a true one");
+
+            // Meanwhile Amina gets another post and leaves it: her line of before holds no more, and she does not come back by herself.
+            sql("retour-avant-prospecteurs.sql");
+            team.invite(founder.person.token, client, founder.adminToken, "amina.nkoulou@yahoo.fr", StaffPost.SERVICE_CLIENT, MEMBRE);
+            again(amina);
+            team.remove(founder.person.token, client, founder.adminToken, amina.person.account);
+            sql("retour-des-prospecteurs.sql");
+            assertNotNull(member(founder, serge.person.account));
+            assertNull(member(founder, amina.person.account));
+            assertEquals(0, active(amina.person.account), "no access comes back without the post that gave it");
+
+            // The return forgotten, then somebody named again: going back a second time stops instead of losing one of the two lines.
+            sql("retour-avant-prospecteurs.sql");
+            invite(founder, "serge.ndongo@gmail.com", null, commercial(serge));
+            again(serge);
+            var named = kept();
+            String stop = assertThrows(org.springframework.dao.DataAccessException.class, () -> sql("retour-avant-prospecteurs.sql")).getMostSpecificCause().getMessage();
+            // MySQL under Windows writes the name in small letters.
+            assertTrue(stop.toLowerCase(java.util.Locale.ROOT).contains("arret_lancer_d_abord_retour-des-prospecteurs"), stop);
+            assertEquals(named, kept(), "stopped before anything moved");
+            sql("retour-des-prospecteurs.sql");
+            assertEquals(1, active(serge.person.account), "the newer post only, never both accesses");
+            assertEquals("WORKING", seen(commercial(serge)).holder());
+        } finally {
+            jdbc.execute("DROP TABLE IF EXISTS attente_prospecteurs_acces, attente_prospecteurs_postes, attente_prospecteurs_invitations, attente_prospecteurs_tours");
+        }
+    }
+    private List<String> kept() {
+        var all = new ArrayList<String>();
+        for (String table : List.of("admin_staff_post", "admin_grant", "admin_invitation")) {
+            jdbc.query("SELECT * FROM " + table + " WHERE gate_hash=?", row -> {
+                var line = new StringBuilder(table);
+                for (int i = 1; i <= row.getMetaData().getColumnCount(); i++) line.append('|').append(row.getString(i));
+                all.add(line.toString());
+            }, gate);
+        }
+        return all.stream().sorted().toList();
+    }
+    private int count(String where) { return Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*) FROM " + where + " AND gate_hash=?", Integer.class, gate)); }
+    /** As « mysql < file » does: one connection, and the first error stops everything. */
+    private void sql(String file) {
+        String text;
+        try { text = java.nio.file.Files.readString(java.nio.file.Path.of("..", "tools", "serveur", file)); }
+        catch (java.io.IOException missing) { throw new java.io.UncheckedIOException(missing); }
+        String statements = text.lines().filter(line -> !line.startsWith("--")).collect(java.util.stream.Collectors.joining("\n"));
+        jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
+            try (var statement = connection.createStatement()) {
+                for (String one : statements.split(";")) if (!one.isBlank()) statement.execute(one);
+            }
+            return null;
+        });
     }
 
     // ---- Helpers ----
