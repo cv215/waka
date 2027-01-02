@@ -90,7 +90,7 @@ class AdminPeopleControllerTest {
         verify(service).list(any(), eq(client), any(), eq("all"), eq(longest), isNull());
     }
 
-    /** K119: the sponsor the founder gives. The code travels in the body, both proofs are needed, and each refusal has its code. */
+    /** K119: the sponsor the founder gives. Who it is travels in the body, both proofs are needed, and each refusal has its code. */
     @Test void aSponsorIsLookedThenGivenByACodeInTheBody() throws Exception {
         var sponsors = mock(GivenSponsors.class);
         when(service.sponsors()).thenReturn(sponsors);
@@ -99,18 +99,18 @@ class AdminPeopleControllerTest {
         when(sponsors.give(any(), any(), any(), eq(account), eq("ABCDEFGH"))).thenReturn(new GivenSponsors.Sponsor(paul, "Paul Etoa"))
                 .thenThrow(new AdminException(AdminException.Code.SPONSOR_ALREADY_SET)).thenThrow(new AdminException(AdminException.Code.NOT_AUTHORIZED));
         for (String route : List.of("/sponsor-lookups", "/sponsors")) {
-            mvc.perform(proofs(post(PEOPLE + "/" + account + route)).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"ABCDEFGH\"}")).andExpect(status().isOk())
+            mvc.perform(proofs(post(PEOPLE + "/" + account + route)).contentType(MediaType.APPLICATION_JSON).content("{\"sponsor\":\"ABCDEFGH\"}")).andExpect(status().isOk())
                     .andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$.name").value("Paul Etoa")).andExpect(jsonPath("$.accountId").value(paul.toString()));
             clearInvocations(sponsors);
-            for (String bad : List.of("{}", "{\"code\":null}", "{\"code\":[\"ABCDEFGH\"]}", "{\"code\":\"ABCDEFGH\",\"accountId\":\"" + paul + "\"}", "[]")) {
+            for (String bad : List.of("{}", "{\"sponsor\":null}", "{\"sponsor\":[\"ABCDEFGH\"]}", "{\"code\":\"ABCDEFGH\"}", "{\"sponsor\":\"ABCDEFGH\",\"accountId\":\"" + paul + "\"}", "[]")) {
                 mvc.perform(proofs(post(PEOPLE + "/" + account + route)).contentType(MediaType.APPLICATION_JSON).content(bad)).andExpect(status().isBadRequest());
             }
-            mvc.perform(proofs(post(PEOPLE + "/1" + route)).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"ABCDEFGH\"}")).andExpect(status().isBadRequest());
+            mvc.perform(proofs(post(PEOPLE + "/1" + route)).contentType(MediaType.APPLICATION_JSON).content("{\"sponsor\":\"ABCDEFGH\"}")).andExpect(status().isBadRequest());
             mvc.perform(proofs(get(PEOPLE + "/" + account + route))).andExpect(status().isMethodNotAllowed());
-            mvc.perform(post(PEOPLE + "/" + account + route).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"ABCDEFGH\"}")).andExpect(status().is4xxClientError());
+            mvc.perform(post(PEOPLE + "/" + account + route).contentType(MediaType.APPLICATION_JSON).content("{\"sponsor\":\"ABCDEFGH\"}")).andExpect(status().is4xxClientError());
             verifyNoInteractions(sponsors);
         }
-        var again = proofs(post(PEOPLE + "/" + account + "/sponsors")).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"ABCDEFGH\"}");
+        var again = proofs(post(PEOPLE + "/" + account + "/sponsors")).contentType(MediaType.APPLICATION_JSON).content("{\"sponsor\":\"ABCDEFGH\"}");
         mvc.perform(again).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SPONSOR_ALREADY_SET"));
         mvc.perform(again).andExpect(status().isForbidden());
     }

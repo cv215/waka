@@ -225,7 +225,7 @@ void main() {
     await tester.enterText(_codeField, 'emb rga');
     await _continueToName(tester);
     expect(find.text('Emile M. · Yaoundé'), findsOneWidget);
-    expect(find.textContaining('verra ton prénom, l’initiale de ton nom'), findsOneWidget, reason: 'told before the yes: « named » depends on it');
+    expect(find.textContaining('verra ton nom raccourci'), findsOneWidget, reason: 'told before the yes: « named » depends on it');
     expect(find.textContaining('tu n’auras pas de parrain'), findsOneWidget);
     await _tap(tester, find.text('Non, corriger'));
     expect(server.commercial, isNull);

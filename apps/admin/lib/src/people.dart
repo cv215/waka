@@ -194,7 +194,7 @@ class PersonTrip {
 const signInWays = {'email': 'E-mail et mot de passe', 'google': 'Google', 'phone': 'Code reçu par SMS (ancien compte)'};
 
 /// Where somebody comes from (K119), for the founder only. [sponsor]: the name of the sponsor, null without one; [given]: by the
-/// founder, not by the person. [prospector]: whose code they gave, « Serge N. ». [mayGive]: a sponsor may still be given.
+/// founder, not by the person. [prospector]: whose code they gave, the whole name. [mayGive]: a sponsor may still be given.
 class PersonOrigin {
   const PersonOrigin(this.sponsorId, this.sponsor, this.sponsoredAt, this.given, this.prospector, this.prospectedAt, this.mayGive);
   final String? sponsorId, sponsor, prospector;

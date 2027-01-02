@@ -14,8 +14,8 @@ import 'team_fixtures.dart' as f;
 final _emile = g.id();
 
 Map<String, Object?> commercial({String? id, String name = 'Emile Mballa', bool active = true, int registered = 5, int sent = 3, int approved = 2, int toCheck = 0,
-    String holder = 'NONE', int clients = 7, int ridden = 1}) => {
-  'id': id ?? _emile, 'name': name, 'city': 'YAOUNDE', 'code': 'EMBRGA', 'active': active, 'holder': holder, 'createdAt': '2026-12-02T08:00:00Z',
+    String holder = 'NONE', String? accountId, int clients = 7, int ridden = 1}) => {
+  'id': id ?? _emile, 'name': name, 'city': 'YAOUNDE', 'code': 'EMBRGA', 'active': active, 'holder': holder, 'accountId': accountId, 'createdAt': '2026-12-02T08:00:00Z',
   'registered': registered, 'sent': sent, 'approved': approved, 'toCheck': toCheck, 'allRegistered': registered + 4, 'allSent': sent + 4, 'allApproved': approved + 1,
   'clients': clients, 'clientsRidden': ridden, 'allClients': clients + 20, 'allClientsRidden': ridden + 8,
 };
@@ -26,8 +26,8 @@ Map<String, Object?> month(List<Object?> commercials, {String month = '2026-12',
 };
 
 Map<String, Object?> driver({String? name = 'Paul Etoa', String? category = 'taxi', String? state = 'approved', String? sentAt = '2026-12-05T10:00:00Z',
-    String? approvedAt = '2026-12-06T23:30:00Z', String account = 'open', bool sameCar = false, String side = 'driver', String? firstRideAt}) => {
-  'accountId': g.id(), 'name': name, 'category': category, 'fileState': state, 'account': account, 'sameCar': sameCar, 'linkedAt': '2026-12-04T09:00:00Z', 'sentAt': sentAt, 'approvedAt': approvedAt,
+    String? approvedAt = '2026-12-06T23:30:00Z', String account = 'open', bool sameCar = false, String side = 'driver', String? firstRideAt, String? id}) => {
+  'accountId': id ?? g.id(), 'name': name, 'category': category, 'fileState': state, 'account': account, 'sameCar': sameCar, 'linkedAt': '2026-12-04T09:00:00Z', 'sentAt': sentAt, 'approvedAt': approvedAt,
   'side': side, 'firstRideAt': firstRideAt,
 };
 
@@ -65,6 +65,8 @@ void main() {
       month([{...commercial(), 'city': 'PARIS'}]),
       month([commercial(toCheck: 3)]),
       month([commercial(holder: 'GONE')]),
+      month([commercial(accountId: 'serge')]),
+      month([commercial(holder: 'LEFT', active: false, accountId: g.id())]),
       month([commercial(clients: 0, ridden: 20)]),
       month([], month: '2026-13'),
       {...month([]), 'sources': [{'source': 'RADIO', 'count': 1}]},
@@ -99,6 +101,10 @@ void main() {
     expect(find.textContaining('doit déjà avoir un compte Ouimoon'), findsOneWidget);
     expect(find.text('Poste proposé'), findsNothing, reason: 'le poste est déjà choisi');
     await tester.enterText(find.byType(TextField), 'Serge.Ndongo@gmail.com');
+    await tester.tap(find.text('Envoyer l’invitation'));
+    await settle(tester);
+    expect(find.text('Choisis sa ville.'), findsOneWidget, reason: 'aucune ville choisie à sa place');
+    expect(server.requests.where((r) => r.url.path.endsWith('/invitations')), isEmpty);
     await tester.tap(find.widgetWithText(ChoiceChip, 'Douala'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Envoyer l’invitation'));
@@ -169,6 +175,47 @@ void main() {
     expect(find.text('Reprendre'), findsOneWidget);
   });
 
+  testWidgets('un inscrit ouvre sa fiche, sauf un compte fermé ; sans l’assistance, rien ne s’ouvre', (tester) async {
+    final paul = g.id();
+    for (final functions in const [['HABILITATIONS', 'ASSISTANCE', 'PROMOTION_APPROVAL', 'ADMISSION'], ['PROMOTION_APPROVAL', 'ADMISSION']]) {
+      final server = await open(tester, functions, [month([commercial()], mayManage: false)]);
+      server.on('GET /api/v1/admin/commercials/$_emile/drivers', (_) => g.json(200, {'drivers': [driver(id: paul), driver(name: null, account: 'closed')], 'more': false}));
+      await tester.tap(find.text('Voir ses inscrits'));
+      await settle(tester);
+      expect(find.text('Inscrits · Emile Mballa'), findsOneWidget);
+      final opens = functions.contains('ASSISTANCE');
+      expect(find.byIcon(Icons.chevron_right), opens ? findsOneWidget : findsNothing, reason: 'le compte fermé n’a plus de fiche');
+      await tester.tap(find.text('Paul Etoa'));
+      await settle(tester);
+      expect(server.requests.where((r) => r.url.path == '/api/v1/admin/people/$paul').length, opens ? 1 : 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('« Sa fiche d’équipe » : pour qui gère l’équipe, et le retour dit quand la personne n’y est plus', (tester) async {
+    final serge = g.id();
+    final serges = commercial(name: 'Serge Ndongo', holder: 'WORKING', accountId: serge);
+    await open(tester, ['PROMOTION_APPROVAL'], [month([serges], mayManage: false, mayReadDrivers: false)]);
+    expect(find.text('Sa fiche d’équipe'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+
+    final server = await open(tester, ['HABILITATIONS', 'PROMOTION_APPROVAL', 'ADMISSION', 'TEAM'], [month([serges, commercial()])], team: f.team([
+      f.member('PROSPECTEUR', 'MEMBRE', accountId: serge, name: 'Serge Ndongo', email: 'serge.ndongo@gmail.com', manageable: true, accesses: [f.access('PROSPECTION')])]));
+    expect(find.text('Sa fiche d’équipe'), findsOneWidget, reason: 'Emile n’a pas de compte');
+    await tester.tap(find.text('Sa fiche d’équipe'));
+    await settle(tester);
+    expect(find.text('serge.ndongo@gmail.com'), findsWidgets);
+    expect(find.text('Mettre en pause'), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+    server.routes['GET /api/v1/admin/team'] = [(_) => g.json(200, f.team([]))];
+    await tester.tap(find.text('Sa fiche d’équipe'));
+    await settle(tester);
+    expect(find.text('Serge Ndongo n’est plus dans l’équipe.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('en pause ou parti : dit sur la carte, son code ne se distribue plus', (tester) async {
     await open(tester, ['HABILITATIONS', 'PROMOTION_APPROVAL', 'ADMISSION'],
         [month([commercial(holder: 'PAUSED', active: false), commercial(id: g.id(), name: 'Rose Nkoulou', holder: 'LEFT', active: false)])]);
@@ -180,7 +227,7 @@ void main() {
 
   testWidgets('un compte suspendu ou une voiture en double se voit avant de payer', (tester) async {
     final server = await open(tester, ['HABILITATIONS', 'PROMOTION_APPROVAL', 'ADMISSION'], [month([commercial(toCheck: 2)])], size: const Size(320, 900), scale: 1.3);
-    expect(find.text('2 validés à vérifier avant de payer'), findsOneWidget);
+    expect(find.text('2 dossiers validés à vérifier avant de payer'), findsOneWidget);
     server.on('GET /api/v1/admin/commercials/$_emile/drivers', (_) => g.json(200, {'drivers': [driver(sameCar: true, account: 'suspended'), driver(name: null, account: 'closed')], 'more': false}));
     await tester.ensureVisible(find.text('Voir ses inscrits'));
     await tester.pumpAndSettle();
@@ -193,7 +240,7 @@ void main() {
 
   testWidgets('les finances lisent les comptes, sans noms ni nomination', (tester) async {
     await open(tester, ['FINANCE', 'PROMOTION_APPROVAL'], [month([commercial()], mayManage: false, mayReadDrivers: false)]);
-    expect(find.text('Depuis le début : 9 inscrits, 7 envoyés, 3 validés.'), findsOneWidget);
+    expect(find.text('Depuis le début : 9 inscrits, 7 dossiers envoyés, 3 validés.'), findsOneWidget);
     expect(find.text('Depuis le début : 27 inscrits, 9 premières courses.'), findsOneWidget);
     for (final hidden in ['Nommer un prospecteur', 'Relier à son compte', 'Voir ses inscrits', 'Arrêter']) { expect(find.text(hidden), findsNothing); }
     expect(find.text('2 personnes ont passé la question.'), findsOneWidget);

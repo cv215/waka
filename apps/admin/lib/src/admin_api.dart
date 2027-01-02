@@ -841,10 +841,11 @@ class AdminApi {
     return sheet;
   }
 
-  /// K119, the founder only: whose sponsor code it is and whether this person may still be given it; with [give], gives it for good.
-  Future<SponsorName> sponsor(ClientSession session, String clientRef, AdminSession admin, String accountId, String code, {required bool give}) async =>
+  /// K119, the founder only: who would sponsor this person ([chosen]: a sponsor's code, or an account) and whether they may; with [give],
+  /// gives them for good.
+  Future<SponsorName> sponsor(ClientSession session, String clientRef, AdminSession admin, String accountId, String chosen, {required bool give}) async =>
       SponsorName.parse(await _json('POST', '/api/v1/admin/people/${uuid(accountId)}/${give ? 'sponsors' : 'sponsor-lookups'}', 200, session: session,
-          clientRef: clientRef, admin: admin, body: {'code': code}));
+          clientRef: clientRef, admin: admin, body: {'sponsor': chosen}));
 
   /// ADMISSION: the identity videos waiting for a decision, oldest first.
   Future<List<IdentityVideoItem>> identityVideos(ClientSession session, String clientRef, AdminSession admin) async =>

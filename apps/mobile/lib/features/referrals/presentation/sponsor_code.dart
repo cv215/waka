@@ -106,8 +106,11 @@ Future<bool> sponsorCodeFirst(BuildContext context, LoginFlow login, {required S
     unawaited(_settle(login));
     return true;
   }
+  // A prospector's QR put off with « Plus tard »: his code is in the box, and the window does not speak of a sponsor.
+  final scanned = await scannedCode().catchError((Object _) => null) != null;
+  if (!context.mounted) return true;
   final answer = await showModalBottomSheet<_Answer>(context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true,
-      builder: (_) => _FirstRideSheet(login: login, next: next, trip: trip, advantage: advantage));
+      builder: (_) => _FirstRideSheet(login: login, next: next, trip: trip, scanned: scanned, advantage: advantage));
   switch (answer) {
     case null:
       return false;
@@ -131,11 +134,14 @@ void sponsorKept(BuildContext context, [ReferralAdvantage? advantage]) => Scaffo
 void prospectorKept(BuildContext context, String name) =>
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('Inscrit avec {name}', {'name': name}))));
 
+/// What the code already in the box is, when it comes from a prospector's QR.
+const _scannedNote = 'Le code de ton prospecteur Ouimoon est déjà dans la case. Il ne change rien à tes prix, et avec lui tu n’as pas de parrain.';
+
 class _FirstRideSheet extends StatefulWidget {
-  const _FirstRideSheet({required this.login, required this.next, required this.trip, required this.advantage});
+  const _FirstRideSheet({required this.login, required this.next, required this.trip, required this.scanned, required this.advantage});
   final LoginFlow login;
   final String next;
-  final bool trip;
+  final bool trip, scanned;
   final ReferralAdvantage? advantage;
   @override
   State<_FirstRideSheet> createState() => _FirstRideSheetState();
@@ -156,11 +162,12 @@ class _FirstRideSheetState extends State<_FirstRideSheet> {
     return PopScope(canPop: !_busy, child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(24, 0, 24, 16 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Semantics(header: true, child: Text(tr('Tu as un code de parrainage ?'), style: theme.textTheme.titleLarge)),
+        Semantics(header: true, child: Text(widget.scanned ? tr('On t’a donné un code ?') : tr('Tu as un code de parrainage ?'), style: theme.textTheme.titleLarge)),
         const SizedBox(height: 8),
         Text('${widget.trip ? tr('Tu as une minute ? C’est le moment : dès que ton premier voyage est payé, le code ne peut plus être ajouté.')
             : tr('Tu as une minute ? C’est le moment : dès que ta première course est payée, le code ne peut plus être ajouté.')} ${widget.next}'),
-        if (widget.advantage case final advantage?) ...[const SizedBox(height: 12), AdvantageNote.mine(advantage)],
+        if (widget.scanned) ...[const SizedBox(height: 12), Text(tr(_scannedNote))]
+        else if (widget.advantage case final advantage?) ...[const SizedBox(height: 12), AdvantageNote.mine(advantage)],
         const SizedBox(height: 16),
         SponsorCodeForm(login: widget.login, label: tr('Enregistrer et continuer'), advantage: widget.advantage, onBusy: (busy) => setState(() => _busy = busy),
             onKept: () => _close(_Answer.kept)),
@@ -219,9 +226,12 @@ class _SponsorCodeFormState extends State<SponsorCodeForm> {
   @override
   void initState() {
     super.initState();
-    // The code of the link that brought the person here, unless something is already typed.
-    sponsorCodeFromLink().then((code) { if (code != null && mounted && _code.text.isEmpty) _code.text = code; });
+    // The code of the prospector's QR, else of the sponsor's link that brought the person here, as at the sign-up; unless
+    // something is already typed.
+    _given().then((code) { if (code != null && mounted && _code.text.isEmpty) _code.text = code; });
   }
+
+  Future<String?> _given() async => await scannedCode().catchError((Object _) => null) ?? await sponsorCodeFromLink();
 
   @override
   void dispose() {
@@ -274,7 +284,7 @@ class _SponsorCodeFormState extends State<SponsorCodeForm> {
       textCapitalization: TextCapitalization.characters,
       onChanged: (_) { if (_error != null) setState(() => _error = null); },
       onSubmitted: (_) => _keep(),
-      decoration: InputDecoration(labelText: tr('Code de mon parrain'), counterText: '', helperMaxLines: 6,
+      decoration: InputDecoration(labelText: tr('Code qu’on t’a donné'), counterText: '', helperMaxLines: 6,
           helperText: widget.advantage == null ? tr('Celui de ton parrain ou d’un prospecteur Ouimoon. Ce choix est définitif.')
               : tr('Celui de ton parrain ou d’un prospecteur Ouimoon. Seul celui d’un parrain donne la réduction. Ce choix est définitif.'),
           errorText: _error, errorMaxLines: 4),
@@ -295,22 +305,24 @@ class SponsorCodePage extends StatefulWidget {
 
 class _SponsorCodePageState extends State<SponsorCodePage> {
   ReferralAdvantage? _advantage;
+  bool _scanned = false;
 
   @override
   void initState() {
     super.initState();
     readAdvantage(widget.login).then((advantage) { if (mounted && advantage != null) setState(() => _advantage = advantage); });
+    scannedCode().catchError((Object _) => null).then((code) { if (mounted && code != null) setState(() => _scanned = true); });
   }
 
   @override
   Widget build(BuildContext context) => WakaPage(
     title: tr('Code de mon parrain'),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(_advantage == null
+      Text(_scanned ? tr(_scannedNote) : _advantage == null
           ? tr('Quelqu’un t’a fait découvrir Ouimoon ? Mets son code ici. Cette personne reçoit un bonus sur tes courses, et toi, tu ne paies rien de plus.')
           : tr('Quelqu’un t’a fait découvrir Ouimoon ? Mets son code ici. Cette personne reçoit un bonus sur tes courses, et toi, tu paies moins.')),
       const SizedBox(height: 12),
-      if (_advantage case final advantage?) ...[AdvantageNote.mine(advantage), const SizedBox(height: 12)],
+      if (!_scanned) if (_advantage case final advantage?) ...[AdvantageNote.mine(advantage), const SizedBox(height: 12)],
       Text(tr('À faire avant ta première course ou ton premier voyage : après, le code ne peut plus être ajouté.'),
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
       const SizedBox(height: 20),

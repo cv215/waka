@@ -4,6 +4,7 @@ import 'access_switches.dart';
 import 'account_id.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
+import 'commercials_page.dart' show ProspectorPanel;
 import 'email_budget_page.dart' show doualaMoment;
 import 'governance_pages.dart' show reasonLabel, shortDate;
 import 'models.dart';
@@ -27,6 +28,8 @@ class _MemberPageState extends State<MemberPage> {
   late TeamView _team = widget.team;
   late Set<String> _on = _held;
   List<GrantView>? _history;
+  /// The server answers every open access, and the last closed ones of the whole team up to 200 lines in all.
+  bool _historyFull = false;
   bool _busy = false;
   String? _done, _problem;
   static const _budget = 'EMAIL_BUDGET';
@@ -103,7 +106,7 @@ class _MemberPageState extends State<MemberPage> {
     final until = raise == null ? null : '${doualaMoment(raise.until)}, heure de Douala';
     final choice = await showDialog<_Save>(context: context, builder: (context) => AlertDialog(
       scrollable: true, insetPadding: const EdgeInsets.all(16),
-      title: Text('Changer les accès de ${_member.who} ?'),
+      title: Text('Changer les accès ${ofName(_member.who)} ?'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (functions, opens) in [(gained, true), (lost, false)])
           if (functions.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -142,7 +145,7 @@ class _MemberPageState extends State<MemberPage> {
         s.handleSessionLoss(problem);
         failure = problem;
       }
-      var done = failure == null ? 'Accès de ${_member.who} enregistrés.'
+      var done = failure == null ? 'Accès ${ofName(_member.who)} enregistrés.'
           : 'Enregistré : ${accessNames(applied)}. Pas encore : ${accessNames({...gained, ...lost}.difference(applied.toSet()))} (${messageFor(failure)})';
       if (choice == _Save.andEndRaise && applied.contains(_budget)) {
         // The access is gone whatever happens next; a failed return to normal is said, never hidden behind it.
@@ -177,7 +180,7 @@ class _MemberPageState extends State<MemberPage> {
   Future<void> _pause() async {
     final pause = !_member.paused;
     final sure = await _confirm(
-      title: pause ? 'Mettre ${_member.who} en pause ?' : 'Faire revenir ${_member.who} ?',
+      title: pause ? 'Mettre ${_member.who} en pause ?' : 'Fin de la pause pour ${_member.who} ?',
       lines: pause ? [
         'Ses accès et sa session d’administration se ferment tout de suite.',
         if (_member.prospector) 'Son code et ses QR ne comptent plus personne pendant la pause. Ses inscrits restent comptés.',
@@ -206,7 +209,7 @@ class _MemberPageState extends State<MemberPage> {
 
   Future<void> _readHistory() => _run(() async {
     final grants = await s.api.grants(s.client!, s.clientRef, s.admin!);
-    if (mounted) setState(() => _history = [for (final g in grants) if (g.accountId == _member.accountId) g]);
+    if (mounted) setState(() { _history = [for (final g in grants) if (g.accountId == _member.accountId) g]; _historyFull = grants.length >= 200; });
   });
 
   /// Two people give accesses: each line says who did it.
@@ -250,10 +253,11 @@ class _MemberPageState extends State<MemberPage> {
           FactorStatus(member: m),
           if (acts.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: AdminActions(minWidth: 200, children: acts)),
         ]),
+        if (m.prospector && s.canSeeCommercials) Padding(padding: const EdgeInsets.only(top: 20), child: ProspectorPanel(key: ValueKey(m.paused), session: s, accountId: m.accountId)),
         if (_mayGive) ...[
           const SizedBox(height: 20),
           AdminHeading(m.paused ? 'Ses accès au retour' : 'Ses accès', icon: Icons.key_outlined, count: '${_on.length}',
-              subtitle: m.paused ? 'Ils reviennent tels quels avec « Reprendre ».' : 'Allume ou éteins, puis enregistre. Ses accès changent tout de suite.'),
+              subtitle: m.paused ? 'Ils reviennent tels quels avec « Reprendre ».' : 'Allume ou éteins, puis touche « Enregistrer ». Rien ne change avant.'),
           AccessSwitches(
             offered: {..._team.giveable.where((f) => f != 'TEAM' || _postOpens.contains(f)), ..._held},
             on: _on, before: _held,
@@ -271,6 +275,7 @@ class _MemberPageState extends State<MemberPage> {
             const AdminHeading('Historique de ses accès', icon: Icons.history),
             const SizedBox(height: 8),
             if (_history!.isEmpty) const Text('Aucun accès donné ou retiré.'),
+            if (_historyFull) Text('Les retraits plus anciens sont dans la page «\u00a0Journal\u00a0».', style: text.bodySmall),
             for (final g in _history!) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(functionLabels[g.function] ?? g.function, style: text.titleSmall),
               Text('Donné le ${shortDate(g.grantedAt)} · ${reasonLabel(g.reasonCode)}${_by(g.grantedBy)}', style: text.bodySmall),
@@ -317,7 +322,7 @@ class _ChangePostDialog extends StatefulWidget {
 
 class _ChangePostDialogState extends State<_ChangePostDialog> {
   AssignablePost? _post;
-  String _city = 'YAOUNDE';
+  String? _city;
 
   @override
   Widget build(BuildContext context) {
@@ -326,19 +331,20 @@ class _ChangePostDialogState extends State<_ChangePostDialog> {
       scrollable: true, insetPadding: const EdgeInsets.all(16),
       title: const Text('Changer de poste'),
       content: SizedBox(width: 400, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('${widget.member.who} · aujourd’hui ${postLabel(widget.member.post, widget.member.level)}.'),
+        Text('${widget.member.who} · poste actuel : ${postLabel(widget.member.post, widget.member.level)}.'),
         const SizedBox(height: 14),
         PostPicker(choices: widget.choices, value: post, posts: widget.posts, label: 'Nouveau poste', onChanged: (value) => setState(() => _post = value)),
         if (prospector) ...[const SizedBox(height: 14), CityPicker(value: _city, onChanged: (city) => setState(() => _city = city))],
         if (post != null) ...[
           const SizedBox(height: 12),
           Text('Les accès de l’ancien poste qui ne servent plus se ferment. Ceux donnés à part restent.'
-              '${widget.member.prospector ? ' Son code de prospecteur ne compte plus personne ; ses inscrits restent comptés.' : ''}', style: text.bodySmall),
+              '${widget.member.prospector ? ' Son code de prospecteur ne compte plus personne ; ses inscrits restent comptés, et son code de parrain refonctionne.' : ''}'
+              '${prospector ? ' Son code de prospecteur remplace son code de parrain, qui ne prend plus personne.' : ''}', style: text.bodySmall),
         ],
       ])),
       actions: [
         OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Retour')),
-        FilledButton(onPressed: post == null ? null : () => Navigator.pop(context, (post, prospector ? _city : null)), child: const Text('Changer de poste')),
+        FilledButton(onPressed: post == null || prospector && _city == null ? null : () => Navigator.pop(context, (post, prospector ? _city : null)), child: const Text('Changer de poste')),
       ],
     );
   }

@@ -399,7 +399,7 @@ void main() {
       await settle(tester);
       final given = server.requests.lastWhere((r) => r.method == 'POST' && r.url.path == '/api/v1/admin/grants');
       expect(jsonDecode(given.body), {'accountId': aicha, 'function': 'EMAIL_BUDGET', 'reasonCode': 'NOUVELLE_MISSION'});
-      expect(find.text('Accès de aicha.bello@gmail.com enregistrés.'), findsOneWidget);
+      expect(find.text('Accès d’aicha.bello@gmail.com enregistrés.'), findsOneWidget);
       await back(tester);
 
       await tapBudget(tester, christian);

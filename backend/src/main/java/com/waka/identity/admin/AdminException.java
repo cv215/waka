@@ -69,8 +69,8 @@ public final class AdminException extends RuntimeException {
         MEMBER_PAUSED,
         /** K119: said to the person herself, when she opens the administration during her break. */
         ACCESS_PAUSED,
-        /** K119: the sponsor the founder gives: a code nobody has, a person who already has one, a sponsor that cannot be (the
-         *  person herself, somebody she sponsors, a prospector), a ride under way, or a person whose twelve months are over. */
+        /** K119: the sponsor the founder gives: no open account with this code or number, a person who already has one, a sponsor that cannot be (the
+         *  person herself, somebody she sponsors), a ride under way, or a person whose twelve months are over. */
         SPONSOR_NOT_FOUND, SPONSOR_ALREADY_SET, SPONSOR_NOT_POSSIBLE, SPONSOR_RIDE_UNDERWAY, SPONSOR_TOO_LATE }
     private final Code code;
     private final long retryAfterSeconds;

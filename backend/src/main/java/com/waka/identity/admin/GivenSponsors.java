@@ -20,19 +20,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * on the rides that come next, never on the ones before, and as long as for anybody: twelve months after the first one.
  */
 public final class GivenSponsors {
-    /** The name of whose code it is, read before giving it. */
+    /** Who would become the sponsor, read before saying yes. */
     public record Sponsor(UUID accountId, String name) {
         @Override public String toString() { return "Sponsor[REDACTED]"; }
     }
     /**
      * Where somebody comes from, for the founder. {@code sponsor}: null without one; {@code given}: by him, not by the person.
-     * {@code prospector}: the prospector whose code they gave, « Serge N. », null once that account is closed. {@code mayGive}: a
+     * {@code prospector}: the prospector whose code they gave, the whole name, null once that account is closed. {@code mayGive}: a
      * sponsor may still be given.
      */
     public record Origin(Sponsor sponsor, Instant sponsoredAt, boolean given, String prospector, Instant prospectedAt, boolean mayGive) {
         @Override public String toString() { return "Origin[REDACTED]"; }
     }
     private record Outcome<T>(T value, AdminException.Code refusal) { }
+    private static final java.util.regex.Pattern ACCOUNT = java.util.regex.Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
 
     private final PersistentAdminService admin;
     private final PersistentProfileService profiles;
@@ -46,22 +47,27 @@ public final class GivenSponsors {
         this.gate = admin.gate();
     }
 
-    /** Whose code this is, and whether it may be given to this person: exactly what {@link #give} would answer. Changes nothing. */
-    public Sponsor look(char[] token, String client, char[] adminToken, UUID account, String code) { return either(token, client, adminToken, account, code, false); }
+    /**
+     * {@code chosen}: the sponsor's code, or the identifier of their account, found by name in « Personnes ». Who it is, and whether
+     * they may sponsor this person: exactly what {@link #give} would answer. Changes nothing.
+     */
+    public Sponsor look(char[] token, String client, char[] adminToken, UUID account, String chosen) { return either(token, client, adminToken, account, chosen, false); }
 
     /** Gives the sponsor, for good. The same one again changes nothing and answers the same. */
-    public Sponsor give(char[] token, String client, char[] adminToken, UUID account, String code) { return either(token, client, adminToken, account, code, true); }
+    public Sponsor give(char[] token, String client, char[] adminToken, UUID account, String chosen) { return either(token, client, adminToken, account, chosen, true); }
 
-    private Sponsor either(char[] token, String client, char[] adminToken, UUID account, String code, boolean give) {
-        if (account == null || code == null || !PersistentReferralService.CODE.matcher(code).matches()) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+    private Sponsor either(char[] token, String client, char[] adminToken, UUID account, String chosen, boolean give) {
+        boolean byCode = chosen != null && PersistentReferralService.CODE.matcher(chosen).matches();
+        if (account == null || !byCode && (chosen == null || !ACCOUNT.matcher(chosen).matches())) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         var outcome = admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
             String referee = account.toString();
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
             // The order of ReferralBonuses: the referee's account first, the sponsor's at the end.
             var status = jdbc.queryForList("SELECT status FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", String.class, gate, referee);
             if (status.isEmpty() || !List.of("ACTIVE", "DISABLED").contains(status.getFirst())) return refused(AdminException.Code.NOT_FOUND);
-            var owners = jdbc.queryForList("SELECT c.account_id FROM referral_code c JOIN identity_account a ON a.gate_hash=c.gate_hash AND a.id=c.account_id "
-                    + "WHERE c.gate_hash=? AND c.code=? AND a.status='ACTIVE'", String.class, gate, code);
+            var owners = byCode ? jdbc.queryForList("SELECT c.account_id FROM referral_code c JOIN identity_account a ON a.gate_hash=c.gate_hash AND a.id=c.account_id "
+                    + "WHERE c.gate_hash=? AND c.code=? AND a.status='ACTIVE'", String.class, gate, chosen)
+                    : jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE'", String.class, gate, chosen);
             if (owners.isEmpty()) return refused(AdminException.Code.SPONSOR_NOT_FOUND);
             String sponsor = owners.getFirst();
             var already = jdbc.queryForList("SELECT referrer_account_id FROM referral_link WHERE gate_hash=? AND account_id=? FOR UPDATE", String.class, gate, referee);

@@ -181,7 +181,7 @@ void main() {
     expect(find.byType(TextField), findsNothing, reason: 'the code has a page of its own');
     await tester.tap(find.text('Mettre le code de mon parrain'));
     await tester.pumpAndSettle();
-    final field = find.widgetWithText(TextField, 'Code de mon parrain');
+    final field = find.widgetWithText(TextField, 'Code qu’on t’a donné');
     await tester.enterText(field, 'waka 2345');
     await tester.tap(find.text('Enregistrer ce code'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

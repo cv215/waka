@@ -1,5 +1,6 @@
 package com.waka.identity.admin;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.waka.identity.email.EmailAddress;
 import com.waka.identity.email.EmailSender;
 import com.waka.identity.files.SupportMailFiles;
@@ -76,12 +77,14 @@ public final class SupportMailbox {
     public record File(byte[] content, String type, String fileName) {
         @Override public String toString() { return "SupportMailFile[REDACTED]"; }
     }
+    /** {@code pausedAt}: on a break (K119), and sent only then; nothing is given to this member meanwhile. */
     public record AccessMember(UUID accountId, String email, String post, String level, UUID grantId, boolean grantedByYou,
-            boolean mayChange) { }
+            boolean mayChange, @JsonInclude(JsonInclude.Include.NON_NULL) Instant pausedAt) { }
     public record Access(boolean superAdmin, List<AccessMember> members) { }
     /** What the Worker is told: stored, already stored, or ignored (a message from the mailbox itself). */
     public record Received(String outcome) { }
 
+    private record Row(String account, String post, String level, LocalDateTime pausedAt) { }
     private record Outcome<T>(T value, AdminException.Code refusal, long retryAfter) {
         Outcome(T value) { this(value, null, 0); }
         static <T> Outcome<T> refused(AdminException.Code code) { return new Outcome<>(null, code, 0); }
@@ -371,10 +374,11 @@ public final class SupportMailbox {
             boolean superAdmin = context.allows(AdminFunction.HABILITATIONS);
             if (!managesAccess(context)) return denied(session.serverTime(), context, null, "NOT_A_GRANTOR");
             String actor = context.accountId().toString();
-            var rows = jdbc.query("SELECT account_id,post,post_level FROM admin_staff_post WHERE gate_hash=? AND account_id<>? ORDER BY assigned_at,account_id",
-                    (rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3) }, gate, actor);
+            var rows = jdbc.query("SELECT account_id,post,post_level,paused_at FROM admin_staff_post WHERE gate_hash=? AND account_id<>? ORDER BY assigned_at,account_id",
+                    (rs, n) -> new Row(rs.getString(1), rs.getString(2), rs.getString(3), rs.getObject(4, LocalDateTime.class)), gate, actor);
             List<AccessMember> members = new ArrayList<>();
-            for (String[] row : rows) {
+            for (Row one : rows) {
+                String[] row = { one.account, one.post, one.level };
                 boolean teamMember = StaffPost.SERVICE_CLIENT.name().equals(row[1]) && StaffPost.Level.MEMBRE.name().equals(row[2]);
                 if (!superAdmin && !teamMember) continue;
                 var grants = jdbc.query("SELECT id,granted_by,reason_code FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='SUPPORT_MAIL' "
@@ -382,9 +386,10 @@ public final class SupportMailbox {
                         gate, row[0]);
                 String[] grant = grants.isEmpty() ? null : grants.getFirst();
                 boolean mine = grant != null && actor.equals(grant[1]);
-                boolean mayChange = superAdmin || grant == null || (mine && CHIEF_REASON.equals(grant[2]));
+                // On a break, an access can be taken back, never given.
+                boolean mayChange = (one.pausedAt == null || grant != null) && (superAdmin || grant == null || (mine && CHIEF_REASON.equals(grant[2])));
                 members.add(new AccessMember(UUID.fromString(row[0]), team.memberEmail(row[0]), row[1], row[2],
-                        grant == null ? null : UUID.fromString(grant[0]), mine, mayChange));
+                        grant == null ? null : UUID.fromString(grant[0]), mine, mayChange, one.pausedAt == null ? null : instant(one.pausedAt)));
             }
             return new Outcome<>(new Access(superAdmin, members));
         }, Outcome::refused));
@@ -400,11 +405,13 @@ public final class SupportMailbox {
             boolean superAdmin = context.allows(AdminFunction.HABILITATIONS);
             if (!managesAccess(context)) return denied(now, context, target, "NOT_A_GRANTOR");
             if (actor.equals(target)) return denied(now, context, target, "SELF");
-            var post = jdbc.query("SELECT post,post_level FROM admin_staff_post WHERE gate_hash=? AND account_id=? FOR UPDATE",
-                    (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, target);
+            var post = jdbc.query("SELECT post,post_level,paused_at FROM admin_staff_post WHERE gate_hash=? AND account_id=? FOR UPDATE",
+                    (rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3) }, gate, target);
             if (post.isEmpty()) return Outcome.<AccessMember>refused(AdminException.Code.NOT_FOUND);
             boolean teamMember = StaffPost.SERVICE_CLIENT.name().equals(post.getFirst()[0]) && StaffPost.Level.MEMBRE.name().equals(post.getFirst()[1]);
             if (!superAdmin && !teamMember) return denied(now, context, target, "OUTSIDE_TEAM");
+            // K119: a break ends when somebody who may resumes the member, never by lending the mailbox.
+            if (post.getFirst()[2] != null) return Outcome.<AccessMember>refused(AdminException.Code.MEMBER_PAUSED);
             var existing = jdbc.query("SELECT id,granted_by,reason_code FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='SUPPORT_MAIL' "
                     + "AND revoked_at IS NULL FOR UPDATE", (rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3) }, gate, target);
             String grantId;
@@ -419,7 +426,7 @@ public final class SupportMailbox {
             }
             boolean mayChange = superAdmin || (mine && (existing.isEmpty() || CHIEF_REASON.equals(existing.getFirst()[2])));
             return new Outcome<>(new AccessMember(accountId, team.memberEmail(target), post.getFirst()[0], post.getFirst()[1],
-                    UUID.fromString(grantId), mine, mayChange));
+                    UUID.fromString(grantId), mine, mayChange, null));
         }, Outcome::refused));
     }
 

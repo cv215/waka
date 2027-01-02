@@ -199,20 +199,23 @@ class MailSent {
 }
 
 class MailAccessMember {
-  const MailAccessMember(this.accountId, this.email, this.post, this.level, this.grantId, this.grantedByYou, this.mayChange);
+  const MailAccessMember(this.accountId, this.email, this.post, this.level, this.grantId, this.grantedByYou, this.mayChange, {this.paused = false});
   final String accountId, post, level;
   final String? email, grantId;
-  final bool grantedByYou, mayChange;
+  /// [paused]: on a break, nothing opens for them and nothing can be given (K119).
+  final bool grantedByYou, mayChange, paused;
   bool get holds => grantId != null;
   factory MailAccessMember.parse(Object? value) {
-    final m = exact(value, {'accountId', 'email', 'post', 'level', 'grantId', 'grantedByYou', 'mayChange'});
+    final m = exact(value, {'accountId', 'email', 'post', 'level', 'grantId', 'grantedByYou', 'mayChange',
+      if (value is Map && value.containsKey('pausedAt')) 'pausedAt'});
     final post = m['post'], level = m['level'];
     if (post is! String || !reasonPattern.hasMatch(post) || !{'CHEF', 'MEMBRE'}.contains(level) || m['grantedByYou'] is! bool ||
         m['mayChange'] is! bool) {
       throw const ResponseShapeError();
     }
     return MailAccessMember(uuid(m['accountId']), m['email'] == null ? null : _text(m['email'], 254, empty: false), post,
-        level as String, m['grantId'] == null ? null : uuid(m['grantId']), m['grantedByYou'] as bool, m['mayChange'] as bool);
+        level as String, m['grantId'] == null ? null : uuid(m['grantId']), m['grantedByYou'] as bool, m['mayChange'] as bool,
+        paused: optionalInstant(m['pausedAt']) != null);
   }
 }
 
@@ -774,7 +777,7 @@ class _AccessDialogState extends State<_AccessDialog> {
               const Divider(height: 16),
               Text(m.email ?? '${m.accountId.substring(0, 8)}…', style: theme.textTheme.titleSmall),
               Text('${staffPosts[m.post] ?? m.post}${m.level == 'CHEF' ? ' · chef' : ''} · '
-                  '${m.holds ? (m.grantedByYou ? 'a l’accès (donné par toi)' : 'a l’accès') : 'n’a pas l’accès'}',
+                  '${m.paused ? 'en pause, aucun accès ne marche' : m.holds ? (m.grantedByYou ? 'a l’accès (donné par toi)' : 'a l’accès') : 'n’a pas l’accès'}',
                   style: theme.textTheme.bodySmall),
               if (m.mayChange) ...[
                 const SizedBox(height: 6),

@@ -4,7 +4,9 @@ import 'add_person.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'commercials_models.dart';
+import 'member_page.dart';
 import 'models.dart' show AssignablePost;
+import 'people_page.dart' show PersonSheetView;
 import 'prospector_code.dart';
 import 'tasks.dart' show Urgency, UrgencyPill;
 
@@ -111,15 +113,15 @@ class _CommercialsPageState extends State<CommercialsPage> {
     });
   }
 
-  Future<void> _showCode(CommercialView c) => showDialog<void>(context: context, builder: (context) => AlertDialog(
-    title: Text(c.name),
-    scrollable: true, insetPadding: const EdgeInsets.all(16),
-    content: SizedBox(width: 300, child: ProspectorCode(code: c.code, name: c.name)),
-    actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer'))],
-  ));
-
-  void _openDrivers(CommercialView c) =>
-      Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => CommercialDriversPage(session: s, commercial: c)));
+  /// The same person in « Équipe »: a break, another post or the end are decided there.
+  Future<void> _openMember(CommercialView c) => _run(() async {
+    final team = await s.api.team(s.client!, s.clientRef, s.admin!);
+    final member = team.members.where((m) => m.accountId == c.accountId).firstOrNull;
+    if (!mounted) return;
+    final done = member == null ? null : await Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => MemberPage(session: s, member: member, team: team)));
+    await _load();
+    if (mounted) setState(() => _message = member == null ? '${c.name} n’est plus dans l’équipe.' : done);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -182,19 +184,21 @@ class _CommercialsPageState extends State<CommercialsPage> {
         const SizedBox(height: 2),
         Text('${commercialCities[c.city]} · code ${c.code}', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 10),
-        _side('Chauffeurs', Icons.local_taxi_outlined, [(c.registered, _word(c.registered, 'Inscrit')), (c.sent, _word(c.sent, 'Envoyé')), (c.approved, _word(c.approved, 'Validé'))],
-            'Depuis le début : ${_many(c.allRegistered, 'inscrit')}, ${_many(c.allSent, 'envoyé')}, ${_many(c.allApproved, 'validé')}.'),
-        if (c.toCheck > 0) _Doubt(c.toCheck == 1 ? '1 validé à vérifier avant de payer' : '${c.toCheck} validés à vérifier avant de payer'),
+        _side('Chauffeurs', Icons.local_taxi_outlined, [(c.registered, _word(c.registered, 'Inscrit')), (c.sent, _word(c.sent, 'Dossier envoyé', 'Dossiers envoyés')), (c.approved, _word(c.approved, 'Dossier validé', 'Dossiers validés'))],
+            'Depuis le début : ${_many(c.allRegistered, 'inscrit')}, ${_many(c.allSent, 'dossier envoyé', 'dossiers envoyés')}, ${_many(c.allApproved, 'validé')}.'),
+        if (c.toCheck > 0) _Doubt(c.toCheck == 1 ? '1 dossier validé à vérifier avant de payer' : '${c.toCheck} dossiers validés à vérifier avant de payer'),
         const Divider(height: 24),
         _side('Clients', Icons.person_outline, [(c.clients, _word(c.clients, 'Inscrit')), (c.clientsRidden, _word(c.clientsRidden, 'Première course', 'Premières courses'))],
             'Depuis le début : ${_many(c.allClients, 'inscrit')}, ${_many(c.allClientsRidden, 'première course', 'premières courses')}.'),
         const SizedBox(height: 12),
         AdminActions(children: [
-          if (view.mayReadDrivers) FilledButton.icon(onPressed: () => _openDrivers(c),
+          if (view.mayReadDrivers) FilledButton.icon(onPressed: () => openRegistered(context, s, c),
               icon: const Icon(Icons.people_outline), label: const Text('Voir ses inscrits')),
           if (c.withoutAccount && _post != null) FilledButton.tonalIcon(onPressed: _busy ? null : () => _name(linked: c),
               icon: const Icon(Icons.link), label: const Text('Relier à son compte')),
-          if (c.active) FilledButton.tonalIcon(onPressed: () => _showCode(c), icon: const Icon(Icons.qr_code_2), label: const Text('Son QR')),
+          if (c.active) FilledButton.tonalIcon(onPressed: () => showProspectorCode(context, c), icon: const Icon(Icons.qr_code_2), label: const Text('Son QR')),
+          if (c.accountId != null && s.canManageTeam) FilledButton.tonalIcon(onPressed: _busy ? null : () => _openMember(c),
+              icon: const Icon(Icons.badge_outlined), label: const Text('Sa fiche d’équipe')),
           if (view.mayManage && c.withoutAccount) OutlinedButton.icon(onPressed: _busy ? null : () => _change(c),
               icon: Icon(c.active ? Icons.stop_circle_outlined : Icons.play_arrow), label: Text(c.active ? 'Arrêter' : 'Reprendre')),
         ]),
@@ -253,6 +257,74 @@ class _Sources extends StatelessWidget {
   }
 }
 
+/// His people, his QR: the same two ways from « Prospecteurs » and from his sheet in « Équipe ».
+Future<void> openRegistered(BuildContext context, AgentSession s, CommercialView c) =>
+    Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => CommercialDriversPage(session: s, commercial: c)));
+
+Future<void> showProspectorCode(BuildContext context, CommercialView c) => showDialog<void>(context: context, builder: (context) => AlertDialog(
+  title: Text(c.name),
+  scrollable: true, insetPadding: const EdgeInsets.all(16),
+  content: SizedBox(width: 300, child: ProspectorCode(code: c.code, name: c.name)),
+  actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer'))],
+));
+
+/// On the sheet of a prospector in « Équipe » (K119): his code, his town, how many people he brought, and the way to them.
+class ProspectorPanel extends StatefulWidget {
+  const ProspectorPanel({super.key, required this.session, required this.accountId, this.clock = DateTime.now});
+  final AgentSession session;
+  final String accountId;
+  final DateTime Function() clock;
+  @override
+  State<ProspectorPanel> createState() => _ProspectorPanelState();
+}
+
+class _ProspectorPanelState extends State<ProspectorPanel> {
+  CommercialView? _mine;
+  bool _names = false, _busy = false;
+  String? _problem;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (_busy) return;
+    final s = widget.session, now = widget.clock().toUtc().add(const Duration(hours: 1));
+    setState(() { _busy = true; _problem = null; });
+    try {
+      final month = await s.api.commercials(s.client!, s.clientRef, s.admin!, _monthKey(now.isBefore(_first) ? _first : now));
+      final mine = month.commercials.where((c) => c.accountId == widget.accountId).firstOrNull;
+      if (mounted) setState(() { _mine = mine; _names = month.mayReadDrivers; _problem = mine == null ? 'Son code n’a pas pu être lu.' : null; });
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _problem = messageFor(problem));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _mine, text = Theme.of(context).textTheme;
+    String many(int count, String one) => '$count $one${count > 1 ? 's' : ''}';
+    return AdminPanel(children: [
+      AdminHeading('Son code de prospecteur', icon: Icons.qr_code_2, subtitle: c == null ? null : '${commercialCities[c.city]} · code ${c.code}'),
+      if (_busy && c == null) LinearProgressIndicator(color: AdminColors.ink),
+      if (_problem != null) Semantics(liveRegion: true, child: Text(_problem!)),
+      if (_problem != null) AdminActions(children: [OutlinedButton.icon(onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh), label: const Text('Réessayer'))]),
+      if (c != null) ...[
+        Text('Inscrits depuis le début\u00a0: ${many(c.allRegistered, 'chauffeur')}, ${many(c.allClients, 'client')}.', style: text.bodyMedium),
+        AdminActions(children: [
+          if (_names) FilledButton.tonalIcon(onPressed: () => openRegistered(context, widget.session, c), icon: const Icon(Icons.people_outline), label: const Text('Voir ses inscrits')),
+          if (c.active) OutlinedButton.icon(onPressed: () => showProspectorCode(context, c), icon: const Icon(Icons.qr_code_2), label: const Text('Son QR')),
+        ]),
+      ],
+    ]);
+  }
+}
+
 /// The people one prospector signed up, the newest first, drivers and clients apart. Each opening is in the journal.
 class CommercialDriversPage extends StatefulWidget {
   const CommercialDriversPage({super.key, required this.session, required this.commercial});
@@ -288,6 +360,11 @@ class _CommercialDriversPageState extends State<CommercialDriversPage> {
     }
   }
 
+  /// The whole sheet of somebody, for whoever reads « Personnes »; a closed account has none.
+  bool _opens(CommercialDriver d) => (s.canAssist || s.canManageGrants) && d.account != 'closed';
+  void _open(CommercialDriver d) => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => Scaffold(
+      appBar: AppBar(title: const Text('Fiche')), body: SafeArea(top: false, child: PersonSheetView(session: s, accountId: d.accountId)))));
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -295,7 +372,7 @@ class _CommercialDriversPageState extends State<CommercialDriversPage> {
     final drivers = everyone == null ? null : [for (final d in everyone) if (d.client == _clients) d];
     final side = width > 900 ? (width - 840) / 2 : 16.0;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.commercial.name)),
+      appBar: AppBar(title: Text('Inscrits · ${widget.commercial.name}')),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 8, side, 32), children: [
         if (_busy) LinearProgressIndicator(color: AdminColors.ink),
         if (_message != null) Semantics(liveRegion: true, child: AdminNotice(_message!, urgent: true)),
@@ -312,12 +389,15 @@ class _CommercialDriversPageState extends State<CommercialDriversPage> {
         if (drivers != null && drivers.isEmpty) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_clients ? 'Aucun client inscrit avec ce code.' : 'Aucun chauffeur inscrit avec ce code.')),
         if (drivers != null && drivers.any((d) => d.sameCar)) const Padding(padding: EdgeInsets.only(top: 8, bottom: 4),
             child: AdminNotice('Compare les dossiers avant de payer : deux chauffeurs peuvent partager un taxi.')),
-        for (final d in drivers ?? const <CommercialDriver>[]) Container(
+        for (final d in drivers ?? const <CommercialDriver>[]) InkWell(onTap: _opens(d) ? () => _open(d) : null, child: Container(
           padding: const EdgeInsets.symmetric(vertical: 14),
           decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AdminColors.line))),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, runSpacing: 4, children: [
-              Text(d.name ?? 'Sans nom', style: text.titleSmall),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(child: Text(d.name ?? 'Sans nom', style: text.titleSmall)),
+                if (_opens(d)) Icon(Icons.chevron_right, size: 20, color: AdminColors.mute),
+              ]),
               Text(d.approvedAt == null ? d.standing : 'Validé le ${_day(d.approvedAt!)}',
                   style: text.bodyMedium?.copyWith(fontWeight: d.approvedAt == null && d.firstRideAt == null ? FontWeight.w400 : FontWeight.w700,
                       color: d.approvedAt == null && d.firstRideAt == null ? AdminColors.mute : AdminColors.green)),
@@ -327,7 +407,7 @@ class _CommercialDriversPageState extends State<CommercialDriversPage> {
               if (d.sentAt != null) 'envoyé le ${_day(d.sentAt!)}', if (d.client && d.firstRideAt != null) 'première course le ${_day(d.firstRideAt!)}'].join(' · '), style: text.bodySmall?.copyWith(color: AdminColors.mute)),
             for (final doubt in d.doubts) _Doubt(doubt),
           ]),
-        ),
+        )),
         if (_more) const Padding(padding: EdgeInsets.only(top: 16), child: AdminNotice(
             'Seuls les 300 plus récents s’affichent. Les totaux incluent tous les inscrits.')),
       ]),

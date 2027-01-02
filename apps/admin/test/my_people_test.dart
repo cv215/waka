@@ -64,7 +64,7 @@ void main() {
     expect(find.text('2 dossiers envoyés · 1 validé'), findsOneWidget);
     expect(find.text('2 clients'), findsOneWidget);
     expect(find.text('1 a fait sa première course'), findsOneWidget);
-    expect(find.text('Inscrit avec l’ancienne version, sans son nom'), findsOneWidget);
+    expect(find.textContaining('inscrit avec l’ancienne version'), findsOneWidget);
     expect(find.text('Nom pas encore écrit'), findsOneWidget);
     expect(find.text('Compte fermé'), findsOneWidget);
     expect(find.text('Chauffeur · inscrit le 02/01/2027'), findsWidgets, reason: '23 h 30 UTC : déjà le 2 au Cameroun');

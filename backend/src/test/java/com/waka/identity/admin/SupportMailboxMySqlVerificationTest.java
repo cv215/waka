@@ -260,6 +260,54 @@ class SupportMailboxMySqlVerificationTest {
         expect(mvc, as(amina, get(BASE + "/threads")), 403, "ACTION_NOT_ALLOWED");
     }
 
+    /** K119: a break ends only when somebody who may resumes the member, never by lending them the mailbox. */
+    @Test void theMailboxNeverOpensTheAdministrationToSomebodyOnABreak() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        team.invite(founder.person.token, client, founder.adminToken, PAUL, StaffPost.SERVICE_CLIENT, CHEF);
+        team.invite(founder.person.token, client, founder.adminToken, AMINA, StaffPost.SERVICE_CLIENT, MEMBRE);
+        team.invite(founder.person.token, client, founder.adminToken, CHRISTIAN, StaffPost.SERVICE_CLIENT, MEMBRE);
+        Staff paul = staff(signUp(PAUL)), amina = staff(signUp(AMINA)), christian = staff(signUp(CHRISTIAN));
+        MockMvc mvc = mvc();
+        expect(mvc, give(founder, paul.person.account), 200, null);
+        expect(mvc, give(paul, christian.person.account), 200, null);
+
+        // The founder puts Amina on a break: neither her chief nor the founder gives her the mailbox meanwhile.
+        team.pause(founder.person.token, client, founder.adminToken, amina.person.account, true);
+        expect(mvc, give(paul, amina.person.account), 409, "MEMBER_PAUSED");
+        expect(mvc, give(founder, amina.person.account), 409, "MEMBER_PAUSED");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL", Integer.class,
+                gate, amina.person.account.toString()));
+        for (JsonNode member : json(expect(mvc, as(paul, get(BASE + "/access")), 200, null)).get("members")) {
+            boolean onBreak = member.get("accountId").asString().equals(amina.person.account.toString());
+            assertEquals(onBreak, member.has("pausedAt"), "the break is shown, and only then");
+            assertEquals(!onBreak, member.get("mayChange").asBoolean(), "nothing to give on a break");
+        }
+
+        // Whatever line stands for her, even one the server wrote, opens nothing until she is resumed.
+        String line = UUID.randomUUID().toString();
+        new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource())).executeWithoutResult(status ->
+                admin.insertGrant(line, amina.person.account.toString(), AdminFunction.SUPPORT_MAIL, paul.person.account.toString(), "SUPPORT_MAIL_CHEF", clock.instant()));
+        clock.advance(31);
+        assertEquals(AdminException.Code.ACCESS_PAUSED, assertThrows(AdminException.class,
+                () -> admin.open(amina.person.token, client, current(amina.secret))).code());
+        assertEquals(AdminException.Code.ACCESS_PAUSED, assertThrows(AdminException.class, () -> admin.enroll(amina.person.token, client)).code());
+        expect(mvc, as(amina, get(BASE + "/threads")), 401, null, "her session ended with the break");
+        // That line can still be taken back, and is shown as held.
+        for (JsonNode member : json(expect(mvc, as(founder, get(BASE + "/access")), 200, null)).get("members")) {
+            if (member.get("accountId").asString().equals(amina.person.account.toString())) assertTrue(member.get("mayChange").asBoolean());
+        }
+        expect(mvc, revoke(founder, line), 204, null);
+        team.pause(founder.person.token, client, founder.adminToken, amina.person.account, false);
+        expect(mvc, give(paul, amina.person.account), 200, null);
+
+        // A chief on a break no longer stands behind those he lent it to; resumed, he has his own back and lends again.
+        team.pause(founder.person.token, client, founder.adminToken, paul.person.account, true);
+        expect(mvc, as(christian, get(BASE + "/threads")), 403, "ACTION_NOT_ALLOWED");
+        team.pause(founder.person.token, client, founder.adminToken, paul.person.account, false);
+        assertNotNull(activeGrant(paul.person.account));
+        expect(mvc, as(christian, get(BASE + "/threads")), 403, "ACTION_NOT_ALLOWED");
+    }
+
     private String activeGrant(UUID account) {
         return jdbc.queryForObject("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='SUPPORT_MAIL' AND revoked_at IS NULL",
                 String.class, gate, account.toString());

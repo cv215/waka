@@ -397,6 +397,8 @@ public final class AdminTeam {
                 jdbc.update("UPDATE admin_staff_post SET paused_at=?,paused_by=?,paused_grants=? WHERE gate_hash=? AND account_id=?",
                         sql(now), actor.id, String.join(",", ended), gate, target);
                 MoneySeals.seal(jdbc, gate, MoneySeals.Kind.PAUSE, target);
+                // The mailbox a chief had lent ends with his own access, as when he leaves; he lends it again once resumed.
+                admin.revokeSupportMailGivenBy(target, actor.id, "GRANTOR_LOST_ACCESS", now, context.adminSessionId().toString());
                 jdbc.update("UPDATE admin_session SET ended_at=?,end_reason=? WHERE gate_hash=? AND account_id=? AND ended_at IS NULL", sql(now), BREAK, gate, target);
             } else {
                 Set<AdminFunction> today = admin.postFunctions(current.post, current.level);

@@ -29,8 +29,10 @@ bool _flag(Object? value) => value is bool ? value : throw const ResponseShapeEr
 class CommercialView {
   const CommercialView(this.id, this.name, this.city, this.code, this.active, this.registered, this.sent, this.approved, this.toCheck,
       this.allRegistered, this.allSent, this.allApproved,
-      {this.holder = 'WORKING', this.clients = 0, this.clientsRidden = 0, this.allClients = 0, this.allClientsRidden = 0});
+      {this.holder = 'WORKING', this.accountId, this.clients = 0, this.clientsRidden = 0, this.allClients = 0, this.allClientsRidden = 0});
   final String id, name, city, code, holder;
+  /// The prospector's account while in post, for whoever may open their sheet.
+  final String? accountId;
   final bool active;
   /// Among the month's approved drivers: how many to look at before paying.
   final int toCheck;
@@ -39,14 +41,15 @@ class CommercialView {
   bool get withoutAccount => holder == 'NONE';
 
   factory CommercialView.parse(Object? value) {
-    final m = exact(value, {'id', 'name', 'city', 'code', 'active', 'holder', 'createdAt', 'registered', 'sent', 'approved', 'toCheck', 'allRegistered', 'allSent',
+    final m = exact(value, {'id', 'name', 'city', 'code', 'active', 'holder', 'accountId', 'createdAt', 'registered', 'sent', 'approved', 'toCheck', 'allRegistered', 'allSent',
       'allApproved', 'clients', 'clientsRidden', 'allClients', 'allClientsRidden'});
     instant(m['createdAt']);
     final city = m['city'], code = m['code'];
     if (!commercialCities.containsKey(city) || code is! String || !_code.hasMatch(code) || !_holders.contains(m['holder'])) throw const ResponseShapeError();
     final c = CommercialView(uuid(m['id']), _name(m['name']), city as String, code, _flag(m['active']), _count(m['registered']), _count(m['sent']),
-        _count(m['approved']), _count(m['toCheck']), _count(m['allRegistered']), _count(m['allSent']), _count(m['allApproved']), holder: m['holder'] as String, clients: _count(m['clients']),
+        _count(m['approved']), _count(m['toCheck']), _count(m['allRegistered']), _count(m['allSent']), _count(m['allApproved']), holder: m['holder'] as String, accountId: m['accountId'] == null ? null : uuid(m['accountId']), clients: _count(m['clients']),
         clientsRidden: _count(m['clientsRidden']), allClients: _count(m['allClients']), allClientsRidden: _count(m['allClientsRidden']));
+    if (c.accountId != null && c.holder != 'WORKING' && c.holder != 'PAUSED') throw const ResponseShapeError();
     if (c.clients > c.allClients || c.clientsRidden > c.allClientsRidden || c.allClientsRidden > c.allClients || c.registered > c.allRegistered || c.sent > c.allSent || c.approved > c.allApproved || c.allSent > c.allRegistered || c.toCheck > c.approved) throw const ResponseShapeError();
     return c;
   }
@@ -130,7 +133,7 @@ class CommercialDriver {
   };
 }
 
-/// One person of « Mes inscrits » (K119), as their prospector sees them: a first name and an initial, never more. [nameKept] is
+/// One person of « Mes inscrits » (K119), as their prospector sees them: a short name, never more. [nameKept] is
 /// false for somebody who came before being told that the prospector sees it. [closed]: this account is closed, no name will come.
 class MyPerson {
   const MyPerson(this.name, this.nameKept, this.closed, this.driver, this.step, this.linkedAt);

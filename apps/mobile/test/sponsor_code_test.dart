@@ -107,6 +107,25 @@ void main() {
     }
   });
 
+  testWidgets('première course : le code du prospecteur scanné puis remis à plus tard est déjà dans la case', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'ouimoon.commercialCode': 'EMBRGA', 'ouimoon.sponsorCode': 'BCDFGH78'});
+    final server = SponsorServer(), orders = await _firstRide(tester, server, size: const Size(320, 568));
+    await _tap(tester, 'Commander');
+    expect(_title, findsNothing, reason: 'a prospector is not a sponsor');
+    expect(find.text('On t’a donné un code\u00a0?'), findsOneWidget);
+    expect(find.textContaining('avec lui tu n’as pas de parrain'), findsOneWidget);
+    expect(tester.widget<TextField>(_field).controller!.text, 'EMBRGA');
+    expect(orders, isEmpty, reason: 'nothing leaves before the person says yes');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: SponsorCodePage(login: await _signedIn(SponsorServer()))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('avec lui tu n’as pas de parrain'), findsOneWidget);
+    expect(find.textContaining('reçoit un bonus'), findsNothing);
+    expect(tester.widget<TextField>(_field).controller!.text, 'EMBRGA');
+  });
+
   testWidgets('première course : le code est demandé, gardé, puis la course part', (tester) async {
     final server = SponsorServer(), orders = await _firstRide(tester, server);
     await _tap(tester, 'Commander');

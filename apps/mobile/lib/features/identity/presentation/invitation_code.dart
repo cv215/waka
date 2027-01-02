@@ -72,7 +72,7 @@ String commercialCodeError(PhotoFailure failure, [CodeSide side = CodeSide.drive
 }
 
 /// Shows whose code it is, then keeps it once the person said yes: nobody can correct it afterwards (founder, 24 December
-/// 2026), and the prospector reads a first name (1 January 2027, « Prénom et initiale »): both are said before the yes. Null
+/// 2026), and the prospector reads a short name (1 January 2027, « Prénom et initiale »: the first word and an initial): both are said before the yes. Null
 /// when the person said no. [discount]: a sponsor's code would bring a reduction now, this one does not. Throws [PhotoProblem].
 Future<String?> keepCommercialCode(BuildContext context, LoginFlow login, String code, CodeSide side, {bool discount = false}) async {
   final gateway = login.gateway as WelcomeGateway;
@@ -86,7 +86,7 @@ Future<String?> keepCommercialCode(BuildContext context, LoginFlow login, String
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(city.isEmpty ? who.name : '${who.name} · $city', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 12),
-      Text(tr('Dans sa liste, cette personne verra ton prénom, l’initiale de ton nom, la date de ton inscription et où tu en es : première course faite, dossier chauffeur envoyé ou validé. Jamais ton numéro, tes papiers ni tes trajets.')),
+      Text(tr('Dans sa liste, cette personne verra ton nom raccourci (comme « Serge N. »), la date de ton inscription et où tu en es : première course faite, dossier chauffeur envoyé ou validé. Jamais ton numéro, tes papiers ni tes trajets.')),
       const SizedBox(height: 12),
       Text(discount ? tr('Ce code prend la place de celui d’un parrain : tu n’auras pas de parrain, ni la réduction de son code.')
           : tr('Ce code prend la place de celui d’un parrain : tu n’auras pas de parrain.')),

@@ -57,7 +57,7 @@ public final class CommercialController {
 
     /**
      * Body {code}, and since K119 {side: DRIVER|CLIENT, named: true}: kept for good. Without {@code side}, an app of before. The same code again: the same answer,
-     * {@code created} false. {@code named}: the app told the person that the prospector sees their first name and initial.
+     * {@code created} false. {@code named}: the app told the person that the prospector sees their short name.
      */
     @PostMapping(path = "/api/v1/me/commercial", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Commercials.LinkView> attach(HttpServletRequest request) throws IOException {

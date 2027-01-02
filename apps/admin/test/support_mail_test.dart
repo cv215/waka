@@ -162,14 +162,17 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final (server, s, _) = (await tester.runAsync(() => g.ready(['SUPPORT_MAIL', 'TEAM', 'ASSISTANCE'])))!;
-    final amina = g.id(), christian = g.id(), grant = g.id();
+    final amina = g.id(), christian = g.id(), denis = g.id(), grant = g.id();
+    // K119: on a break, nothing opens for him and nothing can be given to him.
+    final rests = {'accountId': denis, 'email': 'denis.ngono@gmail.com', 'post': 'SERVICE_CLIENT', 'level': 'MEMBRE', 'grantId': null, 'grantedByYou': false,
+      'mayChange': false, 'pausedAt': g.now()};
     Map<String, Object?> member(String id, String email, {String? grantId}) => {'accountId': id, 'email': email,
       'post': 'SERVICE_CLIENT', 'level': 'MEMBRE', 'grantId': grantId, 'grantedByYou': grantId != null, 'mayChange': true};
     server.on('GET $_base/threads', (_) => g.json(200, {'threads': [], 'next': null, 'canManageAccess': true}));
     server.on('GET $_base/access', (_) => g.json(200, {'superAdmin': false,
-      'members': [member(amina, 'amina.nkoulou@yahoo.fr'), member(christian, 'christian.ndzana@gmail.com')]}));
+      'members': [member(amina, 'amina.nkoulou@yahoo.fr'), member(christian, 'christian.ndzana@gmail.com'), rests]}));
     server.on('GET $_base/access', (_) => g.json(200, {'superAdmin': false,
-      'members': [member(amina, 'amina.nkoulou@yahoo.fr', grantId: grant), member(christian, 'christian.ndzana@gmail.com')]}));
+      'members': [member(amina, 'amina.nkoulou@yahoo.fr', grantId: grant), member(christian, 'christian.ndzana@gmail.com'), rests]}));
     server.on('POST $_base/access', (_) => g.json(200, member(amina, 'amina.nkoulou@yahoo.fr', grantId: grant)));
     await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: Scaffold(body: SupportMailPage(session: s))));
     await _settle(tester);
@@ -177,6 +180,9 @@ void main() {
     await tester.tap(find.byKey(const Key('mail-access')));
     await _settle(tester);
     expect(find.textContaining('Ils ne peuvent pas le transmettre'), findsOneWidget);
+    final resting = find.byKey(ValueKey('mail-member-$denis'));
+    expect(find.descendant(of: resting, matching: find.textContaining('en pause, aucun accès ne marche')), findsOneWidget);
+    expect(find.descendant(of: resting, matching: find.text('Donner')), findsNothing);
     await tester.tap(find.descendant(of: find.byKey(ValueKey('mail-member-$amina')), matching: find.text('Donner')));
     await _settle(tester);
     final post = server.requests.lastWhere((r) => r.method == 'POST' && r.url.path == '$_base/access');

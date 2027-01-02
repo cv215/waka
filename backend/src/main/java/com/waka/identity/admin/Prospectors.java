@@ -59,7 +59,8 @@ public final class Prospectors {
 
     /**
      * « Serge N. »: enough to recognise somebody met in the street, not enough to look them up. A single word stays alone. Many
-     * write their family name first, in capitals: « NGONO Denis » is « Denis N. », never the whole family name.
+     * write their family name first, in capitals: « NGONO Denis » is « Denis N. ». Without capitals nothing tells which word is
+     * which: « Ngono Denis » is « Ngono D. ». So the app promises a short name, never « the first name ».
      */
     static String shortName(String full) {
         String[] words = full.strip().split("\\s+");

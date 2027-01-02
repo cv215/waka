@@ -1062,7 +1062,9 @@ public final class PersistentAdminService {
         var held = jdbc.query("SELECT id,admin_function FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL",
                 (rs, n) -> new Held(rs.getString(1), AdminFunction.valueOf(rs.getString(2))), gate, actor);
         var standing = standing(held.stream().map(Held::id).toList());
-        return held.stream().filter(one -> standing.contains(one.id)).map(Held::function).distinct().sorted().toList();
+        var functions = held.stream().filter(one -> standing.contains(one.id)).map(Held::function).distinct().sorted().toList();
+        // K119: on a break nothing opens, whatever was given meanwhile and by whichever page. The founder is never on one.
+        return functions.isEmpty() || functions.contains(AdminFunction.HABILITATIONS) || !onBreak(actor) ? functions : List.of();
     }
     private TotpRow totp(String actor) {
         var rows = jdbc.query("SELECT state,key_id,secret_cipher,created_at,last_step,failures,failure_window_start,locked_until FROM admin_totp WHERE gate_hash=? AND account_id=? FOR UPDATE",

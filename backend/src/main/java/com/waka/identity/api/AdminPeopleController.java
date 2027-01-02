@@ -52,13 +52,13 @@ public final class AdminPeopleController {
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
-    /** K119, the founder only. Body {code}: the name of whose code it is, and whether it may be given to this person. */
+    /** K119, the founder only. Body {sponsor}, a code or an account identifier: their name, and whether they may sponsor this person. */
     @PostMapping(path = PATH + "/{accountId}/sponsor-lookups", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<GivenSponsors.Sponsor> lookSponsor(@PathVariable String accountId, HttpServletRequest request) throws IOException {
         return sponsor(accountId, request, false);
     }
 
-    /** K119, the founder only. Body {code}: gives this person a sponsor, for good. */
+    /** K119, the founder only. Body {sponsor}: gives this person a sponsor, for good. */
     @PostMapping(path = PATH + "/{accountId}/sponsors", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<GivenSponsors.Sponsor> giveSponsor(@PathVariable String accountId, HttpServletRequest request) throws IOException {
         return sponsor(accountId, request, true);
@@ -66,12 +66,12 @@ public final class AdminPeopleController {
 
     private ResponseEntity<GivenSponsors.Sponsor> sponsor(String accountId, HttpServletRequest request, boolean give) throws IOException {
         UUID id = LoginRequestReader.uuid(accountId);
-        String code = LoginRequestReader.body(request, Set.of("code")).get("code");
+        String chosen = LoginRequestReader.body(request, Set.of("sponsor")).get("sponsor");
         char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
         try {
             String client = MeRequestReader.client(request);
-            return ok(AdminAccessController.invoke(() -> give ? service().sponsors().give(token, client, adminToken, id, code)
-                    : service().sponsors().look(token, client, adminToken, id, code)));
+            return ok(AdminAccessController.invoke(() -> give ? service().sponsors().give(token, client, adminToken, id, chosen)
+                    : service().sponsors().look(token, client, adminToken, id, chosen)));
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 

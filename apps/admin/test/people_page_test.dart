@@ -420,47 +420,90 @@ void main() {
     Map<String, Object?> origin({Map<String, Object?>? sponsor, String? at, bool given = false, String? prospector = 'Serge Ndongo', bool mayGive = true}) => {
       'sponsor': sponsor, 'sponsoredAt': at, 'given': given, 'prospector': prospector, 'prospectedAt': prospector == null ? null : '2027-01-01T09:00:00Z', 'mayGive': mayGive};
 
-    testWidgets('sans parrain : le code, le nom, puis une seule confirmation', (tester) async {
-      final marie = g.id(), paul = g.id();
-      final (server, _) = await show(tester, ['HABILITATIONS', 'ASSISTANCE'], phone, (server) {
-        server.on('POST $_people', (_) => g.json(200, pageJson([line(marie)])));
-        server.on('GET $_people/$marie', (_) => g.json(200, sheet(marie, origin: origin())));
-        server.on('GET $_people/$marie', (_) => g.json(200, sheet(marie, origin: origin(sponsor: {'accountId': paul, 'name': 'Paul Etoa'}, at: '2027-01-01T18:00:00Z', given: true, mayGive: false))));
-        server.on('POST $_people/$marie/sponsor-lookups', (_) => g.problem(404, 'SPONSOR_NOT_FOUND'));
-        server.on('POST $_people/$marie/sponsor-lookups', (_) => g.json(200, {'accountId': paul, 'name': 'Paul Etoa'}));
-        server.on('POST $_people/$marie/sponsors', (_) => g.json(200, {'accountId': paul, 'name': 'Paul Etoa'}));
-      });
+    Future<void> reach(WidgetTester tester) async {
       await tester.scrollUntilVisible(find.text('Marie Ngo'), 120, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Marie Ngo'));
       await settle(tester);
-      final give = find.text('Lui donner un parrain');
-      await tester.scrollUntilVisible(give, 120, scrollable: find.byType(Scrollable).last);
+      await tester.scrollUntilVisible(find.text('Lui donner un parrain'), 120, scrollable: find.byType(Scrollable).last);
       await tester.pumpAndSettle();
+    }
+    Finder inDialog(Finder what) => find.descendant(of: find.byType(AlertDialog), matching: what);
+    Future<void> search(WidgetTester tester, String words) async {
+      await tester.enterText(find.byType(TextField), words);
+      await tester.tap(find.text('Chercher').last);
+      await settle(tester);
+    }
+    List<Object?> sent(g.Server server, String end) => [for (final r in server.requests) if (r.url.path.endsWith(end)) jsonDecode(r.body)];
+
+    testWidgets('sans parrain : cherché par son nom, choisi dans la liste, puis une seule confirmation', (tester) async {
+      final marie = g.id(), paul = g.id(), other = g.id(), gone = g.id();
+      final (server, _) = await show(tester, ['HABILITATIONS', 'ASSISTANCE'], phone, (server) {
+        server.on('POST $_people', (_) => g.json(200, pageJson([line(marie)])));
+        server.on('POST $_people', (_) => g.json(200, pageJson([line(marie), line(paul, name: 'Paul Etoa', email: 'pa…@gmail.com'),
+          line(other, name: 'Paul Etoa', email: 'et…@yahoo.fr', kind: 'taxi'), line(gone, name: 'Paul Etoa', state: 'suspended')], cap: true, totals: false)));
+        server.on('GET $_people/$marie', (_) => g.json(200, sheet(marie, origin: origin())));
+        server.on('GET $_people/$marie', (_) => g.json(200, sheet(marie, origin: origin(sponsor: {'accountId': paul, 'name': 'Paul Etoa'}, at: '2027-01-01T18:00:00Z', given: true, mayGive: false))));
+        server.on('POST $_people/$marie/sponsor-lookups', (_) => g.json(200, {'accountId': paul, 'name': 'Paul Etoa'}));
+        server.on('POST $_people/$marie/sponsors', (_) => g.json(200, {'accountId': paul, 'name': 'Paul Etoa'}));
+      });
+      await reach(tester);
       expect(find.textContaining('Inscription avec le code de Serge Ndongo'), findsOneWidget);
       expect(find.text('Aucun parrain.'), findsOneWidget);
-      await tester.tap(give);
+      await tester.tap(find.text('Lui donner un parrain'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'KRTWPQ');
-      await tester.tap(find.text('Voir à qui il est'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('À 6 caractères, c’est un code de prospecteur'), findsOneWidget);
-      expect(server.requests.where((r) => r.url.path.contains('/sponsor')), isEmpty);
-      await tester.enterText(find.byType(TextField), ' abcd efgh ');
-      await tester.tap(find.text('Voir à qui il est'));
+      await search(tester, 'P');
+      expect(find.textContaining('au moins 2 lettres'), findsOneWidget);
+      await search(tester, 'paul etoa');
+      expect(inDialog(find.byType(ListTile)), findsNWidgets(2), reason: 'ni Marie elle-même, ni le compte suspendu');
+      expect(find.textContaining('et…@yahoo.fr'), findsOneWidget, reason: 'deux Paul Etoa : l’adresse les distingue');
+      expect(find.textContaining('D’autres comptes correspondent'), findsOneWidget);
+      expect(sent(server, '/sponsor-lookups'), isEmpty);
+      await tester.tap(find.byKey(ValueKey('sponsor-$paul')));
       await settle(tester);
-      expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget, reason: 'aucun parrain n’a ce code');
-      await tester.tap(find.text('Voir à qui il est'));
-      await settle(tester);
+      expect(sent(server, '/sponsor-lookups'), [{'sponsor': paul}]);
       expect(find.text('Paul Etoa devient le parrain de Marie Ngo.'), findsOneWidget);
+      expect(inDialog(find.text('pa…@gmail.com')), findsOneWidget);
       expect(find.textContaining('C’est définitif'), findsOneWidget);
-      expect(server.requests.where((r) => r.url.path.endsWith('/sponsors')), isEmpty, reason: 'rien n’est donné avant le dernier bouton');
+      expect(find.textContaining('n’a pas la réduction des filleuls'), findsOneWidget);
+      expect(sent(server, '/sponsors'), isEmpty, reason: 'rien n’est donné avant le dernier bouton');
+      await tester.tap(find.text('Choisir quelqu’un d’autre'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('sponsor-$paul')));
+      await settle(tester);
       await tester.tap(find.text('Donner ce parrain'));
       await settle(tester);
-      expect(jsonDecode(server.requests.singleWhere((r) => r.url.path.endsWith('/sponsors')).body), {'code': 'ABCDEFGH'});
+      expect(sent(server, '/sponsors'), [{'sponsor': paul}]);
       expect(find.textContaining('Parrain : Paul Etoa'), findsOneWidget);
       expect(find.textContaining('donné par toi'), findsOneWidget);
-      expect(give, findsNothing, reason: 'un parrain ne change plus');
+      expect(find.text('Lui donner un parrain'), findsNothing, reason: 'un parrain ne change plus');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('par son code aussi ; un nom écrit comme un code reste un nom', (tester) async {
+      final marie = g.id(), paul = g.id();
+      final (server, _) = await show(tester, ['HABILITATIONS', 'ASSISTANCE'], phone, (server) {
+        server.on('POST $_people', (_) => g.json(200, pageJson([line(marie)])));
+        server.on('POST $_people', (_) => g.json(200, pageJson([], totals: false)));
+        server.on('GET $_people/$marie', (_) => g.json(200, sheet(marie, origin: origin())));
+        server.on('POST $_people/$marie/sponsor-lookups', (_) => g.problem(404, 'SPONSOR_NOT_FOUND'));
+        server.on('POST $_people/$marie/sponsor-lookups', (_) => g.problem(409, 'SPONSOR_NOT_POSSIBLE'));
+        server.on('POST $_people/$marie/sponsor-lookups', (_) => g.json(200, {'accountId': paul, 'name': 'Paul Etoa'}));
+      });
+      await reach(tester);
+      await tester.tap(find.text('Lui donner un parrain'));
+      await tester.pumpAndSettle();
+      final before = sent(server, '/people').length;
+      await search(tester, 'Bertrand');
+      expect(sent(server, '/sponsor-lookups'), [{'sponsor': 'BERTRAND'}]);
+      expect(sent(server, '/people').length, before + 1);
+      expect(find.text('Aucun compte ouvert ne correspond.'), findsOneWidget);
+      await search(tester, ' abcd efgh ');
+      expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget, reason: 'refusé : la raison reste dans la fenêtre');
+      expect(sent(server, '/people').length, before + 1, reason: 'un refus n’est pas une recherche');
+      await search(tester, ' abcd efgh ');
+      expect(sent(server, '/sponsor-lookups').last, {'sponsor': 'ABCDEFGH'});
+      expect(find.text('Paul Etoa devient le parrain de Marie Ngo.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

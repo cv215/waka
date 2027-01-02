@@ -28,7 +28,7 @@ class _AddPersonDialogState extends State<AddPersonDialog> {
   final _email = TextEditingController();
   late AssignablePost? _post = widget.post;
   late CommercialView? _linked = widget.linked;
-  String _city = 'YAOUNDE';
+  String? _city;
   bool _busy = false;
   String? _problem;
   AgentSession get s => widget.session;
@@ -48,6 +48,10 @@ class _AddPersonDialogState extends State<AddPersonDialog> {
     }
     if (post == null) {
       setState(() => _problem = 'Choisis le poste à proposer.');
+      return;
+    }
+    if (_prospector && _linked == null && _city == null) {
+      setState(() => _problem = 'Choisis sa ville.');
       return;
     }
     setState(() { _busy = true; _problem = null; });
@@ -84,13 +88,13 @@ class _AddPersonDialogState extends State<AddPersonDialog> {
               decoration: const InputDecoration(labelText: 'Son code'),
               items: [
                 const DropdownMenuItem(value: null, child: Text('Un nouveau code')),
-                for (final c in widget.former) DropdownMenuItem(value: c, child: Text('Le code de ${c.name} (${c.code})')),
+                for (final c in widget.former) DropdownMenuItem(value: c, child: Text('Le code ${ofName(c.name)} (${c.code})')),
               ],
               onChanged: _busy ? null : (value) => setState(() => _linked = value),
             ),
             const SizedBox(height: 14),
           ],
-          if (_linked == null) CityPicker(value: _city, onChanged: _busy ? null : (city) => setState(() => _city = city))
+          if (_linked == null) CityPicker(value: _city, onChanged: _busy ? null : (city) => setState(() { _city = city; _problem = null; }))
           else Text('Il garde son code ${_linked!.code}, ses affiches et ses inscrits.', style: text.bodyMedium),
           const SizedBox(height: 14),
           const AdminNotice('Cette personne doit déjà avoir un compte Ouimoon à cette adresse, avec son prénom et son nom.'),

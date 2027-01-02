@@ -203,6 +203,7 @@ class ProspectorsMySqlVerificationTest {
         assertFalse(referrals.mine(serge.token, client).replaced());
         var left = seen(commercialOf(serge));
         assertEquals("LEFT", left.holder());
+        assertNull(left.accountId(), "no sheet in the team any more");
         assertTrue(!left.active() && left.allClients() == 1);
 
         // Named again: the same code, the same people.
@@ -328,6 +329,10 @@ class ProspectorsMySqlVerificationTest {
         Person rose = person("rose.nkoulou@gmail.com", "Rose Nkoulou");
         assertReferral(ReferralException.Code.CODE_NOT_RECOGNIZED, () -> commercials.attach(rose.token, client, code, Commercials.Side.CLIENT, true));
         assertEquals("PAUSED", seen(commercialOf(serge.person)).holder());
+        assertEquals(serge.person.account, seen(commercialOf(serge.person)).accountId(), "his sheet opens from « Prospecteurs », on a break too");
+        Staff chief = member("denise.atangana@gmail.com", StaffPost.FINANCES, CHEF);
+        assertTrue(commercials.month(chief.person.token, client, chief.adminToken, "2027-01").commercials().stream().allMatch(c -> c.accountId() == null),
+                "the chief of finances reads the counts, never whose account it is");
         assertTrue(referrals.mine(serge.person.token, client).replaced());
         pause(founder, serge.person.account, false);
         assertTrue(commercials.attach(rose.token, client, code, Commercials.Side.CLIENT, true).created());
@@ -501,10 +506,16 @@ class ProspectorsMySqlVerificationTest {
         assertAdmin(AdminException.Code.SPONSOR_NOT_POSSIBLE, () -> sponsor(amina, aminas));
         assertAdmin(AdminException.Code.SPONSOR_NOT_FOUND, () -> sponsor(amina, pauls.equals("AAAAAAAA") ? "BBBBBBBB" : "AAAAAAAA"));
         assertAdmin(AdminException.Code.INVALID_REQUEST, () -> sponsor(amina, "' OR 1=1"));
+        // Found by name in « Personnes »: the account itself, under the same rules; the deputy still cannot.
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> sponsors.give(carine.person.token, client, carine.adminToken, amina.account, paul.account.toString()));
+        assertAdmin(AdminException.Code.SPONSOR_NOT_POSSIBLE, () -> sponsor(amina, amina.account.toString()), "nobody sponsors themselves");
+        assertAdmin(AdminException.Code.SPONSOR_NOT_FOUND, () -> sponsor(amina, UUID.randomUUID().toString()));
+        assertAdmin(AdminException.Code.INVALID_REQUEST, () -> sponsor(amina, paul.account.toString().toUpperCase(java.util.Locale.ROOT)));
+        assertEquals("Paul Etoa", sponsors.look(founder.person.token, client, founder.adminToken, amina.account, paul.account.toString()).name());
         assertEquals("Paul Etoa", sponsors.look(founder.person.token, client, founder.adminToken, amina.account, pauls).name());
         assertEquals(0, rows("referral_link"), "looking gives nothing");
         assertEquals(paul.account, sponsor(amina, pauls).accountId());
-        assertEquals(paul.account, sponsor(amina, pauls).accountId(), "twice: the same");
+        assertEquals(paul.account, sponsor(amina, paul.account.toString()).accountId(), "twice, by the account this time: the same");
         assertEquals(1, rows("referral_link"));
         assertEquals(1, audits("SPONSOR_GIVEN", founder));
         assertEquals("founder", jdbc.queryForObject("SELECT source FROM referral_link WHERE gate_hash=?", String.class, gate));

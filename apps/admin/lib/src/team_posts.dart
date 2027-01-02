@@ -20,8 +20,11 @@ const postDetails = {
   'DESIGNER': 'Gère les visuels Ouimoon.',
   'GRAPHISTE': 'Gère les visuels Ouimoon.',
   'AUDITEUR': 'Consulte les actions sensibles en lecture seule.',
-  'PROSPECTEUR': 'Inscrit des chauffeurs et des clients avec son code. Ne voit que ses inscrits : prénom et initiale.',
+  'PROSPECTEUR': 'Inscrit des chauffeurs et des clients avec son code. Ne voit que ses inscrits : leur nom en court, comme « Serge N. ».',
 };
+
+/// « de Serge », « d’Amina »: a name inside a sentence.
+String ofName(String name) => RegExp('^[aeiouàâäéèêëîïôöùûüœ]', caseSensitive: false).hasMatch(name) ? 'd’$name' : 'de $name';
 
 String postLabel(String post, String? level) => switch (post) {
   'SUPER_ADMIN' => 'Super administrateur',
@@ -84,7 +87,8 @@ class PostPicker extends StatelessWidget {
 /// The town of a prospector's code.
 class CityPicker extends StatelessWidget {
   const CityPicker({super.key, required this.value, required this.onChanged});
-  final String value;
+  /// Null until somebody chooses: the town goes on his code for good, so none is chosen for them.
+  final String? value;
   final ValueChanged<String>? onChanged;
 
   @override
@@ -248,7 +252,6 @@ class _EffectsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final closes = effects.any((e) => !e.opens && e.people > 0);
     return AlertDialog(
       scrollable: true, insetPadding: const EdgeInsets.all(16),
       title: Text('Changer le poste « ${post.label} » ?'),
@@ -266,8 +269,7 @@ class _EffectsDialog extends StatelessWidget {
       ]),
       actions: [
         OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Retour')),
-        FilledButton(style: closes ? FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error) : null,
-            onPressed: () => Navigator.pop(context, true), child: const Text('Enregistrer')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Enregistrer')),
       ],
     );
   }

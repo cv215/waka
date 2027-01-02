@@ -13,8 +13,8 @@ String _day(DateTime at) {
 String _many(int count, String one, [String? many]) => '$count ${count > 1 ? many ?? '${one}s' : one}';
 
 /// K119 (founder, 1 January 2027: « dans leur espace ils peuvent voir le nom des personnes qu'ils ont enregistré et leur
-/// nombre via leur code de prospect »): the prospector's own page. His code, how many came with it, and who, by first name
-/// and initial. The server starts from his session: no other prospector's people can be asked for.
+/// nombre via leur code de prospect »): the prospector's own page. His code, how many came with it, and who, by a
+/// short name. The server starts from his session: no other prospector's people can be asked for.
 class MyPeoplePage extends StatefulWidget {
   const MyPeoplePage({super.key, required this.session});
   final AgentSession session;
@@ -114,7 +114,7 @@ class _MyPeoplePageState extends State<MyPeoplePage> {
       const SizedBox(height: 18),
       AdminHelp(title: 'Comment les personnes sont comptées', child: Text(
           'Une personne compte quand elle garde ton code à son inscription. Elle n’a alors pas de parrain. '
-          'Tu vois son prénom et l’initiale de son nom, jamais son numéro ni son adresse.', style: text.bodyMedium)),
+          'La date est celle où elle a gardé ton code. Tu vois son nom en court, comme « Serge N. », jamais son numéro ni son adresse.', style: text.bodyMedium)),
     ];
   }
 }
@@ -154,7 +154,7 @@ class _Line extends StatelessWidget {
         // The name and where the person stands on one line, the date under them on the whole width: nothing breaks in two on a phone.
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(width: double.infinity, child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 10, runSpacing: 2, children: [
-            Text(p.name ?? (p.closed ? 'Compte fermé' : p.nameKept ? 'Nom pas encore écrit' : 'Inscrit avec l’ancienne version, sans son nom'),
+            Text(p.name ?? (p.closed ? 'Compte fermé' : p.nameKept ? 'Nom pas encore écrit' : 'Sans nom : inscrit avec l’ancienne version'),
                 style: p.name == null ? text.bodyMedium?.copyWith(color: AdminColors.mute) : text.titleSmall),
             Row(mainAxisSize: MainAxisSize.min, children: [
               if (p.done) ...[Icon(Icons.check_circle_outline, size: 16, color: AdminColors.green), const SizedBox(width: 4)],

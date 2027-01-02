@@ -30,8 +30,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * (1 January 2027) they are prospectors: a post of the team, with a Ouimoon account ({@link Prospectors}). The commercials of
  * before keep their code and the drivers already counted, until their code is linked to their account.
  * <ul>
- *   <li>Each code has six characters (a sponsor's has eight). The person types it, or scans the QR code; the first name and
- *   initial of whose code it is are shown before it is kept.</li>
+ *   <li>Each code has six characters (a sponsor's has eight). The person types it, or scans the QR code; the short name
+ *   of whose code it is is shown before it is kept.</li>
  *   <li>« À l'envoi, sans correction »: a driver gives it before the file is first sent, a client before a first ride or
  *   voyage, once; nobody changes it afterwards, the founder included. No route does it.</li>
  *   <li>It takes the place of the sponsor's code: one or the other, the first one kept, never both. Nobody receives anything
@@ -39,7 +39,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *   <li>Drivers and clients are counted apart, and nobody twice: a client who opens a driver's file is a driver from then on.</li>
  *   <li>« Toi, l'adjoint, les finances » read the counts: exactly those who hold PROMOTION_APPROVAL, which comes with their
  *   post, or which the founder gives alone (K104). The names are for those who examine the files too (ADMISSION): the founder
- *   and the deputy. A prospector reads his own people only ({@link #mine}), a first name and an initial.</li>
+ *   and the deputy. A prospector reads his own people only ({@link #mine}), by a short name.</li>
  * </ul>
  * A driver counts as approved the month of the first approval of any of his files, which never moves. Nothing is taken off
  * by itself: {@code toCheck} says how many of them to look at before paying, because the account is suspended or closed, or
@@ -73,9 +73,9 @@ public final class Commercials {
      * code kept, the file sent, the file approved; {@code toCheck}: among the month's approved ones. {@code clients}: those who
      * never opened a driver's file; {@code clientsRidden}: of them, after a first ride or voyage. {@code holder}: NONE for a
      * commercial of before, without an account; WORKING, PAUSED, or LEFT when he is no longer a prospector. {@code active}: the
-     * code counts people today.
+     * code counts people today. {@code accountId}: the prospector's own account while in post, for whoever may open their sheet.
      */
-    public record CommercialView(UUID id, String name, String city, String code, boolean active, String holder, Instant createdAt,
+    public record CommercialView(UUID id, String name, String city, String code, boolean active, String holder, UUID accountId, Instant createdAt,
             int registered, int sent, int approved, int toCheck, int allRegistered, int allSent, int allApproved,
             int clients, int clientsRidden, int allClients, int allClientsRidden) {
         @Override public String toString() { return "CommercialView[REDACTED]"; }
@@ -167,7 +167,7 @@ public final class Commercials {
     /**
      * Keeps the code, once: a driver before the first sending, a client before a first ride or voyage. The same code again finds
      * the same link and changes nothing. Somebody who already gave a sponsor's code keeps the sponsor. {@code named}: the person
-     * has just read that the prospector sees their first name and initial. {@code side} null: an app of before K119, the clients'
+     * has just read that the prospector sees their short name. {@code side} null: an app of before K119, the clients'
      * as well as the drivers', which does not say which one it is. With the clients, then, until they open a driver's file.
      */
     public LinkView attach(char[] token, String client, String code, Side side, boolean named) {
@@ -262,7 +262,7 @@ public final class Commercials {
         Read read = granted(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTION_APPROVAL, (session, context) ->
                 new Out<>(new Read(context.allows(AdminFunction.DIRECTION), context.allows(AdminFunction.ADMISSION),
                         micros(session.serverTime())), null), code -> new Out<Read>(null, code)));
-        return sessions.afterwards(() -> new MonthView(asked.toString(), counted(asked, null, read.at), sources(asked), read.manages, read.examines));
+        return sessions.afterwards(() -> new MonthView(asked.toString(), counted(asked, null, read.at, read.examines), sources(asked), read.manages, read.examines));
     }
 
     /**
@@ -362,7 +362,7 @@ public final class Commercials {
     }
 
     private CommercialView single(Row row, Instant now) {
-        return counted(YearMonth.from(now.atZone(DOUALA)), row.id, now).getFirst();
+        return counted(YearMonth.from(now.atZone(DOUALA)), row.id, now, true).getFirst();
     }
 
     /** Of a « commercial_link l »: a driver, by the door he came through or by the file he opened since. */
@@ -399,7 +399,7 @@ public final class Commercials {
     }
 
     /** Those who still work first, then by name. */
-    private List<CommercialView> counted(YearMonth month, String only, Instant now) {
+    private List<CommercialView> counted(YearMonth month, String only, Instant now, boolean accounts) {
         LocalDateTime from = sql(month.atDay(1).atStartOfDay(DOUALA).toInstant()), to = sql(month.plusMonths(1).atDay(1).atStartOfDay(DOUALA).toInstant());
         Map<String, int[]> counts = counts(month, only);
         Map<String, Integer> doubts = doubts(from, to, now);
@@ -409,7 +409,8 @@ public final class Commercials {
             int[] c = counts.getOrDefault(row.id, new int[10]);
             String holder = row.account == null ? "NONE" : Prospectors.atWork(jdbc, gate, row.account) ? "WORKING"
                     : Prospectors.inPost(jdbc, gate, row.account) ? "PAUSED" : "LEFT";
-            out.add(new CommercialView(UUID.fromString(row.id), name(row), row.city, row.code, counts(row), holder, row.createdAt, c[0], c[1], c[2],
+            out.add(new CommercialView(UUID.fromString(row.id), name(row), row.city, row.code, counts(row), holder,
+                    accounts && (holder.equals("WORKING") || holder.equals("PAUSED")) ? UUID.fromString(row.account) : null, row.createdAt, c[0], c[1], c[2],
                     doubts.getOrDefault(row.id, 0), c[3], c[4], c[5], c[6], c[7], c[8], c[9]));
         }
         out.sort(Comparator.comparing((CommercialView c) -> !c.active()).thenComparing(CommercialView::name, String.CASE_INSENSITIVE_ORDER));

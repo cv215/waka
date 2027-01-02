@@ -9,6 +9,7 @@ import 'package:waka_admin/src/admin_theme.dart';
 import 'package:waka_admin/src/agent_session.dart';
 import 'package:waka_admin/src/team_page.dart';
 
+import 'commercials_test.dart' as c;
 import 'governance_test.dart' as g;
 import 'team_fixtures.dart';
 
@@ -89,7 +90,7 @@ void main() {
       expect([for (final r in sent) r.url.path], ['/api/v1/admin/grants/$finance/revocations', '/api/v1/admin/grants']);
       expect(jsonDecode(sent.first.body), {'reasonCode': 'FIN_DE_MISSION'});
       expect(jsonDecode(sent.last.body), {'accountId': amina, 'function': 'AUDIT', 'reasonCode': 'NOUVELLE_MISSION'});
-      expect(find.text('Accès de Amina Nkoulou enregistrés.'), findsOneWidget);
+      expect(find.text('Accès d’Amina Nkoulou enregistrés.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -172,8 +173,10 @@ void main() {
       await touch(tester, inDialog(find.text('Mettre en pause')));
       expect(find.textContaining('En pause depuis le'), findsOneWidget);
       expect(find.text('Ses accès au retour'), findsOneWidget);
+      expect(find.text('Son code de prospecteur'), findsNothing, reason: 'sans le droit de lire les prospecteurs');
       expect(tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).every((t) => t.onChanged == null), isTrue);
       await touch(tester, find.text('Reprendre'));
+      expect(inDialog(find.textContaining('Fin de la pause pour Serge Ndongo')), findsOneWidget);
       await touch(tester, inDialog(find.text('Reprendre')));
       expect([for (final r in server.requests) if (r.url.path.endsWith('/pauses')) (jsonDecode(r.body) as Map)['action']], ['pause', 'resume']);
       expect(find.text('De retour, avec ses accès.'), findsOneWidget);
@@ -183,6 +186,27 @@ void main() {
       expect(find.text('Cette pause vient du fondateur : lui seul peut y mettre fin, ou retirer cette personne de l’équipe.'), findsOneWidget);
       expect(find.text('Reprendre'), findsNothing);
       expect(find.text('Retirer de l’équipe'), findsNothing, reason: 'retiré puis invité de nouveau, la pause serait finie');
+    });
+
+    testWidgets('la fiche d’un prospecteur montre son code et mène à ses inscrits ; une panne se répare sur place', (tester) async {
+      final serge = g.id(), now = DateTime.now().toUtc().add(const Duration(hours: 1)), month = '${now.year}-${'${now.month}'.padLeft(2, '0')}';
+      final (server, _, _) = await open(tester, [...founder, 'PROMOTION_APPROVAL', 'ADMISSION'], (own) => team([member('SUPER_ADMIN', null, accountId: own, you: true),
+        member('PROSPECTEUR', 'MEMBRE', accountId: serge, name: 'Serge Ndongo', manageable: true, accesses: [access('PROSPECTION')])], giveable: everyGiveable));
+      final path = 'GET /api/v1/admin/commercials/months/$month';
+      server.on(path, (_) => g.problem(503, 'UNAVAILABLE'));
+      server.on(path, (_) => g.json(200, c.month([c.commercial(name: 'Emile Mballa'), c.commercial(id: g.id(), name: 'Serge Ndongo', holder: 'WORKING', accountId: serge, registered: 0, sent: 0, approved: 0, clients: 1, ridden: 0)], month: month)));
+      await touch(tester, person(serge));
+      expect(find.text('Son code de prospecteur'), findsOneWidget);
+      expect(find.text('Voir ses inscrits'), findsNothing);
+      await touch(tester, find.text('Réessayer'));
+      expect(find.textContaining('code EMBRGA'), findsOneWidget);
+      expect(find.text('Inscrits depuis le début\u00a0: 4 chauffeurs, 21 clients.'), findsOneWidget, reason: 'les siens, pas ceux d’Emile');
+      await touch(tester, find.text('Son QR'));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await touch(tester, inDialog(find.text('Fermer')));
+      await touch(tester, find.text('Voir ses inscrits'));
+      expect(find.text('Inscrits · Serge Ndongo'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('changer de poste puis retirer : chaque demande part avec ce qui a été choisi', (tester) async {
@@ -206,6 +230,8 @@ void main() {
       await tester.pumpAndSettle();
       await touch(tester, inDialog(find.widgetWithText(FilledButton, 'Changer de poste')));
       await choose('Prospecteur');
+      expect(inDialog(find.textContaining('remplace son code de parrain')), findsOneWidget);
+      expect(tester.widget<FilledButton>(inDialog(find.widgetWithText(FilledButton, 'Changer de poste'))).onPressed, isNull, reason: 'sa ville d’abord');
       await tester.tap(find.widgetWithText(ChoiceChip, 'Douala'));
       await tester.pumpAndSettle();
       await touch(tester, inDialog(find.widgetWithText(FilledButton, 'Changer de poste')));
