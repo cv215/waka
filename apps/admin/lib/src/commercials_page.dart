@@ -159,7 +159,7 @@ class _CommercialsPageState extends State<CommercialsPage> {
           const AdminHelp(title: 'Qui compte, et pour qui', child: Text(
               'Une personne compte quand elle garde le code d’un prospecteur à son inscription. Elle n’a alors pas de parrain, sauf si le fondateur lui en donne un. '
               'Le code d’un prospecteur remplace son code de parrain. Ensuite, le code ne change plus.')),
-          const SizedBox(height: 8),
+          const SizedBox(height: 20),
           _Sources(view.sources),
         ],
       ],
