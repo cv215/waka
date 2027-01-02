@@ -114,7 +114,7 @@ class _MyPeoplePageState extends State<MyPeoplePage> {
       const SizedBox(height: 18),
       AdminHelp(title: 'Comment les personnes sont comptées', child: Text(
           'Une personne compte quand elle garde ton code à son inscription. Elle n’a alors pas de parrain. '
-          'La date est celle où elle a gardé ton code. Tu vois son nom en court, comme « Serge N. », jamais son numéro ni son adresse.', style: text.bodyMedium)),
+          'La date est celle où elle a gardé ton code. Tu vois son nom en court, comme « Serge N. », jamais son numéro ni son adresse.', style: text.bodyMedium)),
     ];
   }
 }

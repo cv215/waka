@@ -86,7 +86,7 @@ Future<String?> keepCommercialCode(BuildContext context, LoginFlow login, String
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(city.isEmpty ? who.name : '${who.name} · $city', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 12),
-      Text(tr('Dans sa liste, cette personne verra ton nom raccourci (comme « Serge N. »), la date de ton inscription et où tu en es : première course faite, dossier chauffeur envoyé ou validé. Jamais ton numéro, tes papiers ni tes trajets.')),
+      Text(tr('Dans sa liste, cette personne verra ton nom raccourci (comme « Serge N. »), la date de ton inscription et où tu en es : première course faite, dossier chauffeur envoyé ou validé. Jamais ton numéro, tes papiers ni tes trajets.')),
       const SizedBox(height: 12),
       Text(discount ? tr('Ce code prend la place de celui d’un parrain : tu n’auras pas de parrain, ni la réduction de son code.')
           : tr('Ce code prend la place de celui d’un parrain : tu n’auras pas de parrain.')),

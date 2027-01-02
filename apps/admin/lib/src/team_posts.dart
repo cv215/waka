@@ -20,7 +20,7 @@ const postDetails = {
   'DESIGNER': 'Gère les visuels Ouimoon.',
   'GRAPHISTE': 'Gère les visuels Ouimoon.',
   'AUDITEUR': 'Consulte les actions sensibles en lecture seule.',
-  'PROSPECTEUR': 'Inscrit des chauffeurs et des clients avec son code. Ne voit que ses inscrits : leur nom en court, comme « Serge N. ».',
+  'PROSPECTEUR': 'Inscrit des chauffeurs et des clients avec son code. Ne voit que ses inscrits : leur nom en court, comme « Serge N. ».',
 };
 
 /// « de Serge », « d’Amina »: a name inside a sentence.

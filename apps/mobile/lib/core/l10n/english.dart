@@ -145,8 +145,8 @@ const english = <String, String>{
   'Écris d’abord l’immatriculation de ta voiture : cette pièce s’y rattache.': 'First enter your car’s registration number: this document is linked to it.',
   'Étape {v1} sur {v2}': 'Step {v1} of {v2}',
   // « Comment as-tu connu Ouimoon ? » and the prospector's code (24 December 2026, 1 January 2027).
-  'Dans sa liste, cette personne verra ton nom raccourci (comme « Serge N. »), la date de ton inscription et où tu en es : première course faite, dossier chauffeur envoyé ou validé. Jamais ton numéro, tes papiers ni tes trajets.':
-      'In their list, this person will see your short name (like “Serge N.”), the date you signed up and where you are: first ride taken, driver file sent or approved. Never your number, your documents or your trips.',
+  'Dans sa liste, cette personne verra ton nom raccourci (comme « Serge N. »), la date de ton inscription et où tu en es : première course faite, dossier chauffeur envoyé ou validé. Jamais ton numéro, tes papiers ni tes trajets.':
+      'In their list, this person will see your short name (like “Serge N.”), the date you signed up and where you are: first ride taken, driver file sent or approved. Never your number, your documents or your trips.',
   'Ce code prend la place de celui d’un parrain : tu n’auras pas de parrain, ni la réduction de son code.':
       'This code takes the place of a referrer’s: you will have no referrer, nor the discount of their code.',
   'Ce code prend la place de celui d’un parrain : tu n’auras pas de parrain.':

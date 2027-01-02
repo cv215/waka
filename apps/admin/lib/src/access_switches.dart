@@ -52,7 +52,7 @@ const functionDetails = {
   'FOUNDER_NOTES': 'Lire le carnet privé : frais, papiers à obtenir, décisions en attente.',
   'DIRECTION': 'Remise du mois, longueur du dossier chauffeur, recherche d’appareils, compte d’examen. '
       'S’ajoute aux pages déjà ouvertes par ses autres accès.',
-  'PROSPECTION': 'Son code, ses QR et les personnes inscrites avec : leur nom en court, comme « Serge N. ».',
+  'PROSPECTION': 'Son code, ses QR et les personnes inscrites avec : leur nom en court, comme « Serge N. ».',
 };
 
 /// The accesses by kind of work, so that twenty switches read as five short lists. Every access is in one of them: a new one

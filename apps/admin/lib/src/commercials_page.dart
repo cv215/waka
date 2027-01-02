@@ -363,7 +363,8 @@ class _CommercialDriversPageState extends State<CommercialDriversPage> {
   /// The whole sheet of somebody, for whoever reads « Personnes »; a closed account has none.
   bool _opens(CommercialDriver d) => (s.canAssist || s.canManageGrants) && d.account != 'closed';
   void _open(CommercialDriver d) => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => Scaffold(
-      appBar: AppBar(title: const Text('Fiche')), body: SafeArea(top: false, child: PersonSheetView(session: s, accountId: d.accountId)))));
+      appBar: AppBar(title: const Text('Fiche')), body: SafeArea(top: false, child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1120),
+          child: PersonSheetView(session: s, accountId: d.accountId)))))));
 
   @override
   Widget build(BuildContext context) {
