@@ -33,7 +33,12 @@ void main() {
     final listed = RegExp('<loc>([^<]+)</loc>').allMatches(read('sitemap.xml')).map((m) => m[1]!.replaceFirst(address, '')).toSet();
     expect(listed, {'', ...services, ...others});
     expect(read('robots.txt'), contains('Sitemap: ${address}sitemap.xml'));
-    expect(read('simulation-50.html').substring(0, 400), contains('<meta name="robots" content="noindex">'));
+  });
+
+  test('no page is online that nobody keeps up to date', () {
+    // An old simulation stayed there with four shared seats and past prices (founder, 2 January 2027: « La retirer du site »).
+    final pages = {for (final file in Directory('web').listSync()) if (file.path.endsWith('.html')) file.uri.pathSegments.last};
+    expect(pages, {'index.html', ...services, ...others, 'voitures-credits.html'});
   });
 
   test('a shared address shows an image that exists', () {
